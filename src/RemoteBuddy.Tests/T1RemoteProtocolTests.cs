@@ -3,6 +3,7 @@
 
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Protocols;
+using RemoteBuddy.Platform.Windows.Input;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
@@ -101,6 +102,17 @@ public class T1RemoteProtocolTests
         byte[] releaseReport = [2, 0x00, 0x00];
         Assert.True(T1RemoteProtocol.TryParseReport(releaseReport, out buttons, out _));
         Assert.Empty(buttons);
+    }
+
+    [Fact]
+    public void HidDiagnostics_PreserveRemoteReportsWithoutLoggingRearKeyboardPayload()
+    {
+        byte[] consumer = [2, 0x21, 0x02];
+        byte[] keyboard = [1, 0, 0, 0x04, 0x05, 0x06, 0, 0, 0];
+        Assert.Equal(" report=022102", HidDeviceReader.FormatDiagnosticReport(consumer, RemoteModelType.T1Remote));
+        Assert.Empty(HidDeviceReader.FormatDiagnosticReport(keyboard, RemoteModelType.T1Remote));
+        Assert.Empty(HidDeviceReader.FormatDiagnosticReport(keyboard.AsSpan(1), RemoteModelType.T1Remote));
+        Assert.Empty(HidDeviceReader.FormatDiagnosticReport(keyboard, RemoteModelType.XiaomiRC003, keyboardCollection: true));
     }
 
     [Fact]
