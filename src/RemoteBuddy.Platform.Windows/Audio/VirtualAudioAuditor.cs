@@ -36,7 +36,8 @@ public static class VirtualAudioAuditor
     private static readonly object _auditLock = new();
     private static readonly PropertyKey ContainerIdKey = new(new Guid("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C"), 2);
 
-    internal readonly record struct CableEndpoint(string Id, string AdapterName, Guid? ContainerId, DeviceState State);
+    internal readonly record struct CableEndpoint(
+        string Id, string AdapterName, Guid? ContainerId, DeviceState State, string FriendlyName = "");
     private static MMDeviceEnumerator? _notificationEnumerator;
     private static EndpointNotificationClient? _notificationClient;
 
@@ -72,7 +73,8 @@ public static class VirtualAudioAuditor
         public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId) { }
         public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key)
         {
-            if (key.Equals(ContainerIdKey) || key.Equals(PropertyKeys.PKEY_DeviceInterface_FriendlyName))
+            if (key.Equals(ContainerIdKey) || key.Equals(PropertyKeys.PKEY_DeviceInterface_FriendlyName) ||
+                key.Equals(PropertyKeys.PKEY_Device_FriendlyName))
                 ResetDeviceCache();
         }
     }
@@ -189,9 +191,9 @@ public static class VirtualAudioAuditor
 
             if (pair.Input is not { } input)
             {
-                var status = inputs.Any(device => device.State == DeviceState.Disabled)
+                var status = inputs.Any(device => IsStandardCableRender(device) && device.State == DeviceState.Disabled)
                     ? DriverReadinessStatus.Disabled
-                    : inputs.Any(device => device.State is DeviceState.NotPresent or DeviceState.Unplugged)
+                    : inputs.Any(device => IsStandardCableRender(device) && device.State is DeviceState.NotPresent or DeviceState.Unplugged)
                         ? DriverReadinessStatus.RebootRequired
                         : DriverReadinessStatus.NotInstalled;
                 AppLogger.Warn($"VB-CABLE audit result: {status} (active render endpoint not found)", "VirtualAudioAuditor");
@@ -250,7 +252,8 @@ public static class VirtualAudioAuditor
                     {
                         AppLogger.Debug($"Audio endpoint does not provide a container ID: {ex.Message}", "VirtualAudioAuditor");
                     }
-                    result.Add(new(device.ID, adapter, containerId, device.State));
+                    string renderName = flow == DataFlow.Render ? device.FriendlyName : string.Empty;
+                    result.Add(new(device.ID, adapter, containerId, device.State, renderName));
                 }
                 catch (COMException) { }
             }
@@ -258,10 +261,17 @@ public static class VirtualAudioAuditor
         return result;
     }
 
+    // Pack 46 exposes an extra 16-channel render endpoint on the same adapter.
+    // Leave the regular render eligible even when its friendly name has been changed.
+    private static bool IsStandardCableRender(CableEndpoint endpoint) =>
+        IsCableAdapter(endpoint.AdapterName) &&
+        !endpoint.FriendlyName.Equals("CABLE In 16ch", StringComparison.OrdinalIgnoreCase) &&
+        !endpoint.FriendlyName.StartsWith("CABLE In 16ch (", StringComparison.OrdinalIgnoreCase);
+
     internal static (CableEndpoint? Input, CableEndpoint? Output) SelectCableEndpoints(
         IReadOnlyList<CableEndpoint> renders, IReadOnlyList<CableEndpoint> captures)
     {
-        var allInputs = renders.Where(endpoint => IsCableAdapter(endpoint.AdapterName)).ToArray();
+        var allInputs = renders.Where(IsStandardCableRender).ToArray();
         var allOutputs = captures.Where(endpoint => IsCableAdapter(endpoint.AdapterName)).ToArray();
         var candidates = new List<(CableEndpoint Input, CableEndpoint? Output)>();
         foreach (var input in allInputs.Where(endpoint => endpoint.State == DeviceState.Active))
@@ -466,7 +476,7 @@ public sealed class WasapiAudioPlayer : IDisposable
             device ??= ResolveDeviceForTest();
             if (device == null)
             {
-                AppLogger.Warn("WasapiAudioPlayer.Start failed: CABLE Input device not found", "WasapiAudioPlayer");
+                AppLogger.Warn("WasapiAudioPlayer.Start failed: active VB-CABLE playback and recording pair not found", "WasapiAudioPlayer");
                 CleanupStreamLocked();
                 return false;
             }

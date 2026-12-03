@@ -46,6 +46,32 @@ public class VbCableLoopbackTests
             [render with { ContainerId = null }], [capture with { ContainerId = null }]).Output?.Id);
     }
 
+    [Theory]
+    [InlineData(DeviceState.Active, true, "CABLE Input (VB-Audio Virtual Cable)")]
+    [InlineData(DeviceState.Disabled, true, "CABLE Input (VB-Audio Virtual Cable)")]
+    [InlineData(DeviceState.Active, false, "CABLE Input (VB-Audio Virtual Cable)")]
+    [InlineData(DeviceState.Active, true, "Renamed playback endpoint")]
+    public void EndpointResolution_PairsPack46CableWithItsStandardRender(
+        DeviceState auxiliaryState, bool hasContainerId, string renderName)
+    {
+        Guid? containerId = hasContainerId ? Guid.Parse("00000000-0000-0000-ffff-ffffffffffff") : null;
+        const string adapter = "VB-Audio Virtual Cable";
+        VirtualAudioAuditor.CableEndpoint auxiliary = new("a-16ch", adapter, containerId, auxiliaryState,
+            "CABLE In 16ch (VB-Audio Virtual Cable)");
+        VirtualAudioAuditor.CableEndpoint render = new("b-render", adapter, containerId, DeviceState.Active, renderName);
+        VirtualAudioAuditor.CableEndpoint capture = new("capture", adapter, containerId, DeviceState.Active,
+            "CABLE Output (VB-Audio Virtual Cable)");
+
+        var pair = VirtualAudioAuditor.SelectCableEndpoints([auxiliary, render], [capture]);
+        Assert.Equal(render, pair.Input);
+        Assert.Equal(capture, pair.Output);
+
+        var unavailable = VirtualAudioAuditor.SelectCableEndpoints(
+            [auxiliary, render with { State = DeviceState.Disabled }], [capture]);
+        Assert.Null(unavailable.Input);
+        Assert.Null(unavailable.Output);
+    }
+
     [Fact]
     public void CorrelationFindsDelayedAndAttenuatedTestTone()
     {
