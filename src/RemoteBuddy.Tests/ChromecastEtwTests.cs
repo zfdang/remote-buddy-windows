@@ -978,7 +978,7 @@ public class ChromecastEtwTests
             string logText = File.ReadAllText(AppLogger.CurrentLogFilePath);
             Assert.Contains("G9N9N ETW report format observed: addr=0xABCDEF123456, attr=0x0046, format=ConsumerUsage2Byte, len=2, sample=4200, button=Up, down=True", logText);
             Assert.Contains("G9N9N ETW unrecognized notification [UnknownPayload]: addr=0xABCDEF123456, attr=0x0048, opcode=0x1B, len=4, hex=DEADBEEF (hidRange=0x0020..0x0050)", logText);
-            Assert.Contains("G9N9N ETW unrecognized notification [OutsideHidRange]: addr=0xABCDEF123456, attr=0x0055, opcode=0x1B, len=1, hex=0A (hidRange=0x0020..0x0050)", logText);
+            Assert.Contains("G9N9N ETW unrecognized notification [OutsideHidRange]: addr=0xABCDEF123456, attr=0x0055, opcode=0x1B, len=1, payload=unclassified (hidRange=0x0020..0x0050)", logText);
             Assert.Contains("log cap (32) reached", logText);
             Assert.DoesNotContain("attr=0x0025", logText);
             Assert.DoesNotContain("attr=0x0028", logText);
@@ -1452,7 +1452,7 @@ public class ChromecastEtwTests
             receiver.ProcessPacket(3, CreateAclPacket(0x1B, 0x0064, [0, 0, 0xF1, 0, 0, 0, 0, 0], connectionHandle: 0x0E04));
 
             string logText = File.ReadAllText(AppLogger.CurrentLogFilePath);
-            Assert.Contains("ETW probe saw non-matching incoming ATT opcode without outgoing ACL: addr=0x4754514C9587, acl=0x0E01, opcode=0x0B, len=4, hex=0B02D118", logText);
+            Assert.Contains("ETW probe saw non-matching incoming ATT opcode without outgoing ACL: addr=0x4754514C9587, acl=0x0E01, opcode=0x0B, len=4, payload=unclassified", logText);
             Assert.Contains("ETW probe saw incoming ATT response without outgoing ACL: addr=0x4754514C9587, acl=0x0E01, opcode=0x01, len=5, hex=010601000A", logText);
             Assert.Contains("ETW unassigned notification overlaps G9N9N HID attributes: acl=0x0E03, attr=0x0029, opcode=0x1B, capturedLen=8, expectedLen=8, report=0400000000000000", logText);
             Assert.Contains("ETW unassigned notification overlaps Xiaomi HID attributes: acl=0x0E04, attr=0x0064, opcode=0x1B, capturedLen=8, expectedLen=8, report=0000F10000000000", logText);

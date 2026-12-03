@@ -730,7 +730,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
                          !_loggedProbeStages.Contains($"ProbeIncomingOpcode.{att[0]:X2}") &&
                          _loggedProbeStages.Add($"ProbeIncomingOpcode.{att[0]:X2}"))
                 {
-                    diagnosticLog = $"ETW probe saw non-matching incoming ATT opcode without outgoing ACL: addr=0x{activeProbeSource.Source.Address:X12}, acl=0x{connection:X4}, opcode=0x{att[0]:X2}, len={att.Length}, hex={FormatHex(att)}";
+                    diagnosticLog = $"ETW probe saw non-matching incoming ATT opcode without outgoing ACL: addr=0x{activeProbeSource.Source.Address:X12}, acl=0x{connection:X4}, opcode=0x{att[0]:X2}, len={att.Length}, payload=unclassified";
                 }
             }
 
@@ -1198,8 +1198,10 @@ public sealed class ChromecastEtwReceiver : IDisposable
     {
         if (source.DiagnosticCapLogged) return null;
 
-        string hex = FormatHex(report);
-        string key = $"{reason}:{attribute:X4}:{report.Length}:{hex}";
+        // Keep full bytes from the HID path. Outside that path an arbitrary
+        // GATT notification can carry audio or unrelated application data.
+        string payload = reason == "UnknownPayload" ? $"hex={FormatHex(report)}" : "payload=unclassified";
+        string key = $"{reason}:{attribute:X4}:{report.Length}:{payload}";
         if (!source.LoggedDiagnostics.Add(key)) return null;
 
         if (source.LoggedDiagnostics.Count > MaxDiagnosticEntriesPerConnection)
@@ -1211,7 +1213,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
         string hidRange = source.HasHidRange
             ? $"0x{source.HidHandleStart:X4}..0x{source.HidHandleEnd:X4}"
             : "none";
-        return $"G9N9N ETW unrecognized notification [{reason}]: addr=0x{source.Source.Address:X12}, attr=0x{attribute:X4}, opcode=0x{opcode:X2}, len={report.Length}, hex={hex} (hidRange={hidRange})";
+        return $"G9N9N ETW unrecognized notification [{reason}]: addr=0x{source.Source.Address:X12}, attr=0x{attribute:X4}, opcode=0x{opcode:X2}, len={report.Length}, {payload} (hidRange={hidRange})";
     }
 
     private static string FormatHex(ReadOnlySpan<byte> data) =>

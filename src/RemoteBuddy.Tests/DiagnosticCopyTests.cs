@@ -120,6 +120,30 @@ public class DiagnosticCopyTests : IDisposable
     }
 
     [Fact]
+    public void LocalAndCopiedLogsKeepRemoteControlBytesButExcludeTypingAndAudioSamples()
+    {
+        var input = RemoteBuddy.Platform.Windows.Input.HidDeviceReader.FormatDiagnosticReport(
+            [2, 0x21, 2], RemoteModelType.T1Remote);
+        var keyboard = RemoteBuddy.Platform.Windows.Input.HidDeviceReader.FormatDiagnosticReport(
+            [1, 0, 0, 4, 5, 6, 0, 0, 0], RemoteModelType.T1Remote);
+        var sync = RemoteBuddy.Platform.Windows.Bluetooth.WinRtBluetoothManager.FormatControlDiagnostic(
+            [0x0A, 0, 0, 42, 0xDE, 0xAD, 6]);
+        AppLogger.Info($"remote=0xAABBCCDDEEFF{input}");
+        AppLogger.Info($"keyboard report length=9{keyboard}");
+        AppLogger.Info(sync);
+
+        var snapshot = new WindowsDiagnosticSnapshot(
+            "app", "Windows", "x64", false, false, 0, "", "", "", "", "", "", "", "", true, true, "", null);
+        foreach (string text in new[] { File.ReadAllText(AppLogger.CurrentLogFilePath), snapshot.BuildClipboardText() })
+        {
+            Assert.Contains("remote=0xAABBCCDDEEFF report=022102", text);
+            Assert.Contains("frame=42", text);
+            Assert.DoesNotContain("010000040506", text);
+            Assert.DoesNotContain("DEAD", text);
+        }
+    }
+
+    [Fact]
     public void DiagnosticCopy_PreservesPreviousProcessAndRotatedEvidenceAfterNewEntry()
     {
         AppLogger.Initialize(_tempLogDir, maxSizeBytes: 1200);
