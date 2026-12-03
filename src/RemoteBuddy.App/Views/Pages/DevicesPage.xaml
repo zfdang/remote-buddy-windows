@@ -211,10 +211,10 @@
                                     <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,0,0,10"/>
 
                                     <TextBlock Text="设备详情" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,8"/>
-                                    <UniformGrid Columns="3">
-                                        <UniformGrid.Resources>
-                                            <Style TargetType="StackPanel">
-                                                <Setter Property="Margin" Value="0,0,12,5"/>
+                                    <StackPanel>
+                                        <StackPanel.Resources>
+                                            <Style x:Key="DetailCell" TargetType="StackPanel">
+                                                <Setter Property="Margin" Value="0,0,12,8"/>
                                             </Style>
                                             <Style x:Key="DetailLabel" TargetType="TextBlock">
                                                 <Setter Property="FontSize" Value="12"/>
@@ -227,56 +227,71 @@
                                                 <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
                                                 <Setter Property="TextWrapping" Value="Wrap"/>
                                             </Style>
-                                        </UniformGrid.Resources>
-                                        <StackPanel>
-                                            <TextBlock Text="蓝牙地址" Style="{StaticResource DetailLabel}"/>
-                                            <TextBlock Text="{Binding FormattedAddress}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Text="VID / PID" Style="{StaticResource DetailLabel}"/>
-                                            <TextBlock Text="{Binding HardwareInformation.VendorProductId, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Text="HID 版本" Style="{StaticResource DetailLabel}"/>
-                                            <TextBlock Text="{Binding HardwareInformation.HidVersionText, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Text="硬件型号" Style="{StaticResource DetailLabel}"/>
-                                            <TextBlock Text="{Binding HardwareInformation.ModelNumber, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Text="电量" Style="{StaticResource DetailLabel}"/>
-                                            <TextBlock Text="{Binding BatteryLevel, Converter={StaticResource BatteryLevelDisplayConverter}}" Style="{StaticResource DetailValue}"/>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Text="制造商" Style="{StaticResource DetailLabel}"/>
-                                            <TextBlock Text="{Binding HardwareInformation.ManufacturerName, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Text="固件版本" Style="{StaticResource DetailLabel}"/>
-                                            <TextBlock Text="{Binding HardwareInformation.FirmwareRevision, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Text="硬件版本" Style="{StaticResource DetailLabel}"/>
-                                            <TextBlock Text="{Binding HardwareInformation.HardwareRevision, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Text="软件版本" Style="{StaticResource DetailLabel}"/>
-                                            <TextBlock Text="{Binding HardwareInformation.SoftwareRevision, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Text="语音协议" Style="{StaticResource DetailLabel}"/>
-                                            <TextBlock Text="{Binding HardwareInformation.VoiceProtocol, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Text="音频格式" Style="{StaticResource DetailLabel}"/>
-                                            <TextBlock Text="{Binding HardwareInformation.AudioFormat, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Text="音频帧大小" Style="{StaticResource DetailLabel}"/>
-                                            <TextBlock Text="{Binding HardwareInformation.AudioFrameSize, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                        </StackPanel>
-                                    </UniformGrid>
+                                            <Style x:Key="DetailGroup" TargetType="TextBlock">
+                                                <Setter Property="FontSize" Value="12"/>
+                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                <Setter Property="Margin" Value="0,2,0,6"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+                                            </Style>
+                                        </StackPanel.Resources>
+                                        <TextBlock Text="硬件标识" Style="{StaticResource DetailGroup}"/>
+                                        <UniformGrid Columns="2">
+                                            <StackPanel Style="{StaticResource DetailCell}">
+                                                <TextBlock Text="制造商" Style="{StaticResource DetailLabel}"/>
+                                                <TextBlock Text="{Binding HardwareInformation.ManufacturerName, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource DetailCell}">
+                                                <TextBlock Text="硬件型号" Style="{StaticResource DetailLabel}"/>
+                                                <TextBlock Text="{Binding HardwareInformation.ModelNumber, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource DetailCell}">
+                                                <TextBlock Text="VID / PID" Style="{StaticResource DetailLabel}"/>
+                                                <TextBlock Text="{Binding HardwareInformation.VendorProductId, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource DetailCell}">
+                                                <TextBlock Text="蓝牙地址" Style="{StaticResource DetailLabel}"/>
+                                                <TextBlock Text="{Binding FormattedAddress}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource DetailCell}">
+                                                <TextBlock Text="电量" Style="{StaticResource DetailLabel}"/>
+                                                <TextBlock Text="{Binding BatteryLevel, Converter={StaticResource BatteryLevelDisplayConverter}}" Style="{StaticResource DetailValue}"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+                                        <TextBlock Text="版本" Style="{StaticResource DetailGroup}"/>
+                                        <UniformGrid Columns="2">
+                                            <StackPanel Style="{StaticResource DetailCell}">
+                                                <TextBlock Text="固件版本" Style="{StaticResource DetailLabel}"/>
+                                                <TextBlock Text="{Binding HardwareInformation.FirmwareRevision, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource DetailCell}">
+                                                <TextBlock Text="硬件版本" Style="{StaticResource DetailLabel}"/>
+                                                <TextBlock Text="{Binding HardwareInformation.HardwareRevision, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource DetailCell}">
+                                                <TextBlock Text="软件版本" Style="{StaticResource DetailLabel}"/>
+                                                <TextBlock Text="{Binding HardwareInformation.SoftwareRevision, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource DetailCell}">
+                                                <TextBlock Text="HID 版本" Style="{StaticResource DetailLabel}"/>
+                                                <TextBlock Text="{Binding HardwareInformation.HidVersionText, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+                                        <TextBlock Text="语音与音频" Style="{StaticResource DetailGroup}"/>
+                                        <UniformGrid Columns="2">
+                                            <StackPanel Style="{StaticResource DetailCell}">
+                                                <TextBlock Text="语音协议" Style="{StaticResource DetailLabel}"/>
+                                                <TextBlock Text="{Binding HardwareInformation.VoiceProtocol, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource DetailCell}">
+                                                <TextBlock Text="音频格式" Style="{StaticResource DetailLabel}"/>
+                                                <TextBlock Text="{Binding HardwareInformation.AudioFormat, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource DetailCell}">
+                                                <TextBlock Text="音频帧大小" Style="{StaticResource DetailLabel}"/>
+                                                <TextBlock Text="{Binding HardwareInformation.AudioFrameSize, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+                                    </StackPanel>
                                     <DockPanel Margin="0,4,0,0">
                                         <TextBlock Text="普通按键" Margin="0,0,8,0" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
                                         <TextBlock Text="{Binding OrdinaryButtonCaptureSummary}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource PrimaryTextBrush}"/>
