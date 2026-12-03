@@ -4,6 +4,7 @@
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Protocols;
 using RemoteBuddy.Platform.Windows.Input;
+using RemoteBuddy.Platform.Windows.Bluetooth;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
@@ -113,6 +114,17 @@ public class T1RemoteProtocolTests
         Assert.Empty(HidDeviceReader.FormatDiagnosticReport(keyboard, RemoteModelType.T1Remote));
         Assert.Empty(HidDeviceReader.FormatDiagnosticReport(keyboard.AsSpan(1), RemoteModelType.T1Remote));
         Assert.Empty(HidDeviceReader.FormatDiagnosticReport(keyboard, RemoteModelType.XiaomiRC003, keyboardCollection: true));
+    }
+
+    [Fact]
+    public void AtvvDiagnostics_PreserveStopControlAndExcludeAudioPredictor()
+    {
+        string stop = WinRtBluetoothManager.FormatControlDiagnostic([0x00, 0x01]);
+        Assert.Contains("bytes=0001", stop);
+        string sync = WinRtBluetoothManager.FormatControlDiagnostic([0x0A, 0, 0, 42, 0xDE, 0xAD, 6]);
+        Assert.Contains("frame=42", sync);
+        Assert.Contains("stepIndex=6", sync);
+        Assert.DoesNotContain("DEAD", sync);
     }
 
     [Fact]

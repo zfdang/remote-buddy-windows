@@ -1536,7 +1536,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         ulong address = device.BluetoothAddress;
         string foregroundExe = foreground?.ExecutablePath is { Length: > 0 } path
-            ? Path.GetFileName(path)
+            ? path
             : "<none>";
         string foregroundPfn = foreground?.PackageFamilyName ?? "<none>";
 

@@ -2205,24 +2205,17 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         ProcessControlPacket(data, capturedConnGen, capturedAudioGen, defaultCodec);
     }
 
-    /// <summary>
-    /// Dumps an inbound ATVV control packet. The remote repeats AudioSync (0x0A) every
-    /// ~300 ms while streaming and re-sends AudioStop (0x00) after most physical button
-    /// presses (including once the session is already idle), so dumping those two at INFO
-    /// drowned out the meaningful lines. Their state changes are logged by the handlers in
-    /// <see cref="ProcessControlPacketCore"/>; the raw bytes stay at DEBUG, which release
-    /// builds filter out.
-    /// </summary>
-    private static void LogControlPacketIn(byte opcode, byte[] data)
+    internal static string FormatControlDiagnostic(ReadOnlySpan<byte> data)
     {
-        string line = $"ATVV control in: opcode=0x{opcode:X2}, bytes={Convert.ToHexString(data)}";
-        if (opcode is ATVVProtocol.OpcodeAudioSync or ATVVProtocol.OpcodeAudioStop)
-        {
-            AppLogger.Debug(line, "BluetoothManager");
-            return;
-        }
+        byte opcode = data[0];
+        string header = $"ATVV control in: opcode=0x{opcode:X2}, len={data.Length}";
+        if (opcode != ATVVProtocol.OpcodeAudioSync)
+            return $"{header}, bytes={Convert.ToHexString(data)}";
 
-        AppLogger.Info(line, "BluetoothManager");
+        // AudioSync embeds the current ADPCM predictor, which is an audio sample.
+        return ATVVProtocol.ParseAudioSync(data, out _, out byte stepIndex, out ushort frame)
+            ? $"{header}, frame={frame}, stepIndex={stepIndex}"
+            : $"{header}, malformed=true";
     }
 
     private void ProcessControlPacket(byte[] data, int capturedConnGen, int capturedAudioGen, byte defaultCodec)
@@ -2240,7 +2233,11 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private void ProcessControlPacketCore(byte[] data, int capturedConnGen, int capturedAudioGen, byte defaultCodec)
     {
         byte opcode = data[0];
-        LogControlPacketIn(opcode, data);
+        string controlDiagnostic = $"{FormatControlDiagnostic(data)}, addr=0x{CurrentEventAddress:X12}, connection={capturedConnGen}";
+        if (opcode == ATVVProtocol.OpcodeAudioSync)
+            AppLogger.Debug(controlDiagnostic, "BluetoothManager");
+        else
+            AppLogger.Info(controlDiagnostic, "BluetoothManager");
         switch (opcode)
         {
             case ATVVProtocol.OpcodeCapabilitiesResp: // 0x0B
@@ -2499,7 +2496,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             case ATVVProtocol.OpcodeAudioSync: // 0x0A
                 if (ATVVProtocol.ParseAudioSync(data, out short predictor, out byte stepIndex, out ushort frameNumber))
                 {
-                    AppLogger.Debug($"ATVV packet AudioSync (0x0A): Frame={frameNumber}, Predictor={predictor}, StepIndex={stepIndex}", "BluetoothManager");
                     EnqueueAudioSync(capturedAudioGen, predictor, stepIndex, frameNumber);
                 }
                 break;
