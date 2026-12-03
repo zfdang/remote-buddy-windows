@@ -73,6 +73,34 @@ public class VbCableLoopbackTests
     }
 
     [Fact]
+    public void EndpointResolution_PrefersNamedRenderOfSameContainerWhenAuxiliaryWasRenamed()
+    {
+        var container = Guid.NewGuid();
+        const string adapter = "VB-Audio Virtual Cable";
+        VirtualAudioAuditor.CableEndpoint auxiliary = new("a-16ch", adapter, container, DeviceState.Active, "Speaker");
+        VirtualAudioAuditor.CableEndpoint render = new("b-render", adapter, container, DeviceState.Active,
+            "CABLE Input (VB-Audio Virtual Cable)");
+        VirtualAudioAuditor.CableEndpoint capture = new("capture", adapter, container, DeviceState.Active);
+
+        var pair = VirtualAudioAuditor.SelectCableEndpoints([auxiliary, render], [capture]);
+        Assert.Equal(render, pair.Input);
+        Assert.Equal(capture, pair.Output);
+
+        var disabled = VirtualAudioAuditor.SelectCableEndpoints(
+            [auxiliary, render with { State = DeviceState.Disabled }], [capture]);
+        Assert.Null(disabled.Input);
+        Assert.Null(disabled.Output);
+
+        var ambiguous = VirtualAudioAuditor.SelectCableEndpoints(
+            [auxiliary, render with { FriendlyName = "Renamed playback endpoint" }], [capture]);
+        Assert.Null(ambiguous.Output);
+
+        var mismatched = VirtualAudioAuditor.SelectCableEndpoints([auxiliary, render],
+            [capture with { ContainerId = Guid.NewGuid() }]);
+        Assert.Null(mismatched.Output);
+    }
+
+    [Fact]
     public void CorrelationFindsDelayedAndAttenuatedTestTone()
     {
         short[] tone = VbCableLoopbackProbe.CreateTestTone();

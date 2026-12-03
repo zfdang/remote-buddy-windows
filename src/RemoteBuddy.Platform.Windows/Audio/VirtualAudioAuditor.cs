@@ -191,9 +191,10 @@ public static class VirtualAudioAuditor
 
             if (pair.Input is not { } input)
             {
-                var status = inputs.Any(device => IsStandardCableRender(device) && device.State == DeviceState.Disabled)
+                var renderCandidates = GetCableRenderCandidates(inputs);
+                var status = renderCandidates.Any(device => device.State == DeviceState.Disabled)
                     ? DriverReadinessStatus.Disabled
-                    : inputs.Any(device => IsStandardCableRender(device) && device.State is DeviceState.NotPresent or DeviceState.Unplugged)
+                    : renderCandidates.Any(device => device.State is DeviceState.NotPresent or DeviceState.Unplugged)
                         ? DriverReadinessStatus.RebootRequired
                         : DriverReadinessStatus.NotInstalled;
                 AppLogger.Warn($"VB-CABLE audit result: {status} (active render endpoint not found)", "VirtualAudioAuditor");
@@ -261,17 +262,28 @@ public static class VirtualAudioAuditor
         return result;
     }
 
-    // Pack 46 exposes an extra 16-channel render endpoint on the same adapter.
-    // Leave the regular render eligible even when its friendly name has been changed.
-    private static bool IsStandardCableRender(CableEndpoint endpoint) =>
-        IsCableAdapter(endpoint.AdapterName) &&
-        !endpoint.FriendlyName.Equals("CABLE In 16ch", StringComparison.OrdinalIgnoreCase) &&
-        !endpoint.FriendlyName.StartsWith("CABLE In 16ch (", StringComparison.OrdinalIgnoreCase);
+    private static bool HasEndpointName(CableEndpoint endpoint, string name) =>
+        endpoint.FriendlyName.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+        endpoint.FriendlyName.StartsWith(name + " (", StringComparison.OrdinalIgnoreCase);
+
+    private static CableEndpoint[] GetCableRenderCandidates(IReadOnlyList<CableEndpoint> renders)
+    {
+        // Pack 46 exposes a second render on the same adapter. Prefer a known
+        // CABLE Input within its container, even if the auxiliary was renamed.
+        // With no known primary, keep renamed candidates subject to the usual uniqueness checks.
+        return renders
+            .Where(endpoint => IsCableAdapter(endpoint.AdapterName) && !HasEndpointName(endpoint, "CABLE In 16ch"))
+            .GroupBy(endpoint => endpoint.ContainerId)
+            .SelectMany(group => group.Key.HasValue && group.Any(endpoint => HasEndpointName(endpoint, "CABLE Input"))
+                ? group.Where(endpoint => HasEndpointName(endpoint, "CABLE Input"))
+                : group)
+            .ToArray();
+    }
 
     internal static (CableEndpoint? Input, CableEndpoint? Output) SelectCableEndpoints(
         IReadOnlyList<CableEndpoint> renders, IReadOnlyList<CableEndpoint> captures)
     {
-        var allInputs = renders.Where(IsStandardCableRender).ToArray();
+        var allInputs = GetCableRenderCandidates(renders);
         var allOutputs = captures.Where(endpoint => IsCableAdapter(endpoint.AdapterName)).ToArray();
         var candidates = new List<(CableEndpoint Input, CableEndpoint? Output)>();
         foreach (var input in allInputs.Where(endpoint => endpoint.State == DeviceState.Active))
