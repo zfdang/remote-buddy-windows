@@ -141,6 +141,7 @@ Windows 版已移除按键映射总开关。连接遥控器后，当前映射始
 
 - [Windows 遥控器输入实现](docs/windows-remote-input.md) · 对照小米 RC003 与 Chromecast G9N9N 的普通键、语音信号、设备绑定与多遥控器并发规则
 - [G9N9N 兼容性与诊断日志](docs/g9n9n-compatibility.md) · 查阅不同按键报告格式，以及普通键异常时应核对的本地日志
+- 本地日志和「复制诊断」保留设备和版本、遥控功能键、快捷键、已识别的 HID 与 ATT 控制报文、路径及错误上下文。采集时排除音频、转写、键入正文和剪贴板。复制会附带近期日志，并从磁盘上当前及轮转文件补齐可用记录。排查更早的问题可从「打开日志文件夹」获取相关文件。
 - [Windows 蓝牙遥控器输入分层](docs/windows-ble-input-layers.md) · 对照 BthPort ETW、用户态 HID-over-GATT 驱动、WinRT GATT 和 Raw Input 各层可见的信号
 - [Frida / Frida Gadget 驱动层采集方案](docs/frida-gadget-hid-tap-design.md) · 从 `WUDFHost.exe` 的 HID-over-GATT 驱动回调读取按键报告的备选方案及其维护成本
 - [豆包语音快捷键与 USB/IP 虚拟键盘](docs/doubao-voice-hotkeys.md) · 说明豆包对 `LLKHF_INJECTED` 的过滤机制、USB/IP 虚拟键盘路径与验收步骤
