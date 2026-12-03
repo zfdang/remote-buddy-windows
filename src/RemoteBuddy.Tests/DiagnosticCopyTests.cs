@@ -120,6 +120,27 @@ public class DiagnosticCopyTests : IDisposable
     }
 
     [Fact]
+    public void DiagnosticCopy_PreservesPreviousProcessAndRotatedEvidenceAfterNewEntry()
+    {
+        AppLogger.Initialize(_tempLogDir, maxSizeBytes: 1200);
+        const string evidence = "addr=0xAABBCCDDEEFF button=Menu report=022102";
+        AppLogger.Info(evidence);
+        AppLogger.Info(new string('x', 1200));
+        AppLogger.Info("Before restart");
+        Assert.Contains(evidence, File.ReadAllText(Path.Combine(_tempLogDir, "app.1.log")));
+        AppLogger.ResetForTesting();
+        AppLogger.Initialize(_tempLogDir);
+        AppLogger.Info("After restart");
+
+        var snapshot = new WindowsDiagnosticSnapshot(
+            "app", "Windows", "x64", false, false, 0, "", "", "", "", "", "", "", "", true, true, "", null);
+        var copied = snapshot.BuildClipboardText();
+        Assert.Contains(evidence, copied);
+        Assert.True(copied.IndexOf(evidence, StringComparison.Ordinal) <
+                    copied.IndexOf("After restart", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void AboutViewModel_CopyDiagnosticSummary_WritesSummaryAndRecentLogsAndAuditLog()
     {
         AppLogger.Info(@"Initialized path C:\Users\tester\AppData\Roaming\RemoteBuddy\logs\app.log", "Startup");
@@ -184,7 +205,7 @@ public class DiagnosticCopyTests : IDisposable
     }
 
     [Fact]
-    public void MainViewModel_BuildDiagnosticSnapshot_OmitsPersonalizedDeviceNameAndCapturesHardwareModel()
+    public void MainViewModel_BuildDiagnosticSnapshot_IncludesDeviceNameAndHardwareModel()
     {
         string configPath = Path.Combine(Path.GetTempPath(), $"diag-mvm-{Guid.NewGuid():N}.json");
         try
@@ -219,7 +240,8 @@ public class DiagnosticCopyTests : IDisposable
 
             Assert.True(snapshot.RemoteConnected);
             Assert.Contains("XiaomiRC003/ARN9 fw=1.2.3", snapshot.RemoteModel);
-            Assert.DoesNotContain("Living Room Personal Secret Name", text);
+            Assert.Contains("name='Living Room Personal Secret Name'", text);
+            Assert.Contains("addr=0xC05D39F86E0C", text);
         }
         finally
         {

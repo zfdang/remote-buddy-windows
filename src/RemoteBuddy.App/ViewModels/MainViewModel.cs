@@ -1872,13 +1872,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
             string fwDetail = !string.IsNullOrWhiteSpace(hwInfo?.FirmwareRevision)
                 ? $" fw={hwInfo.FirmwareRevision}"
                 : string.Empty;
-            modelDescriptions.Add($"{modelType}{hwDetail}{fwDetail}");
+            modelDescriptions.Add($"{modelType}{hwDetail}{fwDetail} addr=0x{addr:X12} name='{dev?.Name ?? "unknown"}'");
         }
 
         if (modelDescriptions.Count == 0 &&
             _configService.Current.Devices.FirstOrDefault(d => d.Id == _configService.Current.SelectedDeviceId) is { } selected)
         {
-            modelDescriptions.Add($"{selected.ModelType} (selected)");
+            modelDescriptions.Add($"{selected.ModelType} (selected) addr=0x{selected.BluetoothAddress:X12} name='{selected.Name}'");
         }
 
         string remoteModelSummary = modelDescriptions.Count > 0 ? string.Join(", ", modelDescriptions) : "none";

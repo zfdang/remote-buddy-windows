@@ -321,41 +321,31 @@ public static class AppLogger
 
         lock (_lock)
         {
-            if (!_isEnabled)
-            {
-                return [];
-            }
+            if (!_isEnabled) return [];
 
-            if (_recentLines.Count > 0)
+            var result = new List<string>();
+            for (int index = 0; index <= _maxArchiveCount && result.Count < maxLines; index++)
             {
-                return _recentLines.TakeLast(maxLines).ToArray();
-            }
-
-            if (string.IsNullOrEmpty(_logFilePath) || !File.Exists(_logFilePath))
-            {
-                return [];
-            }
-
-            try
-            {
-                using var stream = new FileStream(_logFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                using var reader = new StreamReader(stream, Encoding.UTF8);
-                var tail = new Queue<string>(maxLines);
-                string? line;
-                while ((line = reader.ReadLine()) != null)
+                string path = index == 0 ? _logFilePath : Path.Combine(_logDirectory, $"app.{index}.log");
+                if (!File.Exists(path)) continue;
+                try
                 {
-                    if (tail.Count >= maxLines)
+                    var tail = new Queue<string>();
+                    int remaining = maxLines - result.Count;
+                    foreach (var line in File.ReadLines(path, Encoding.UTF8))
                     {
-                        tail.Dequeue();
+                        if (tail.Count == remaining) tail.Dequeue();
+                        tail.Enqueue(line);
                     }
-                    tail.Enqueue(line);
+                    result.InsertRange(0, tail);
                 }
-                return tail.ToArray();
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // An unreadable current file can still have a useful in-memory tail.
+                    if (index == 0) result.AddRange(_recentLines.TakeLast(maxLines));
+                }
             }
-            catch
-            {
-                return [];
-            }
+            return result.Count == 0 ? _recentLines.TakeLast(maxLines).ToArray() : result;
         }
     }
 
