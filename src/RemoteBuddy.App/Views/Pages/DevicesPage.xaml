@@ -76,6 +76,9 @@
                                         <DockPanel>
                                             <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
                                                      Fill="{Binding IsConnected, Converter={StaticResource BoolToBrushConverter}}"/>
+                                            <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                       Text="{Binding BatteryLevel, Converter={StaticResource BatteryLevelDisplayConverter}}"
+                                                       FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" ToolTip="电量"/>
                                             <TextBlock Text="{Binding Name, FallbackValue='未知遥控器'}" FontWeight="SemiBold" FontSize="14"
                                                        Foreground="{DynamicResource PrimaryTextBrush}" TextTrimming="CharacterEllipsis">
                                                 <TextBlock.ToolTip>
@@ -237,12 +240,12 @@
                                         <TextBlock Text="硬件标识" Style="{StaticResource DetailGroup}"/>
                                         <UniformGrid Columns="2">
                                             <StackPanel Style="{StaticResource DetailCell}">
-                                                <TextBlock Text="制造商" Style="{StaticResource DetailLabel}"/>
-                                                <TextBlock Text="{Binding HardwareInformation.ManufacturerName, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                            </StackPanel>
-                                            <StackPanel Style="{StaticResource DetailCell}">
                                                 <TextBlock Text="硬件型号" Style="{StaticResource DetailLabel}"/>
                                                 <TextBlock Text="{Binding HardwareInformation.ModelNumber, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource DetailCell}">
+                                                <TextBlock Text="制造商" Style="{StaticResource DetailLabel}"/>
+                                                <TextBlock Text="{Binding HardwareInformation.ManufacturerName, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
                                             </StackPanel>
                                             <StackPanel Style="{StaticResource DetailCell}">
                                                 <TextBlock Text="VID / PID" Style="{StaticResource DetailLabel}"/>
@@ -252,12 +255,8 @@
                                                 <TextBlock Text="蓝牙地址" Style="{StaticResource DetailLabel}"/>
                                                 <TextBlock Text="{Binding FormattedAddress}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
                                             </StackPanel>
-                                            <StackPanel Style="{StaticResource DetailCell}">
-                                                <TextBlock Text="电量" Style="{StaticResource DetailLabel}"/>
-                                                <TextBlock Text="{Binding BatteryLevel, Converter={StaticResource BatteryLevelDisplayConverter}}" Style="{StaticResource DetailValue}"/>
-                                            </StackPanel>
                                         </UniformGrid>
-                                        <TextBlock Text="版本" Style="{StaticResource DetailGroup}"/>
+                                        <TextBlock Text="版本信息" Style="{StaticResource DetailGroup}"/>
                                         <UniformGrid Columns="2">
                                             <StackPanel Style="{StaticResource DetailCell}">
                                                 <TextBlock Text="固件版本" Style="{StaticResource DetailLabel}"/>
