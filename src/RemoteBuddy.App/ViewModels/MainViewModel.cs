@@ -1872,7 +1872,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             string fwDetail = !string.IsNullOrWhiteSpace(hwInfo?.FirmwareRevision)
                 ? $" fw={hwInfo.FirmwareRevision}"
                 : string.Empty;
-            modelDescriptions.Add($"{modelType}{hwDetail}{fwDetail} addr=0x{addr:X12} name='{dev?.Name ?? "unknown"}'");
+            string identity = $"addr=0x{addr:X12} name='{dev?.Name ?? "unknown"}'";
+            string details = $"manufacturer='{hwInfo?.ManufacturerName ?? "unknown"}' " +
+                $"vidPid={hwInfo?.VendorProductId ?? "unknown"} hid={hwInfo?.HidVersionText ?? "unknown"} " +
+                $"hardware={hwInfo?.HardwareRevision ?? "unknown"} software={hwInfo?.SoftwareRevision ?? "unknown"} " +
+                $"voice='{hwInfo?.VoiceProtocol ?? "unknown"}' audio='{hwInfo?.AudioFormat ?? "unknown"}'";
+            modelDescriptions.Add($"{modelType}{hwDetail}{fwDetail} {identity} {details}");
         }
 
         if (modelDescriptions.Count == 0 &&

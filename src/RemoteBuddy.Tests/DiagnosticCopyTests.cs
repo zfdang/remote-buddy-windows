@@ -266,6 +266,8 @@ public class DiagnosticCopyTests : IDisposable
             Assert.Contains("XiaomiRC003/ARN9 fw=1.2.3", snapshot.RemoteModel);
             Assert.Contains("name='Living Room Personal Secret Name'", text);
             Assert.Contains("addr=0xC05D39F86E0C", text);
+            Assert.Contains("manufacturer=", text);
+            Assert.Contains("hid=", text);
         }
         finally
         {
