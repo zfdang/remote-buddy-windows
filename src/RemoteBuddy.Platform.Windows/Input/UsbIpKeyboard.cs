@@ -28,22 +28,42 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
         get { lock (_sync) return _keyboard != null; }
     }
 
-    public bool TryPrepare()
+    public bool TryLoad()
     {
         lock (_sync)
         {
             if (_disposed) return false;
+            if (_context != null) return true;
             try
             {
-                // Creating the USB/IP controller can install or update a system
-                // driver. Only the explicit preparation command calls this method.
-                EnsureKeyboard();
+                LoadDriverAndProfile();
                 return true;
             }
             catch (Exception error)
             {
-                AppLogger.Error("USB/IP keyboard preparation failed", error, nameof(UsbIpKeyboard));
+                AppLogger.Error("USB/IP keyboard load failed", error, nameof(UsbIpKeyboard));
                 ResetControllerLocked();
+                return false;
+            }
+        }
+    }
+
+    public bool TryActivate()
+    {
+        lock (_sync)
+        {
+            if (!TryLoad()) return false;
+            if (_keyboard != null) return true;
+            try
+            {
+                var profile = _context!.GetProfile("remote-buddy-keyboard")
+                    ?? throw new InvalidOperationException("Could not load the generic USB keyboard profile.");
+                _keyboard = _context.CreateController(profile, "remote-buddy-keyboard", HMBackend.Usbip);
+                return true;
+            }
+            catch (Exception error)
+            {
+                AppLogger.Error("USB/IP keyboard activation failed", error, nameof(UsbIpKeyboard));
                 return false;
             }
         }
@@ -103,10 +123,8 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
         return Release();
     }
 
-    private void EnsureKeyboard()
+    private void LoadDriverAndProfile()
     {
-        if (_keyboard is not null) return;
-
         _context = new HMContext(HMBackend.Usbip);
         // Load only Buddy's generic keyboard profile. The SDK's default
         // profiles represent named physical devices.
@@ -130,9 +148,9 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
                 }
                 """);
             _context.LoadProfilesFromDirectory(directory);
-            var profile = _context.GetProfile("remote-buddy-keyboard")
-                ?? throw new InvalidOperationException("Could not load the generic USB keyboard profile.");
-            _keyboard = _context.CreateController(profile, "remote-buddy-keyboard", HMBackend.Usbip);
+            if (_context.GetProfile("remote-buddy-keyboard") == null)
+                throw new InvalidOperationException("Could not load the generic USB keyboard profile.");
+            _context.InstallDriver();
         }
         finally
         {

@@ -85,6 +85,27 @@ public partial class OnboardingWindow : Window
         }
     }
 
+    private void OnOpenPermissionsClick(object sender, RoutedEventArgs e)
+    {
+        if (Application.Current?.MainWindow?.DataContext is not MainViewModel main) return;
+        main.EnvironmentVm.RefreshStatus();
+        var page = new Pages.EnvironmentPage { DataContext = main.EnvironmentVm, Margin = new Thickness(20) };
+        var permissions = new Window
+        {
+            Title = "权限与驱动",
+            Owner = this,
+            Content = page,
+            Width = 760,
+            Height = 680,
+            MinWidth = 500,
+            MinHeight = 400,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        permissions.SetResourceReference(BackgroundProperty, "PrimaryBackgroundBrush");
+        permissions.ShowDialog();
+    }
+
     private void OnVoiceShortcutRecordChecked(object sender, RoutedEventArgs e)
     {
         _voiceShortcutRecorder.Reset();

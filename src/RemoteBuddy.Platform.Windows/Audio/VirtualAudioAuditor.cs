@@ -29,17 +29,26 @@ public enum CableOutputReadiness
 
 public static class VirtualAudioAuditor
 {
-    private static DriverReadinessStatus _cachedStatus = DriverReadinessStatus.NotInstalled;
-    private static CableOutputReadiness _cableOutputStatus = CableOutputReadiness.Unknown;
-    private static DateTime _lastAuditTime = DateTime.MinValue;
     private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(5);
     private static readonly object _auditLock = new();
+    private static readonly object _notificationLock = new();
+    private static readonly object _resolutionLock = new();
     private static readonly PropertyKey ContainerIdKey = new(new Guid("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C"), 2);
+    private static int _endpointVersion;
+    private static bool _prewarmEnabled;
+    private static Task<EndpointResolution>? _resolving;
+    // Only the resolver uses the metadata. Notifications queue property invalidations separately.
+    private static readonly Dictionary<string, EndpointMetadata> EndpointProperties = new(StringComparer.Ordinal);
+    private static readonly HashSet<string> ChangedEndpointProperties = new(StringComparer.Ordinal);
+    private static bool _clearEndpointProperties;
+    private static EndpointResolution? _resolved;
+    private static AuditSnapshot? _lastAudit;
 
-    // Resolved render/recording pair, kept so a normal voice session does not have to
-    // enumerate (and activate) every audio endpoint on the machine again.
-    private static readonly object _pairLock = new();
-    private static (string InputId, string OutputId)? _cachedPair;
+    private sealed record EndpointMetadata(string AdapterName, string FriendlyName, Guid? ContainerId);
+    private sealed record EndpointResolution(int Version, CableEndpoint? Input, CableEndpoint? Output,
+        DriverReadinessStatus UnavailableStatus, DateTime ResolvedAt);
+    private sealed record AuditSnapshot(EndpointResolution Resolution, DriverReadinessStatus Status,
+        CableOutputReadiness Output, DateTime AuditedAt);
 
     internal readonly record struct CableEndpoint(
         string Id, string AdapterName, Guid? ContainerId, DeviceState State, string FriendlyName = "");
@@ -52,262 +61,229 @@ public static class VirtualAudioAuditor
     public static bool IsCableOutputDisabled => GetCableOutputStatus() == CableOutputReadiness.Disabled;
     public static bool IsCableOutputMissing => GetCableOutputStatus() == CableOutputReadiness.Missing;
 
-    public static CableOutputReadiness GetCableOutputStatus()
-    {
-        lock (_auditLock)
-        {
-            if (CableOutputOverride.HasValue)
-            {
-                return CableOutputOverride.Value;
-            }
-            if (StatusOverride.HasValue)
-            {
-                return StatusOverride.Value == DriverReadinessStatus.Ready
-                    ? CableOutputReadiness.Active
-                    : CableOutputReadiness.Unknown;
-            }
-            return _cableOutputStatus;
-        }
-    }
+    public static CableOutputReadiness GetCableOutputStatus() =>
+        CableOutputOverride ?? (StatusOverride is { } status
+            ? GetOverrideOutput(status)
+            : Volatile.Read(ref _lastAudit)?.Output ?? CableOutputReadiness.Unknown);
+
+    private static CableOutputReadiness GetOverrideOutput(DriverReadinessStatus status) =>
+        status == DriverReadinessStatus.Ready ? CableOutputReadiness.Active : CableOutputReadiness.Unknown;
 
     private sealed class EndpointNotificationClient : IMMNotificationClient
     {
-        public void OnDeviceStateChanged(string deviceId, DeviceState newState) => ResetDeviceCache();
-        public void OnDeviceAdded(string pwstrDeviceId) => ResetDeviceCache();
-        public void OnDeviceRemoved(string deviceId) => ResetDeviceCache();
+        public void OnDeviceStateChanged(string deviceId, DeviceState newState) => InvalidateEndpoints();
+        public void OnDeviceAdded(string pwstrDeviceId) => InvalidateEndpoints(pwstrDeviceId);
+        public void OnDeviceRemoved(string deviceId) => InvalidateEndpoints(deviceId);
         public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId) { }
         public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key)
         {
             if (key.Equals(ContainerIdKey) || key.Equals(PropertyKeys.PKEY_DeviceInterface_FriendlyName) ||
                 key.Equals(PropertyKeys.PKEY_Device_FriendlyName))
-                ResetDeviceCache();
+                InvalidateEndpoints(pwstrDeviceId);
         }
     }
 
     private static void EnsureEndpointNotificationRegistered()
     {
-        if (_notificationEnumerator != null) return;
-        try
+        lock (_notificationLock)
         {
-            var enumerator = new MMDeviceEnumerator();
-            var client = new EndpointNotificationClient();
-            if (enumerator.RegisterEndpointNotificationCallback(client) == 0)
+            if (_notificationEnumerator != null) return;
+            try
             {
-                _notificationEnumerator = enumerator;
-                _notificationClient = client;
+                var enumerator = new MMDeviceEnumerator();
+                var client = new EndpointNotificationClient();
+                if (enumerator.RegisterEndpointNotificationCallback(client) == 0)
+                {
+                    _notificationEnumerator = enumerator;
+                    _notificationClient = client;
+                }
+                else
+                {
+                    enumerator.Dispose();
+                }
             }
-            else
+            catch (Exception ex)
             {
-                enumerator.Dispose();
+                AppLogger.Debug($"Endpoint notification callback registration skipped: {ex.Message}", "VirtualAudioAuditor");
             }
         }
-        catch (Exception ex)
-        {
-            AppLogger.Debug($"Endpoint notification callback registration skipped: {ex.Message}", "VirtualAudioAuditor");
-        }
+    }
+
+    public static void PrewarmEndpointCache()
+    {
+        lock (_resolutionLock) _prewarmEnabled = true;
+        _ = ResolveEndpointsAsync();
     }
 
     public static void Shutdown()
     {
-        lock (_auditLock)
+        lock (_resolutionLock)
         {
-            if (_notificationEnumerator != null)
+            _prewarmEnabled = false;
+            _clearEndpointProperties = true;
+            Interlocked.Increment(ref _endpointVersion);
+            Volatile.Write(ref _resolved, null);
+            Volatile.Write(ref _lastAudit, null);
+        }
+
+        lock (_notificationLock)
+        {
+            if (_notificationEnumerator == null) return;
+            try
             {
-                try
-                {
-                    if (_notificationClient != null)
-                    {
-                        _notificationEnumerator.UnregisterEndpointNotificationCallback(_notificationClient);
-                    }
-                }
-                catch { }
-                try { _notificationEnumerator.Dispose(); } catch { }
-                _notificationEnumerator = null;
-                _notificationClient = null;
+                if (_notificationClient != null)
+                    _notificationEnumerator.UnregisterEndpointNotificationCallback(_notificationClient);
             }
-            _cableOutputStatus = CableOutputReadiness.Unknown;
-            _lastAuditTime = DateTime.MinValue;
-            ClearCachedPairLocked();
+            catch { }
+            try { _notificationEnumerator.Dispose(); } catch { }
+            _notificationEnumerator = null;
+            _notificationClient = null;
         }
     }
 
-    public static void ResetDeviceCache()
+    public static void ResetDeviceCache() => InvalidateEndpoints(clearAllProperties: true);
+
+    private static void InvalidateEndpoints(string? changedId = null, bool clearAllProperties = false)
     {
-        lock (_auditLock)
+        lock (_resolutionLock)
         {
-            _cableOutputStatus = CableOutputReadiness.Unknown;
-            _lastAuditTime = DateTime.MinValue;
-            ClearCachedPairLocked();
+            if (changedId != null) ChangedEndpointProperties.Add(changedId);
+            _clearEndpointProperties |= clearAllProperties;
+            Interlocked.Increment(ref _endpointVersion);
+            if (_prewarmEnabled) _ = ResolveEndpointsAsync();
         }
     }
 
-    private static void ClearCachedPairLocked()
+    private static Task<EndpointResolution> ResolveEndpointsAsync()
     {
-        lock (_pairLock) _cachedPair = null;
+        lock (_resolutionLock)
+        {
+            if (IsCurrent(_resolved)) return Task.FromResult(_resolved!);
+            return _resolving ??= Task.Run(ResolveEndpoints);
+        }
     }
 
-    private static void StoreCachedPair(string inputId, string outputId)
+    private static bool IsCurrent(EndpointResolution? resolved) =>
+        resolved != null && resolved.Version == Volatile.Read(ref _endpointVersion) &&
+        (resolved.Input != null && resolved.Output is { State: DeviceState.Active } ||
+            DateTime.UtcNow - resolved.ResolvedAt < CacheTtl);
+
+    private static EndpointResolution ResolveEndpoints()
     {
-        lock (_pairLock) _cachedPair = (inputId, outputId);
+        EnsureEndpointNotificationRegistered();
+        while (true)
+        {
+            int version;
+            lock (_resolutionLock)
+            {
+                version = _endpointVersion;
+                if (_clearEndpointProperties) EndpointProperties.Clear();
+                foreach (string id in ChangedEndpointProperties) EndpointProperties.Remove(id);
+                _clearEndpointProperties = false;
+                ChangedEndpointProperties.Clear();
+            }
+            var resolved = ScanEndpoints(version);
+            lock (_resolutionLock)
+            {
+                if (_prewarmEnabled && version != _endpointVersion) continue;
+                Volatile.Write(ref _resolved, resolved);
+                _resolving = null;
+                return resolved;
+            }
+        }
     }
 
-    /// <summary>
-    /// Reopens the last resolved pair and verifies both ends are still active. Activating a
-    /// single endpoint costs ~0.3 s on some machines, while re-opening a known endpoint by id
-    /// costs about a millisecond, so this is the only path a normal voice session should take.
-    /// </summary>
-    private static bool TryOpenCachedPair(MMDeviceEnumerator enumerator, out MMDevice? input, out MMDevice? output)
+    private static EndpointResolution ScanEndpoints(int version)
     {
-        input = null;
-        output = null;
-
-        (string InputId, string OutputId)? ids;
-        lock (_pairLock) ids = _cachedPair;
-        if (ids is not { } cached) return false;
-
         try
         {
-            input = enumerator.GetDevice(cached.InputId);
-            output = enumerator.GetDevice(cached.OutputId);
-            if (input.State == DeviceState.Active && output.State == DeviceState.Active) return true;
+            using var enumerator = new MMDeviceEnumerator();
+            var inputs = ReadCableEndpoints(enumerator, DataFlow.Render);
+            var outputs = ReadCableEndpoints(enumerator, DataFlow.Capture);
+            var pair = SelectCableEndpoints(inputs, outputs);
+            var renderCandidates = GetCableRenderCandidates(inputs);
+            var unavailable = renderCandidates.Any(device => device.State == DeviceState.Disabled)
+                ? DriverReadinessStatus.Disabled
+                : renderCandidates.Any(device => device.State is DeviceState.NotPresent or DeviceState.Unplugged)
+                    ? DriverReadinessStatus.RebootRequired
+                    : DriverReadinessStatus.NotInstalled;
+            return new EndpointResolution(version, pair.Input, pair.Output, unavailable, DateTime.UtcNow);
         }
         catch (Exception ex)
         {
-            AppLogger.Debug($"Cached VB-CABLE endpoint pair could not be reopened: {ex.Message}", "VirtualAudioAuditor");
+            AppLogger.Warn($"VB-CABLE endpoint resolution failed: {ex.Message}", "VirtualAudioAuditor");
+            return new EndpointResolution(version, null, null, DriverReadinessStatus.InitializationFailed, DateTime.UtcNow);
         }
-
-        input?.Dispose();
-        output?.Dispose();
-        input = null;
-        output = null;
-        lock (_pairLock)
-        {
-            if (_cachedPair == ids) _cachedPair = null;
-        }
-        return false;
     }
 
     public static DriverReadinessStatus AuditCableInputDevice(bool forceRefresh = false)
     {
         lock (_auditLock)
         {
-            EnsureEndpointNotificationRegistered();
-            if (StatusOverride.HasValue)
-            {
-                return StatusOverride.Value;
-            }
+            if (StatusOverride is { } overridden) return overridden;
+            var previous = Volatile.Read(ref _lastAudit);
+            if (!forceRefresh && previous != null && IsCurrent(previous.Resolution) &&
+                DateTime.UtcNow - previous.AuditedAt < CacheTtl)
+                return previous.Status;
 
-            if (!forceRefresh && DateTime.UtcNow - _lastAuditTime < CacheTtl)
-            {
-                return _cachedStatus;
-            }
-
-            _cachedStatus = RunAudit();
-            _lastAuditTime = DateTime.UtcNow;
-            return _cachedStatus;
+            var resolution = ResolveEndpointsAsync().GetAwaiter().GetResult();
+            var status = RunAudit(resolution, out var output);
+            Volatile.Write(ref _lastAudit, new AuditSnapshot(resolution, status, output, DateTime.UtcNow));
+            return status;
         }
     }
 
     public static DriverReadinessStatus GetCachedStatus()
     {
-        lock (_auditLock)
-        {
-            EnsureEndpointNotificationRegistered();
-            if (StatusOverride.HasValue)
-            {
-                return StatusOverride.Value;
-            }
-
-            return _lastAuditTime == DateTime.MinValue ? AuditCableInputDevice(forceRefresh: false) : _cachedStatus;
-        }
+        if (StatusOverride is { } overridden) return overridden;
+        var previous = Volatile.Read(ref _lastAudit);
+        return previous != null && IsCurrent(previous.Resolution)
+            ? previous.Status
+            : AuditCableInputDevice();
     }
 
-    /// <summary>
-    /// Returns the last audit result without touching any audio endpoint, so a UI thread can
-    /// render immediately and refresh in the background instead of blocking on enumeration.
-    /// </summary>
     public static bool TryGetCachedStatus(out DriverReadinessStatus status, out CableOutputReadiness cableOutput)
     {
-        lock (_auditLock)
+        if (StatusOverride is { } overridden)
         {
-            if (StatusOverride.HasValue)
-            {
-                status = StatusOverride.Value;
-                cableOutput = GetCableOutputStatus();
-                return true;
-            }
-
-            status = _cachedStatus;
-            cableOutput = _cableOutputStatus;
-            return _lastAuditTime != DateTime.MinValue;
+            status = overridden;
+            cableOutput = CableOutputOverride ?? GetOverrideOutput(overridden);
+            return true;
         }
+
+        var snapshot = Volatile.Read(ref _lastAudit);
+        status = snapshot?.Status ?? DriverReadinessStatus.NotInstalled;
+        cableOutput = CableOutputOverride ?? snapshot?.Output ?? CableOutputReadiness.Unknown;
+        return snapshot != null;
     }
 
     internal static string DescribeMixFormat(WaveFormat? mixFormat) => mixFormat == null
         ? "unknown"
         : $"{mixFormat.SampleRate}Hz {mixFormat.BitsPerSample}-bit {mixFormat.Channels}ch {mixFormat.Encoding}";
 
-    private static DriverReadinessStatus RunAudit()
+    private static DriverReadinessStatus RunAudit(EndpointResolution resolution, out CableOutputReadiness outputStatus)
     {
+        outputStatus = resolution.Input == null ? CableOutputReadiness.Unknown : resolution.Output?.State switch
+        {
+            DeviceState.Active => CableOutputReadiness.Active,
+            DeviceState.Disabled => CableOutputReadiness.Disabled,
+            _ => CableOutputReadiness.Missing
+        };
+        if (resolution.Input is not { } input)
+        {
+            AppLogger.Warn($"VB-CABLE audit result: {resolution.UnavailableStatus} (active render endpoint not found)", "VirtualAudioAuditor");
+            return resolution.UnavailableStatus;
+        }
+
+        if (outputStatus != CableOutputReadiness.Active)
+            AppLogger.Warn($"VB-CABLE paired recording endpoint: {outputStatus}", "VirtualAudioAuditor");
+
         WaveFormat? mixFormat = null;
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-
-            // The pair is unchanged since the last audit: verifying the stream is enough and
-            // avoids re-activating every endpoint (the slow part of this method).
-            if (TryOpenCachedPair(enumerator, out MMDevice? cachedInput, out MMDevice? cachedOutput))
-            {
-                using (cachedOutput)
-                {
-                    _cableOutputStatus = CableOutputReadiness.Active;
-                    return TestCableInput(cachedInput!, ref mixFormat);
-                }
-            }
-
-            var inputs = ReadCableEndpoints(enumerator, DataFlow.Render, DeviceState.Active);
-            var outputs = ReadCableEndpoints(enumerator, DataFlow.Capture, DeviceState.Active);
-            var pair = SelectCableEndpoints(inputs, outputs);
-
-            if (pair.Input == null || pair.Output == null)
-            {
-                // Nothing usable is active. Only now is the wider scan worth its cost, since it
-                // is what tells a disabled endpoint apart from a missing driver.
-                inputs = ReadCableEndpoints(enumerator, DataFlow.Render, DeviceState.All);
-                outputs = ReadCableEndpoints(enumerator, DataFlow.Capture, DeviceState.All);
-                pair = SelectCableEndpoints(inputs, outputs);
-            }
-
-            _cableOutputStatus = pair.Input == null ? CableOutputReadiness.Unknown : pair.Output?.State switch
-            {
-                DeviceState.Active => CableOutputReadiness.Active,
-                DeviceState.Disabled => CableOutputReadiness.Disabled,
-                _ => CableOutputReadiness.Missing
-            };
-
-            if (pair.Input is not { } input)
-            {
-                var renderCandidates = GetCableRenderCandidates(inputs);
-                var status = renderCandidates.Any(device => device.State == DeviceState.Disabled)
-                    ? DriverReadinessStatus.Disabled
-                    : renderCandidates.Any(device => device.State is DeviceState.NotPresent or DeviceState.Unplugged)
-                        ? DriverReadinessStatus.RebootRequired
-                        : DriverReadinessStatus.NotInstalled;
-                AppLogger.Warn($"VB-CABLE audit result: {status} (active render endpoint not found)", "VirtualAudioAuditor");
-                return status;
-            }
-
-            if (_cableOutputStatus != CableOutputReadiness.Active)
-            {
-                AppLogger.Warn($"VB-CABLE paired recording endpoint: {_cableOutputStatus}", "VirtualAudioAuditor");
-            }
-            else if (pair.Output is { } activeOutput)
-            {
-                StoreCachedPair(input.Id, activeOutput.Id);
-            }
-
             using var cableInput = enumerator.GetDevice(input.Id);
-            return TestCableInput(cableInput, ref mixFormat);
+            return TestCableInput(cableInput, outputStatus, ref mixFormat);
         }
         catch (Exception ex)
         {
@@ -316,9 +292,14 @@ public static class VirtualAudioAuditor
         }
     }
 
-    private static DriverReadinessStatus TestCableInput(MMDevice cableInput, ref WaveFormat? mixFormat)
+    private static DriverReadinessStatus TestCableInput(MMDevice cableInput, CableOutputReadiness outputStatus, ref WaveFormat? mixFormat)
     {
-        try { mixFormat = cableInput.AudioClient.MixFormat; } catch { }
+        try
+        {
+            using var client = cableInput.AudioClient;
+            mixFormat = client.MixFormat;
+        }
+        catch { }
         if (mixFormat != null && (mixFormat.SampleRate != 16000 || mixFormat.Channels != 1 || mixFormat.BitsPerSample != 16))
         {
             AppLogger.Debug($"VB-CABLE native MixFormat ({DescribeMixFormat(mixFormat)}) differs from 16kHz 16-bit Mono; relying on WASAPI shared-mode resampler", "VirtualAudioAuditor");
@@ -328,48 +309,56 @@ public static class VirtualAudioAuditor
         using var testOut = new WasapiOut(cableInput, AudioClientShareMode.Shared, useEventSync: true, latency: 20);
         IWaveProvider dummyProvider = new BufferedWaveProvider(new WaveFormat(16000, 16, 1));
         testOut.Init(dummyProvider);
-        AppLogger.Info($"VB-CABLE audit result: Ready (WASAPI test open succeeded, CableOutput={_cableOutputStatus}, MixFormat: {DescribeMixFormat(mixFormat)})", "VirtualAudioAuditor");
+        AppLogger.Info($"VB-CABLE audit result: Ready (WASAPI test open succeeded, CableOutput={outputStatus}, MixFormat: {DescribeMixFormat(mixFormat)})", "VirtualAudioAuditor");
         return DriverReadinessStatus.Ready;
     }
 
     private static bool IsCableAdapter(string adapterName) =>
         adapterName.Equals("VB-Audio Virtual Cable", StringComparison.OrdinalIgnoreCase);
 
-    private static List<CableEndpoint> ReadCableEndpoints(MMDeviceEnumerator enumerator, DataFlow flow, DeviceState state)
+    private static List<CableEndpoint> ReadCableEndpoints(MMDeviceEnumerator enumerator, DataFlow flow)
     {
         var result = new List<CableEndpoint>();
-        foreach (var device in enumerator.EnumerateAudioEndPoints(flow, state))
+        foreach (var device in enumerator.EnumerateAudioEndPoints(flow, DeviceState.All))
         {
             using (device)
             {
                 try
                 {
-                    // FriendlyName comes from the endpoint's own property store; DeviceFriendlyName
-                    // is a PnP query that costs ~0.3 s per endpoint on some machines. Filter on the
-                    // cheap name first so only real cable candidates pay for the adapter lookup.
-                    string friendlyName = device.FriendlyName;
-                    if (!friendlyName.Contains("CABLE", StringComparison.OrdinalIgnoreCase)) continue;
-
-                    string adapter = device.DeviceFriendlyName;
-                    if (!IsCableAdapter(adapter)) continue;
-                    Guid? containerId = null;
-                    try
+                    string id = device.ID;
+                    if (!EndpointProperties.TryGetValue(id, out var metadata))
                     {
-                        var properties = device.Properties;
-                        if (properties.Contains(ContainerIdKey) &&
-                            Guid.TryParse(properties[ContainerIdKey].Value?.ToString(), out Guid id) && id != Guid.Empty)
-                            containerId = id;
+                        metadata = ReadEndpointMetadata(device);
+                        EndpointProperties[id] = metadata;
                     }
-                    catch (Exception ex) when (ex is COMException or NotSupportedException or NotImplementedException)
-                    {
-                        AppLogger.Debug($"Audio endpoint does not provide a container ID: {ex.Message}", "VirtualAudioAuditor");
-                    }
-                    result.Add(new(device.ID, adapter, containerId, device.State, friendlyName));
+                    if (IsCableAdapter(metadata.AdapterName))
+                        result.Add(new(id, metadata.AdapterName, metadata.ContainerId, device.State, metadata.FriendlyName));
                 }
                 catch (COMException) { }
             }
         }
         return result;
+    }
+
+    private static EndpointMetadata ReadEndpointMetadata(MMDevice device)
+    {
+        string adapter = device.DeviceFriendlyName;
+        if (!IsCableAdapter(adapter)) return new EndpointMetadata(adapter, string.Empty, null);
+
+        string friendlyName = device.FriendlyName;
+        Guid? containerId = null;
+        try
+        {
+            var properties = device.Properties;
+            if (properties.Contains(ContainerIdKey) &&
+                Guid.TryParse(properties[ContainerIdKey].Value?.ToString(), out Guid id) && id != Guid.Empty)
+                containerId = id;
+        }
+        catch (Exception ex) when (ex is COMException or NotSupportedException or NotImplementedException)
+        {
+            AppLogger.Debug($"Audio endpoint does not provide a container ID: {ex.Message}", "VirtualAudioAuditor");
+        }
+        return new EndpointMetadata(adapter, friendlyName, containerId);
     }
 
     private static bool HasEndpointName(CableEndpoint endpoint, string name) =>
@@ -425,33 +414,29 @@ public static class VirtualAudioAuditor
 
     internal static (MMDevice? Input, MMDevice? Output) GetActiveCableEndpoints()
     {
-        EnsureEndpointNotificationRegistered();
+        var resolution = ResolveEndpointsAsync().GetAwaiter().GetResult();
+        if (resolution.Input is not { } render || resolution.Output is not { State: DeviceState.Active } capture)
+            return (null, null);
+
         MMDevice? input = null;
         MMDevice? output = null;
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-            if (TryOpenCachedPair(enumerator, out input, out output)) return (input, output);
-
-            var pair = SelectCableEndpoints(ReadCableEndpoints(enumerator, DataFlow.Render, DeviceState.Active),
-                ReadCableEndpoints(enumerator, DataFlow.Capture, DeviceState.Active));
-            if (pair.Input is not { } render || pair.Output is not { State: DeviceState.Active } capture)
-                return (null, null);
-
             input = enumerator.GetDevice(render.Id);
             output = enumerator.GetDevice(capture.Id);
-            if (input.State == DeviceState.Active && output.State == DeviceState.Active)
-            {
-                StoreCachedPair(render.Id, capture.Id);
+            if (input.State == DeviceState.Active && output.State == DeviceState.Active &&
+                resolution.Version == Volatile.Read(ref _endpointVersion))
                 return (input, output);
-            }
         }
         catch (Exception ex)
         {
             AppLogger.Debug($"Could not open the VB-CABLE endpoint pair: {ex.Message}", "VirtualAudioAuditor");
         }
+
         output?.Dispose();
         input?.Dispose();
+        if (resolution.Version == Volatile.Read(ref _endpointVersion)) InvalidateEndpoints();
         return (null, null);
     }
 

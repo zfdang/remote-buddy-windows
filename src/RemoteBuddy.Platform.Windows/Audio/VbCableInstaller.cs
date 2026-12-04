@@ -74,6 +74,7 @@ public static class VbCableInstaller
                 return "VB-CABLE 安装程序未成功结束。请查看其提示后重试。";
             }
 
+            VirtualAudioAuditor.ResetDeviceCache();
             var afterStatus = VirtualAudioAuditor.AuditCableInputDevice(forceRefresh: true);
             if (afterStatus == DriverReadinessStatus.Ready)
                 return "已检测到 VB-CABLE。请按官方安装说明重启 Windows。";

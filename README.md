@@ -70,7 +70,7 @@ Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，根据�
 2. **运行 Remote Buddy**：打开 `RemoteBuddy.App.exe`（首次运行若出现 SmartScreen 提示，可点击「更多信息 → 仍要运行」）。
    > 💡 **为什么推荐管理员权限**：
    > - 管理员权限允许应用配置 BthPort ETW，补充捕获 Chromecast G9N9N 普通按键以及小米 RC003 的返回、音量加减键。
-   > - 选择豆包或 Chatterfly 时，需以管理员身份运行，并在转写向导或「权限与驱动」中主动准备 USB/IP 虚拟键盘。
+   > - 选择豆包或 Chatterfly 时，需以管理员身份运行。应用会自动准备 USB/IP 驱动，首次语音输入时激活虚拟键盘。
    > - 跨越 Windows **UIPI** 权限隔离，向管理员终端或提权应用窗口正常注入快捷键；
    > - 支持在向导内安装驱动或重启异常的蓝牙适配器。
 3. **安装 VB-CABLE 虚拟麦克风并重启 Windows**：在向导第 2 步或主界面「权限与驱动」中点击**「安装 VB-CABLE」**（应用会优先从官网镜像下载固定校验的 `VBCABLE_Driver_Pack46.zip` 并支持 VB-Audio 官网回退），在安装器中选择 `Install Driver` 后**重启电脑**。
@@ -98,13 +98,13 @@ Windows 11 已实机验证一只 RC003 与一只 G9N9N 同时连接共存：两�
 
 ## 支持的输入法与语音工具
 
-> 如果输入工具支持自动选择麦克风，可先用该模式测试遥控器语音，也方便平时继续用电脑麦克风。自动模式无法收到遥控器语音时，可手动选 **`CABLE Output (VB-Audio Virtual Cable)`**。如果工具的自动模式跟随 Windows 默认输入设备，遥控器听写时需要让它读到 `CABLE Output`。豆包和 Chatterfly 需要以管理员身份运行 Remote Buddy 并主动准备 USB/IP 虚拟键盘。其他工具使用普通权限即可向同等权限的窗口发送快捷键。
+> 如果输入工具支持自动选择麦克风，可先用该模式测试遥控器语音，也方便平时继续用电脑麦克风。自动模式无法收到遥控器语音时，可手动选 **`CABLE Output (VB-Audio Virtual Cable)`**。如果工具的自动模式跟随 Windows 默认输入设备，遥控器听写时需要让它读到 `CABLE Output`。豆包和 Chatterfly 需要以管理员身份运行 Remote Buddy，由应用自动准备驱动并激活虚拟键盘。其他工具使用普通权限即可向同等权限的窗口发送快捷键。
 
-| 工具 | 推荐触发与快捷键 | 集成说明 |
+| 工具 | 推荐的快捷键激活方式 | 集成说明 |
 | :--- | :--- | :--- |
 | **微信输入法（WeType）** | 按住说话 · 默认 `Ctrl + F5` | 在微信输入法「语音输入」设置中开启「快捷键全局生效」和「按住说话」 |
 | **豆包输入法 / 客户端** | 按住说话 · 默认右 Alt (`RAlt`) | 在豆包中将「全局唤起语音」设为「持续模式」并保持左右修饰键完全一致（原理与细节见 [豆包配置指南](docs/doubao-voice-hotkeys.md)） |
-| **腾讯 Chatterfly** | 按住说话 · 默认 `Ctrl + Shift + V` | Chatterfly 的「语音输入」同时支持「短按 或 按住 说话」两种触发；在「设置 → 语音设置」中保持快捷键一致（左 Ctrl + 左 Shift + V）并开启「快捷键全局可用」。Chatterfly 会忽略 `SendInput` 模拟按键，需以管理员身份运行 Remote Buddy 并准备 USB/IP 虚拟键盘 |
+| **腾讯 Chatterfly** | 按住说话 · 默认 `Ctrl + Shift + V` | Chatterfly 的「语音输入」同时支持「短按 或 按住 说话」两种触发；在「设置 → 语音设置」中保持快捷键一致（左 Ctrl + 左 Shift + V）并开启「快捷键全局可用」。Chatterfly 会忽略 `SendInput` 模拟按键，需以管理员身份运行 Remote Buddy，由应用自动准备驱动并激活虚拟键盘 |
 | **Typeless 智能转写** | 单击切换 · Remote Buddy 预设 `Ctrl + Alt + V` | 在 Typeless 的快捷键设置中，让听写快捷键与 Remote Buddy 一致 |
 | **Wispr Flow** | 按住说话 · 默认 `Ctrl + Win` | 在 Flow「设置 → General → Microphone」选择麦克风，再通过向导验证转写 |
 | **Windows 语音听写** | 单击切换 · `Win + H` | Windows 10/11 原生内置免安装，将系统默认输入设备设为 `CABLE Output` |

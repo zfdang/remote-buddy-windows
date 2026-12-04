@@ -43,6 +43,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal Func<string, bool> SendVoiceShortcutClickForTest { get; set; } = NativeInputSender.SendShortcutClick;
     internal Func<MediaCommand, bool> SendMediaForTest { get; set; } = NativeInputSender.SendMedia;
     internal Func<bool> RestartAsAdministratorForTest { get; set; } = BluetoothAdapterHelper.RestartAppAsAdministrator;
+    internal Func<Guid, bool> ResumeOnboardingAsAdministrator { get; set; } = id => BluetoothAdapterHelper.RestartAppAsAdministrator(id);
     internal Func<Task<(bool Success, string Message)>> RestartBluetoothAdapterForTest { get; set; } = BluetoothAdapterHelper.RestartBluetoothAdapterAsync;
     internal Func<bool>? IsBthPortConfiguredForTest { get; set; }
     internal Func<bool>? IsBthPortJustConfiguredForTest { get; set; }
@@ -75,6 +76,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly HashSet<(ulong Address, RemoteButton Button, string Signature)> _loggedMappingResolutions = [];
     private readonly Action<ConfiguredButtonAction>? _executeMappingOverride;
     private EtwButtonSource[] _etwSources = [];
+    private Task? _etwStartTask;
     private CancellationTokenSource? _etwStartCts;
     private CancellationTokenSource? _probeRetryCts;
     private readonly HashSet<ulong> _unboundEtwAddresses = [];
@@ -267,7 +269,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
 
         _activeWarningKind = WarningKind.UsbKeyboard;
-        WarningBannerMessage = "当前以普通用户权限运行。使用豆包或 Chatterfly 语音前，请以管理员身份重启并准备虚拟键盘。其他遥控器功能仍可使用。";
+        WarningBannerMessage = "当前以普通用户权限运行。使用豆包或 ChatterFly 语音前，请以管理员身份重启，应用会自动加载虚拟键盘驱动。其他遥控器功能仍可使用。";
         WarningBannerActionText = "以管理员身份重启";
     }
 
@@ -288,8 +290,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public MainViewModel(ConfigService configService, IBluetoothManager bluetoothManager)
         : this(configService, bluetoothManager, null) { }
 
-    internal MainViewModel(ConfigService configService, IBluetoothManager bluetoothManager, Action<ConfiguredButtonAction>? executeMapping)
+    internal MainViewModel(ConfigService configService, IBluetoothManager bluetoothManager, Action<ConfiguredButtonAction>? executeMapping,
+        Func<IUsbKeyboardSender?>? loadUsbKeyboard = null, Func<bool>? isAdministrator = null)
     {
+        if (isAdministrator != null) IsAdministratorForTest = isAdministrator;
         _executeMappingOverride = executeMapping;
         _configService = configService;
         _bluetoothManager = bluetoothManager;
@@ -311,10 +315,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         DevicesVm.DevicesChanged += OnDevicesChanged;
         IntegrationsVm = new IntegrationsViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode));
         _usbKeyboardDriver = new UsbKeyboardDriverViewModel(
-            () => IsAdministratorForTest(), FinishUsbKeyboardVoiceSession, restartAsAdministrator: RestartAsAdministrator);
-        EnvironmentVm = new EnvironmentViewModel { UsbKeyboardDriver = _usbKeyboardDriver };
+            () => IsAdministratorForTest(), FinishUsbKeyboardVoiceSession, loadUsbKeyboard,
+            restartAsAdministrator: RestartAsAdministrator);
+        EnvironmentVm = new EnvironmentViewModel
+        {
+            UsbKeyboardDriver = _usbKeyboardDriver,
+            RestartBluetoothAdapter = () => RestartBluetoothAdapterForTest(),
+            RestartApplicationAsAdministrator = RestartAsAdministrator
+        };
+        GeneralVm.ObservePermissionDetails(EnvironmentVm);
         UpdateUsbKeyboardRequirement();
-        EnvironmentVm.RetryEtwCaptureAction = RetryEtwCapture;
         AppIntegrationVm = new AppIntegrationViewModel(_configService);
         AppIntegrationVm.SettingsChanged += CancelPendingAppFocus;
         AboutVm = new AboutViewModel(
@@ -377,7 +387,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             case EtwCaptureStatus.ElevationDeclined:
                 _activeWarningKind = WarningKind.Etw;
-                WarningBannerMessage = "未授予管理员权限，Chromecast / T1 按键捕获服务未启动。";
+                WarningBannerMessage = "未授予管理员权限，蓝牙按键补充捕获未启动。";
                 WarningBannerActionText = "重新提权";
                 break;
             case EtwCaptureStatus.Disconnected:
@@ -469,14 +479,32 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void RestartAsAdministrator()
     {
-        if (RestartAsAdministratorForTest())
+        var onboarding = ActiveOnboardingVm;
+        bool restarted = onboarding is { UsesUsbKeyboard: true, CurrentWizardStep: WizardStep.ImeConfig or WizardStep.TranscriptionVerify }
+            ? RestartOnboardingAsAdministrator(onboarding)
+            : RestartAsAdministratorForTest();
+        if (!restarted) return;
+
+        if (System.Windows.Application.Current?.MainWindow is Views.MainWindow mw)
         {
-            if (System.Windows.Application.Current?.MainWindow is Views.MainWindow mw)
-            {
-                mw.IsExplicitExit = true;
-            }
-            System.Windows.Application.Current?.Shutdown();
+            mw.IsExplicitExit = true;
         }
+        System.Windows.Application.Current?.Shutdown();
+    }
+
+    private bool RestartOnboardingAsAdministrator(OnboardingViewModel onboarding)
+    {
+        Guid resumeId = Guid.NewGuid();
+        var draft = onboarding.CreateElevationDraft();
+        if (!draft.TrySave(_configService.ConfigFilePath, resumeId))
+        {
+            onboarding.ValidationError = "无法暂存向导进度，请检查配置目录后重试。";
+            return false;
+        }
+
+        if (ResumeOnboardingAsAdministrator(resumeId)) return true;
+        OnboardingElevationDraft.Delete(_configService.ConfigFilePath, resumeId);
+        return false;
     }
 
     [RelayCommand]
@@ -556,8 +584,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 filter.HidHandleEnd,
                 filter.ExcludedAttributes);
         }).ToArray();
-        bool rebuild = !EtwSourcesMatch(currentEtwSources, wanted) || !_chromecastButtonReceiver.IsRunning;
-        if (rebuild && ready.Length > 0)
+        bool rebuild = !EtwSourcesMatch(currentEtwSources, wanted) ||
+            (!_chromecastButtonReceiver.IsRunning && _etwStartTask is not { IsCompleted: false });
+        if (rebuild)
         {
             int generation = Interlocked.Increment(ref _buttonSourceGeneration);
             CancelEtwTasks();
@@ -578,17 +607,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 var startCts = new CancellationTokenSource();
                 _etwStartCts = startCts;
-                _ = StartAndProbeEtwAsync(wanted, generation, startCts.Token);
-            }
-        }
-        else if (ready.Length == 0)
-        {
-            Interlocked.Increment(ref _buttonSourceGeneration);
-            CancelEtwTasks();
-            lock (_etwProbeLock) _unboundEtwAddresses.Clear();
-            if (_chromecastButtonReceiver.IsRunning)
-            {
-                _chromecastButtonReceiver.Stop();
+                _etwStartTask = StartAndProbeEtwAsync(wanted, generation, startCts.Token);
             }
         }
 
@@ -1122,7 +1141,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 AppComposerFocusForTest.Capture(_configService.Current.AppIntegrations) is { } target)
                 _ = PrepareAppFocusAsync(session, target);
             else
-                StartVoiceShortcut(session);
+                _ = StartVoiceShortcutAsync(session);
         }
 
         if (System.Windows.Application.Current?.Dispatcher != null && !System.Windows.Application.Current.Dispatcher.CheckAccess())
@@ -1438,7 +1457,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (button == RemoteButton.Voice)
         {
-            ToggleOrHoldVoiceSession(address, isDown);
+            HandleRemoteVoiceButton(sourceDevice, isDown);
             return;
         }
 
@@ -1558,12 +1577,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
             "KeyMapping");
     }
 
-    private void ToggleOrHoldVoiceSession(ulong address, bool isDown)
+    private void HandleRemoteVoiceButton(RemoteDevice device, bool isDown)
     {
+        ulong address = device.BluetoothAddress;
         ulong owner = _bluetoothManager.VoiceDeviceAddress;
         AppLogger.Info($"Remote voice key: addr=0x{address:X12}, isDown={isDown}, owner=0x{owner:X12}", "MainViewModel");
         if (owner != 0 && owner != address) return;
-        if (GetEffectiveInputToolConfig().TriggerMode == VoiceTriggerMode.HoldToTalk)
+        bool clickToToggle = device.IsT1 ||
+            (device.IsG9N9N && device.VoiceButtonMode == G9N9NVoiceButtonMode.SmartToggle);
+        if (!clickToToggle)
         {
             if (isDown) _ = _bluetoothManager.StartVoiceSessionAsync(address);
             else _ = _bluetoothManager.StopVoiceSessionAsync(address);
@@ -1671,7 +1693,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 ActionFeedbackCenter.RecordFailure("voice_shortcut", "语音输入", "前台应用已切换，请在目标应用中重试。");
         }
         else if (IsVoiceLive())
-            StartVoiceShortcut(session);
+            await StartVoiceShortcutAsync(session);
 
         bool IsVoiceLive()
         {
@@ -1683,12 +1705,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void StartVoiceShortcut(ActiveVoiceSession session)
+    private async Task StartVoiceShortcutAsync(ActiveVoiceSession session)
     {
         lock (_voiceLifecycleLock)
         {
             if (_liveVoiceToken != session.Token || _activeVoiceSession?.Token != session.Token) return;
         }
+
+        if (session.UsesUsbIp)
+        {
+            await _usbKeyboardDriver.ActivateForVoiceAsync();
+            lock (_voiceLifecycleLock)
+            {
+                if (_liveVoiceToken != session.Token || _activeVoiceSession?.Token != session.Token) return;
+            }
+        }
+
         if (_voiceKeyGuardOwnerAddress != 0 && _voiceKeyGuardOwnerAddress == session.DeviceAddress)
         {
             if (session.UsesUsbIp)
@@ -1738,7 +1770,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ? !administrator
                 ? "虚拟键盘需要管理员权限，请以管理员身份重新启动 Remote Buddy。"
                 : usbKeyboard == null
-                    ? "请先在「权限与驱动」或向导中准备并启用虚拟键盘。"
+                    ? "虚拟键盘未能自动激活，请查看「权限与驱动」中的状态后重试。"
                     : "虚拟键盘未能发送语音快捷键，请检查驱动状态后重试。"
             : "Windows 未能发送语音快捷键，请检查目标窗口权限与快捷键设置。";
         string? recoveryText = session.UsesUsbIp ? administrator ? "打开权限与驱动" : "以管理员身份重启" : null;

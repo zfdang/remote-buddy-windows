@@ -458,6 +458,37 @@ public class ConvertersAndViewModelTests
     }
 
     [Fact]
+    public void EnvironmentOverviewRequiresBluetoothSetupAndOnlyChecksKeyboardWhenSelected()
+    {
+        using var bluetooth = new DummyBluetoothManager();
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-permissions-{Guid.NewGuid():N}.json"));
+        using var general = new GeneralViewModel(config, bluetooth, () => { }, _ => { });
+        using var keyboard = new UsbKeyboardDriverViewModel(() => false, () => { });
+        var environment = new EnvironmentViewModel { UsbKeyboardDriver = keyboard };
+        general.ObservePermissionDetails(environment);
+        general.DriverStatus = DriverReadinessStatus.Ready;
+        general.CableOutputStatus = CableOutputReadiness.Active;
+        environment.EtwStatus = EtwCaptureStatus.RunningElevatedWorker;
+        environment.IsBthPortRegistryConfigured = true;
+
+        Assert.True(general.PermissionsReady);
+        keyboard.IsRequired = true;
+        Assert.False(general.PermissionsReady);
+        Assert.Contains("当前输入工具需要管理员权限", general.PermissionsSummary);
+
+        keyboard.IsRequired = false;
+        environment.EtwStatus = EtwCaptureStatus.Idle;
+        environment.IsBthPortRegistryConfigured = false;
+        Assert.False(general.PermissionsReady);
+        Assert.Contains("ETW", general.PermissionsSummary);
+        Assert.Contains("BthPort", general.PermissionsSummary);
+
+        environment.EtwStatus = EtwCaptureStatus.RunningElevatedWorker;
+        environment.IsBthPortRegistryConfigured = true;
+        Assert.True(general.PermissionsReady);
+    }
+
+    [Fact]
     public void EnvironmentViewModel_DriverStatusBadgeText_TranslatesAccurately()
     {
         var vm = new EnvironmentViewModel();
@@ -938,7 +969,7 @@ public class ConvertersAndViewModelTests
 
         Assert.Equal(triggerMode, wizard.TriggerMode);
         Assert.Collection(wizard.InputToolSetupInstructions.Split('\n'),
-            line => Assert.StartsWith("1. 触发模式", line),
+            line => Assert.StartsWith("1. 快捷键激活方式", line),
             line => Assert.StartsWith("2. 热键", line),
             line => { Assert.StartsWith("3. 全局唤起", line); Assert.Contains(globalHint, line); },
             line => { Assert.StartsWith("4. 麦克风", line); Assert.Contains("CABLE Output", line); });

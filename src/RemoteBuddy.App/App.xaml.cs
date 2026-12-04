@@ -107,6 +107,7 @@ public partial class App : Application
         // Prevent shutdown when modal onboarding dialog closes
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+        RemoteBuddy.Platform.Windows.Audio.VirtualAudioAuditor.PrewarmEndpointCache();
         _configService = new ConfigService();
         RefreshColorMode();
         _bluetoothManager = new MultiRemoteBluetoothManager(() => _configService.Current.VoiceAutoStopMinutes);
@@ -155,12 +156,22 @@ public partial class App : Application
         }
 
         _mainViewModel.RequestOpenWizard += ShowWizardWindow;
+        _mainViewModel.RefreshInputSources();
+
+        OnboardingElevationDraft? draft = null;
+        if (elevationRelaunch && BluetoothAdapterHelper.IsAdministrator())
+        {
+            string prefix = BluetoothAdapterHelper.OnboardingResumeArgumentPrefix;
+            string? resume = e.Args.FirstOrDefault(arg => arg.StartsWith(prefix, StringComparison.Ordinal));
+            if (resume != null && Guid.TryParseExact(resume[prefix.Length..], "N", out Guid resumeId))
+                draft = OnboardingElevationDraft.Consume(_configService.ConfigFilePath, resumeId);
+        }
 
         bool showedInitialSetup = _configService.Current.NeedsInitialOnboarding;
         if (showedInitialSetup)
         {
             AppLogger.Info("First-time setup detected: opening Onboarding wizard", "App");
-            ShowWizardWindow(WizardMode.Full);
+            ShowWizardWindow(WizardMode.Full, draft is { Mode: WizardMode.Full } ? draft : null);
             if (_configService.Current.NeedsInitialOnboarding)
             {
                 AppLogger.Info("First-time setup was not completed, shutting down application.", "App");
@@ -185,6 +196,9 @@ public partial class App : Application
             }
         }
 
+        if (!showedInitialSetup && draft is { Mode: WizardMode.Integration })
+            ShowWizardWindow(WizardMode.Integration, draft);
+
         if (!startMinimized || (showedInitialSetup && _configService.Current.HasSkippedOnboarding))
         {
             mainWindow.Show();
@@ -196,12 +210,15 @@ public partial class App : Application
         AppLogger.Info("Application startup sequence completed successfully", "App");
     }
 
-    private void ShowWizardWindow(WizardMode mode = WizardMode.Full)
+    private void ShowWizardWindow(WizardMode mode) => ShowWizardWindow(mode, null);
+
+    private void ShowWizardWindow(WizardMode mode, OnboardingElevationDraft? draft)
     {
         if (_configService == null || _bluetoothManager == null || _mainViewModel == null) return;
 
         AppLogger.Info($"Showing wizard dialog window: Mode={mode}", "App");
         var onboardingVm = new OnboardingViewModel(_configService, _bluetoothManager, mode);
+        if (draft != null) onboardingVm.ResumeAfterElevation(draft);
         _mainViewModel.ActiveOnboardingVm = onboardingVm;
 
         var onboardingWin = new OnboardingWindow { DataContext = onboardingVm };
@@ -311,7 +328,7 @@ public partial class App : Application
         {
             var sources = System.Text.Json.JsonSerializer.Deserialize<EtwButtonSource[]>(
                 Convert.FromBase64String(encodedSources));
-            if (sources is { Length: > 0 })
+            if (sources != null)
             {
                 if (workerRunner != null)
                     workerRunner(pipeName, parentPid, sources);

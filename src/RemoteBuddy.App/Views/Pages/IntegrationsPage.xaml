@@ -43,7 +43,7 @@
                 <!-- Panel 1: 语音键设置 -->
                 <Border Grid.Column="0" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="18">
                     <StackPanel>
-                        <TextBlock Text="{x:Static vm:OnboardingViewModel.VoiceKeySettingsTitle}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,12"/>
+                        <TextBlock Text="{x:Static vm:OnboardingViewModel.IntegrationSettingsTitle}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,12"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>

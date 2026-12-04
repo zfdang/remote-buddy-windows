@@ -18,7 +18,7 @@ G9N9N 语音正常、普通键全无响应时，优先检查 ETW 是否交付带
 
 1. 每个已配置并就绪的遥控器按蓝牙地址维护独立的 BLE／ATVV 连接。启动时会尝试重连已保存的设备，也可以在设备页面分别连接和断开。映射页面的设备选择决定正在编辑哪一份映射。
 2. Raw Input 使用来源句柄及蓝牙地址或 Windows Container ID 匹配实体，入口拒绝缺少来源句柄的输入。直接 HID 读取各设备自己的接口。主窗口普通键映射只接受有设备身份的事件。普通键测试步骤会按向导目标设备筛选有来源的事件。非 Chromecast 设备的测试步骤也可使用本地窗口键盘消息或 `WM_APPCOMMAND`，这些消息只影响向导测试。
-3. 已知设备共用一个 BthPort HCIRAW Event 402 跟踪会话。应用通过 WinRT 向每只遥控器发送带唯一 UUID 的 GATT 查询。ETW 在同一个 ACL 句柄上看到查询请求和响应后确认来源，也可在观察到唯一的出站请求后用该连接上的有效按键报告确认。断开事件清除相应绑定。绑定确定设备地址，设备型号决定所用的报告解码器。
+3. 应用启动时准备 BthPort 注册表设置并启动共用的 HCIRAW Event 402 跟踪会话。即使还未连接遥控器，也会准备这两项。应用通过 WinRT 向每只遥控器发送带唯一 UUID 的 GATT 查询。ETW 在同一个 ACL 句柄上看到查询请求和响应后确认来源，也可在观察到唯一的出站请求后用该连接上的有效按键报告确认。断开事件清除相应绑定。绑定确定设备地址，设备型号决定所用的报告解码器。
 4. 采集到的按下和松开按蓝牙地址交给映射层。去重、单击、双击、长按和连发状态都按实体维护。两只同型号遥控器同时按同一个键时，各自使用自己的映射。断开一只设备时会取消它挂起的手势。
 
 实现入口见 [连接管理](../src/RemoteBuddy.Platform.Windows/Bluetooth/MultiRemoteBluetoothManager.cs)、[ETW 采集](../src/RemoteBuddy.Platform.Windows/Input/ChromecastEtwReceiver.cs)和[按键路由](../src/RemoteBuddy.App/ViewModels/MainViewModel.cs)。

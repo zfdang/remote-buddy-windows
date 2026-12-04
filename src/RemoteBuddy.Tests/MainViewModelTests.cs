@@ -687,12 +687,13 @@ public class MainViewModelTests
                 {
                     Id = id.ToString(), BluetoothAddress = id, Name = "Chromecast Remote",
                     ModelType = RemoteModelType.GoogleG9N9N,
+                    VoiceButtonMode = G9N9NVoiceButtonMode.HoldToTalk,
                     Mappings = [new ButtonMapping { Button = RemoteButton.Ok, SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TextSnippet, Text = $"remote-{id}" } }]
                 };
                 config.Current.Devices.Add(device);
                 bluetooth.ReadyAddresses.Add(id);
             }
-            config.Current.InputTool.TriggerMode = VoiceTriggerMode.HoldToTalk;
+            config.Current.InputTool.TriggerMode = VoiceTriggerMode.ClickToToggle;
             using var vm = new MainViewModel(config, bluetooth, action => actions.Add(action.Text));
 
             vm.HandleDeviceButton(1, RemoteButton.Voice, true);
@@ -1255,6 +1256,12 @@ public class MainViewModelTests
         Assert.Equal(0, capturedPid);
         Assert.Single(capturedSources!);
 
+        string empty = Convert.ToBase64String("[]"u8);
+        Assert.True(RemoteBuddy.App.App.TryRunChromecastWorker(
+            ["--chromecast-worker", pipeA, "12345", empty],
+            (_, _, s) => capturedSources = s));
+        Assert.Empty(capturedSources!);
+
         // Invalid pipe names must be rejected without invoking workerRunner
         bool invokedInvalid = false;
         Assert.True(RemoteBuddy.App.App.TryRunChromecastWorker(
@@ -1497,7 +1504,7 @@ public class MainViewModelTests
             Assert.True(vm.HasWarningBanner);
             Assert.Equal("重新提权", vm.WarningBannerActionText);
             Assert.Equal(EtwCaptureStatus.ElevationDeclined, vm.EnvironmentVm.EtwStatus);
-            Assert.True(vm.EnvironmentVm.CanRetryEtwCapture);
+            Assert.False(vm.EnvironmentVm.IsEtwReady);
 
             vm.SimulateEtwStatusForTest(EtwCaptureStatus.Disconnected);
             Assert.True(vm.HasWarningBanner);
@@ -1510,7 +1517,7 @@ public class MainViewModelTests
             vm.SimulateEtwStatusForTest(EtwCaptureStatus.RunningElevatedWorker);
             Assert.False(vm.HasWarningBanner);
             Assert.Equal(EtwCaptureStatus.RunningElevatedWorker, vm.EtwCaptureStatus);
-            Assert.False(vm.EnvironmentVm.CanRetryEtwCapture);
+            Assert.True(vm.EnvironmentVm.IsEtwReady);
         }
         finally
         {
@@ -2059,7 +2066,7 @@ public class MainViewModelTests
     }
 
     [Fact]
-    public void MainViewModel_UsesOnboardingVerificationTriggerMode_WithoutOverwritingSavedConfig()
+    public void OnboardingShortcutModeDoesNotChangeTheRemoteVoiceButton()
     {
         string path = Path.Combine(Path.GetTempPath(), $"vib-onb-temp-{Guid.NewGuid():N}.json");
         try
@@ -2097,11 +2104,11 @@ public class MainViewModelTests
 
             vm.ActiveOnboardingVm = onboarding;
 
-            // Raw voice release must NOT stop voice session when staged verification mode is ClickToToggle
+            // Xiaomi's physical release still ends capture when the input tool uses click-to-toggle.
             vm.HandleDeviceButton(dev.BluetoothAddress, RemoteButton.Voice, true, MainViewModel.InputSource.RawInput);
             vm.HandleDeviceButton(dev.BluetoothAddress, RemoteButton.Voice, false, MainViewModel.InputSource.RawInput);
             Assert.Equal(1, bt.StartVoiceSessionCount);
-            Assert.Equal(0, bt.StopVoiceSessionCount);
+            Assert.Equal(1, bt.StopVoiceSessionCount);
 
             // Saved config remains untouched before completion
             Assert.Equal(TargetInputTool.WeChatInput, config.Current.InputTool.Tool);
@@ -2148,10 +2155,10 @@ public class MainViewModelTests
             };
             bt.ReadyAddresses.Add(bt.ConnectedDeviceAddress);
 
-            bool usbIp = InputToolConfig.UsesUsbIp(tool);
+            bool usbIp = tool is TargetInputTool.DoubaoInput or TargetInputTool.Chatterfly;
             var fakeUsb = new FakeUsbKeyboardSender();
             var nativeEvents = new List<(string Edge, string Shortcut)>();
-            using var vm = new MainViewModel(config, bt)
+            using var vm = new MainViewModel(config, bt, executeMapping: null, loadUsbKeyboard: () => null)
             {
                 IsAdministratorForTest = () => usbIp,
                 UsbKeyboardForTest = fakeUsb,
@@ -2201,9 +2208,9 @@ public class MainViewModelTests
         config.Current.InputTool.Tool = tool;
         var bluetooth = new TestBluetoothManager();
         var restarted = false;
-        using var vm = new MainViewModel(config, bluetooth)
+        using var vm = new MainViewModel(config, bluetooth, executeMapping: null,
+            loadUsbKeyboard: () => null, isAdministrator: () => administrator)
         {
-            IsAdministratorForTest = () => administrator,
             RestartAsAdministratorForTest = () => { restarted = true; return false; }
         };
 
@@ -2222,29 +2229,43 @@ public class MainViewModelTests
         }
     }
 
-    [Fact]
-    public void DoubaoVoiceSession_RequiresExplicitKeyboardPreparationAndDoesNotFallBack()
+    [Theory]
+    [InlineData(TargetInputTool.DoubaoInput, "RAlt")]
+    [InlineData(TargetInputTool.Chatterfly, "Ctrl+Shift+V")]
+    public async Task FailedVirtualKeyboardLoadStopsVoiceWithoutFallingBack(TargetInputTool tool, string shortcut)
     {
-        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-doubao-prepare-{Guid.NewGuid():N}.json"));
-        config.Current.InputTool.Tool = TargetInputTool.DoubaoInput;
-        config.Current.InputTool.Shortcut = "RAlt";
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-keyboard-load-{Guid.NewGuid():N}.json"));
+        config.Current.InputTool.Tool = tool;
+        config.Current.InputTool.Shortcut = shortcut;
         var bluetooth = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 1 };
         var nativeEvents = new List<string>();
-        using var vm = new MainViewModel(config, bluetooth)
+        int loadCalls = 0;
+        using var vm = new MainViewModel(config, bluetooth, executeMapping: null,
+            loadUsbKeyboard: () => { loadCalls++; return null; }, isAdministrator: () => true)
         {
-            IsAdministratorForTest = () => true,
             SendVoiceShortcutDownForTest = key => { nativeEvents.Add(key); return true; },
             SendVoiceShortcutUpForTest = key => { nativeEvents.Add(key); return true; }
         };
+        var failure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.ActionFeedbackCenter.PresentationChanged += presentation =>
+        {
+            if (presentation?.Kind == ActionFeedbackKind.Failure) failure.TrySetResult();
+        };
+
+        var driver = Assert.IsType<UsbKeyboardDriverViewModel>(vm.EnvironmentVm.UsbKeyboardDriver);
+        await driver.PendingOperation;
+        Assert.Equal(1, loadCalls);
 
         bluetooth.RaiseVoiceSessionStarted(1);
-        Assert.Equal(1, bluetooth.StopVoiceSessionCount);
+        await failure.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(SpinWait.SpinUntil(() => bluetooth.StopVoiceSessionCount == 1, TimeSpan.FromSeconds(2)));
         bluetooth.RaiseVoiceSessionEnded(1);
 
+        Assert.Equal(2, loadCalls);
         Assert.Empty(nativeEvents);
         Assert.Null(vm.UsbKeyboardForTest);
-        Assert.Contains("准备并启用", vm.WarningBannerMessage);
-        Assert.True(vm.EnvironmentVm.UsbKeyboardDriver?.IsRequired);
+        Assert.Contains("未能自动激活", vm.WarningBannerMessage);
+        Assert.True(driver.IsRequired);
     }
 
     [Fact]
@@ -2398,7 +2419,7 @@ public class MainViewModelTests
             bt.ReadyAddresses.Add(bt.ConnectedDeviceAddress);
 
             var fakeUsb = new FakeUsbKeyboardSender();
-            using var vm = new MainViewModel(config, bt)
+            using var vm = new MainViewModel(config, bt, executeMapping: null, loadUsbKeyboard: () => null)
             {
                 IsAdministratorForTest = () => false,
                 UsbKeyboardForTest = fakeUsb
@@ -2455,7 +2476,7 @@ public class MainViewModelTests
             bt.ReadyAddresses.Add(dev.BluetoothAddress);
 
             var fakeUsb = new FakeUsbKeyboardSender();
-            using var vm = new MainViewModel(config, bt)
+            using var vm = new MainViewModel(config, bt, executeMapping: null, loadUsbKeyboard: () => null)
             {
                 IsAdministratorForTest = () => false,
                 UsbKeyboardForTest = fakeUsb
@@ -2581,8 +2602,15 @@ public class MainViewModelTests
             vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Ok, new ConfiguredButtonAction { Action = ButtonAction.FocusInput });
             Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
 
+            var success = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var failure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            vm.ActionFeedbackCenter.PresentationChanged += presentation =>
+            {
+                if (presentation?.Kind == ActionFeedbackKind.Success) success.TrySetResult();
+                if (presentation?.Kind == ActionFeedbackKind.Failure) failure.TrySetResult();
+            };
             focus.Completion.SetResult(AppFocusResult.ComposerFocused);
-            await Task.Delay(50);
+            await success.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(ActionFeedbackKind.Success, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
             Assert.Equal("已执行「聚焦输入框」", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
 
@@ -2590,7 +2618,7 @@ public class MainViewModelTests
             focus.Completion = new TaskCompletionSource<AppFocusResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Ok, new ConfiguredButtonAction { Action = ButtonAction.FocusInput });
             focus.Completion.SetResult(AppFocusResult.ComposerUnavailable);
-            await Task.Delay(50);
+            await failure.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
             Assert.Equal("「聚焦输入框」未执行", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
         }

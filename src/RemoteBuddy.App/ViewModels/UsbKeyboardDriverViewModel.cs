@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RemoteBuddy.Core.Diagnostics;
@@ -12,57 +13,64 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
 {
     private readonly Func<bool> _isAdministrator;
     private readonly Action _finishVoiceSession;
-    private readonly Func<CancellationToken, IUsbKeyboardSender?> _prepare;
     private readonly Action? _restartAsAdministrator;
-    private CancellationTokenSource? _preparationCancellation;
-    private Task<IUsbKeyboardSender?>? _preparationTask;
-    private IUsbKeyboardSender? _keyboard;
+    private readonly Func<IUsbKeyboardSender?> _load;
+    private readonly Func<IUsbKeyboardSender, bool> _activate;
+    private Task _operation = Task.CompletedTask;
+    private (int Version, Task Operation)? _activation;
+    private IUsbKeyboardSender? _loadedKeyboard;
+    private IUsbKeyboardSender? _activeKeyboard;
+    private int _version;
     private bool _disposed;
 
     internal UsbKeyboardDriverViewModel(Func<bool> isAdministrator, Action finishVoiceSession,
-        Func<CancellationToken, IUsbKeyboardSender?>? prepare = null, Action? restartAsAdministrator = null)
+        Func<IUsbKeyboardSender?>? load = null, Func<IUsbKeyboardSender, bool>? activate = null,
+        Action? restartAsAdministrator = null)
     {
         _isAdministrator = isAdministrator;
         _finishVoiceSession = finishVoiceSession;
-        _prepare = prepare ?? PrepareKeyboard;
+        _load = load ?? LoadKeyboard;
+        _activate = activate ?? (keyboard => ((UsbIpKeyboard)keyboard).TryActivate());
         _restartAsAdministrator = restartAsAdministrator;
     }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NeedsElevation))]
-    [NotifyCanExecuteChangedFor(nameof(PrepareCommand))]
+    [NotifyPropertyChangedFor(nameof(StatusSummary))]
     private bool _isRequired;
 
-    private const string DisabledStatus = "虚拟键盘已停用。";
-
     [ObservableProperty]
-    private string _statusMessage = DisabledStatus;
+    [NotifyPropertyChangedFor(nameof(StatusSummary))]
+    private string _statusMessage = "未启用";
 
-    [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(PrepareCommand))]
-    [NotifyCanExecuteChangedFor(nameof(DisableCommand))]
-    private bool _isPreparing;
+    public string StatusSummary => IsRequired ? $"需要 · {StatusMessage}" : "当前无需 · 未启用";
 
-    [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(PrepareCommand))]
-    [NotifyCanExecuteChangedFor(nameof(DisableCommand))]
-    private bool _isDisabling;
+    internal IUsbKeyboardSender? ReadyKeyboard =>
+        Volatile.Read(ref _activeKeyboard) is { IsReady: true } keyboard ? keyboard : null;
 
-    internal IUsbKeyboardSender? ReadyKeyboard => _keyboard is { IsReady: true } keyboard ? keyboard : null;
     public bool NeedsElevation => IsRequired && !_isAdministrator();
-    private bool CanPrepare() => IsRequired && !_disposed && !IsPreparing && !IsDisabling &&
-        _isAdministrator() && ReadyKeyboard == null;
-    private bool CanDisable() => !_disposed && !IsDisabling && (_keyboard != null ||
-        _preparationCancellation is { IsCancellationRequested: false });
 
     partial void OnIsRequiredChanged(bool value)
     {
+        if (_disposed) return;
+        int version = Interlocked.Increment(ref _version);
         if (!value)
         {
-            if (CanDisable()) DisableCommand.Execute(null);
-            else if (!IsPreparing && !IsDisabling) StatusMessage = DisabledStatus;
+            _finishVoiceSession();
+            Volatile.Write(ref _activeKeyboard, null);
+            StatusMessage = "未启用";
+            QueueOperation(UnloadKeyboard);
+            return;
         }
-        else if (NeedsElevation) StatusMessage = "本次运行使用普通用户权限。豆包、Chatterfly 的语音快捷键需要先以管理员身份重启。";
+
+        if (NeedsElevation)
+        {
+            StatusMessage = "需要管理员权限";
+            return;
+        }
+
+        StatusMessage = "正在加载驱动…";
+        QueueOperation(() => Load(version));
     }
 
     [RelayCommand]
@@ -71,142 +79,113 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         if (NeedsElevation) _restartAsAdministrator?.Invoke();
     }
 
-    [RelayCommand(CanExecute = nameof(CanPrepare))]
-    private async Task PrepareAsync()
+    internal Task ActivateForVoiceAsync()
     {
-        if (!CanPrepare()) return;
-        using var cancellation = new CancellationTokenSource();
-        _preparationCancellation = cancellation;
-        IsPreparing = true;
-        StatusMessage = "正在准备虚拟键盘，请等待系统驱动操作完成…";
-        var previousKeyboard = _keyboard;
-        _keyboard = null;
-        _preparationTask = Task.Run(() =>
+        if (_disposed || !IsRequired || NeedsElevation || ReadyKeyboard != null) return Task.CompletedTask;
+        int version = Volatile.Read(ref _version);
+        if (_activation is { } pending && pending.Version == version && !pending.Operation.IsCompleted)
+            return pending.Operation;
+
+        Task operation = QueueOperation(() => Activate(version));
+        _activation = (version, operation);
+        return operation;
+    }
+
+    internal Task PendingOperation => _operation;
+
+    private Task QueueOperation(Action work)
+    {
+        Task prior = _operation;
+        return _operation = Task.Run(async () =>
         {
-            DisposeKeyboard(previousKeyboard);
-            return cancellation.IsCancellationRequested ? null : _prepare(cancellation.Token);
+            await prior.ConfigureAwait(false);
+            try { work(); }
+            catch (Exception error)
+            {
+                AppLogger.Error("USB/IP keyboard operation failed", error, nameof(UsbKeyboardDriverViewModel));
+            }
         });
+    }
+
+    private void Load(int version)
+    {
+        if (version != Volatile.Read(ref _version) || _loadedKeyboard != null) return;
         try
         {
-            var keyboard = await _preparationTask;
-            if (_disposed) return;
-
-            // Dispose() owns any task result the dispatcher has not received.
-            _preparationTask = null;
-            if (cancellation.IsCancellationRequested || keyboard is not { IsReady: true })
-            {
-                await Task.Run(() => DisposeKeyboard(keyboard));
-                if (!_disposed)
-                {
-                    StatusMessage = cancellation.IsCancellationRequested
-                        ? DisabledStatus
-                        : "虚拟键盘准备失败，请检查驱动状态后重试。";
-                }
-                return;
-            }
-
-            _keyboard = keyboard;
-            StatusMessage = "虚拟键盘已启用，本次运行可使用遥控器触发听写。";
+            _loadedKeyboard = _load();
         }
         catch (Exception error)
         {
-            AppLogger.Error("USB/IP keyboard preparation failed", error, nameof(UsbKeyboardDriverViewModel));
-            if (!_disposed)
-            {
-                StatusMessage = cancellation.IsCancellationRequested
-                    ? DisabledStatus
-                    : "虚拟键盘准备失败，请检查驱动状态后重试。";
-            }
+            AppLogger.Error("USB/IP keyboard driver load failed", error, nameof(UsbKeyboardDriverViewModel));
         }
-        finally
-        {
-            _preparationTask = null;
-            _preparationCancellation = null;
-            IsPreparing = false;
-        }
+        PublishStatus(version, _loadedKeyboard == null ? "驱动加载失败，下次使用时重试" : "驱动已加载，首次使用时激活");
     }
 
-    [RelayCommand(CanExecute = nameof(CanDisable))]
-    private async Task DisableAsync()
+    private void Activate(int version)
     {
-        if (!CanDisable()) return;
-        if (_preparationCancellation is { } cancellation)
+        if (version != Volatile.Read(ref _version) || ReadyKeyboard != null) return;
+        Load(version);
+        if (_loadedKeyboard is not { } keyboard || version != Volatile.Read(ref _version)) return;
+        PublishStatus(version, "正在激活虚拟键盘…");
+        PublishStatus(version, "正在激活设备…");
+        bool active = false;
+        try { active = _activate(keyboard); }
+        catch (Exception error)
         {
-            cancellation.Cancel();
-            StatusMessage = "已取消启用，正在等待系统驱动操作返回。";
-            DisableCommand.NotifyCanExecuteChanged();
-            return;
+            AppLogger.Error("USB/IP keyboard activation failed", error, nameof(UsbKeyboardDriverViewModel));
         }
 
-        IsDisabling = true;
-        StatusMessage = "正在停用虚拟键盘…";
-        try
-        {
-            _finishVoiceSession();
-        }
-        finally
-        {
-            var keyboard = _keyboard;
-            _keyboard = null;
-            await Task.Run(() => DisposeKeyboard(keyboard));
-            if (!_disposed)
-            {
-                StatusMessage = DisabledStatus;
-                IsDisabling = false;
-            }
-        }
+        if (version != Volatile.Read(ref _version)) return;
+        Volatile.Write(ref _activeKeyboard, active ? keyboard : null);
+        PublishStatus(version, active ? "已激活" : "激活失败，下次使用时重试");
     }
 
     internal void RefreshReadiness()
     {
-        if (_keyboard is { IsReady: false })
-            StatusMessage = "虚拟键盘已断开，请重新准备。";
-        PrepareCommand.NotifyCanExecuteChanged();
-        DisableCommand.NotifyCanExecuteChanged();
+        if (Volatile.Read(ref _activeKeyboard) is { IsReady: false })
+            PublishStatus(Volatile.Read(ref _version), "虚拟键盘已断开，下次使用时重试");
+    }
+
+    private void PublishStatus(int version, string status)
+    {
+        void Apply()
+        {
+            if (version != Volatile.Read(ref _version)) return;
+            StatusMessage = status;
+        }
+
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.CheckAccess()) Apply();
+        else dispatcher.BeginInvoke(Apply);
     }
 
     internal void SetKeyboardForTest(IUsbKeyboardSender? keyboard)
     {
-        var previousKeyboard = _keyboard;
-        _keyboard = keyboard;
-        DisposeKeyboard(previousKeyboard);
-        RefreshReadiness();
+        _loadedKeyboard = keyboard;
+        Volatile.Write(ref _activeKeyboard, keyboard);
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        _preparationCancellation?.Cancel();
-        if (_preparationTask is { } pending)
-        {
-            _ = pending.ContinueWith(task =>
-            {
-                if (task.IsCompletedSuccessfully) DisposeKeyboard(task.Result);
-                else _ = task.Exception;
-            }, TaskScheduler.Default);
-        }
-
-        var keyboard = _keyboard;
-        _keyboard = null;
-        DisposeKeyboard(keyboard);
+        Interlocked.Increment(ref _version);
+        QueueOperation(UnloadKeyboard);
     }
 
-    private static IUsbKeyboardSender? PrepareKeyboard(CancellationToken cancellationToken)
+    private void UnloadKeyboard()
+    {
+        Volatile.Write(ref _activeKeyboard, null);
+        var keyboard = _loadedKeyboard;
+        _loadedKeyboard = null;
+        keyboard?.Dispose();
+    }
+
+    private static IUsbKeyboardSender? LoadKeyboard()
     {
         var keyboard = new UsbIpKeyboard();
-        if (!cancellationToken.IsCancellationRequested && keyboard.TryPrepare()) return keyboard;
-
-        DisposeKeyboard(keyboard);
+        if (keyboard.TryLoad()) return keyboard;
+        keyboard.Dispose();
         return null;
-    }
-
-    private static void DisposeKeyboard(IUsbKeyboardSender? keyboard)
-    {
-        try { keyboard?.Dispose(); }
-        catch (Exception error)
-        {
-            AppLogger.Error("USB/IP keyboard cleanup failed", error, nameof(UsbKeyboardDriverViewModel));
-        }
     }
 }

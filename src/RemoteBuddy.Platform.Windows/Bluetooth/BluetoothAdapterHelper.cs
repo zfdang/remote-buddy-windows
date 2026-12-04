@@ -49,8 +49,11 @@ public static class BluetoothAdapterHelper
     }
 
     public const string ElevationRelaunchArgument = "--elevation-relaunch";
+    public const string OnboardingResumeArgumentPrefix = "--onboarding-resume=";
 
-    public static bool RestartAppAsAdministrator()
+    public static bool RestartAppAsAdministrator() => RestartAppAsAdministrator(null);
+
+    public static bool RestartAppAsAdministrator(Guid? onboardingDraftId)
     {
         try
         {
@@ -60,11 +63,13 @@ public static class BluetoothAdapterHelper
             var psi = new ProcessStartInfo
             {
                 FileName = exePath,
-                Arguments = ElevationRelaunchArgument,
                 UseShellExecute = true,
                 Verb = "runas"
             };
 
+            psi.ArgumentList.Add(ElevationRelaunchArgument);
+            if (onboardingDraftId is { } id)
+                psi.ArgumentList.Add(OnboardingResumeArgumentPrefix + id.ToString("N"));
             return Process.Start(psi) != null;
         }
         catch (Exception ex)
@@ -168,7 +173,16 @@ public static class BluetoothAdapterHelper
         return result.ToList();
     }
 
+    private static readonly SemaphoreSlim RestartGate = new(1);
+
     public static async Task<(bool Success, string Message)> RestartBluetoothAdapterAsync()
+    {
+        if (!await RestartGate.WaitAsync(0)) return (false, "蓝牙适配器正在重启。");
+        try { return await RestartBluetoothAdapterCoreAsync(); }
+        finally { RestartGate.Release(); }
+    }
+
+    private static async Task<(bool Success, string Message)> RestartBluetoothAdapterCoreAsync()
     {
         if (CustomRestartHandler != null)
         {

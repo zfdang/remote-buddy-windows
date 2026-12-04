@@ -162,7 +162,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
         }).ToArray();
         lock (_stateLock)
         {
-            _sources = next;
+            Volatile.Write(ref _sources, next);
             _sawPacketEvent = false;
             _activeProbeAddress = 0;
             _activeProbeRound = 0;
@@ -508,7 +508,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
 
     private void ProcessEventRecord(IntPtr pEventRecord)
     {
-        if (pEventRecord == IntPtr.Zero || !_isRunning) return;
+        if (pEventRecord == IntPtr.Zero || !_isRunning || Volatile.Read(ref _sources).Length == 0) return;
 
         try
         {
