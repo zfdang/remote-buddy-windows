@@ -132,6 +132,8 @@ public class T1RemoteProtocolTests
         Assert.Contains("frame=42", sync);
         Assert.Contains("stepIndex=6", sync);
         Assert.DoesNotContain("DEAD", sync);
+        Assert.Equal("ATVV control in: opcode=0x0A, len=6, malformed=true",
+            WinRtBluetoothManager.FormatControlDiagnostic([0x0A, 0, 0, 42, 0xDE, 0xAD]));
     }
 
     [Fact]
