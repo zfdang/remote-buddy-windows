@@ -399,7 +399,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             case EtwCaptureStatus.ElevationDeclined:
                 _activeWarningKind = WarningKind.Etw;
-                WarningBannerMessage = "未授予管理员权限，蓝牙按键补充捕获未启动。";
+                WarningBannerMessage = "未授予管理员权限，ETW 按键捕获未启动。";
                 WarningBannerActionText = "重新提权";
                 break;
             case EtwCaptureStatus.Disconnected:

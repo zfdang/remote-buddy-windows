@@ -124,17 +124,17 @@ public partial class RemoteDevice : ObservableObject
         get
         {
             if (OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.MissingKeyCode)
-                return "检测到按键活动，但系统暂未提供完整报告。";
+                return "ETW 检测到按键活动，Windows 未提供键码。";
             if (OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.Decoded)
                 return "本次连接尚未验证。按一下方向键或确认键即可检测。";
 
-            bool standard = (OrdinaryButtonCaptureSources &
+            bool hid = (OrdinaryButtonCaptureSources &
                 (OrdinaryButtonCaptureSource.RawInput | OrdinaryButtonCaptureSource.DirectHid)) != 0;
-            bool supplementary = OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.Etw);
-            if (standard && supplementary) return "已通过标准输入和蓝牙补充捕获收到普通按键。";
-            if (supplementary) return "已通过蓝牙补充捕获收到普通按键。";
-            if (standard) return OrdinaryEtwReportTruncated
-                ? "已通过标准输入收到普通按键。蓝牙补充报告不完整。"
+            bool etw = OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.Etw);
+            if (hid && etw) return "已通过标准输入和 ETW 收到普通按键。";
+            if (etw) return "已通过 ETW 收到普通按键。";
+            if (hid) return OrdinaryEtwReportTruncated
+                ? "已通过标准输入收到普通按键，ETW 报告不完整。"
                 : "已通过标准输入收到普通按键。";
             return "本次连接已收到普通按键。";
         }

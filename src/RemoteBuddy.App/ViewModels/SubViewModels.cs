@@ -675,7 +675,7 @@ public partial class EnvironmentViewModel : ObservableObject
         EtwCaptureStatus.ElevationDeclined => "Windows 授权已取消或被拒绝。可以在上方以管理员身份重启，否则部分按键可能无法使用。",
         EtwCaptureStatus.Disconnected => "按键补充捕获已断开。点击「刷新状态」重试。",
         EtwCaptureStatus.Failed => "按键补充捕获未就绪。点击「刷新状态」重试。",
-        _ => "蓝牙按键补充捕获尚未启动。"
+        _ => "ETW 按键捕获尚未启动。"
     };
 
     public bool IsEtwReady => EtwStatus is EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker;
@@ -1254,7 +1254,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
     {
         get
         {
-            if (PermissionsReady) return "蓝牙按键捕获及当前输入工具所需的权限与驱动均已就绪。";
+            if (PermissionsReady) return "按键捕获及当前输入工具所需的权限与驱动均已就绪。";
             if (!AudioPermissionsReady) return AudioPermissionsSummary;
 
             List<string> pending = [];

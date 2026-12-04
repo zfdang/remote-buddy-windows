@@ -1055,7 +1055,7 @@ public class MainViewModelTests
 
         vm.OnChromecastTruncatedPacketDetected(first.BluetoothAddress);
         Assert.Equal(OrdinaryButtonCaptureStatus.MissingKeyCode, first.OrdinaryButtonCapture);
-        Assert.Contains("系统暂未提供完整报告", first.OrdinaryButtonCaptureSummary);
+        Assert.Contains("ETW 检测到按键活动", first.OrdinaryButtonCaptureSummary);
         Assert.Equal(OrdinaryButtonCaptureStatus.Unverified, second.OrdinaryButtonCapture);
 
         vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Left, false, MainViewModel.InputSource.Etw);
@@ -1064,12 +1064,12 @@ public class MainViewModelTests
         vm.OnChromecastTruncatedPacketDetected(first.BluetoothAddress);
         Assert.Equal(OrdinaryButtonCaptureStatus.Decoded, first.OrdinaryButtonCapture);
         Assert.Contains("标准输入", first.OrdinaryButtonCaptureSummary);
-        Assert.DoesNotContain("ETW", first.OrdinaryButtonCaptureSummary);
+        Assert.Contains("ETW 报告不完整", first.OrdinaryButtonCaptureSummary);
         Assert.True(first.OrdinaryEtwReportTruncated);
 
         vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Left, true, MainViewModel.InputSource.Etw);
         vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Ok, true, MainViewModel.InputSource.RawInput);
-        Assert.Contains("标准输入和蓝牙补充捕获", first.OrdinaryButtonCaptureSummary);
+        Assert.Contains("标准输入和 ETW", first.OrdinaryButtonCaptureSummary);
         Assert.Equal(OrdinaryButtonCaptureSource.RawInput | OrdinaryButtonCaptureSource.DirectHid |
             OrdinaryButtonCaptureSource.Etw, first.OrdinaryButtonCaptureSources);
         Assert.False(first.OrdinaryEtwReportTruncated);
