@@ -730,8 +730,38 @@ public partial class EnvironmentViewModel : ObservableObject
     [RelayCommand]
     public void RefreshStatus()
     {
-        DriverStatus = VirtualAudioAuditor.AuditCableInputDevice(forceRefresh: true);
-        CableOutputStatus = VirtualAudioAuditor.GetCableOutputStatus();
+        // Auditing activates every audio endpoint, which costs seconds on some machines.
+        // Render the last known state now and refresh it off the UI thread.
+        if (VirtualAudioAuditor.TryGetCachedStatus(out DriverReadinessStatus cachedStatus, out CableOutputReadiness cachedOutput))
+        {
+            DriverStatus = cachedStatus;
+            CableOutputStatus = cachedOutput;
+        }
+
+        ApplyDriverStatus();
+
+        _ = Task.Run(() =>
+        {
+            var status = VirtualAudioAuditor.AuditCableInputDevice(forceRefresh: true);
+            var outputStatus = VirtualAudioAuditor.GetCableOutputStatus();
+            RunOnUiThread(() =>
+            {
+                DriverStatus = status;
+                CableOutputStatus = outputStatus;
+                ApplyDriverStatus();
+            });
+        });
+    }
+
+    private static void RunOnUiThread(Action action)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.CheckAccess()) action();
+        else dispatcher.BeginInvoke(action);
+    }
+
+    private void ApplyDriverStatus()
+    {
         StatusDescription = DriverStatus switch
         {
             DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Disabled =>
@@ -987,7 +1017,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(PermissionsBorderBrush))]
     [NotifyPropertyChangedFor(nameof(PermissionsIcon))]
     [NotifyPropertyChangedFor(nameof(PermissionsSummary))]
-    private DriverReadinessStatus _driverStatus = VirtualAudioAuditor.GetCachedStatus();
+    private DriverReadinessStatus _driverStatus = VirtualAudioAuditor.TryGetCachedStatus(out DriverReadinessStatus cachedDriverStatus, out _) ? cachedDriverStatus : DriverReadinessStatus.NotInstalled;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PermissionsReady))]
@@ -1121,8 +1151,15 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
         SyncFromConfig();
         OnPropertyChanged(nameof(VoiceAutoStopMinutes));
 
-        DriverStatus = VirtualAudioAuditor.GetCachedStatus();
-        CableOutputStatus = VirtualAudioAuditor.GetCableOutputStatus();
+        if (VirtualAudioAuditor.TryGetCachedStatus(out DriverReadinessStatus cachedDriverStatus, out CableOutputReadiness cachedCableOutput))
+        {
+            DriverStatus = cachedDriverStatus;
+            CableOutputStatus = cachedCableOutput;
+        }
+        else
+        {
+            CableOutputStatus = VirtualAudioAuditor.GetCableOutputStatus();
+        }
         _ = Task.Run(() =>
         {
             var status = VirtualAudioAuditor.AuditCableInputDevice(forceRefresh: true);
