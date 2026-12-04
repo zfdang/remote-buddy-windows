@@ -228,7 +228,7 @@
                 <TextBlock Text="真实输入法转写验收" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
                 <StackPanel Margin="0,0,0,12"
                             Visibility="{Binding UsesUsbKeyboard, Converter={StaticResource BoolToVisibilityConverter}}">
-                    <TextBlock Text="准备虚拟键盘可能安装或更新 Windows USB/IP 内核驱动。"
+                    <TextBlock Text="准备虚拟键盘可能安装或更新 Windows 驱动。"
                                Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding UsbKeyboardDriver.StatusMessage}" Margin="0,5"
                                Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>

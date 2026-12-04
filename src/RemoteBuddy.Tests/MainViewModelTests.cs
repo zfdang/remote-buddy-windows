@@ -2118,12 +2118,13 @@ public class MainViewModelTests
     [InlineData(TargetInputTool.DoubaoInput, VoiceTriggerMode.HoldToTalk, "RAlt")]
     [InlineData(TargetInputTool.DoubaoInput, VoiceTriggerMode.ClickToToggle, "RAlt")]
     [InlineData(TargetInputTool.Chatterfly, VoiceTriggerMode.HoldToTalk, "Ctrl+Shift+V")]
+    [InlineData(TargetInputTool.Chatterfly, VoiceTriggerMode.ClickToToggle, "Ctrl+Shift+V")]
     [InlineData(TargetInputTool.Typeless, VoiceTriggerMode.HoldToTalk, "Ctrl+Alt+V")]
     [InlineData(TargetInputTool.Typeless, VoiceTriggerMode.ClickToToggle, "Ctrl+Alt+V")]
     [InlineData(TargetInputTool.WisprFlow, VoiceTriggerMode.HoldToTalk, "Ctrl+Win")]
     [InlineData(TargetInputTool.WindowsDictation, VoiceTriggerMode.ClickToToggle, "Win+H")]
     [InlineData(TargetInputTool.Custom, VoiceTriggerMode.HoldToTalk, "Ctrl+Alt+F9")]
-    public void VoiceSession_UsesUsbIpOnlyForDoubaoAndReleasesThroughTheSameSender(
+    public void VoiceSession_UsesUsbIpForHardwareBackedToolsAndReleasesThroughTheSameSender(
         TargetInputTool tool,
         VoiceTriggerMode triggerMode,
         string shortcut)
@@ -2147,7 +2148,7 @@ public class MainViewModelTests
             };
             bt.ReadyAddresses.Add(bt.ConnectedDeviceAddress);
 
-            bool usbIp = tool == TargetInputTool.DoubaoInput;
+            bool usbIp = InputToolConfig.UsesUsbIp(tool);
             var fakeUsb = new FakeUsbKeyboardSender();
             var nativeEvents = new List<(string Edge, string Shortcut)>();
             using var vm = new MainViewModel(config, bt)
@@ -2191,8 +2192,9 @@ public class MainViewModelTests
     [InlineData(TargetInputTool.DoubaoInput, false, true)]
     [InlineData(TargetInputTool.DoubaoInput, true, false)]
     [InlineData(TargetInputTool.WeChatInput, false, false)]
-    [InlineData(TargetInputTool.Chatterfly, false, false)]
-    public void Startup_ShowsPermissionNoticeOnlyForDoubaoAtStandardPrivilege(
+    [InlineData(TargetInputTool.Chatterfly, false, true)]
+    [InlineData(TargetInputTool.Chatterfly, true, false)]
+    public void Startup_ShowsPermissionNoticeOnlyForUsbIpToolsAtStandardPrivilege(
         TargetInputTool tool, bool administrator, bool expectNotice)
     {
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-voice-startup-{Guid.NewGuid():N}.json"));

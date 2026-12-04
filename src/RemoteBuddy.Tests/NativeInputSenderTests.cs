@@ -18,7 +18,7 @@ public class NativeInputSenderTests
     [InlineData("Tab", 0x00, 0x2B)]
     public void DoubaoKeyboard_EncodesWholeShortcut(string shortcut, int modifiers, int key)
     {
-        Assert.True(DoubaoUsbKeyboard.TryEncodeShortcut(shortcut, out byte actualModifiers, out byte actualKey));
+        Assert.True(UsbIpKeyboard.TryEncodeShortcut(shortcut, out byte actualModifiers, out byte actualKey));
         Assert.Equal((byte)modifiers, actualModifiers);
         Assert.Equal((byte)key, actualKey);
     }

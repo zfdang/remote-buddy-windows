@@ -50,9 +50,9 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public const string WeChatVoiceSetup = "在微信输入法的「语音输入」设置中，开启「快捷键全局生效」和「按住说话」。在 Remote Buddy 中也选择「按住说话」，并使用相同的快捷键。";
 
-    public const string DoubaoVoiceSetup = "在豆包的「语音输入」设置中，将「全局唤起语音」设为「持续模式」，并让长按快捷键与 Remote Buddy 一致，包括左右修饰键。选择「按住说话」。以管理员身份运行 Remote Buddy，在转写验收中准备 USB/IP 虚拟键盘。";
+    public const string DoubaoVoiceSetup = "在豆包的「语音输入」设置中，将「全局唤起语音」设为「持续模式」，并让长按快捷键与 Remote Buddy 一致，包括左右修饰键。选择「按住说话」。以管理员身份运行 Remote Buddy，在转写验收中准备虚拟键盘。";
 
-    public const string ChatterflyVoiceSetup = "在腾讯 Chatterfly 的「设置 → 语音设置」中，开启「快捷键全局可用」，并使用与 Remote Buddy 一致的快捷键。麦克风可在「音频设置 → 麦克风」中调整。选择「按住说话」，并用遥控器完成转写验收。";
+    public const string ChatterflyVoiceSetup = "在腾讯 Chatterfly 的「设置 → 语音设置」中，开启「快捷键全局可用」并设置语音快捷键。在 Remote Buddy 中也选择「按住说话」，并使用相同的快捷键。以管理员身份运行 Remote Buddy，在转写验收中准备虚拟键盘。";
 
     public const string TypelessVoiceSetup = "在 Typeless 的快捷键设置中，将听写快捷键设为与 Remote Buddy 一致。Remote Buddy 的 Typeless 预设使用 Ctrl+Alt+V，默认采用「单击切换」。";
 
@@ -286,10 +286,10 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     "将「全局唤起语音」设为「持续模式」，在其他应用或输入法中也能唤起豆包语音。",
                     WizardMicrophoneSetup),
                 TargetInputTool.Chatterfly => (
-                    "在腾讯 Chatterfly 的「设置 → 语音设置」中使用按住说话。",
-                    "将语音输入快捷键改为上方设置的热键。",
-                    "开启「快捷键全局可用」，在其他应用中也能唤起 Chatterfly。",
-                    "打开「音频设置 → 麦克风」。" + WizardMicrophoneSetup),
+                    "在腾讯 Chatterfly 的「设置 → 语音设置」中，「语音输入」同时支持短按与按住；这里按按住使用，按住遥控器语音键说话。",
+                    "将「语音输入」的快捷键改为上方设置的热键，且不要与「指令模式」「翻译」的快捷键重复。",
+                    "开启「快捷键全局可用」，在其他应用或输入法中也能唤起 Chatterfly。",
+                    "打开「设置 → 语音设置 → 麦克风」。保持「自动检测」时走 Windows 默认输入；用遥控器时先确认能收到遥控器语音，收不到就手动选 CABLE Output (VB-Audio Virtual Cable)，固定使用遥控器麦克风。"),
                 TargetInputTool.Typeless => (
                     "Typeless 听写按一次开始、再按一次结束，预设会选中「单击切换」。",
                     "在 Typeless 的「快捷键」设置中，将听写快捷键改为上方设置的热键。",

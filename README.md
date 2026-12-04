@@ -40,7 +40,7 @@ Remote Buddy（遥控搭子）Windows 版把蓝牙电视遥控器变成 Windows 
 
 - **零额外硬件，内置蓝牙直连**：直接通过 Windows 10/11 原生 WinRT 低功耗蓝牙（BLE GATT）连接小米遥控器、Google Chromecast 遥控器等设备，无需购买或插拔 2.4G 接收器。
 - **低延迟音频管线与防吞字保护**：完整实现 ATVV 语音协议状态机（含 `AUDIO_SYNC` 校准与动态 `SessionID` 管理），纯 C# 内存级解码 16 kHz / 16-bit 单声道 IMA ADPCM 音频，配合 WASAPI Pre-roll（首音预存）与 Drain（尾音排空）保护，避免输入法吞掉首字或截断尾句。
-- **适配主流中文与系统输入工具**：支持微信输入法、豆包输入法 / 客户端、腾讯 Chatterfly、Typeless、Windows 自带语音听写（`Win + H`）及其他自定义全局快捷键语音工具。豆包使用签名 USB/IP 虚拟键盘，其余工具使用 Windows SendInput。
+- **适配主流中文与系统输入工具**：支持微信输入法、豆包输入法 / 客户端、腾讯 Chatterfly、Typeless、Windows 自带语音听写（`Win + H`）及其他自定义全局快捷键语音工具。豆包与 Chatterfly 会忽略 `SendInput` 模拟按键，改用签名 USB/IP 虚拟键盘；其余工具使用 Windows SendInput。
 - **多遥控器共存与按键自定义**：支持多只遥控器同时连接并按物理实体隔离配置（各自维护单击、双击、长按映射，可发送快捷键、媒体键或常用文本；语音通道按先行占用原则使用）。每只遥控器还可按前台应用覆盖按键行为，从已安装应用列表中选择目标程序（含 Microsoft Store 应用），为它单独设置动作。
 - **日间 / 夜间 / 跟随系统颜色模式**：在「通用 → 外观」切换，界面立即生效，无需重启。
 - **设备详情与实时电量**：显示蓝牙地址、VID / PID、HID 版本、硬件型号、固件与硬件版本、音频格式，并读取遥控器标准 GATT 电池服务显示实时电量（断开后回到未读取）。
@@ -60,7 +60,7 @@ Remote Buddy（遥控搭子）Windows 版把蓝牙电视遥控器变成 Windows 
 | **[无线麦 Windows 版](https://github.com/ZSTDJan/windows-remote-mic-app)** | 面向中文输入法与桌面自动化，支持搜狗、微信、豆包和 Chatterfly，以及鼠标操作和 Quicker。 |
 | **[MoteDeck](https://github.com/HZDavy/MoteDeck)** | 面向遥控器按键映射与语音控制，可通过 OpenMexia 扩展到米家设备。 |
 
-Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，根据所选工具发送语音快捷键。豆包使用已准备的 USB/IP 虚拟键盘，其余工具使用 Windows SendInput。语音经本机 VB-CABLE 虚拟麦克风交给所选工具。按键采集、快捷键触发和音频传递的实现对照见 [同类 Windows 蓝牙遥控器方案技术比较](docs/remote-voice-implementations-comparison.md)。
+Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，根据所选工具发送语音快捷键。豆包与 Chatterfly 使用已准备的 USB/IP 虚拟键盘，其余工具使用 Windows SendInput。语音经本机 VB-CABLE 虚拟麦克风交给所选工具。按键采集、快捷键触发和音频传递的实现对照见 [同类 Windows 蓝牙遥控器方案技术比较](docs/remote-voice-implementations-comparison.md)。
 
 ---
 
@@ -70,7 +70,7 @@ Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，根据�
 2. **运行 Remote Buddy**：打开 `RemoteBuddy.App.exe`（首次运行若出现 SmartScreen 提示，可点击「更多信息 → 仍要运行」）。
    > 💡 **为什么推荐管理员权限**：
    > - 管理员权限允许应用配置 BthPort ETW，补充捕获 Chromecast G9N9N 普通按键以及小米 RC003 的返回、音量加减键。
-   > - 选择豆包时，可以以管理员身份运行并在转写向导或「权限与驱动」中主动准备 USB/IP 虚拟键盘。
+   > - 选择豆包或 Chatterfly 时，需以管理员身份运行，并在转写向导或「权限与驱动」中主动准备 USB/IP 虚拟键盘。
    > - 跨越 Windows **UIPI** 权限隔离，向管理员终端或提权应用窗口正常注入快捷键；
    > - 支持在向导内安装驱动或重启异常的蓝牙适配器。
 3. **安装 VB-CABLE 虚拟麦克风并重启 Windows**：在向导第 2 步或主界面「权限与驱动」中点击**「安装 VB-CABLE」**（应用会优先从官网镜像下载固定校验的 `VBCABLE_Driver_Pack46.zip` 并支持 VB-Audio 官网回退），在安装器中选择 `Install Driver` 后**重启电脑**。
@@ -98,13 +98,13 @@ Windows 11 已实机验证一只 RC003 与一只 G9N9N 同时连接共存：两�
 
 ## 支持的输入法与语音工具
 
-> 如果输入工具支持自动选择麦克风，可先用该模式测试遥控器语音，也方便平时继续用电脑麦克风。自动模式无法收到遥控器语音时，可手动选 **`CABLE Output (VB-Audio Virtual Cable)`**。如果工具的自动模式跟随 Windows 默认输入设备，遥控器听写时需要让它读到 `CABLE Output`。豆包需要以管理员身份运行 Remote Buddy 并主动准备 USB/IP 虚拟键盘。其他工具使用普通权限即可向同等权限的窗口发送快捷键。
+> 如果输入工具支持自动选择麦克风，可先用该模式测试遥控器语音，也方便平时继续用电脑麦克风。自动模式无法收到遥控器语音时，可手动选 **`CABLE Output (VB-Audio Virtual Cable)`**。如果工具的自动模式跟随 Windows 默认输入设备，遥控器听写时需要让它读到 `CABLE Output`。豆包和 Chatterfly 需要以管理员身份运行 Remote Buddy 并主动准备 USB/IP 虚拟键盘。其他工具使用普通权限即可向同等权限的窗口发送快捷键。
 
 | 工具 | 推荐触发与快捷键 | 集成说明 |
 | :--- | :--- | :--- |
 | **微信输入法（WeType）** | 按住说话 · 默认 `Ctrl + F5` | 在微信输入法「语音输入」设置中开启「快捷键全局生效」和「按住说话」 |
 | **豆包输入法 / 客户端** | 按住说话 · 默认右 Alt (`RAlt`) | 在豆包中将「全局唤起语音」设为「持续模式」并保持左右修饰键完全一致（原理与细节见 [豆包配置指南](docs/doubao-voice-hotkeys.md)） |
-| **腾讯 Chatterfly** | 按住说话 · 默认 `Ctrl + Shift + V` | 在 Chatterfly「设置 → 语音设置」中保持快捷键一致并开启「快捷键全局可用」。本版改用 SendInput，请使用向导确认当前 Windows 客户端可响应 |
+| **腾讯 Chatterfly** | 按住说话 · 默认 `Ctrl + Shift + V` | Chatterfly 的「语音输入」同时支持「短按 或 按住 说话」两种触发；在「设置 → 语音设置」中保持快捷键一致（左 Ctrl + 左 Shift + V）并开启「快捷键全局可用」。Chatterfly 会忽略 `SendInput` 模拟按键，需以管理员身份运行 Remote Buddy 并准备 USB/IP 虚拟键盘 |
 | **Typeless 智能转写** | 单击切换 · Remote Buddy 预设 `Ctrl + Alt + V` | 在 Typeless 的快捷键设置中，让听写快捷键与 Remote Buddy 一致 |
 | **Wispr Flow** | 按住说话 · 默认 `Ctrl + Win` | 在 Flow「设置 → General → Microphone」选择麦克风，再通过向导验证转写 |
 | **Windows 语音听写** | 单击切换 · `Win + H` | Windows 10/11 原生内置免安装，将系统默认输入设备设为 `CABLE Output` |
@@ -122,7 +122,7 @@ Windows 版已移除按键映射总开关。连接遥控器后，当前映射始
 
 ```text
 普通键 → Raw Input／直接 HID 或 BthPort ETW → 按蓝牙设备地址路由 → 单击 / 长按 / 双击映射（SendInput）
-语音键 → BLE GATT 的 ATVV 控制通知 → 取得语音占用 → SendInput 或豆包 USB/IP 虚拟键盘
+语音键 → BLE GATT 的 ATVV 控制通知 → 取得语音占用 → SendInput 或豆包 / Chatterfly USB/IP 虚拟键盘
 麦克风 → ATVV 音频通知 → IMA ADPCM 解码 → WASAPI → VB-CABLE 虚拟麦克风 → 输入法
 ```
 
@@ -133,7 +133,7 @@ Windows 版已移除按键映射总开关。连接遥控器后，当前映射始
 | **蓝牙通信** | Windows 10/11 原生 WinRT BLE API (`Windows.Devices.Bluetooth`) |
 | **音频解码与推流** | 纯 C# IMA ADPCM 解码器（含 `AUDIO_SYNC` 校准）+ [NAudio](https://github.com/naudio/NAudio) WASAPI Render 推流 |
 | **虚拟麦克风** | [VB-CABLE](https://vb-audio.com/Cable/)（WHQL 认证虚拟声卡；应用内支持下载校验与引导安装） |
-| **按键捕获与注入** | Win32 `RegisterRawInputDevices` / `SendInput`（40 字节 x64 对齐，用于普通按键映射和非豆包语音快捷键）、BthPort ETW Event 402，以及用于豆包语音快捷键的 `HIDMaestro` / `usbip-win2` USB/IP 虚拟键盘 |
+| **按键捕获与注入** | Win32 `RegisterRawInputDevices` / `SendInput`（40 字节 x64 对齐，用于普通按键映射和非 USB/IP 语音快捷键）、BthPort ETW Event 402，以及用于豆包 / Chatterfly 语音快捷键的 `HIDMaestro` / `usbip-win2` USB/IP 虚拟键盘 |
 
 ---
 

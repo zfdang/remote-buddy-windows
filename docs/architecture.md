@@ -36,7 +36,7 @@ Remote Buddy for Windows 是面向 Windows 10/11 的纯软件版硬件语音桥�
 | **音频推流** | **NAudio (基于 WASAPI Render)** | 成熟的低延迟音频写入库，以共享模式（Shared Event-Driven）将解码后的 PCM 音频推入虚拟声卡端点。 |
 | **音频解码** | **纯 C# 实现 IMA ADPCM 解码器** | 纯内存计算，结合 `Span<byte>` 与查表法，实现 `AUDIO_SYNC` 状态同步与动态会话恢复。 |
 | **虚拟麦克风** | **VB-CABLE** | 向导和「权限与驱动」使用同一个安装入口。应用优先从 Remote Buddy 网站下载固定版本，失败时回退到 VB-Audio，校验文件后启动官方安装程序。 |
-| **按键监控与注入** | **Raw Input、直接 HID、BthPort ETW、`SendInput`、USB/IP 虚拟键盘** | 采集来源可确认的普通键，通过 `SendInput` 执行普通按键映射和非豆包语音快捷键（受 UIPI 权限边界约束）。豆包通过用户主动准备的 `HIDMaestro` / `usbip-win2` USB/IP 虚拟键盘发送。 |
+| **按键监控与注入** | **Raw Input、直接 HID、BthPort ETW、`SendInput`、USB/IP 虚拟键盘** | 采集来源可确认的普通键，通过 `SendInput` 执行普通按键映射和非 USB/IP 语音快捷键（受 UIPI 权限边界约束）。豆包与 Chatterfly 通过用户主动准备的 `HIDMaestro` / `usbip-win2` USB/IP 虚拟键盘发送。 |
 | **打包与分发** | **自包含单文件 ZIP** | 通过 GitHub Actions 产出 `x64` 自包含单文件可执行程序并附带许可证文件及 `SHA256SUMS.txt` 打包发布，无需额外安装包。 |
 
 ---

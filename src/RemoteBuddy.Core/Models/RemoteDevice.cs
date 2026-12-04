@@ -374,7 +374,10 @@ public class InputToolConfig
     [JsonIgnore]
     public bool UsesUsbIpShortcut => UsesUsbIp(Tool);
 
-    public static bool UsesUsbIp(TargetInputTool tool) => tool == TargetInputTool.DoubaoInput;
+    // Doubao and Chatterfly both filter injected keystrokes, so SendInput cannot wake them.
+    // They need the hardware-level USB/IP virtual keyboard instead.
+    public static bool UsesUsbIp(TargetInputTool tool) =>
+        tool is TargetInputTool.DoubaoInput or TargetInputTool.Chatterfly;
 }
 
 public enum ColorMode

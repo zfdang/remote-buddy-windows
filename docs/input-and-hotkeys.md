@@ -45,7 +45,7 @@ T1-Remote 的语音键可能同时发送 Consumer Control `AC Search`（`0x0221`
 【语音启动流程 (Hold to Talk - Start)】
 1. 用户按下遥控器语音键 (或遥控器上报 0x08 START_SEARCH)
 2. 开启音频管线 Pre-roll 静音缓冲垫（50ms / 1600 字节 @ 16kHz 16-bit Mono）
-3. 发送开始录音快捷键。豆包使用已经准备好的 USB/IP 虚拟键盘，其他工具使用 Windows SendInput
+3. 发送开始录音快捷键。豆包与 Chatterfly 使用已经准备好的 USB/IP 虚拟键盘，其他工具使用 Windows SendInput
 4. 向遥控器下发 0x0C (MIC_OPEN) -> 接收 0x04 (AUDIO_START) 并提取 SessionID
 5. 将 Pre-roll 缓冲与后续流数据无缝送入 WASAPI 输出
 

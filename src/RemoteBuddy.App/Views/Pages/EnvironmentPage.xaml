@@ -66,8 +66,8 @@
                     BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,18,0,0"
                     Visibility="{Binding UsbKeyboardDriver.IsRequired, Converter={StaticResource BoolToVisibilityConverter}}">
                 <StackPanel>
-                    <TextBlock Text="豆包 USB/IP 虚拟键盘" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                    <TextBlock Text="准备虚拟键盘可能安装或更新 Windows USB/IP 内核驱动。仅在需要使用豆包听写时启用。"
+                    <TextBlock Text="语音快捷键虚拟键盘" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                    <TextBlock Text="准备虚拟键盘可能安装或更新 Windows 驱动。仅在需要使用豆包或 Chatterfly 听写时启用。"
                                Margin="0,6" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding UsbKeyboardDriver.StatusMessage}" Margin="0,0,0,8"
                                Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>

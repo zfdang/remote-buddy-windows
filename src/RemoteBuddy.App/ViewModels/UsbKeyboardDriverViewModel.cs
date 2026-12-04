@@ -33,7 +33,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
     [NotifyCanExecuteChangedFor(nameof(PrepareCommand))]
     private bool _isRequired;
 
-    private const string DisabledStatus = "USB/IP 虚拟键盘已停用。";
+    private const string DisabledStatus = "虚拟键盘已停用。";
 
     [ObservableProperty]
     private string _statusMessage = DisabledStatus;
@@ -62,7 +62,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
             if (CanDisable()) DisableCommand.Execute(null);
             else if (!IsPreparing && !IsDisabling) StatusMessage = DisabledStatus;
         }
-        else if (NeedsElevation) StatusMessage = "本次运行使用普通用户权限。豆包语音快捷键需要先以管理员身份重启。";
+        else if (NeedsElevation) StatusMessage = "本次运行使用普通用户权限。豆包、Chatterfly 的语音快捷键需要先以管理员身份重启。";
     }
 
     [RelayCommand]
@@ -78,7 +78,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         using var cancellation = new CancellationTokenSource();
         _preparationCancellation = cancellation;
         IsPreparing = true;
-        StatusMessage = "正在准备 USB/IP 虚拟键盘，请等待系统驱动操作完成…";
+        StatusMessage = "正在准备虚拟键盘，请等待系统驱动操作完成…";
         var previousKeyboard = _keyboard;
         _keyboard = null;
         _preparationTask = Task.Run(() =>
@@ -100,13 +100,13 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
                 {
                     StatusMessage = cancellation.IsCancellationRequested
                         ? DisabledStatus
-                        : "USB/IP 虚拟键盘准备失败，请检查驱动状态后重试。";
+                        : "虚拟键盘准备失败，请检查驱动状态后重试。";
                 }
                 return;
             }
 
             _keyboard = keyboard;
-            StatusMessage = "USB/IP 虚拟键盘已启用，本次运行可使用遥控器触发听写。";
+            StatusMessage = "虚拟键盘已启用，本次运行可使用遥控器触发听写。";
         }
         catch (Exception error)
         {
@@ -115,7 +115,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
             {
                 StatusMessage = cancellation.IsCancellationRequested
                     ? DisabledStatus
-                    : "USB/IP 虚拟键盘准备失败，请检查驱动状态后重试。";
+                    : "虚拟键盘准备失败，请检查驱动状态后重试。";
             }
         }
         finally
@@ -139,7 +139,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         }
 
         IsDisabling = true;
-        StatusMessage = "正在停用 USB/IP 虚拟键盘…";
+        StatusMessage = "正在停用虚拟键盘…";
         try
         {
             _finishVoiceSession();
@@ -160,7 +160,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
     internal void RefreshReadiness()
     {
         if (_keyboard is { IsReady: false })
-            StatusMessage = "USB/IP 虚拟键盘已断开，请重新准备。";
+            StatusMessage = "虚拟键盘已断开，请重新准备。";
         PrepareCommand.NotifyCanExecuteChanged();
         DisableCommand.NotifyCanExecuteChanged();
     }
@@ -194,7 +194,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
 
     private static IUsbKeyboardSender? PrepareKeyboard(CancellationToken cancellationToken)
     {
-        var keyboard = new DoubaoUsbKeyboard();
+        var keyboard = new UsbIpKeyboard();
         if (!cancellationToken.IsCancellationRequested && keyboard.TryPrepare()) return keyboard;
 
         DisposeKeyboard(keyboard);

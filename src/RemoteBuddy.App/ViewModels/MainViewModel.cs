@@ -267,7 +267,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
 
         _activeWarningKind = WarningKind.UsbKeyboard;
-        WarningBannerMessage = "当前以普通用户权限运行。使用豆包语音前，请以管理员身份重启并准备 USB/IP 虚拟键盘。其他遥控器功能仍可使用。";
+        WarningBannerMessage = "当前以普通用户权限运行。使用豆包或 Chatterfly 语音前，请以管理员身份重启并准备虚拟键盘。其他遥控器功能仍可使用。";
         WarningBannerActionText = "以管理员身份重启";
     }
 
@@ -1736,10 +1736,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         string message = session.UsesUsbIp
             ? !administrator
-                ? "USB/IP 虚拟键盘需要管理员权限，请以管理员身份重新启动 Remote Buddy。"
+                ? "虚拟键盘需要管理员权限，请以管理员身份重新启动 Remote Buddy。"
                 : usbKeyboard == null
-                    ? "请先在「权限与驱动」或向导中准备并启用 USB/IP 虚拟键盘。"
-                    : "USB/IP 虚拟键盘未能发送语音快捷键，请检查驱动状态后重试。"
+                    ? "请先在「权限与驱动」或向导中准备并启用虚拟键盘。"
+                    : "虚拟键盘未能发送语音快捷键，请检查驱动状态后重试。"
             : "Windows 未能发送语音快捷键，请检查目标窗口权限与快捷键设置。";
         string? recoveryText = session.UsesUsbIp ? administrator ? "打开权限与驱动" : "以管理员身份重启" : null;
         if (session.UsesUsbIp)

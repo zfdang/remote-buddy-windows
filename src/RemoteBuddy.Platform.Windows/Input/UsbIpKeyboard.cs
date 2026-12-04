@@ -15,7 +15,7 @@ public interface IUsbKeyboardSender : IDisposable
 }
 
 /// <summary>Submits whole keyboard states through the signed USB/IP controller.</summary>
-public sealed class DoubaoUsbKeyboard : IUsbKeyboardSender, IDisposable
+public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
 {
     private readonly object _sync = new();
     private HMContext? _context;
@@ -42,7 +42,7 @@ public sealed class DoubaoUsbKeyboard : IUsbKeyboardSender, IDisposable
             }
             catch (Exception error)
             {
-                AppLogger.Error("USB/IP keyboard preparation failed", error, nameof(DoubaoUsbKeyboard));
+                AppLogger.Error("USB/IP keyboard preparation failed", error, nameof(UsbIpKeyboard));
                 ResetControllerLocked();
                 return false;
             }
@@ -53,7 +53,7 @@ public sealed class DoubaoUsbKeyboard : IUsbKeyboardSender, IDisposable
     {
         if (!TryEncodeShortcut(shortcut, out byte modifiers, out byte key))
         {
-            AppLogger.Warn($"Unsupported USB/IP keyboard shortcut '{shortcut}'.", nameof(DoubaoUsbKeyboard));
+            AppLogger.Warn($"Unsupported USB/IP keyboard shortcut '{shortcut}'.", nameof(UsbIpKeyboard));
             return false;
         }
 
@@ -69,7 +69,7 @@ public sealed class DoubaoUsbKeyboard : IUsbKeyboardSender, IDisposable
             }
             catch (Exception error)
             {
-                AppLogger.Error("USB/IP keyboard press failed", error, nameof(DoubaoUsbKeyboard));
+                AppLogger.Error("USB/IP keyboard press failed", error, nameof(UsbIpKeyboard));
                 ResetControllerLocked();
                 return false;
             }
@@ -89,7 +89,7 @@ public sealed class DoubaoUsbKeyboard : IUsbKeyboardSender, IDisposable
             }
             catch (Exception error)
             {
-                AppLogger.Error("USB/IP keyboard release failed", error, nameof(DoubaoUsbKeyboard));
+                AppLogger.Error("USB/IP keyboard release failed", error, nameof(UsbIpKeyboard));
                 ResetControllerLocked();
                 return false;
             }
@@ -203,7 +203,7 @@ public sealed class DoubaoUsbKeyboard : IUsbKeyboardSender, IDisposable
         }
         catch (Exception error)
         {
-            AppLogger.Error("USB/IP keyboard cleanup failed", error, nameof(DoubaoUsbKeyboard));
+            AppLogger.Error("USB/IP keyboard cleanup failed", error, nameof(UsbIpKeyboard));
         }
         finally
         {
