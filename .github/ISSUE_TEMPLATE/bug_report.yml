@@ -5,7 +5,8 @@ labels: ["bug"]
 body:
   - type: markdown
     attributes:
-      value: 感谢反馈。请填写出现问题时实际运行的版本。
+      value: |
+        这里是 **Windows 版**的 Bug 报告表单。反馈 macOS 版问题，请前往 [macOS 版 Bug 报告](https://github.com/zfdang/remote-buddy/issues/new?template=bug_report.yml)。
 
   - type: input
     id: version
