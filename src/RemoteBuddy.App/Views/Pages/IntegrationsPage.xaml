@@ -40,8 +40,16 @@
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Panel 1: 语音键设置 -->
+                <!-- 当前集成工具 -->
                 <Border Grid.Column="0" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="18">
+                    <StackPanel>
+                        <TextBlock Text="当前集成工具" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,12"/>
+                        <TextBlock Text="{Binding CurrentToolDisplayName}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Palette_4DA6FF}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- 集成设置 -->
+                <Border Grid.Column="2" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="18">
                     <StackPanel>
                         <TextBlock Text="{x:Static vm:OnboardingViewModel.IntegrationSettingsTitle}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,12"/>
                         <Grid>
@@ -60,14 +68,6 @@
                                 <TextBlock Text="{Binding CurrentShortcutDisplay}" Foreground="{DynamicResource Palette_FFF}" FontFamily="Consolas" FontSize="12"/>
                             </Border>
                         </Grid>
-                    </StackPanel>
-                </Border>
-
-                <!-- Panel 2: 当前集成工具 -->
-                <Border Grid.Column="2" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="18">
-                    <StackPanel>
-                        <TextBlock Text="当前集成工具" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,12"/>
-                        <TextBlock Text="{Binding CurrentToolDisplayName}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Palette_4DA6FF}"/>
                     </StackPanel>
                 </Border>
             </Grid>
