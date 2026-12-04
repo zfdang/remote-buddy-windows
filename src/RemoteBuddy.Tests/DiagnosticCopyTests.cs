@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.App.Views.Pages;
 using RemoteBuddy.Core.Bluetooth;
@@ -140,6 +141,25 @@ public class DiagnosticCopyTests : IDisposable
             Assert.Contains("frame=42", text);
             Assert.DoesNotContain("010000040506", text);
             Assert.DoesNotContain("DEAD", text);
+        }
+    }
+
+    [Fact]
+    public void MappingDiagnosticsKeepAppIdentityWithoutPersistingTheForegroundPath()
+    {
+        var config = new ConfigService(Path.Combine(_tempLogDir, "config.json"));
+        using var vm = new MainViewModel(config, new StubBluetoothManager());
+        var remote = new RemoteDevice { BluetoothAddress = 0xAABBCCDDEEFF };
+        const string path = @"C:\Users\PrivateAccount\AppData\Editor.exe";
+        var foreground = new ForegroundApplication(123, path, "Example.Editor", 0);
+        vm.LogMappingResolution(remote, RemoteButton.Menu, MainViewModel.InputSource.RawInput, foreground, null, false);
+
+        var snapshot = new WindowsDiagnosticSnapshot(
+            "app", "Windows", "x64", false, false, 0, "", "", "", "", "", "", "", "", true, true, "", null);
+        foreach (string text in new[] { File.ReadAllText(AppLogger.CurrentLogFilePath), snapshot.BuildClipboardText() })
+        {
+            Assert.Contains("foregroundExe=Editor.exe, foregroundPfn=Example.Editor", text);
+            Assert.DoesNotContain("PrivateAccount", text);
         }
     }
 

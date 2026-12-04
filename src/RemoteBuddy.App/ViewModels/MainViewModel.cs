@@ -1526,7 +1526,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     /// or by legacy path fallback. Signatures are deduplicated per device to
     /// avoid flooding the log on repeated presses in the same application.
     /// </summary>
-    private void LogMappingResolution(
+    internal void LogMappingResolution(
         RemoteDevice device,
         RemoteButton button,
         InputSource source,
@@ -1535,9 +1535,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         bool usesApplicationOverride)
     {
         ulong address = device.BluetoothAddress;
-        string foregroundExe = foreground?.ExecutablePath is { Length: > 0 } path
-            ? path
-            : "<none>";
+        string? foregroundPath = foreground?.ExecutablePath;
+        string foregroundExe = string.IsNullOrEmpty(foregroundPath) ? "<none>" : Path.GetFileName(foregroundPath);
         string foregroundPfn = foreground?.PackageFamilyName ?? "<none>";
 
         var matchedProfile = device.ApplicationButtonProfiles.FirstOrDefault(profile =>
@@ -1549,7 +1548,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         var resolution = $"kind={(usesApplicationOverride ? "app" : "generic")}, profilePfn={profilePfn}, " +
             $"matchBy={matchReason}, action={resolvedAction}";
-        string signature = $"{foregroundExe}|{foregroundPfn}|{resolution}";
+        string signature = $"{foregroundPath}|{foregroundPfn}|{resolution}";
         if (!_loggedMappingResolutions.Add((address, button, signature))) return;
 
         AppLogger.Info(
