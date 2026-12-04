@@ -1,0 +1,63 @@
+name: "Bug 报告 / Bug Report"
+description: "提交功能异常、遥控器连接问题、语音输入无法触发或程序故障"
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: 感谢反馈。请填写出现问题时实际运行的版本。
+
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本 (App Version)
+      description: 从 Remote Buddy 的「关于」复制完整版本号，格式为 `vYY-MM-DD.NNN`，包括开头的 `v` 和末尾的构建序号。
+      placeholder: "v26-12-04.331"
+    validations:
+      required: true
+      min_length: 13
+
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows 系统版本与架构 (Windows & Architecture)
+      placeholder: "Windows 11 24H2 (x64)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述 (Problem Description)
+      description: 请在这里说明实际发生了什么、如何复现、出现频率，以及你原本期望的结果。涉及遥控器或语音输入时，请注明遥控器型号、按键和所用的输入工具。
+      placeholder: "例如：连接 T1 后，第一次能启动语音，第二次会打开系统搜索。每次都能复现，预期仍在原输入框转写。"
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostic-info
+    attributes:
+      label: 运行环境与诊断信息 (Diagnostic Information)
+      description: |
+        在 Remote Buddy 的**「关于」→「诊断与日志」**点击**「复制诊断信息」**并粘贴到这里。如果应用无法打开，请手填系统与架构、相关设备和报错。
+      placeholder: "粘贴复制的诊断信息，或填写系统、设备和报错。"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 故障日志 (Runtime Logs)
+      description: |
+        如需补充日志，可在**「关于」**点击**「打开日志文件夹」**，粘贴故障前后的记录或附上日志文件，并注明大致时间。请保留设备和固件信息、按键、报文和错误上下文，避免附上语音或输入正文。
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 截图或录屏 (Screenshots or Screen Recording)
+      description: 如有相关截图或录屏，可拖拽或粘贴至此。
+    validations:
+      required: false
