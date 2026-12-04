@@ -11,20 +11,12 @@ body:
   - type: input
     id: version
     attributes:
-      label: 应用版本 (App Version)
-      description: 从 Remote Buddy 的「关于」复制完整版本号，格式为 `vYY-MM-DD.NNN`，包括开头的 `v` 和末尾的构建序号。
-      placeholder: "v26-12-04.331"
+      label: 应用版本与系统环境 (App Version & System)
+      description: 从 Remote Buddy 的「关于」复制完整版本号，格式为 `vYY-MM-DD.NNN`，包括开头的 `v` 和末尾的构建序号，并在同一行填写系统版本与架构。
+      placeholder: "v26-12-04.331 / Windows 11 24H2 (x64)"
     validations:
       required: true
       min_length: 13
-
-  - type: input
-    id: windows-version
-    attributes:
-      label: Windows 系统版本与架构 (Windows & Architecture)
-      placeholder: "Windows 11 24H2 (x64)"
-    validations:
-      required: true
 
   - type: textarea
     id: description
@@ -40,7 +32,7 @@ body:
     attributes:
       label: 运行环境与诊断信息 (Diagnostic Information)
       description: |
-        在 Remote Buddy 的**「关于」→「诊断与日志」**点击**「复制诊断信息」**并粘贴到这里。如果应用无法打开，请手填系统与架构、相关设备和报错。
+        在 Remote Buddy 的**「关于」→「诊断与日志」**点击**「复制诊断信息」**并粘贴到这里。如果应用无法打开，请手填相关设备、使用的输入工具和报错。
       placeholder: "粘贴复制的诊断信息，或填写系统、设备和报错。"
     validations:
       required: true
