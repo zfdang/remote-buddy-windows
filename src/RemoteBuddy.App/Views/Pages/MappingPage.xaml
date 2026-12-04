@@ -262,8 +262,10 @@
                                 <!-- Common Phrases Quick Entry Tile -->
                                 <Border Margin="0,0,0,10"
                                         Visibility="{Binding ShowCommonPhrasesAdjustTile, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <Button Content="⚙️ 前往调整常用语库与按键分配…" Padding="12,8" HorizontalAlignment="Left"
-                                            Command="{Binding OpenCommonPhrasesCommand}"/>
+                                    <Button Style="{StaticResource HeaderLinkButtonStyle}" Content="调整常用语库与按键分配 ›"
+                                            HorizontalAlignment="Right"
+                                            Command="{Binding OpenCommonPhrasesCommand}"
+                                            AutomationProperties.Name="调整常用语库与按键分配"/>
                                 </Border>
 
                                 <!-- Inline Editor: Text Snippet -->
@@ -453,18 +455,6 @@
                                     </Style>
                                 </TextBlock.Style>
                             </TextBlock>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
-                            BorderThickness="1" CornerRadius="8" Padding="16,10" Margin="0,0,0,12">
-                        <StackPanel>
-                            <CheckBox Content="锁定当前按键" IsChecked="{Binding IsMappingSelectionLocked}"
-                                      Foreground="{DynamicResource PrimaryTextBrush}" FontSize="12.5" FontWeight="Medium"
-                                      HorizontalAlignment="Left"
-                                      AutomationProperties.HelpText="按实体遥控器时保持当前编辑项，不自动切换选中按键。"/>
-                            <TextBlock Text="按实体遥控器时保持当前编辑项，不自动切换选中按键。" FontSize="11.5"
-                                       Foreground="{DynamicResource SecondaryTextBrush}" Margin="20,2,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
 

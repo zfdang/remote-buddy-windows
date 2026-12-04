@@ -123,7 +123,8 @@
                               SelectedItem="{Binding VoiceAutoStopMinutes, Mode=TwoWay}"/>
                     <StackPanel>
                         <TextBlock Text="语音自动停止" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                        <TextBlock Text="从语音会话开始计时，切换到免提时继续计时。更改将在下一次会话生效。" TextWrapping="Wrap"
+                        <TextBlock Text="只对「点按免提」收音的遥控器生效（如 Chromecast G9N9N/GY3LE、T1）：按一下开始说话，计时到达后自动结束。按住说话的模式由松键结束，不受此设置影响。更改将在下一次会话生效。"
+                                   TextWrapping="Wrap"
                                    Margin="0,4,0,0" Foreground="{DynamicResource SecondaryTextBrush}"/>
                     </StackPanel>
                 </DockPanel>

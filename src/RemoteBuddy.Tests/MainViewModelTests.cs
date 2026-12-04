@@ -1575,7 +1575,6 @@ public class MainViewModelTests
             using var vm = new MainViewModel(config, bt, action => executed.Add(action.Action));
             vm.IsMainWindowActive = true;
             vm.Navigate("Mapping");
-            vm.MappingVm.IsMappingSelectionLocked = false;
 
             var animatedButtons = new List<RemoteButton>();
             vm.MappingVm.HardwareButtonPressed += button => animatedButtons.Add(button);

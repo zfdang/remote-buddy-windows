@@ -281,9 +281,6 @@ public partial class MappingViewModel : ObservableObject
     [ObservableProperty]
     private MappingItemViewModel? _selectedMapping;
 
-    [ObservableProperty]
-    private bool _isMappingSelectionLocked = true;
-
     private bool _isVoiceActive;
     public bool IsVoiceActive
     {
@@ -933,7 +930,7 @@ public partial class MappingViewModel : ObservableObject
         if (isDown)
         {
             _activeButtons.Add(button);
-            if (!IsMappingSelectionLocked) SelectButton(button);
+            SelectButton(button);
             HardwareButtonPressed?.Invoke(button);
         }
         else
