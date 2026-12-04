@@ -30,27 +30,10 @@ body:
   - type: textarea
     id: diagnostic-info
     attributes:
-      label: 运行环境与诊断信息 (Diagnostic Information)
+      label: 调试日志 (Diagnostic Logs)
       description: |
-        在 Remote Buddy 的**「关于」→「诊断与日志」**点击**「复制诊断信息」**并粘贴到这里。如果应用无法打开，请手填相关设备、使用的输入工具和报错。
-      placeholder: "粘贴复制的诊断信息，或填写系统、设备和报错。"
+        请先复现问题，再到 Remote Buddy 的**「关于」→「诊断与日志」**点击**「复制诊断信息」**，把带日志的诊断内容粘贴到这里。
+        也可以通过**「打开日志文件夹」**找到日志文件，附上故障前后的记录并注明大致时间。应用打不开时，可以附上已有的运行日志或系统崩溃报告。相关截图也可附在这里。
+      placeholder: "粘贴诊断日志，或拖入日志文件。"
     validations:
       required: true
-
-  - type: textarea
-    id: logs
-    attributes:
-      label: 故障日志 (Runtime Logs)
-      description: |
-        如需补充日志，可在**「关于」**点击**「打开日志文件夹」**，粘贴故障前后的记录或附上日志文件，并注明大致时间。请保留设备和固件信息、按键、报文和错误上下文，避免附上语音或输入正文。
-      render: text
-    validations:
-      required: false
-
-  - type: textarea
-    id: screenshots
-    attributes:
-      label: 截图或录屏 (Screenshots or Screen Recording)
-      description: 如有相关截图或录屏，可拖拽或粘贴至此。
-    validations:
-      required: false
