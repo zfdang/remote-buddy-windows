@@ -644,7 +644,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 HandleDeviceButton(address, button, down, InputSource.HidReader);
         });
         reader.ReadEnded += () => RunOnUi(() => RemoveHidReader(address, reader));
-        if (!reader.Start(info.Path, info.InputReportByteLength, device.ModelType))
+        if (!reader.Start(info.Path, info.InputReportByteLength, device.ModelType, info))
         {
             _hidReaders.Remove(address);
             reader.Dispose();
