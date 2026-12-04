@@ -85,13 +85,17 @@
                         <TextBlock Text="{Binding BthPortRegistryStatus}" Foreground="{DynamicResource SecondaryTextBrush}"
                                    FontSize="13" VerticalAlignment="Center" DockPanel.Dock="Right"/>
                     </DockPanel>
-                    <TextBlock Text="BthPort 设置让 ETW 获得完整的按键报告。写入后可重启蓝牙以应用设置，遥控器及其他蓝牙设备会短暂断开。"
+                    <TextBlock Text="BthPort 设置让 ETW 获得完整的按键报告。"
                                Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12"/>
                     <TextBlock Text="注册表尚未配置。请先在上方以管理员身份重启 Remote Buddy。"
                                Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8"
                                Visibility="{Binding BthPortRestartNeedsElevation, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                    <Button Content="一键重启蓝牙" Padding="14,8" HorizontalAlignment="Left"
-                            Command="{Binding RestartBluetoothCommand}"/>
+                    <StackPanel Visibility="{Binding ShowRestartBluetooth, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock Text="重启蓝牙以应用 BthPort 设置，已连接的蓝牙设备会短暂断开。"
+                                   Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                        <Button Content="一键重启蓝牙" Padding="14,8" HorizontalAlignment="Left"
+                                Command="{Binding RestartBluetoothCommand}"/>
+                    </StackPanel>
                     <TextBlock Text="{Binding BluetoothRestartStatus}" Foreground="{DynamicResource SecondaryTextBrush}"
                                FontSize="13" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"
                                Visibility="{Binding BluetoothRestartStatus, Converter={StaticResource StringToVisibilityConverter}}"/>

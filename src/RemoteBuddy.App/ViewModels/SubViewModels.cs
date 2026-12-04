@@ -683,7 +683,7 @@ public partial class EnvironmentViewModel : ObservableObject
         EtwStatus = status;
     }
 
-    public bool IsAdministrator => BluetoothAdapterHelper.IsAdministrator();
+    public bool IsAdministrator => _isAdministrator();
 
     public string AdminStatusBadgeText => IsAdministrator ? "管理员" : "普通用户";
 
@@ -697,43 +697,114 @@ public partial class EnvironmentViewModel : ObservableObject
         ? "Remote Buddy 当前以管理员身份运行。各项功能的状态见下方。"
         : "Remote Buddy 当前以普通用户身份运行。以下操作在需要时使用管理员权限。";
 
+    private readonly Func<bool> _isAdministrator;
+    private readonly Func<bool> _readBthPortRegistry;
+    private readonly Func<int> _readBthPortRevision;
+    private readonly HashSet<ulong> _remotesWithTruncatedEtwReports = [];
+    private int _seenBthPortRevision;
+    private bool _hasReadBthPortRegistry;
+    private bool _pendingBthPortChanges;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
     [NotifyPropertyChangedFor(nameof(BthPortRestartNeedsElevation))]
+    [NotifyPropertyChangedFor(nameof(ShowRestartBluetooth))]
     [NotifyCanExecuteChangedFor(nameof(RestartBluetoothCommand))]
     private bool _isBthPortRegistryConfigured;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
+    [NotifyPropertyChangedFor(nameof(ShowRestartBluetooth))]
+    [NotifyCanExecuteChangedFor(nameof(RestartBluetoothCommand))]
+    private bool _bthPortRestartPending;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
+    private bool _isBthPortCaptureVerified;
+
+    [ObservableProperty]
     private string _bluetoothRestartStatus = string.Empty;
 
-    public string BthPortRegistryStatus => IsBthPortRegistryConfigured ? "已配置" : "未配置";
+    public string BthPortRegistryStatus => !IsBthPortRegistryConfigured ? "未配置" :
+        BthPortRestartPending ? "待生效" : IsBthPortCaptureVerified ? "已生效" : "已配置，尚未验证";
     public bool BthPortRestartNeedsElevation => !IsBthPortRegistryConfigured && !IsAdministrator;
+    public bool ShowRestartBluetooth => !IsBthPortRegistryConfigured ? IsAdministrator : BthPortRestartPending;
 
     internal Func<Task<(bool Success, string Message)>> RestartBluetoothAdapter { get; init; } =
         BluetoothAdapterHelper.RestartBluetoothAdapterAsync;
 
-    private void RefreshBthPortRegistryStatus() => IsBthPortRegistryConfigured = BthPortRegistryHelper.IsConfigured();
+    private void RefreshBthPortRegistryStatus()
+    {
+        bool configured = _readBthPortRegistry();
+        int revision = _readBthPortRevision();
+
+        // The elevated capture process can write the settings without changing this process's revision.
+        if (configured && (revision != _seenBthPortRevision || (_hasReadBthPortRegistry && !IsBthPortRegistryConfigured)))
+        {
+            _pendingBthPortChanges = true;
+            IsBthPortCaptureVerified = false;
+        }
+        else if (!configured)
+        {
+            _pendingBthPortChanges = false;
+            IsBthPortCaptureVerified = false;
+        }
+
+        _seenBthPortRevision = revision;
+        _hasReadBthPortRegistry = true;
+        IsBthPortRegistryConfigured = configured;
+        UpdateBthPortRestartPending();
+    }
+
+    internal void ReportTruncatedEtwButton(ulong address)
+    {
+        if (_remotesWithTruncatedEtwReports.Add(address))
+        {
+            IsBthPortCaptureVerified = false;
+            UpdateBthPortRestartPending();
+        }
+    }
+
+    internal void ReportDecodedEtwButton(ulong address)
+    {
+        _remotesWithTruncatedEtwReports.Remove(address);
+        _pendingBthPortChanges = false;
+        IsBthPortCaptureVerified = IsBthPortRegistryConfigured && _remotesWithTruncatedEtwReports.Count == 0;
+        UpdateBthPortRestartPending();
+    }
+
+    private void UpdateBthPortRestartPending() =>
+        BthPortRestartPending = _pendingBthPortChanges || _remotesWithTruncatedEtwReports.Count > 0;
 
     partial void OnEtwStatusChanged(EtwCaptureStatus value) => RefreshBthPortRegistryStatus();
 
-    private bool CanRestartBluetooth() => !BthPortRestartNeedsElevation;
+    internal async Task<(bool Success, string Message)> RestartBthPortAsync()
+    {
+        var result = await RestartBluetoothAdapter();
+        RefreshBthPortRegistryStatus();
+        if (result.Success)
+        {
+            _pendingBthPortChanges = false;
+            _remotesWithTruncatedEtwReports.Clear();
+            IsBthPortCaptureVerified = false;
+            UpdateBthPortRestartPending();
+        }
+        return result;
+    }
 
-    [RelayCommand(CanExecute = nameof(CanRestartBluetooth))]
+    [RelayCommand(CanExecute = nameof(ShowRestartBluetooth))]
     private async Task RestartBluetoothAsync()
     {
         BluetoothRestartStatus = "正在重启蓝牙适配器…";
         try
         {
-            var result = await RestartBluetoothAdapter();
+            var result = await RestartBthPortAsync();
             BluetoothRestartStatus = result.Message;
         }
         catch (Exception ex)
         {
             AppLogger.Error("Bluetooth adapter restart failed", ex, nameof(EnvironmentViewModel));
             BluetoothRestartStatus = "重启蓝牙适配器失败。";
-        }
-        finally
-        {
             RefreshBthPortRegistryStatus();
         }
     }
@@ -742,7 +813,15 @@ public partial class EnvironmentViewModel : ObservableObject
     private string _statusDescription = string.Empty;
 
     public EnvironmentViewModel()
+        : this(BluetoothAdapterHelper.IsAdministrator, BthPortRegistryHelper.IsConfigured, () => BthPortRegistryHelper.ConfigurationRevision)
     {
+    }
+
+    internal EnvironmentViewModel(Func<bool> isAdministrator, Func<bool> readBthPortRegistry, Func<int> readBthPortRevision)
+    {
+        _isAdministrator = isAdministrator;
+        _readBthPortRegistry = readBthPortRegistry;
+        _readBthPortRevision = readBthPortRevision;
         RefreshStatus();
     }
 
@@ -827,6 +906,7 @@ public partial class EnvironmentViewModel : ObservableObject
         OnPropertyChanged(nameof(AdminStatusBadgeBorderColor));
         OnPropertyChanged(nameof(AdminStatusDescription));
         OnPropertyChanged(nameof(BthPortRestartNeedsElevation));
+        OnPropertyChanged(nameof(ShowRestartBluetooth));
         RestartBluetoothCommand.NotifyCanExecuteChanged();
     }
 }
@@ -1098,7 +1178,8 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             if (args.PropertyName == nameof(EnvironmentViewModel.CableOutputStatus)) CableOutputStatus = details.CableOutputStatus;
         }
 
-        if (args.PropertyName is nameof(EnvironmentViewModel.IsEtwReady) or nameof(EnvironmentViewModel.IsBthPortRegistryConfigured) or nameof(UsbKeyboardDriverViewModel.IsRequired)
+        if (args.PropertyName is nameof(EnvironmentViewModel.IsEtwReady) or nameof(EnvironmentViewModel.IsBthPortRegistryConfigured)
+            or nameof(EnvironmentViewModel.BthPortRestartPending) or nameof(UsbKeyboardDriverViewModel.IsRequired)
             or nameof(UsbKeyboardDriverViewModel.NeedsElevation))
             NotifyPermissionsSummaryChanged();
     }
@@ -1118,7 +1199,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
         CableOutputStatus is CableOutputReadiness.Active or CableOutputReadiness.Unknown;
     private bool KeyboardNeedsAttention => _permissionDetails?.UsbKeyboardDriver?.NeedsElevation == true;
     private bool EtwNeedsAttention => _permissionDetails is { IsEtwReady: false };
-    private bool RegistryNeedsAttention => _permissionDetails is { IsBthPortRegistryConfigured: false };
+    private bool RegistryNeedsAttention => _permissionDetails is { IsBthPortRegistryConfigured: false } or { BthPortRestartPending: true };
 
     public bool PermissionsReady => AudioPermissionsReady && !KeyboardNeedsAttention && !EtwNeedsAttention && !RegistryNeedsAttention;
     public string PermissionsStatusText => PermissionsReady ? "已就绪" : AudioPermissionsReady ? "待处理" : DriverStatus switch
@@ -1145,7 +1226,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             if (KeyboardNeedsAttention)
                 pending.Add("当前输入工具需要管理员权限");
             if (EtwNeedsAttention) pending.Add("ETW 捕获未就绪");
-            if (RegistryNeedsAttention) pending.Add("BthPort 注册表未配置");
+            if (RegistryNeedsAttention) pending.Add(_permissionDetails?.IsBthPortRegistryConfigured == true ? "BthPort 设置待生效" : "BthPort 注册表未配置");
             return string.Join("、", pending) + "。";
         }
     }

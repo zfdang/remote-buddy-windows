@@ -1,7 +1,8 @@
 <UserControl x:Class="RemoteBuddy.App.Views.Pages.DevicesPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:converters="clr-namespace:RemoteBuddy.App.Converters">
+             xmlns:converters="clr-namespace:RemoteBuddy.App.Converters"
+             xmlns:models="clr-namespace:RemoteBuddy.Core.Models;assembly=RemoteBuddy.Core">
     <DockPanel>
         <!-- Page Header -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,20">
@@ -168,6 +169,33 @@
                                         </StackPanel>
                                     </Border>
 
+                                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
+                                            BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,10">
+                                        <StackPanel>
+                                            <TextBlock Text="普通按键捕获" FontSize="13" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,3"/>
+                                            <TextBlock Text="{Binding OrdinaryButtonCaptureSummary}" TextWrapping="Wrap" FontSize="12"
+                                                       Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                            <TextBlock Text="ETW 也检测到按键活动，但有报告缺少键码。" TextWrapping="Wrap" FontSize="12"
+                                                       Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,3,0,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <MultiDataTrigger>
+                                                                <MultiDataTrigger.Conditions>
+                                                                    <Condition Binding="{Binding OrdinaryEtwReportTruncated}" Value="True"/>
+                                                                    <Condition Binding="{Binding OrdinaryButtonCapture}" Value="{x:Static models:OrdinaryButtonCaptureStatus.Decoded}"/>
+                                                                </MultiDataTrigger.Conditions>
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </MultiDataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </Border>
+
                                     <!-- Hardware Usage Guide Section -->
                                     <!-- 1. G9N9N Guide -->
                                     <Border Background="{DynamicResource Palette_1F2328}" BorderBrush="{DynamicResource Palette_333740}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,10"
@@ -213,16 +241,17 @@
 
                                     <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,0,0,10"/>
 
-                                    <TextBlock Text="设备详情" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,8"/>
+                                    <TextBlock Text="设备详情" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,5"/>
                                     <StackPanel>
                                         <StackPanel.Resources>
-                                            <Style x:Key="DetailCell" TargetType="StackPanel">
-                                                <Setter Property="Margin" Value="0,0,12,8"/>
+                                            <Style x:Key="DetailCell" TargetType="DockPanel">
+                                                <Setter Property="Margin" Value="0,0,10,3"/>
                                             </Style>
                                             <Style x:Key="DetailLabel" TargetType="TextBlock">
                                                 <Setter Property="FontSize" Value="12"/>
                                                 <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-                                                <Setter Property="Margin" Value="0,0,0,2"/>
+                                                <Setter Property="DockPanel.Dock" Value="Left"/>
+                                                <Setter Property="Width" Value="66"/>
                                             </Style>
                                             <Style x:Key="DetailValue" TargetType="TextBlock">
                                                 <Setter Property="FontSize" Value="12"/>
@@ -233,68 +262,64 @@
                                             <Style x:Key="DetailGroup" TargetType="TextBlock">
                                                 <Setter Property="FontSize" Value="12"/>
                                                 <Setter Property="FontWeight" Value="SemiBold"/>
-                                                <Setter Property="Margin" Value="0,2,0,6"/>
+                                                <Setter Property="Margin" Value="0,3,0,3"/>
                                                 <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
                                             </Style>
                                         </StackPanel.Resources>
                                         <TextBlock Text="硬件标识" Style="{StaticResource DetailGroup}"/>
                                         <UniformGrid Columns="2">
-                                            <StackPanel Style="{StaticResource DetailCell}">
+                                            <DockPanel Style="{StaticResource DetailCell}">
                                                 <TextBlock Text="硬件型号" Style="{StaticResource DetailLabel}"/>
                                                 <TextBlock Text="{Binding HardwareInformation.ModelNumber, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                            </StackPanel>
-                                            <StackPanel Style="{StaticResource DetailCell}">
+                                            </DockPanel>
+                                            <DockPanel Style="{StaticResource DetailCell}">
                                                 <TextBlock Text="制造商" Style="{StaticResource DetailLabel}"/>
                                                 <TextBlock Text="{Binding HardwareInformation.ManufacturerName, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                            </StackPanel>
-                                            <StackPanel Style="{StaticResource DetailCell}">
+                                            </DockPanel>
+                                            <DockPanel Style="{StaticResource DetailCell}">
                                                 <TextBlock Text="VID / PID" Style="{StaticResource DetailLabel}"/>
                                                 <TextBlock Text="{Binding HardwareInformation.VendorProductId, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
-                                            </StackPanel>
-                                            <StackPanel Style="{StaticResource DetailCell}">
+                                            </DockPanel>
+                                            <DockPanel Style="{StaticResource DetailCell}">
                                                 <TextBlock Text="蓝牙地址" Style="{StaticResource DetailLabel}"/>
                                                 <TextBlock Text="{Binding FormattedAddress}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
-                                            </StackPanel>
+                                            </DockPanel>
                                         </UniformGrid>
                                         <TextBlock Text="版本信息" Style="{StaticResource DetailGroup}"/>
                                         <UniformGrid Columns="2">
-                                            <StackPanel Style="{StaticResource DetailCell}">
+                                            <DockPanel Style="{StaticResource DetailCell}">
                                                 <TextBlock Text="固件版本" Style="{StaticResource DetailLabel}"/>
                                                 <TextBlock Text="{Binding HardwareInformation.FirmwareRevision, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                            </StackPanel>
-                                            <StackPanel Style="{StaticResource DetailCell}">
+                                            </DockPanel>
+                                            <DockPanel Style="{StaticResource DetailCell}">
                                                 <TextBlock Text="硬件版本" Style="{StaticResource DetailLabel}"/>
                                                 <TextBlock Text="{Binding HardwareInformation.HardwareRevision, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                            </StackPanel>
-                                            <StackPanel Style="{StaticResource DetailCell}">
+                                            </DockPanel>
+                                            <DockPanel Style="{StaticResource DetailCell}">
                                                 <TextBlock Text="软件版本" Style="{StaticResource DetailLabel}"/>
                                                 <TextBlock Text="{Binding HardwareInformation.SoftwareRevision, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                            </StackPanel>
-                                            <StackPanel Style="{StaticResource DetailCell}">
+                                            </DockPanel>
+                                            <DockPanel Style="{StaticResource DetailCell}">
                                                 <TextBlock Text="HID 版本" Style="{StaticResource DetailLabel}"/>
                                                 <TextBlock Text="{Binding HardwareInformation.HidVersionText, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
-                                            </StackPanel>
+                                            </DockPanel>
                                         </UniformGrid>
                                         <TextBlock Text="语音与音频" Style="{StaticResource DetailGroup}"/>
                                         <UniformGrid Columns="2">
-                                            <StackPanel Style="{StaticResource DetailCell}">
+                                            <DockPanel Style="{StaticResource DetailCell}">
                                                 <TextBlock Text="语音协议" Style="{StaticResource DetailLabel}"/>
                                                 <TextBlock Text="{Binding HardwareInformation.VoiceProtocol, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                            </StackPanel>
-                                            <StackPanel Style="{StaticResource DetailCell}">
+                                            </DockPanel>
+                                            <DockPanel Style="{StaticResource DetailCell}">
                                                 <TextBlock Text="音频格式" Style="{StaticResource DetailLabel}"/>
                                                 <TextBlock Text="{Binding HardwareInformation.AudioFormat, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                            </StackPanel>
-                                            <StackPanel Style="{StaticResource DetailCell}">
+                                            </DockPanel>
+                                            <DockPanel Style="{StaticResource DetailCell}">
                                                 <TextBlock Text="音频帧大小" Style="{StaticResource DetailLabel}"/>
                                                 <TextBlock Text="{Binding HardwareInformation.AudioFrameSize, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
-                                            </StackPanel>
+                                            </DockPanel>
                                         </UniformGrid>
                                     </StackPanel>
-                                    <DockPanel Margin="0,4,0,0">
-                                        <TextBlock Text="普通按键" Margin="0,0,8,0" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                        <TextBlock Text="{Binding OrdinaryButtonCaptureSummary}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                                    </DockPanel>
                                 </StackPanel>
                             </Grid>
                         </Border>

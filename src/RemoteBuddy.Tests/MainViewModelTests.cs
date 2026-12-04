@@ -1063,13 +1063,23 @@ public class MainViewModelTests
         vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Left, true, MainViewModel.InputSource.HidReader);
         vm.OnChromecastTruncatedPacketDetected(first.BluetoothAddress);
         Assert.Equal(OrdinaryButtonCaptureStatus.Decoded, first.OrdinaryButtonCapture);
-        Assert.Contains("已识别普通按键", first.OrdinaryButtonCaptureSummary);
+        Assert.Contains("标准 HID（直接读取）", first.OrdinaryButtonCaptureSummary);
+        Assert.DoesNotContain("ETW", first.OrdinaryButtonCaptureSummary);
+        Assert.True(first.OrdinaryEtwReportTruncated);
+
+        vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Left, true, MainViewModel.InputSource.Etw);
+        vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Ok, true, MainViewModel.InputSource.RawInput);
+        Assert.Contains("ETW（蓝牙补充捕获）", first.OrdinaryButtonCaptureSummary);
+        Assert.Contains("标准 HID（Raw Input）", first.OrdinaryButtonCaptureSummary);
+        Assert.Contains("标准 HID（直接读取）", first.OrdinaryButtonCaptureSummary);
+        Assert.False(first.OrdinaryEtwReportTruncated);
 
         vm.OnChromecastTruncatedPacketDetected(second.BluetoothAddress);
         bluetooth.ReadyAddresses.Remove(first.BluetoothAddress);
         bluetooth.RaiseConnectionStatusChanged(false, first.Name, first.BluetoothAddress);
         vm.OnChromecastTruncatedPacketDetected(first.BluetoothAddress);
         Assert.Equal(OrdinaryButtonCaptureStatus.Unverified, first.OrdinaryButtonCapture);
+        Assert.Equal(OrdinaryButtonCaptureSource.None, first.OrdinaryButtonCaptureSources);
         Assert.Equal(OrdinaryButtonCaptureStatus.MissingKeyCode, second.OrdinaryButtonCapture);
     }
 

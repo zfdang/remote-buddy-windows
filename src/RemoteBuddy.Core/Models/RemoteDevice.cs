@@ -30,6 +30,15 @@ public enum OrdinaryButtonCaptureStatus
     Decoded
 }
 
+[Flags]
+public enum OrdinaryButtonCaptureSource
+{
+    None = 0,
+    RawInput = 1,
+    DirectHid = 2,
+    Etw = 4
+}
+
 public partial class RemoteDevice : ObservableObject
 {
     [ObservableProperty]
@@ -99,13 +108,38 @@ public partial class RemoteDevice : ObservableObject
     [NotifyPropertyChangedFor(nameof(OrdinaryButtonCaptureSummary))]
     private OrdinaryButtonCaptureStatus _ordinaryButtonCapture;
 
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(OrdinaryButtonCaptureSummary))]
+    private OrdinaryButtonCaptureSource _ordinaryButtonCaptureSources;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _ordinaryEtwReportTruncated;
+
     [JsonIgnore]
-    public string OrdinaryButtonCaptureSummary => OrdinaryButtonCapture switch
+    public string OrdinaryButtonCaptureSummary
     {
-        OrdinaryButtonCaptureStatus.Decoded => "本次连接已识别普通按键",
-        OrdinaryButtonCaptureStatus.MissingKeyCode => "检测到按键活动，Windows 未提供键码",
-        _ => "尚未验证"
-    };
+        get
+        {
+            if (OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.MissingKeyCode)
+                return "ETW 检测到按键活动，Windows 未提供键码。";
+            if (OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.Decoded)
+                return "本次连接尚未验证。按一下方向键或确认键即可检测。";
+
+            List<string> sources = [];
+            if (OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.RawInput))
+                sources.Add("标准 HID（Raw Input）");
+            if (OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.DirectHid))
+                sources.Add("标准 HID（直接读取）");
+            if (OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.Etw))
+                sources.Add("ETW（蓝牙补充捕获）");
+
+            return sources.Count == 0
+                ? "本次连接已识别普通按键，来源未记录。"
+                : "本次连接收到的按键来源：" + string.Join("、", sources);
+        }
+    }
 
     [JsonIgnore]
     public bool HasHidInfo => !string.IsNullOrEmpty(HidDevicePath);

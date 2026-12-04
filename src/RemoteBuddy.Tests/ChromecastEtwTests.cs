@@ -604,7 +604,7 @@ public class ChromecastEtwTests
             BluetoothAdapterHelper.ConfigureBthPortRegistryForTest = () => true;
             var (configuredSuccess, configuredMessage) = await BluetoothAdapterHelper.RestartBluetoothAdapterAsync();
             Assert.True(configuredSuccess);
-            Assert.Contains("驱动脱敏设置已生效", configuredMessage);
+            Assert.Contains("验证 ETW 捕获", configuredMessage);
         }
         finally
         {

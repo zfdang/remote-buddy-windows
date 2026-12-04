@@ -317,7 +317,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _usbKeyboardDriver = new UsbKeyboardDriverViewModel(
             () => IsAdministratorForTest(), FinishUsbKeyboardVoiceSession, loadUsbKeyboard,
             restartAsAdministrator: RestartAsAdministrator);
-        EnvironmentVm = new EnvironmentViewModel
+        EnvironmentVm = new EnvironmentViewModel(
+            () => IsAdministratorForTest(),
+            () => IsBthPortConfiguredForTest?.Invoke() ?? BthPortRegistryHelper.IsConfigured(),
+            () => BthPortRegistryHelper.ConfigurationRevision)
         {
             UsbKeyboardDriver = _usbKeyboardDriver,
             RestartBluetoothAdapter = () => RestartBluetoothAdapterForTest(),
@@ -457,7 +460,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            var (success, message) = await RestartBluetoothAdapterForTest();
+            var (success, message) = await EnvironmentVm.RestartBthPortAsync();
             if (_activeWarningKind != WarningKind.TruncatedInput) return;
             WarningBannerMessage = message;
             bool configured = IsBthPortConfiguredForTest?.Invoke() ?? BthPortRegistryHelper.IsConfigured();
@@ -906,8 +909,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (generation != Volatile.Read(ref _buttonSourceGeneration) || !_bluetoothManager.IsDeviceReady(address))
                 return;
 
+            EnvironmentVm.ReportTruncatedEtwButton(address);
+
             foreach (var device in KnownRemotes().Where(device => device.BluetoothAddress == address))
             {
+                device.OrdinaryEtwReportTruncated = true;
                 if (device.OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.Unverified)
                     device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.MissingKeyCode;
             }
@@ -998,10 +1004,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 address == 0 ? !_bluetoothManager.IsDeviceReady(device.BluetoothAddress) : device.BluetoothAddress == address))
             {
                 device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Unverified;
+                device.OrdinaryButtonCaptureSources = OrdinaryButtonCaptureSource.None;
+                device.OrdinaryEtwReportTruncated = false;
             }
             if (_activeWarningKind == WarningKind.TruncatedInput &&
                 !_isRestartingBluetoothAdapter &&
-                KnownRemotes().All(device => device.OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.MissingKeyCode))
+                KnownRemotes().All(device => !device.OrdinaryEtwReportTruncated))
             {
                 DismissWarningBanner();
             }
@@ -1366,19 +1374,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             LogButtonRoute("unknown device");
             return;
         }
-        if (isDown && button is not (RemoteButton.Voice or RemoteButton.None) &&
-            sourceDevice.OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.Decoded)
-        {
-            foreach (var device in KnownRemotes().Where(device => device.BluetoothAddress == address))
-                device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Decoded;
-            if (_activeWarningKind == WarningKind.TruncatedInput &&
-                KnownRemotes().All(device => device.OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.MissingKeyCode))
-            {
-                DismissWarningBanner();
-            }
-
-            AppLogger.Info($"Ordinary button decoded: addr=0x{address:X12}, source={source}, button={button}", "MainViewModel");
-        }
+        if (isDown && button is not (RemoteButton.Voice or RemoteButton.None))
+            RecordOrdinaryButton(sourceDevice, button, source);
 
         if (ActiveOnboardingVm is { } onboarding)
         {
@@ -1575,6 +1572,40 @@ public partial class MainViewModel : ObservableObject, IDisposable
             $"foregroundExe={foregroundExe}, foregroundPfn={foregroundPfn}, " +
             $"profiles={device.ApplicationButtonProfiles.Count}, {resolution}",
             "KeyMapping");
+    }
+
+    private void RecordOrdinaryButton(RemoteDevice sourceDevice, RemoteButton button, InputSource source)
+    {
+        ulong address = sourceDevice.BluetoothAddress;
+        var captureSource = source switch
+        {
+            InputSource.RawInput => OrdinaryButtonCaptureSource.RawInput,
+            InputSource.HidReader => OrdinaryButtonCaptureSource.DirectHid,
+            InputSource.Etw => OrdinaryButtonCaptureSource.Etw,
+            _ => OrdinaryButtonCaptureSource.None
+        };
+        if (source == InputSource.Etw) EnvironmentVm.ReportDecodedEtwButton(address);
+
+        bool newlyObserved = sourceDevice.OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.Decoded ||
+            (sourceDevice.OrdinaryButtonCaptureSources & captureSource) != captureSource;
+        bool clearedEtwTruncation = source == InputSource.Etw && sourceDevice.OrdinaryEtwReportTruncated;
+        if (!newlyObserved && !clearedEtwTruncation) return;
+
+        foreach (var device in KnownRemotes().Where(device => device.BluetoothAddress == address))
+        {
+            device.OrdinaryButtonCaptureSources |= captureSource;
+            device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Decoded;
+            if (source == InputSource.Etw) device.OrdinaryEtwReportTruncated = false;
+        }
+
+        if (_activeWarningKind == WarningKind.TruncatedInput &&
+            KnownRemotes().All(device => !device.OrdinaryEtwReportTruncated))
+        {
+            DismissWarningBanner();
+        }
+
+        if (newlyObserved)
+            AppLogger.Info($"Ordinary button decoded: addr=0x{address:X12}, source={source}, button={button}", "MainViewModel");
     }
 
     private void HandleRemoteVoiceButton(RemoteDevice device, bool isDown)

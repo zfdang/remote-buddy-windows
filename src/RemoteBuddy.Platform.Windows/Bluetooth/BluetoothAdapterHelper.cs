@@ -223,7 +223,7 @@ public static class BluetoothAdapterHelper
         if (anySuccess)
         {
             return registryConfigured
-                ? (true, "蓝牙适配器已重启！驱动脱敏设置已生效，请重新按下遥控器按键测试。")
+                ? (true, "蓝牙适配器已重启。请按下遥控器普通按键，验证 ETW 捕获。")
                 : (false, "蓝牙适配器已重启，但当前进程无管理员权限写入 BthPort 注册表设置。请以管理员身份运行 Remote Buddy 后重试。");
         }
         else

@@ -18,6 +18,8 @@ public static class BthPortRegistryHelper
     private const string EtwDropLargeEvents = "EtwDropLargeEvents";
 
     private static volatile bool _justConfigured;
+    private static int _configurationRevision;
+    public static int ConfigurationRevision => Volatile.Read(ref _configurationRevision);
     public static bool JustConfigured => _justConfigured;
 
     public static bool IsConfigured() => IsConfigured(Registry.LocalMachine, BthPortParametersKey);
@@ -46,10 +48,19 @@ public static class BthPortRegistryHelper
         }
     }
 
-    public static bool TryConfigure() => TryConfigure(Registry.LocalMachine, BthPortParametersKey);
-
-    internal static bool TryConfigure(RegistryKey baseKey, string subKeyPath)
+    public static bool TryConfigure()
     {
+        bool configured = TryConfigure(Registry.LocalMachine, BthPortParametersKey, out bool changed);
+        if (changed) Interlocked.Increment(ref _configurationRevision);
+        return configured;
+    }
+
+    internal static bool TryConfigure(RegistryKey baseKey, string subKeyPath) =>
+        TryConfigure(baseKey, subKeyPath, out _);
+
+    private static bool TryConfigure(RegistryKey baseKey, string subKeyPath, out bool changed)
+    {
+        changed = false;
         if (IsConfigured(baseKey, subKeyPath)) return true;
 
         try
@@ -62,6 +73,7 @@ public static class BthPortRegistryHelper
             key.SetValue(EtwDropLargeEvents, 0, RegistryValueKind.DWord);
             key.Flush();
             _justConfigured = true;
+            changed = true;
 
             AppLogger.Info("Successfully configured BthPort ETW registry parameters. Note: BthPort.sys driver applies sensitive logging upon Bluetooth adapter cycle or reboot.", "BthPortRegistryHelper");
             return true;
