@@ -1225,6 +1225,46 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public async Task EtwStartupKeepsTheSameWorkerWhileTheRemoteListChanges()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-etw-start-{Guid.NewGuid():N}.json"));
+        using var bluetooth = new TestBluetoothManager();
+        int starts = 0;
+        var workerReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sourcesApplied = new TaskCompletionSource<EtwButtonSource[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var vm = new MainViewModel(config, bluetooth)
+        {
+            StartEtwCaptureForTest = sources =>
+            {
+                Assert.Empty(sources);
+                starts++;
+                return workerReady.Task;
+            },
+            UpdateEtwSourcesForTest = sources =>
+            {
+                sourcesApplied.TrySetResult(sources);
+                return Task.FromResult(true);
+            }
+        };
+        vm.RefreshInputSources();
+
+        const ulong first = 0x112233445566;
+        const ulong second = 0x223344556677;
+        config.Current.Devices.Add(new RemoteDevice { BluetoothAddress = first, ModelType = RemoteModelType.GoogleG9N9N });
+        vm.RefreshInputSources();
+        config.Current.Devices.Add(new RemoteDevice { BluetoothAddress = second, ModelType = RemoteModelType.T1Remote });
+        vm.RefreshInputSources();
+
+        Assert.Equal(1, starts);
+        Assert.False(sourcesApplied.Task.IsCompleted);
+        workerReady.SetResult(true);
+
+        var latest = await sourcesApplied.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(new[] { first, second }, latest.Select(source => source.Address));
+        Assert.Equal(1, starts);
+    }
+
+    [Fact]
     public void TryRunChromecastWorker_ParsesBothParentPidAndLegacyFormats()
     {
         var sources = new[]

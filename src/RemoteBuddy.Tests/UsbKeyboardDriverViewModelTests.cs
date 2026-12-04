@@ -94,6 +94,23 @@ public class UsbKeyboardDriverViewModelTests
     }
 
     [Fact]
+    public async Task DisposeDetachesAnActiveKeyboardBeforeReturning()
+    {
+        var keyboard = new TestKeyboard();
+        using var driver = new UsbKeyboardDriverViewModel(
+            () => true, () => { }, () => keyboard,
+            sender => ((TestKeyboard)sender).Activate()) { IsRequired = true };
+
+        await driver.ActivateForVoiceAsync();
+        Assert.Same(keyboard, driver.ReadyKeyboard);
+
+        driver.Dispose();
+
+        Assert.True(keyboard.Disposed);
+        Assert.Null(driver.ReadyKeyboard);
+    }
+
+    [Fact]
     public async Task StandardPrivilegeDoesNotLoadDriverAndOffersElevation()
     {
         bool restarted = false;

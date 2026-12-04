@@ -127,7 +127,6 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         Load(version);
         if (_loadedKeyboard is not { } keyboard || version != Volatile.Read(ref _version)) return;
         PublishStatus(version, "正在激活虚拟键盘…");
-        PublishStatus(version, "正在激活设备…");
         bool active = false;
         try { active = _activate(keyboard); }
         catch (Exception error)
@@ -170,7 +169,9 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         _disposed = true;
         Interlocked.Increment(ref _version);
-        QueueOperation(UnloadKeyboard);
+        // OnExit must give the worker time to detach the virtual device before the process exits.
+        if (!QueueOperation(UnloadKeyboard).Wait(TimeSpan.FromSeconds(2)))
+            AppLogger.Warn("Virtual keyboard cleanup did not finish before shutdown.", nameof(UsbKeyboardDriverViewModel));
     }
 
     private void UnloadKeyboard()

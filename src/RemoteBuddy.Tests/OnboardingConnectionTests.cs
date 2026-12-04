@@ -11,6 +11,17 @@ namespace RemoteBuddy.Tests;
 
 public class OnboardingConnectionTests
 {
+    [Theory]
+    [InlineData(false, WizardMode.Full, WizardMode.Full)]
+    [InlineData(false, WizardMode.Integration, WizardMode.Integration)]
+    [InlineData(false, null, null)]
+    [InlineData(true, null, WizardMode.Full)]
+    [InlineData(true, WizardMode.Full, WizardMode.Full)]
+    public void StartupResumesTheDraftWizardEvenAfterInitialSetup(bool needsInitialSetup, WizardMode? mode, WizardMode? expected)
+    {
+        Assert.Equal(expected, RemoteBuddy.App.App.GetStartupWizardMode(needsInitialSetup, mode));
+    }
+
     [Fact]
     public void ElevationRelaunchResumesTranscriptionWithTheUnsavedInputTool()
     {

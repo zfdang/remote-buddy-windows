@@ -311,6 +311,25 @@ public sealed class ChromecastWorkerClient : IDisposable
         await SendControlFrameAsync(BuildSetReadyAddressesFrame(addresses), ct).ConfigureAwait(false);
     }
 
+    internal Task<bool> SendSourcesAsync(IReadOnlyList<EtwButtonSource> sources)
+    {
+        if (!_isRunning) return Task.FromResult(false);
+        return SendControlFrameAsync(BuildSetSourcesFrame(sources), CancellationToken.None);
+    }
+
+    internal static byte[] BuildSetSourcesFrame(IReadOnlyList<EtwButtonSource> sources)
+    {
+        byte[] payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(sources);
+        if (sources.Count > 256 || payload.Length > ChromecastWorkerHost.MaxSourceFrameBytes)
+            throw new ArgumentException("Too many ETW sources for the worker control pipe.", nameof(sources));
+
+        var frame = new byte[5 + payload.Length];
+        frame[0] = ChromecastWorkerHost.CmdSetSources;
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(1, 4), payload.Length);
+        payload.CopyTo(frame.AsSpan(5));
+        return frame;
+    }
+
     internal Task SendBeginProbeAsync(ulong address, ulong round, CancellationToken ct = default)
     {
         if (!_isRunning) return Task.CompletedTask;
@@ -354,23 +373,26 @@ public sealed class ChromecastWorkerClient : IDisposable
         return frame;
     }
 
-    private async Task SendControlFrameAsync(byte[] frame, CancellationToken ct)
+    private async Task<bool> SendControlFrameAsync(byte[] frame, CancellationToken ct)
     {
         NamedPipeServerStream? server;
         lock (_lock) server = _pipeServer;
-        if (server == null || !server.IsConnected) return;
+        if (server == null || !server.IsConnected) return false;
 
         await _controlWriteLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            lock (_lock) server = _pipeServer;
-            if (server == null || !server.IsConnected) return;
+            lock (_lock)
+            {
+                if (!ReferenceEquals(server, _pipeServer) || !server.IsConnected) return false;
+            }
             await server.WriteAsync(frame, ct).ConfigureAwait(false);
             await server.FlushAsync(ct).ConfigureAwait(false);
+            return true;
         }
-        catch (OperationCanceledException) { }
-        catch (IOException) { }
-        catch (ObjectDisposedException) { }
+        catch (OperationCanceledException) { return false; }
+        catch (IOException) { return false; }
+        catch (ObjectDisposedException) { return false; }
         finally
         {
             _controlWriteLock.Release();

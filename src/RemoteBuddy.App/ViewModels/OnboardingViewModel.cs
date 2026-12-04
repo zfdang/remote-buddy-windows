@@ -43,6 +43,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     public const string IntegrationSettingsTitle = "集成设置";
     public const string VoiceTriggerModeLabel = "输入工具激活方式";
     public const string VoiceShortcutLabel = "输入工具快捷键";
+    public const string HoldShortcutLabel = "长按快捷键";
+    public const string TapShortcutLabel = "点按快捷键切换";
 
     public const string MicrophoneSetup = "如果输入工具支持自动检测或自动选择麦克风，可以优先试用该选项，保留电脑麦克风的日常用法。如果自动模式没有收到遥控器语音，请手动选择虚拟麦克风 CABLE Output (VB-Audio Virtual Cable)。";
 
@@ -54,9 +56,9 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public const string ChatterflyVoiceSetup = "在腾讯 Chatterfly 的「设置 → 语音设置」中，开启「快捷键全局可用」并设置语音快捷键。在 Remote Buddy 中选择「长按快捷键」，并使用相同的快捷键。此工具需要虚拟键盘。请在「权限与驱动」查看权限和状态。";
 
-    public const string TypelessVoiceSetup = "在 Typeless 的快捷键设置中，将听写快捷键设为与 Remote Buddy 一致。Remote Buddy 的 Typeless 预设使用 Ctrl+Alt+V，默认采用「单击切换」。";
+    public const string TypelessVoiceSetup = "在 Typeless 的快捷键设置中，将听写快捷键设为与 Remote Buddy 一致。Remote Buddy 的 Typeless 预设使用 Ctrl+Alt+V，默认采用「点按快捷键切换」。";
 
-    public const string WisprFlowVoiceSetup = "在 Wispr Flow 中完成设置。麦克风可在「设置 → General → Microphone」中调整。保持两边的按住说话快捷键一致（Windows 默认 Ctrl+Win），并选择「按住说话」。";
+    public const string WisprFlowVoiceSetup = "在 Wispr Flow 中完成设置。麦克风可在「设置 → General → Microphone」中调整。保持两边的快捷键一致（Windows 默认 Ctrl+Win），并在 Remote Buddy 中选择「长按快捷键」。";
 
     private const string WizardMicrophoneSetup = "如果工具支持「自动检测」，平时可用键盘热键配合电脑或耳机麦克风听写。用遥控器时，确认自动模式能收到遥控器语音。也可手动选 CABLE Output (VB-Audio Virtual Cable)，固定使用遥控器麦克风。";
 
@@ -115,8 +117,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         WizardMode.DeviceOnly => SelectedDevice != null
             ? $"遥控器「{SelectedDevice.Name}」已成功连接并完成测试。点击“完成”即可保存至您的遥控器列表并开始使用。"
             : "遥控器已成功连接并完成测试。点击“完成”即可保存至您的遥控器列表并开始使用。",
-        WizardMode.Integration => $"已成功配置「{GetToolDisplayName(SelectedTool)}」语音输入法（快捷键 {ShortcutText}）。语音键已设为{(IsHoldToTalk ? "按住说话" : "单击切换")}。",
-        _ => "所有音频链路与输入法快捷键已就绪。在任意应用程序或文档中，拿起遥控器按住说话即可畅享语音输入。"
+        WizardMode.Integration => $"已成功配置「{GetToolDisplayName(SelectedTool)}」语音输入法（快捷键 {ShortcutText}）。输入工具激活方式为「{(IsHoldToTalk ? HoldShortcutLabel : TapShortcutLabel)}」。",
+        _ => "所有音频链路与输入法快捷键已就绪。在任意应用程序或文档中，按遥控器支持的方式开始和结束收音。"
     };
 
     private static string GetToolDisplayName(TargetInputTool tool) => tool switch
@@ -287,8 +289,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     WizardMicrophoneSetup),
                 TargetInputTool.Chatterfly => (
                     IsHoldToTalk
-                        ? "ChatterFly 的「语音输入」支持按住快捷键。上方选择「长按快捷键」时，Remote Buddy 会在收音期间保持该快捷键按下。"
-                        : "ChatterFly 的「语音输入」支持短按快捷键。上方选择「点按快捷键切换」时，Remote Buddy 会在开始和结束收音时各发送一次快捷键。",
+                        ? "Chatterfly 的「语音输入」支持按住快捷键。上方选择「长按快捷键」时，Remote Buddy 会在收音期间保持该快捷键按下。"
+                        : "Chatterfly 的「语音输入」支持短按快捷键。上方选择「点按快捷键切换」时，Remote Buddy 会在开始和结束收音时各发送一次快捷键。",
                     "将「语音输入」的快捷键改为上方设置的热键，且不要与「指令模式」「翻译」的快捷键重复。",
                     "开启「快捷键全局可用」，在其他应用或输入法中也能唤起 Chatterfly。",
                     "打开「设置 → 语音设置 → 麦克风」。保持「自动检测」时走 Windows 默认输入；用遥控器时先确认能收到遥控器语音，收不到就手动选 CABLE Output (VB-Audio Virtual Cable)，固定使用遥控器麦克风。"),

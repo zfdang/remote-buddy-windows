@@ -175,8 +175,8 @@
                             <TextBlock Text="{x:Static vm:OnboardingViewModel.IntegrationSettingsTitle}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
                             <TextBlock Text="{x:Static vm:OnboardingViewModel.VoiceTriggerModeLabel}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                                <RadioButton Content="长按快捷键" GroupName="VoiceTrigger" IsChecked="{Binding IsHoldToTalk}" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,20,0"/>
-                                <RadioButton Content="点按快捷键切换" GroupName="VoiceTrigger" IsChecked="{Binding IsClickToToggle}" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                <RadioButton Content="{x:Static vm:OnboardingViewModel.HoldShortcutLabel}" GroupName="VoiceTrigger" IsChecked="{Binding IsHoldToTalk}" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,20,0"/>
+                                <RadioButton Content="{x:Static vm:OnboardingViewModel.TapShortcutLabel}" GroupName="VoiceTrigger" IsChecked="{Binding IsClickToToggle}" Foreground="{DynamicResource PrimaryTextBrush}"/>
                             </StackPanel>
                             <TextBlock Text="长按模式会在收音期间保持快捷键按下。点按模式会在开始和结束收音时各按一次。遥控器语音键按设备自身的方式操作。"
                                        Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>

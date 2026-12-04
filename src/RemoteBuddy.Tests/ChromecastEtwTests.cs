@@ -1282,7 +1282,7 @@ public class ChromecastEtwTests
         using var receiver = new ChromecastEtwReceiver();
         var g9 = new EtwButtonSource(0x4754514C9587, Guid.NewGuid(), EtwProtocolKind.GoogleG9N9N, 0x001F, 0x002B);
         var sleepingG9 = new EtwButtonSource(0x222222222222, Guid.NewGuid(), EtwProtocolKind.GoogleG9N9N, 0x001F, 0x002B);
-        receiver.SetSources([g9, sleepingG9]);
+        receiver.SetSources([sleepingG9]);
 
         var bound = new List<ulong>();
         var edges = new List<(ulong Address, RemoteButton Button, bool Down)>();
@@ -1290,6 +1290,7 @@ public class ChromecastEtwTests
         receiver.ButtonEvent += (addr, btn, down) => edges.Add((addr, btn, down));
 
         using var controlStream = new MemoryStream();
+        controlStream.Write(ChromecastWorkerClient.BuildSetSourcesFrame([g9, sleepingG9]));
         controlStream.Write(ChromecastWorkerClient.BuildSetReadyAddressesFrame([g9.Address]));
         controlStream.Write(ChromecastWorkerClient.BuildBeginProbeFrame(g9.Address, round: 1));
         controlStream.Position = 0;

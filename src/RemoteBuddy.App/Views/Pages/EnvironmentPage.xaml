@@ -53,7 +53,7 @@
                     <TextBlock Text="{Binding AdminStatusDescription}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,14"/>
 
                     <StackPanel Margin="0,0,0,12" TextBlock.Foreground="{DynamicResource SecondaryTextBrush}" TextBlock.FontSize="13">
-                        <TextBlock Text="• 虚拟键盘：选择豆包或 ChatterFly 时，准备 USB/IP 驱动并激活键盘设备。" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                        <TextBlock Text="• 虚拟键盘：选择豆包或 Chatterfly 时，自动准备并启用虚拟键盘。" TextWrapping="Wrap" Margin="0,0,0,4"/>
                         <TextBlock Text="• 蓝牙按键补充捕获：应用启动时准备 ETW 和 BthPort。启动捕获、写入系统注册表和重启蓝牙适配器可能需要管理员权限。" TextWrapping="Wrap" Margin="0,0,0,4"/>
                         <TextBlock Text="• 虚拟麦克风：安装 VB-CABLE 由安装程序单独请求授权。" TextWrapping="Wrap" Margin="0,0,0,4"/>
                         <TextBlock Text="• 快捷键：向以管理员身份运行的窗口发送模拟按键时，Remote Buddy 也需要以管理员身份运行。" TextWrapping="Wrap"/>

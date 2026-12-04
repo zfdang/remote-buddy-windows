@@ -107,6 +107,14 @@ public sealed class ChromecastButtonReceiver : IDisposable
         _ = _workerClient.SendReadyAddressesAsync(snapshot);
     }
 
+    public Task<bool> UpdateSourcesAsync(IReadOnlyList<EtwButtonSource> sources)
+    {
+        if (_workerClient.IsRunning) return _workerClient.SendSourcesAsync(sources);
+        if (!_etwReceiver.IsRunning) return Task.FromResult(false);
+        _etwReceiver.SetSources(sources);
+        return Task.FromResult(true);
+    }
+
     public async Task BeginProbeAsync(ulong address, ulong round, CancellationToken ct = default)
     {
         _etwReceiver.BeginProbe(address, round);

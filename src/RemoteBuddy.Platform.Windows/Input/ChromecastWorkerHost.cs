@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Security.Principal;
+using System.Text.Json;
 using System.Threading.Channels;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Models;
@@ -24,6 +25,8 @@ public static class ChromecastWorkerHost
     public const byte CmdSetReadyAddresses = 0x10;
     public const byte CmdBeginProbe = 0x11;
     public const byte CmdEndProbe = 0x12;
+    internal const byte CmdSetSources = 0x13;
+    internal const int MaxSourceFrameBytes = 64 * 1024;
 
     public static void RunWorker(string pipeName, IReadOnlyList<EtwButtonSource> sources)
         => RunWorker(pipeName, parentPid: 0, sources);
@@ -192,6 +195,24 @@ public static class ChromecastWorkerHost
                     }
                 }
                 receiver.SetReadyAddresses(addresses);
+            }
+            else if (cmd == CmdSetSources)
+            {
+                byte[] lengthBytes = new byte[4];
+                await ReadExactAsync(stream, lengthBytes, ct).ConfigureAwait(false);
+                int length = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(lengthBytes);
+                if (length <= 0 || length > MaxSourceFrameBytes)
+                    throw new InvalidDataException($"Invalid ETW source payload size {length}");
+
+                byte[] payload = new byte[length];
+                await ReadExactAsync(stream, payload, ct).ConfigureAwait(false);
+                var sources = JsonSerializer.Deserialize<EtwButtonSource[]>(payload);
+                if (sources == null || sources.Length > 256 ||
+                    sources.Any(source => source.Address == 0 || source.Marker == Guid.Empty || !Enum.IsDefined(source.Protocol)) ||
+                    sources.Select(source => source.Address).Distinct().Count() != sources.Length)
+                    throw new InvalidDataException("Invalid ETW sources received from parent.");
+
+                receiver.SetSources(sources);
             }
             else if (cmd == CmdBeginProbe)
             {

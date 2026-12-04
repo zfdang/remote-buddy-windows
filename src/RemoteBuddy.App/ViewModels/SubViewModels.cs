@@ -524,7 +524,8 @@ public partial class IntegrationsViewModel : ObservableObject
 
     public string CurrentShortcutDisplay => string.IsNullOrWhiteSpace(_config.Current.InputTool.Shortcut) ? "未配置" : _config.Current.InputTool.Shortcut;
 
-    public string CurrentTriggerModeDisplay => _config.Current.InputTool.TriggerMode == VoiceTriggerMode.HoldToTalk ? "按住说话" : "单击切换";
+    public string CurrentTriggerModeDisplay => _config.Current.InputTool.TriggerMode == VoiceTriggerMode.HoldToTalk
+        ? OnboardingViewModel.HoldShortcutLabel : OnboardingViewModel.TapShortcutLabel;
 
     private readonly Action<WizardMode>? _openWizard;
 

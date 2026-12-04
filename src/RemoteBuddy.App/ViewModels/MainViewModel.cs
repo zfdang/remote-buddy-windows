@@ -76,7 +76,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly HashSet<(ulong Address, RemoteButton Button, string Signature)> _loggedMappingResolutions = [];
     private readonly Action<ConfiguredButtonAction>? _executeMappingOverride;
     private EtwButtonSource[] _etwSources = [];
-    private Task? _etwStartTask;
+    private Task<bool>? _etwStartTask;
+    private Task? _etwConfigurationTask;
+    internal Func<EtwButtonSource[], Task<bool>>? StartEtwCaptureForTest { get; set; }
+    internal Func<EtwButtonSource[], Task<bool>>? UpdateEtwSourcesForTest { get; set; }
     private CancellationTokenSource? _etwStartCts;
     private CancellationTokenSource? _probeRetryCts;
     private readonly HashSet<ulong> _unboundEtwAddresses = [];
@@ -269,7 +272,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
 
         _activeWarningKind = WarningKind.UsbKeyboard;
-        WarningBannerMessage = "当前以普通用户权限运行。使用豆包或 ChatterFly 语音前，请以管理员身份重启，应用会自动加载虚拟键盘驱动。其他遥控器功能仍可使用。";
+        WarningBannerMessage = "当前以普通用户权限运行。使用豆包或 Chatterfly 语音前，请以管理员身份重启，应用会自动加载虚拟键盘驱动。其他遥控器功能仍可使用。";
         WarningBannerActionText = "以管理员身份重启";
     }
 
@@ -587,13 +590,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 filter.HidHandleEnd,
                 filter.ExcludedAttributes);
         }).ToArray();
-        bool rebuild = !EtwSourcesMatch(currentEtwSources, wanted) ||
-            (!_chromecastButtonReceiver.IsRunning && _etwStartTask is not { IsCompleted: false });
+        bool shouldStartCapture = !_chromecastButtonReceiver.IsRunning && _etwStartTask is not { IsCompleted: false };
+        bool rebuild = !EtwSourcesMatch(currentEtwSources, wanted) || shouldStartCapture;
         if (rebuild)
         {
             int generation = Interlocked.Increment(ref _buttonSourceGeneration);
             CancelEtwTasks();
-            _chromecastButtonReceiver.Stop();
             foreach (var oldSource in currentEtwSources)
             {
                 if (!wanted.Any(source => EtwSourcesMatch([source], [oldSource])))
@@ -602,6 +604,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             Volatile.Write(ref _etwSources, wanted);
             lock (_etwProbeLock)
             {
+                _boundEtwAddresses.Clear();
                 _unboundEtwAddresses.Clear();
                 foreach (ulong addr in addresses) _unboundEtwAddresses.Add(addr);
             }
@@ -610,14 +613,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 var startCts = new CancellationTokenSource();
                 _etwStartCts = startCts;
-                _etwStartTask = StartAndProbeEtwAsync(wanted, generation, startCts.Token);
+                if (shouldStartCapture)
+                    _etwStartTask = StartEtwCaptureAsync(wanted);
+
+                _etwConfigurationTask = ConfigureAndProbeEtwAsync(_etwStartTask, wanted, generation, startCts.Token);
             }
         }
 
         foreach (var device in ready)
         {
             ulong address = device.BluetoothAddress;
-            if (!rebuild && !_readyAddresses.Contains(address))
+            if (!rebuild && _etwConfigurationTask is not { IsCompleted: false } && !_readyAddresses.Contains(address))
             {
                 var source = Volatile.Read(ref _etwSources).FirstOrDefault(entry => entry.Address == address);
                 if (source.Address != 0 && _chromecastButtonReceiver.IsRunning)
@@ -742,17 +748,29 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    private async Task StartAndProbeEtwAsync(EtwButtonSource[] sources, int generation, CancellationToken ct)
+    private async Task<bool> StartEtwCaptureAsync(EtwButtonSource[] sources)
     {
-        bool started = await _chromecastButtonReceiver.StartAsync(sources, ct).ConfigureAwait(false);
-        if (ct.IsCancellationRequested || generation != Volatile.Read(ref _buttonSourceGeneration)) return;
+        bool started = await (StartEtwCaptureForTest?.Invoke(sources) ?? _chromecastButtonReceiver.StartAsync(sources));
+        if (!started && _chromecastButtonReceiver.Status == EtwCaptureStatus.ElevationDeclined)
+            _etwElevationDeclined = true;
+        return started;
+    }
 
-        if (!started)
+    private async Task ConfigureAndProbeEtwAsync(Task<bool>? startup, EtwButtonSource[] sources, int generation, CancellationToken ct)
+    {
+        try
         {
-            if (_chromecastButtonReceiver.Status == EtwCaptureStatus.ElevationDeclined)
-            {
-                RunOnUi(() => _etwElevationDeclined = true);
-            }
+            if (startup != null && !await startup) return;
+            if (ct.IsCancellationRequested || generation != Volatile.Read(ref _buttonSourceGeneration)) return;
+
+            // Source changes can arrive while Windows is still waiting on the first UAC response.
+            // Reconfigure the existing capture session instead of starting another worker.
+            bool updated = await (UpdateEtwSourcesForTest?.Invoke(sources) ?? _chromecastButtonReceiver.UpdateSourcesAsync(sources));
+            if (!updated || ct.IsCancellationRequested || generation != Volatile.Read(ref _buttonSourceGeneration)) return;
+        }
+        catch (Exception error)
+        {
+            AppLogger.Error("Could not update ETW capture sources", error, "MainViewModel");
             return;
         }
 

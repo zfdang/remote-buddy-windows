@@ -168,6 +168,7 @@ public partial class App : Application
         }
 
         bool showedInitialSetup = _configService.Current.NeedsInitialOnboarding;
+        var startupWizardMode = GetStartupWizardMode(showedInitialSetup, draft?.Mode);
         if (showedInitialSetup)
         {
             AppLogger.Info("First-time setup detected: opening Onboarding wizard", "App");
@@ -196,8 +197,8 @@ public partial class App : Application
             }
         }
 
-        if (!showedInitialSetup && draft is { Mode: WizardMode.Integration })
-            ShowWizardWindow(WizardMode.Integration, draft);
+        if (!showedInitialSetup && startupWizardMode is { } resumedMode)
+            ShowWizardWindow(resumedMode, draft);
 
         if (!startMinimized || (showedInitialSetup && _configService.Current.HasSkippedOnboarding))
         {
@@ -209,6 +210,10 @@ public partial class App : Application
         _ = _mainViewModel.AboutVm.CheckForUpdateReminderAsync();
         AppLogger.Info("Application startup sequence completed successfully", "App");
     }
+
+    internal static WizardMode? GetStartupWizardMode(bool needsInitialSetup, WizardMode? draftMode) =>
+        needsInitialSetup ? WizardMode.Full :
+        draftMode is WizardMode.Full or WizardMode.Integration ? draftMode : null;
 
     private void ShowWizardWindow(WizardMode mode) => ShowWizardWindow(mode, null);
 
