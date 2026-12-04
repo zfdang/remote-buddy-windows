@@ -2710,6 +2710,35 @@ public class MainViewModelTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false, "需要管理员权限")]
+    [InlineData(true, false, "未能自动激活")]
+    [InlineData(true, true, "未能发送语音快捷键")]
+    public async Task VirtualKeyboardFailureReportsTheSpecificReason(bool administrator, bool keyboardReady, string expected)
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-keyboard-reason-{Guid.NewGuid():N}.json"));
+        config.Current.InputTool.Tool = TargetInputTool.Chatterfly;
+        config.Current.InputTool.Shortcut = "Ctrl+Shift+V";
+        var bluetooth = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 1 };
+        var keyboard = new FakeUsbKeyboardSender { NextResult = false };
+        using var vm = new MainViewModel(config, bluetooth, executeMapping: null,
+            loadUsbKeyboard: () => keyboardReady ? keyboard : null,
+            isAdministrator: () => administrator);
+        var driver = Assert.IsType<UsbKeyboardDriverViewModel>(vm.EnvironmentVm.UsbKeyboardDriver);
+        if (keyboardReady) driver.SetKeyboardForTest(keyboard);
+
+        var failure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.ActionFeedbackCenter.PresentationChanged += presentation =>
+        {
+            if (presentation?.Kind == ActionFeedbackKind.Failure) failure.TrySetResult();
+        };
+
+        bluetooth.RaiseVoiceSessionStarted(1);
+        await failure.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains(expected, vm.WarningBannerMessage);
+        bluetooth.RaiseVoiceSessionEnded(1);
+    }
+
     private sealed class FakeExplicitFocus : IAppComposerFocus
     {
         public AppFocusTarget? Target { get; set; }

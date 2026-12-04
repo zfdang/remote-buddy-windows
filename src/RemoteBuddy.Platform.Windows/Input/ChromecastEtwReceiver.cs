@@ -261,20 +261,30 @@ public sealed class ChromecastEtwReceiver : IDisposable
         }
     }
 
+    /// <summary>Win32 error from the most recent Start attempt; null when the attempt succeeded or was skipped.</summary>
+    public uint? LastStartError { get; private set; }
+
+    public string? SessionName => _sessionName;
+
+    internal static string BuildSessionName(int sessionId, int processId) =>
+        SessionNamePrefix + "S" + sessionId + "_P" + processId;
+
     public bool Start(IReadOnlyList<EtwButtonSource> sources)
     {
         lock (_lock)
         {
             if (_isRunning) return true;
+            LastStartError = null;
             SetSources(sources);
 
             // Ensure BthPort registry parameters are configured
             bool registryConfigured = BthPortRegistryHelper.TryConfigure();
             AppLogger.Info($"BthPort ETW registry check: configured={registryConfigured}, writtenInThisProcess={BthPortRegistryHelper.JustConfigured}, systemUptimeSeconds={Environment.TickCount64 / 1000}", "ChromecastEtwReceiver");
 
-            // A trace can outlive its process. Reuse the name so the next instance can reclaim it.
+            // A trace can outlive its process. Include the PID so a stale session from an earlier
+            // process cannot block startup or be mistaken for a privilege failure.
             using var process = Process.GetCurrentProcess();
-            _sessionName = SessionNamePrefix + "S" + process.SessionId;
+            _sessionName = BuildSessionName(process.SessionId, process.Id);
             int propSize = Marshal.SizeOf<EVENT_TRACE_PROPERTIES>() + 1024;
             _propertiesBuffer = Marshal.AllocHGlobal(propSize);
 
@@ -306,6 +316,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
             uint startResult = StartTraceW(out _sessionHandle, _sessionName, _propertiesBuffer);
             if (startResult == 183 /* ERROR_ALREADY_EXISTS */)
             {
+                AppLogger.Warn($"ETW session '{_sessionName}' already exists; stopping stale session before retry", "ChromecastEtwReceiver");
                 ControlTraceW(0, _sessionName, _propertiesBuffer, 1 /* EVENT_TRACE_CONTROL_STOP */);
                 Marshal.StructureToPtr(prop, _propertiesBuffer, false);
                 Marshal.Copy(nameChars, 0, nameDest, nameChars.Length);
@@ -314,7 +325,10 @@ public sealed class ChromecastEtwReceiver : IDisposable
 
             if (startResult != 0)
             {
-                AppLogger.Warn($"Failed to start ETW trace session for BthPort. Win32Error={startResult}", "ChromecastEtwReceiver");
+                LastStartError = startResult;
+                if (startResult == 183)
+                    AppLogger.Warn($"ETW session '{_sessionName}' still exists after the stop attempt; this is a session conflict, not an elevation failure", "ChromecastEtwReceiver");
+                AppLogger.Warn($"Failed to start ETW trace session '{_sessionName}' for BthPort. Win32Error={startResult}", "ChromecastEtwReceiver");
                 _sessionHandle = 0;
                 CleanupUnmanaged();
                 return false;
@@ -331,6 +345,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
 
             if (enableResult != 0)
             {
+                LastStartError = enableResult;
                 AppLogger.Warn($"EnableTraceEx2 failed for BthPort provider. Win32Error={enableResult}", "ChromecastEtwReceiver");
                 Stop();
                 return false;
@@ -354,6 +369,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
             if (_traceHandle == 0xFFFFFFFFFFFFFFFF)
             {
                 int err = Marshal.GetLastWin32Error();
+                LastStartError = (uint)err;
                 AppLogger.Warn($"OpenTraceW failed. Win32Error={err}", "ChromecastEtwReceiver");
                 Stop();
                 return false;

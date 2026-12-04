@@ -1826,13 +1826,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private (bool Sent, string? FailureReason) SendVoiceShortcut(ActiveVoiceSession session)
     {
         bool hold = session.TriggerMode == VoiceTriggerMode.HoldToTalk;
-        bool administrator = session.UsesUsbIp && IsAdministratorForTest();
-        var usbKeyboard = administrator ? _usbKeyboardDriver.ReadyKeyboard : null;
+        bool administrator = IsAdministratorForTest();
+        var usbKeyboard = session.UsesUsbIp && administrator ? _usbKeyboardDriver.ReadyKeyboard : null;
         bool sent = session.UsesUsbIp
             ? usbKeyboard != null && (hold ? usbKeyboard.SendDown(session.Shortcut) : usbKeyboard.SendClick(session.Shortcut))
             : hold ? SendVoiceShortcutDownForTest(session.Shortcut) : SendVoiceShortcutClickForTest(session.Shortcut);
         string backend = session.UsesUsbIp ? "USB/IP" : "SendInput";
-        AppLogger.Info($"{backend} voice shortcut start: Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}', Success={sent}, addr=0x{session.DeviceAddress:X12}", "MainViewModel");
+        string? failureCode = sent
+            ? null
+            : !session.UsesUsbIp
+                ? "SendInputFailed"
+                : !administrator
+                    ? "NotAdministrator"
+                    : usbKeyboard == null
+                        ? "KeyboardNotReady"
+                        : "KeyboardSendFailed";
+        AppLogger.Info($"{backend} voice shortcut start: Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}', Success={sent}, Reason={failureCode ?? "none"}, Administrator={administrator}, KeyboardReady={usbKeyboard != null}, addr=0x{session.DeviceAddress:X12}", "MainViewModel");
         if (sent)
         {
             if (_activeWarningKind == WarningKind.UsbKeyboard) DismissWarningBanner();

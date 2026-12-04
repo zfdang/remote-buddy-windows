@@ -1468,4 +1468,20 @@ public class ChromecastEtwTests
             catch { }
         }
     }
+
+    [Fact]
+    public void EtwSessionNameIncludesProcessId()
+    {
+        Assert.Equal("RemoteBuddy_BthEtw_S7_P4242", ChromecastEtwReceiver.BuildSessionName(7, 4242));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(5u, true)]
+    [InlineData(183u, false)]
+    [InlineData(1314u, true)]
+    public void EtwElevationFallbackOnlySkipsSessionConflicts(uint? lastStartError, bool expected)
+    {
+        Assert.Equal(expected, ChromecastButtonReceiver.ShouldEscalateAfterInProcessFailure(lastStartError));
+    }
 }

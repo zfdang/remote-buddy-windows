@@ -196,10 +196,19 @@ public sealed class ChromecastButtonReceiver : IDisposable
                 return false;
             }
 
-            if (!IsAdministrator())
+            uint? inProcessError = _etwReceiver.LastStartError;
+            bool administrator = IsAdministrator();
+            if (!administrator && !ShouldEscalateAfterInProcessFailure(inProcessError))
+            {
+                AppLogger.Warn($"In-process ETW failed with Win32Error={inProcessError} (session '{_etwReceiver.SessionName}'); skipping UAC elevation because this is not a privilege failure", "ChromecastButtonReceiver");
+                SetStatus(EtwCaptureStatus.Failed);
+                return false;
+            }
+
+            if (!administrator)
             {
                 // 2. Fall back to elevated helper worker via UAC
-                AppLogger.Info("In-process ETW unavailable; activating elevated worker process", "ChromecastButtonReceiver");
+                AppLogger.Info($"In-process ETW unavailable (Win32Error={inProcessError?.ToString() ?? "unknown"}); activating elevated worker process", "ChromecastButtonReceiver");
                 if (await _workerClient.StartAsync(sources, localCts.Token).ConfigureAwait(false))
                 {
                     SetStatus(EtwCaptureStatus.RunningElevatedWorker);
@@ -207,10 +216,12 @@ public sealed class ChromecastButtonReceiver : IDisposable
                     return true;
                 }
 
+                AppLogger.Warn($"Elevated ETW worker failed: reason={_workerClient.LastError ?? "unknown"}, elevationDeclined={_workerClient.WasElevationDeclined}", "ChromecastButtonReceiver");
                 SetStatus(_workerClient.WasElevationDeclined ? EtwCaptureStatus.ElevationDeclined : EtwCaptureStatus.Failed);
                 return false;
             }
 
+            AppLogger.Warn($"In-process ETW failed with Win32Error={inProcessError?.ToString() ?? "unknown"} while running as administrator", "ChromecastButtonReceiver");
             SetStatus(EtwCaptureStatus.Failed);
             return false;
         }
@@ -263,6 +274,13 @@ public sealed class ChromecastButtonReceiver : IDisposable
                                    procName.Contains("vstest", StringComparison.OrdinalIgnoreCase) ||
                                    procName.Contains("xunit", StringComparison.OrdinalIgnoreCase));
     }
+
+    /// <summary>
+    /// ERROR_ALREADY_EXISTS means a stale trace session, not missing privileges. Elevating in
+    /// that case only adds a UAC prompt and cannot release another process's session.
+    /// </summary>
+    internal static bool ShouldEscalateAfterInProcessFailure(uint? lastStartError) =>
+        lastStartError != 183 /* ERROR_ALREADY_EXISTS */;
 
     public void Dispose()
     {
