@@ -280,6 +280,48 @@ public class MappingDeviceTests
         }
     }
 
+    [Fact]
+    public void MappingViewModel_CommonPhrasesCategory_SplitsPanelAndSnippetIntoTwoGroups()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-phrases-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice { Id = "g9", Name = "G9N9N", ModelType = RemoteModelType.GoogleG9N9N };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+
+            var vm = new MappingViewModel(config);
+            vm.BeginEdit(RemoteButton.YouTube, ButtonTrigger.SingleClick);
+            vm.SelectCategory(ButtonActionCategory.CommonPhrases);
+
+            Assert.True(vm.ShowPhraseActionRow);
+            Assert.False(vm.ShowGenericActionGrid);
+            Assert.Equal(ButtonAction.OpenCommonPhrases, vm.PhraseOpenOption?.Action);
+            Assert.Equal(ButtonAction.TextSnippet, vm.PhraseSnippetOption?.Action);
+            Assert.True(vm.HasPhraseOpenOption);
+            Assert.True(vm.HasPhraseSnippetOption);
+
+            vm.SelectAction(ButtonAction.OpenCommonPhrases);
+            Assert.True(vm.PhraseOpenOption?.IsSelected);
+            Assert.False(vm.PhraseSnippetOption?.IsSelected);
+            Assert.False(vm.ShowTextSnippetEditor);
+
+            vm.SelectAction(ButtonAction.TextSnippet);
+            Assert.True(vm.PhraseSnippetOption?.IsSelected);
+            Assert.False(vm.PhraseOpenOption?.IsSelected);
+            Assert.True(vm.ShowTextSnippetEditor);
+
+            vm.SelectCategory(ButtonActionCategory.BasicKeys);
+            Assert.False(vm.ShowPhraseActionRow);
+            Assert.True(vm.ShowGenericActionGrid);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

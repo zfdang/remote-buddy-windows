@@ -3,6 +3,41 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:RemoteBuddy.App.Views.Controls"
              xmlns:models="clr-namespace:RemoteBuddy.Core.Models;assembly=RemoteBuddy.Core">
+    <UserControl.Resources>
+        <!-- One selectable action tile; shared by the action grid and the common-phrase row. -->
+        <DataTemplate x:Key="ActionOptionTileTemplate">
+            <Button Padding="10,7" HorizontalContentAlignment="Stretch"
+                    IsEnabled="{Binding IsAvailable}"
+                    Click="OnActionOptionClick" Tag="{Binding Action}">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                        <Setter Property="Background" Value="{DynamicResource Palette_25272C}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource Palette_3C4048}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Palette_1B3C5E}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource Palette_3399FF}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+                <DockPanel LastChildFill="True">
+                    <Border DockPanel.Dock="Right" Background="{DynamicResource Palette_1D1F23}" CornerRadius="4" Padding="6,2" Margin="6,0,0,0"
+                            Visibility="{Binding HasShortcutBadge, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock Text="{Binding ShortcutBadge}" FontSize="11" Foreground="{DynamicResource Palette_A6ADB9}"/>
+                    </Border>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="✓" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource Palette_4DA6FF}" Margin="0,0,6,0"
+                                   Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                        <TextBlock Text="○" FontSize="11" Foreground="{DynamicResource Palette_7A818D}" Margin="0,0,6,0"
+                                   Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                        <TextBlock Text="{Binding DisplayName}" FontSize="12.5" Foreground="{DynamicResource PrimaryTextBrush}"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </DockPanel>
+            </Button>
+        </DataTemplate>
+    </UserControl.Resources>
     <DockPanel>
         <!-- Top Header Bar -->
         <Border DockPanel.Dock="Top" Padding="0,0,0,14" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="0,0,0,1">
@@ -209,63 +244,73 @@
                                     </ItemsControl>
                                 </Border>
 
-                                <!-- Action Options Grid -->
-                                <ItemsControl ItemsSource="{Binding VisibleActionOptions}" Margin="0,0,0,10">
+                                <!-- Action Options Grid (every category except common phrases) -->
+                                <ItemsControl ItemsSource="{Binding VisibleActionOptions}" Margin="0,0,0,10"
+                                              ItemTemplate="{StaticResource ActionOptionTileTemplate}"
+                                              Visibility="{Binding ShowGenericActionGrid, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <ItemsControl.ItemContainerStyle>
+                                        <Style TargetType="ContentPresenter">
+                                            <Setter Property="Margin" Value="0,0,8,8"/>
+                                        </Style>
+                                    </ItemsControl.ItemContainerStyle>
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <UniformGrid Columns="3"/>
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Button Margin="0,0,8,8" Padding="10,7" HorizontalContentAlignment="Stretch"
-                                                    IsEnabled="{Binding IsAvailable}"
-                                                    Click="OnActionOptionClick" Tag="{Binding Action}">
-                                                <Button.Style>
-                                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                                        <Setter Property="Background" Value="{DynamicResource Palette_25272C}"/>
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource Palette_3C4048}"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                                <Setter Property="Background" Value="{DynamicResource Palette_1B3C5E}"/>
-                                                                <Setter Property="BorderBrush" Value="{DynamicResource Palette_3399FF}"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Button.Style>
-                                                <DockPanel LastChildFill="True">
-                                                    <Border DockPanel.Dock="Right" Background="{DynamicResource Palette_1D1F23}" CornerRadius="4" Padding="6,2" Margin="6,0,0,0"
-                                                            Visibility="{Binding HasShortcutBadge, Converter={StaticResource BoolToVisibilityConverter}}">
-                                                        <TextBlock Text="{Binding ShortcutBadge}" FontSize="11" Foreground="{DynamicResource Palette_A6ADB9}"/>
-                                                    </Border>
-                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                        <TextBlock Text="✓" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource Palette_4DA6FF}" Margin="0,0,6,0"
-                                                                   Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                                                        <TextBlock Text="○" FontSize="11" Foreground="{DynamicResource Palette_7A818D}" Margin="0,0,6,0"
-                                                                   Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
-                                                        <TextBlock Text="{Binding DisplayName}" FontSize="12.5" Foreground="{DynamicResource PrimaryTextBrush}"
-                                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                                    </StackPanel>
-                                                </DockPanel>
-                                            </Button>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
                                 </ItemsControl>
+
+                                <!-- Common phrases: opening the panel and editing it stay together,
+                                     typing a phrase directly is its own group. -->
+                                <Grid Margin="0,0,0,10"
+                                      Visibility="{Binding ShowPhraseActionRow, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Grid Grid.Column="0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ContentControl Grid.Column="0" Content="{Binding PhraseOpenOption}"
+                                                        ContentTemplate="{StaticResource ActionOptionTileTemplate}"
+                                                        Visibility="{Binding HasPhraseOpenOption, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        <Button Grid.Column="1" Margin="6,0,0,0" Padding="10,7" VerticalAlignment="Stretch"
+                                                Command="{Binding OpenCommonPhrasesCommand}"
+                                                ToolTip="打开常用语页面，编辑常用语库与按键分配"
+                                                AutomationProperties.Name="调整常用语">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                    <Setter Property="Background" Value="{DynamicResource Palette_25272C}"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_3C4048}"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                                </Style>
+                                            </Button.Style>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="&#x270E;" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                                <TextBlock Text="调整常用语" FontSize="12.5" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+
+                                    <Border Grid.Column="1" Width="1" Height="20" Margin="12,0" VerticalAlignment="Center"
+                                            Background="{DynamicResource BorderColorBrush}"/>
+
+                                    <ContentControl Grid.Column="2" Content="{Binding PhraseSnippetOption}"
+                                                    ContentTemplate="{StaticResource ActionOptionTileTemplate}"
+                                                    Visibility="{Binding HasPhraseSnippetOption, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                </Grid>
 
                                 <!-- Direct Passthrough Help Callout -->
                                 <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10"
                                         Visibility="{Binding ShowDirectPassthroughHelp, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <TextBlock Text="ℹ️ 按下时立即发送按键，松开时立即结束。适合观看视频时按住开启倍速播放，不支持双击与长按手势。"
                                                FontSize="12.5" Foreground="{DynamicResource Palette_A9D7FF}" TextWrapping="Wrap"/>
-                                </Border>
-
-                                <!-- Common Phrases Quick Entry Tile -->
-                                <Border Margin="0,0,0,10"
-                                        Visibility="{Binding ShowCommonPhrasesAdjustTile, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <Button Style="{StaticResource HeaderLinkButtonStyle}" Content="调整常用语库与按键分配 ›"
-                                            HorizontalAlignment="Right"
-                                            Command="{Binding OpenCommonPhrasesCommand}"
-                                            AutomationProperties.Name="调整常用语库与按键分配"/>
                                 </Border>
 
                                 <!-- Inline Editor: Text Snippet -->
