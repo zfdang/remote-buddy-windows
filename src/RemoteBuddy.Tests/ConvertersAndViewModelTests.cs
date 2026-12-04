@@ -492,6 +492,29 @@ public class ConvertersAndViewModelTests
     }
 
     [Fact]
+    public void StandardButtonReportsResolveTruncationForThatConnectionOnly()
+    {
+        var environment = new EnvironmentViewModel(() => false, () => true, () => 0);
+        environment.ReportTruncatedEtwButton(1);
+        environment.ReportTruncatedEtwButton(2);
+
+        environment.ReportDecodedStandardButton(1);
+        Assert.True(environment.BthPortRestartPending);
+        environment.ReportDecodedEtwButton(2);
+        Assert.False(environment.BthPortRestartPending);
+        Assert.True(environment.ShowRestartBluetooth);
+        Assert.Contains("补充捕获不完整", environment.BthPortRegistryStatus);
+
+        environment.ReportTruncatedEtwButton(1);
+        Assert.False(environment.BthPortRestartPending);
+
+        environment.ForgetButtonCapture(1);
+        Assert.False(environment.ShowRestartBluetooth);
+        environment.ReportTruncatedEtwButton(1);
+        Assert.True(environment.BthPortRestartPending);
+    }
+
+    [Fact]
     public async Task BthPortRestartIsOnlyOfferedWhileSettingsNeedRepair()
     {
         bool configured = true;

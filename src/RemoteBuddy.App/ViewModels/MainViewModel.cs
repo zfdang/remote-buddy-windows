@@ -78,6 +78,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private EtwButtonSource[] _etwSources = [];
     private Task<bool>? _etwStartTask;
     private Task? _etwConfigurationTask;
+    private bool _etwSourceUpdateFailed;
     internal Func<EtwButtonSource[], Task<bool>>? StartEtwCaptureForTest { get; set; }
     internal Func<EtwButtonSource[], Task<bool>>? UpdateEtwSourcesForTest { get; set; }
     private CancellationTokenSource? _etwStartCts;
@@ -327,7 +328,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             UsbKeyboardDriver = _usbKeyboardDriver,
             RestartBluetoothAdapter = () => RestartBluetoothAdapterForTest(),
-            RestartApplicationAsAdministrator = RestartAsAdministrator
+            RestartApplicationAsAdministrator = RestartAsAdministrator,
+            RetryFailedButtonCapture = () =>
+            {
+                if (EtwCaptureStatus is EtwCaptureStatus.Failed or EtwCaptureStatus.Disconnected)
+                    RetryEtwCapture();
+            }
         };
         GeneralVm.ObservePermissionDetails(EnvironmentVm);
         UpdateUsbKeyboardRequirement();
@@ -532,7 +538,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal void RefreshInputSources(bool forceRetry)
     {
-        if (forceRetry) _etwElevationDeclined = false;
+        if (forceRetry)
+        {
+            _etwElevationDeclined = false;
+            _etwSourceUpdateFailed = false;
+        }
         _nonTargetRawHandles.Clear();
 
         var devices = KnownRemotes().DistinctBy(device => device.BluetoothAddress).ToArray();
@@ -609,7 +619,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 foreach (ulong addr in addresses) _unboundEtwAddresses.Add(addr);
             }
 
-            if (!_etwElevationDeclined)
+            if (!_etwElevationDeclined && !_etwSourceUpdateFailed)
             {
                 var startCts = new CancellationTokenSource();
                 _etwStartCts = startCts;
@@ -758,6 +768,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task ConfigureAndProbeEtwAsync(Task<bool>? startup, EtwButtonSource[] sources, int generation, CancellationToken ct)
     {
+        bool updated;
         try
         {
             if (startup != null && !await startup) return;
@@ -765,12 +776,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             // Source changes can arrive while Windows is still waiting on the first UAC response.
             // Reconfigure the existing capture session instead of starting another worker.
-            bool updated = await (UpdateEtwSourcesForTest?.Invoke(sources) ?? _chromecastButtonReceiver.UpdateSourcesAsync(sources));
-            if (!updated || ct.IsCancellationRequested || generation != Volatile.Read(ref _buttonSourceGeneration)) return;
+            updated = await (UpdateEtwSourcesForTest?.Invoke(sources) ?? _chromecastButtonReceiver.UpdateSourcesAsync(sources));
         }
         catch (Exception error)
         {
             AppLogger.Error("Could not update ETW capture sources", error, "MainViewModel");
+            updated = false;
+        }
+
+        if (ct.IsCancellationRequested || generation != Volatile.Read(ref _buttonSourceGeneration)) return;
+        if (!updated)
+        {
+            AppLogger.Warn("ETW capture source update failed. Retry is available from Permissions and Drivers.", "MainViewModel");
+            _etwSourceUpdateFailed = true;
+            _chromecastButtonReceiver.ReportSourceUpdateFailure();
             return;
         }
 
@@ -942,7 +961,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            if (_activeWarningKind is WarningKind.None or WarningKind.TruncatedInput && !_isRestartingBluetoothAdapter)
+            if (EnvironmentVm.BthPortRestartPending &&
+                (_activeWarningKind is WarningKind.None or WarningKind.TruncatedInput) && !_isRestartingBluetoothAdapter)
             {
                 bool justConfigured = IsBthPortJustConfiguredForTest?.Invoke() ?? BthPortRegistryHelper.JustConfigured;
                 bool configured = IsBthPortConfiguredForTest?.Invoke() ?? BthPortRegistryHelper.IsConfigured();
@@ -1024,10 +1044,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Unverified;
                 device.OrdinaryButtonCaptureSources = OrdinaryButtonCaptureSource.None;
                 device.OrdinaryEtwReportTruncated = false;
+                EnvironmentVm.ForgetButtonCapture(device.BluetoothAddress);
             }
             if (_activeWarningKind == WarningKind.TruncatedInput &&
                 !_isRestartingBluetoothAdapter &&
-                KnownRemotes().All(device => !device.OrdinaryEtwReportTruncated))
+                !EnvironmentVm.BthPortRestartPending)
             {
                 DismissWarningBanner();
             }
@@ -1602,7 +1623,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             InputSource.Etw => OrdinaryButtonCaptureSource.Etw,
             _ => OrdinaryButtonCaptureSource.None
         };
-        if (source == InputSource.Etw) EnvironmentVm.ReportDecodedEtwButton(address);
+        if (captureSource == OrdinaryButtonCaptureSource.Etw)
+            EnvironmentVm.ReportDecodedEtwButton(address);
+        else if (captureSource is OrdinaryButtonCaptureSource.RawInput or OrdinaryButtonCaptureSource.DirectHid)
+            EnvironmentVm.ReportDecodedStandardButton(address);
 
         bool newlyObserved = sourceDevice.OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.Decoded ||
             (sourceDevice.OrdinaryButtonCaptureSources & captureSource) != captureSource;
@@ -1617,7 +1641,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         if (_activeWarningKind == WarningKind.TruncatedInput &&
-            KnownRemotes().All(device => !device.OrdinaryEtwReportTruncated))
+            !EnvironmentVm.BthPortRestartPending)
         {
             DismissWarningBanner();
         }

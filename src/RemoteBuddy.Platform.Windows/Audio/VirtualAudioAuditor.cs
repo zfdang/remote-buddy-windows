@@ -165,7 +165,7 @@ public static class VirtualAudioAuditor
 
     private static bool IsCurrent(EndpointResolution? resolved) =>
         resolved != null && resolved.Version == Volatile.Read(ref _endpointVersion) &&
-        (resolved.Input != null && resolved.Output is { State: DeviceState.Active } ||
+        ((resolved.Input != null && resolved.Output is { State: DeviceState.Active }) ||
             DateTime.UtcNow - resolved.ResolvedAt < CacheTtl);
 
     private static EndpointResolution ResolveEndpoints()
@@ -198,8 +198,11 @@ public static class VirtualAudioAuditor
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-            var inputs = ReadCableEndpoints(enumerator, DataFlow.Render);
-            var outputs = ReadCableEndpoints(enumerator, DataFlow.Capture);
+            var enumeratedIds = new HashSet<string>(StringComparer.Ordinal);
+            var inputs = ReadCableEndpoints(enumerator, DataFlow.Render, enumeratedIds);
+            var outputs = ReadCableEndpoints(enumerator, DataFlow.Capture, enumeratedIds);
+            foreach (string id in EndpointProperties.Keys.Where(id => !enumeratedIds.Contains(id)).ToArray())
+                EndpointProperties.Remove(id);
             var pair = SelectCableEndpoints(inputs, outputs);
             var renderCandidates = GetCableRenderCandidates(inputs);
             var unavailable = renderCandidates.Any(device => device.State == DeviceState.Disabled)
@@ -316,7 +319,7 @@ public static class VirtualAudioAuditor
     private static bool IsCableAdapter(string adapterName) =>
         adapterName.Equals("VB-Audio Virtual Cable", StringComparison.OrdinalIgnoreCase);
 
-    private static List<CableEndpoint> ReadCableEndpoints(MMDeviceEnumerator enumerator, DataFlow flow)
+    private static List<CableEndpoint> ReadCableEndpoints(MMDeviceEnumerator enumerator, DataFlow flow, HashSet<string> enumeratedIds)
     {
         var result = new List<CableEndpoint>();
         foreach (var device in enumerator.EnumerateAudioEndPoints(flow, DeviceState.All))
@@ -326,6 +329,7 @@ public static class VirtualAudioAuditor
                 try
                 {
                     string id = device.ID;
+                    enumeratedIds.Add(id);
                     if (!EndpointProperties.TryGetValue(id, out var metadata))
                     {
                         metadata = ReadEndpointMetadata(device);

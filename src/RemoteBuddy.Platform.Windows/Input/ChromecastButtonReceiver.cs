@@ -107,12 +107,26 @@ public sealed class ChromecastButtonReceiver : IDisposable
         _ = _workerClient.SendReadyAddressesAsync(snapshot);
     }
 
-    public Task<bool> UpdateSourcesAsync(IReadOnlyList<EtwButtonSource> sources)
+    public async Task<bool> UpdateSourcesAsync(IReadOnlyList<EtwButtonSource> sources)
     {
-        if (_workerClient.IsRunning) return _workerClient.SendSourcesAsync(sources);
-        if (!_etwReceiver.IsRunning) return Task.FromResult(false);
+        if (_workerClient.IsRunning)
+        {
+            if (await _workerClient.SendSourcesAsync(sources).ConfigureAwait(false)) return true;
+
+            // A canceled write may have left a partial frame in the pipe.
+            _workerClient.Stop();
+            return false;
+        }
+
+        if (!_etwReceiver.IsRunning) return false;
         _etwReceiver.SetSources(sources);
-        return Task.FromResult(true);
+        return true;
+    }
+
+    public void ReportSourceUpdateFailure()
+    {
+        Stop();
+        SetStatus(EtwCaptureStatus.Failed);
     }
 
     public async Task BeginProbeAsync(ulong address, ulong round, CancellationToken ct = default)

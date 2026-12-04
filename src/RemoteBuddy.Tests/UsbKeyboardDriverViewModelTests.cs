@@ -94,6 +94,34 @@ public class UsbKeyboardDriverViewModelTests
     }
 
     [Fact]
+    public async Task DisposeDoesNotWaitForADriverLoadWithoutAnAttachedKeyboard()
+    {
+        var keyboard = new TestKeyboard();
+        using var finishLoad = new ManualResetEventSlim();
+        var loading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var driver = new UsbKeyboardDriverViewModel(() => true, () => { }, () =>
+        {
+            loading.TrySetResult();
+            Assert.True(finishLoad.Wait(TimeSpan.FromSeconds(10)));
+            return keyboard;
+        }) { IsRequired = true };
+
+        await loading.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await Task.Run(driver.Dispose).WaitAsync(TimeSpan.FromSeconds(1));
+            Assert.False(driver.PendingOperation.IsCompleted);
+        }
+        finally
+        {
+            finishLoad.Set();
+        }
+
+        await driver.PendingOperation;
+        Assert.True(keyboard.Disposed);
+    }
+
+    [Fact]
     public async Task DisposeDetachesAnActiveKeyboardBeforeReturning()
     {
         var keyboard = new TestKeyboard();

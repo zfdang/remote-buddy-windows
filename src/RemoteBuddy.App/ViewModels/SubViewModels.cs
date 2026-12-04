@@ -673,8 +673,8 @@ public partial class EnvironmentViewModel : ObservableObject
         EtwCaptureStatus.RunningElevatedWorker => "ETW 正在独立的提权进程中捕获遥控器按键。",
         EtwCaptureStatus.Starting => "正在启动 ETW 提权捕获工作进程，如弹出 UAC 权限确认请点击“是”。",
         EtwCaptureStatus.ElevationDeclined => "Windows 授权已取消或被拒绝。可以在上方以管理员身份重启，否则部分按键可能无法使用。",
-        EtwCaptureStatus.Disconnected => "ETW 提权工作进程意外断开。可以以管理员身份重启 Remote Buddy。",
-        EtwCaptureStatus.Failed => "ETW 捕获服务未能启动。请检查下方 BthPort 设置，并在需要时重启蓝牙。",
+        EtwCaptureStatus.Disconnected => "按键补充捕获已断开。点击「刷新状态」重试。",
+        EtwCaptureStatus.Failed => "按键补充捕获未就绪。点击「刷新状态」重试。",
         _ => "蓝牙按键补充捕获尚未启动。"
     };
 
@@ -702,6 +702,7 @@ public partial class EnvironmentViewModel : ObservableObject
     private readonly Func<bool> _readBthPortRegistry;
     private readonly Func<int> _readBthPortRevision;
     private readonly HashSet<ulong> _remotesWithTruncatedEtwReports = [];
+    private readonly HashSet<ulong> _remotesWithStandardButtonCapture = [];
     private int _seenBthPortRevision;
     private bool _hasReadBthPortRegistry;
     private bool _pendingBthPortChanges;
@@ -721,15 +722,24 @@ public partial class EnvironmentViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
+    [NotifyPropertyChangedFor(nameof(ShowRestartBluetooth))]
+    [NotifyCanExecuteChangedFor(nameof(RestartBluetoothCommand))]
+    private bool _hasIncompleteSupplementaryCapture;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
     private bool _isBthPortCaptureVerified;
 
     [ObservableProperty]
     private string _bluetoothRestartStatus = string.Empty;
 
     public string BthPortRegistryStatus => !IsBthPortRegistryConfigured ? "未配置" :
-        BthPortRestartPending ? "待生效" : IsBthPortCaptureVerified ? "已生效" : "已配置，尚未验证";
+        BthPortRestartPending ? "待生效" :
+        HasIncompleteSupplementaryCapture ? "已配置，补充捕获不完整" :
+        IsBthPortCaptureVerified ? "已生效" : "已配置，尚未验证";
     public bool BthPortRestartNeedsElevation => !IsBthPortRegistryConfigured && !IsAdministrator;
-    public bool ShowRestartBluetooth => !IsBthPortRegistryConfigured ? IsAdministrator : BthPortRestartPending;
+    public bool ShowRestartBluetooth => !IsBthPortRegistryConfigured
+        ? IsAdministrator : BthPortRestartPending || HasIncompleteSupplementaryCapture;
 
     internal Func<Task<(bool Success, string Message)>> RestartBluetoothAdapter { get; init; } =
         BluetoothAdapterHelper.RestartBluetoothAdapterAsync;
@@ -766,6 +776,18 @@ public partial class EnvironmentViewModel : ObservableObject
         }
     }
 
+    internal void ReportDecodedStandardButton(ulong address)
+    {
+        if (_remotesWithStandardButtonCapture.Add(address) && _remotesWithTruncatedEtwReports.Contains(address))
+            UpdateBthPortRestartPending();
+    }
+
+    internal void ForgetButtonCapture(ulong address)
+    {
+        _remotesWithStandardButtonCapture.Remove(address);
+        if (_remotesWithTruncatedEtwReports.Remove(address)) UpdateBthPortRestartPending();
+    }
+
     internal void ReportDecodedEtwButton(ulong address)
     {
         _remotesWithTruncatedEtwReports.Remove(address);
@@ -774,8 +796,12 @@ public partial class EnvironmentViewModel : ObservableObject
         UpdateBthPortRestartPending();
     }
 
-    private void UpdateBthPortRestartPending() =>
-        BthPortRestartPending = _pendingBthPortChanges || _remotesWithTruncatedEtwReports.Count > 0;
+    private void UpdateBthPortRestartPending()
+    {
+        HasIncompleteSupplementaryCapture = _remotesWithTruncatedEtwReports.Count > 0;
+        BthPortRestartPending = _pendingBthPortChanges ||
+            _remotesWithTruncatedEtwReports.Any(address => !_remotesWithStandardButtonCapture.Contains(address));
+    }
 
     partial void OnEtwStatusChanged(EtwCaptureStatus value) => RefreshBthPortRegistryStatus();
 
@@ -849,7 +875,15 @@ public partial class EnvironmentViewModel : ObservableObject
 
     private bool _isRefreshingDriverStatus;
 
+    internal Action? RetryFailedButtonCapture { get; init; }
+
     [RelayCommand]
+    private void RefreshStatusFromPage()
+    {
+        RetryFailedButtonCapture?.Invoke();
+        RefreshStatus();
+    }
+
     public void RefreshStatus()
     {
         // Auditing activates every audio endpoint, which costs seconds on some machines.

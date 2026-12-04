@@ -21,6 +21,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
     private IUsbKeyboardSender? _loadedKeyboard;
     private IUsbKeyboardSender? _activeKeyboard;
     private int _version;
+    private volatile bool _activatingDevice;
     private bool _disposed;
 
     internal UsbKeyboardDriverViewModel(Func<bool> isAdministrator, Action finishVoiceSession,
@@ -126,17 +127,26 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         if (version != Volatile.Read(ref _version) || ReadyKeyboard != null) return;
         Load(version);
         if (_loadedKeyboard is not { } keyboard || version != Volatile.Read(ref _version)) return;
-        PublishStatus(version, "正在激活虚拟键盘…");
-        bool active = false;
-        try { active = _activate(keyboard); }
-        catch (Exception error)
+        _activatingDevice = true;
+        try
         {
-            AppLogger.Error("USB/IP keyboard activation failed", error, nameof(UsbKeyboardDriverViewModel));
-        }
+            if (version != Volatile.Read(ref _version)) return;
+            PublishStatus(version, "正在激活虚拟键盘…");
+            bool active = false;
+            try { active = _activate(keyboard); }
+            catch (Exception error)
+            {
+                AppLogger.Error("USB/IP keyboard activation failed", error, nameof(UsbKeyboardDriverViewModel));
+            }
 
-        if (version != Volatile.Read(ref _version)) return;
-        Volatile.Write(ref _activeKeyboard, active ? keyboard : null);
-        PublishStatus(version, active ? "已激活" : "激活失败，下次使用时重试");
+            if (version != Volatile.Read(ref _version)) return;
+            Volatile.Write(ref _activeKeyboard, active ? keyboard : null);
+            PublishStatus(version, active ? "已激活" : "激活失败，下次使用时重试");
+        }
+        finally
+        {
+            _activatingDevice = false;
+        }
     }
 
     internal void RefreshReadiness()
@@ -169,8 +179,10 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         _disposed = true;
         Interlocked.Increment(ref _version);
-        // OnExit must give the worker time to detach the virtual device before the process exits.
-        if (!QueueOperation(UnloadKeyboard).Wait(TimeSpan.FromSeconds(2)))
+        // A driver load alone does not attach a virtual keyboard to Windows.
+        bool deviceMayBeAttached = _activatingDevice || Volatile.Read(ref _activeKeyboard) != null;
+        var cleanup = QueueOperation(UnloadKeyboard);
+        if (deviceMayBeAttached && !cleanup.Wait(TimeSpan.FromSeconds(2)))
             AppLogger.Warn("Virtual keyboard cleanup did not finish before shutdown.", nameof(UsbKeyboardDriverViewModel));
     }
 

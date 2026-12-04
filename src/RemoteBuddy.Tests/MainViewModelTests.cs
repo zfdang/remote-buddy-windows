@@ -1055,7 +1055,7 @@ public class MainViewModelTests
 
         vm.OnChromecastTruncatedPacketDetected(first.BluetoothAddress);
         Assert.Equal(OrdinaryButtonCaptureStatus.MissingKeyCode, first.OrdinaryButtonCapture);
-        Assert.Contains("未提供键码", first.OrdinaryButtonCaptureSummary);
+        Assert.Contains("系统暂未提供完整报告", first.OrdinaryButtonCaptureSummary);
         Assert.Equal(OrdinaryButtonCaptureStatus.Unverified, second.OrdinaryButtonCapture);
 
         vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Left, false, MainViewModel.InputSource.Etw);
@@ -1063,15 +1063,15 @@ public class MainViewModelTests
         vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Left, true, MainViewModel.InputSource.HidReader);
         vm.OnChromecastTruncatedPacketDetected(first.BluetoothAddress);
         Assert.Equal(OrdinaryButtonCaptureStatus.Decoded, first.OrdinaryButtonCapture);
-        Assert.Contains("标准 HID（直接读取）", first.OrdinaryButtonCaptureSummary);
+        Assert.Contains("标准输入", first.OrdinaryButtonCaptureSummary);
         Assert.DoesNotContain("ETW", first.OrdinaryButtonCaptureSummary);
         Assert.True(first.OrdinaryEtwReportTruncated);
 
         vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Left, true, MainViewModel.InputSource.Etw);
         vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Ok, true, MainViewModel.InputSource.RawInput);
-        Assert.Contains("ETW（蓝牙补充捕获）", first.OrdinaryButtonCaptureSummary);
-        Assert.Contains("标准 HID（Raw Input）", first.OrdinaryButtonCaptureSummary);
-        Assert.Contains("标准 HID（直接读取）", first.OrdinaryButtonCaptureSummary);
+        Assert.Contains("标准输入和蓝牙补充捕获", first.OrdinaryButtonCaptureSummary);
+        Assert.Equal(OrdinaryButtonCaptureSource.RawInput | OrdinaryButtonCaptureSource.DirectHid |
+            OrdinaryButtonCaptureSource.Etw, first.OrdinaryButtonCaptureSources);
         Assert.False(first.OrdinaryEtwReportTruncated);
 
         vm.OnChromecastTruncatedPacketDetected(second.BluetoothAddress);
@@ -1262,6 +1262,38 @@ public class MainViewModelTests
         var latest = await sourcesApplied.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(new[] { first, second }, latest.Select(source => source.Address));
         Assert.Equal(1, starts);
+    }
+
+    [Fact]
+    public void EtwSourceUpdateFailureCanBeRetriedFromPermissionsAfterDismissingWarning()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-etw-retry-{Guid.NewGuid():N}.json"));
+        using var bluetooth = new TestBluetoothManager();
+        int starts = 0;
+        int updates = 0;
+        using var vm = new MainViewModel(config, bluetooth)
+        {
+            StartEtwCaptureForTest = _ =>
+            {
+                starts++;
+                return Task.FromResult(true);
+            },
+            UpdateEtwSourcesForTest = _ => Task.FromResult(++updates > 1)
+        };
+
+        vm.RefreshInputSources();
+        Assert.Equal(EtwCaptureStatus.Failed, vm.EnvironmentVm.EtwStatus);
+        Assert.True(vm.HasWarningBanner);
+        vm.DismissWarningBanner();
+
+        config.Current.Devices.Add(new RemoteDevice { BluetoothAddress = 0x112233445566 });
+        vm.RefreshInputSources();
+        Assert.Equal(1, starts);
+        Assert.Equal(1, updates);
+
+        vm.EnvironmentVm.RefreshStatusFromPageCommand.Execute(null);
+        Assert.Equal(2, starts);
+        Assert.Equal(2, updates);
     }
 
     [Fact]

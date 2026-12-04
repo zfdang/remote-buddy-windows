@@ -1,8 +1,7 @@
 <UserControl x:Class="RemoteBuddy.App.Views.Pages.DevicesPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:converters="clr-namespace:RemoteBuddy.App.Converters"
-             xmlns:models="clr-namespace:RemoteBuddy.Core.Models;assembly=RemoteBuddy.Core">
+             xmlns:converters="clr-namespace:RemoteBuddy.App.Converters">
     <DockPanel>
         <!-- Page Header -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,20">
@@ -176,23 +175,6 @@
                                                        Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,3"/>
                                             <TextBlock Text="{Binding OrdinaryButtonCaptureSummary}" TextWrapping="Wrap" FontSize="12"
                                                        Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                            <TextBlock Text="ETW 也检测到按键活动，但有报告缺少键码。" TextWrapping="Wrap" FontSize="12"
-                                                       Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,3,0,0">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                        <Style.Triggers>
-                                                            <MultiDataTrigger>
-                                                                <MultiDataTrigger.Conditions>
-                                                                    <Condition Binding="{Binding OrdinaryEtwReportTruncated}" Value="True"/>
-                                                                    <Condition Binding="{Binding OrdinaryButtonCapture}" Value="{x:Static models:OrdinaryButtonCaptureStatus.Decoded}"/>
-                                                                </MultiDataTrigger.Conditions>
-                                                                <Setter Property="Visibility" Value="Visible"/>
-                                                            </MultiDataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
                                         </StackPanel>
                                     </Border>
 
@@ -251,7 +233,9 @@
                                                 <Setter Property="FontSize" Value="12"/>
                                                 <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
                                                 <Setter Property="DockPanel.Dock" Value="Left"/>
-                                                <Setter Property="Width" Value="66"/>
+                                                <Setter Property="MinWidth" Value="66"/>
+                                                <Setter Property="MaxWidth" Value="132"/>
+                                                <Setter Property="TextWrapping" Value="Wrap"/>
                                             </Style>
                                             <Style x:Key="DetailValue" TargetType="TextBlock">
                                                 <Setter Property="FontSize" Value="12"/>

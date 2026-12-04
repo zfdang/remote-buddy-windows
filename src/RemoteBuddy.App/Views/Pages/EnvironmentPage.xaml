@@ -14,7 +14,7 @@
                     <TextBlock Text="查看各功能为何需要管理员权限，以及驱动和捕获的当前状态。" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4,0,0"/>
                 </StackPanel>
                 <Button Foreground="White" Grid.Column="1" Content="🔄 刷新状态" VerticalAlignment="Center" Padding="14,8" Background="{DynamicResource Palette_007ACC}"
-                        Command="{Binding RefreshStatusCommand}"/>
+                        Command="{Binding RefreshStatusFromPageCommand}"/>
             </Grid>
 
             <!-- VB-CABLE Virtual Microphone -->
@@ -91,7 +91,7 @@
                                Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8"
                                Visibility="{Binding BthPortRestartNeedsElevation, Converter={StaticResource BoolToVisibilityConverter}}"/>
                     <StackPanel Visibility="{Binding ShowRestartBluetooth, Converter={StaticResource BoolToVisibilityConverter}}">
-                        <TextBlock Text="重启蓝牙以应用 BthPort 设置，已连接的蓝牙设备会短暂断开。"
+                        <TextBlock Text="重启蓝牙可应用 BthPort 设置或尝试恢复完整的按键捕获。已连接的蓝牙设备会短暂断开。"
                                    Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8"/>
                         <Button Content="一键重启蓝牙" Padding="14,8" HorizontalAlignment="Left"
                                 Command="{Binding RestartBluetoothCommand}"/>

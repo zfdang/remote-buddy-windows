@@ -311,10 +311,14 @@ public sealed class ChromecastWorkerClient : IDisposable
         await SendControlFrameAsync(BuildSetReadyAddressesFrame(addresses), ct).ConfigureAwait(false);
     }
 
-    internal Task<bool> SendSourcesAsync(IReadOnlyList<EtwButtonSource> sources)
+    internal async Task<bool> SendSourcesAsync(IReadOnlyList<EtwButtonSource> sources)
     {
-        if (!_isRunning) return Task.FromResult(false);
-        return SendControlFrameAsync(BuildSetSourcesFrame(sources), CancellationToken.None);
+        if (!_isRunning) return false;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        bool sent = await SendControlFrameAsync(BuildSetSourcesFrame(sources), timeout.Token).ConfigureAwait(false);
+        if (timeout.IsCancellationRequested)
+            AppLogger.Warn("Timed out sending ETW capture sources to the worker.", "ChromecastWorkerClient");
+        return sent;
     }
 
     internal static byte[] BuildSetSourcesFrame(IReadOnlyList<EtwButtonSource> sources)
@@ -379,7 +383,9 @@ public sealed class ChromecastWorkerClient : IDisposable
         lock (_lock) server = _pipeServer;
         if (server == null || !server.IsConnected) return false;
 
-        await _controlWriteLock.WaitAsync(ct).ConfigureAwait(false);
+        try { await _controlWriteLock.WaitAsync(ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return false; }
+
         try
         {
             lock (_lock)
