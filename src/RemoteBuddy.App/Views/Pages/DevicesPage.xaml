@@ -171,7 +171,7 @@
                                     <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
                                             BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,10">
                                         <DockPanel>
-                                            <TextBlock Text="普通按键" FontSize="12" FontWeight="SemiBold" DockPanel.Dock="Left"
+                                            <TextBlock Text="普通按键接入方式" FontSize="12" FontWeight="SemiBold" DockPanel.Dock="Left"
                                                        Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                             <TextBlock Text="{Binding OrdinaryButtonCaptureSummary}" TextWrapping="Wrap" FontSize="12"
                                                        Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
