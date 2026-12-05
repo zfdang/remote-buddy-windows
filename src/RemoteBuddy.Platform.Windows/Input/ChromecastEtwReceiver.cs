@@ -38,6 +38,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
     public event Action<ulong>? TruncatedPacketDetected;
     public event Action<ulong>? DeviceDisconnected;
     public event Action<ulong>? SourceBound;
+    public event Action? PacketEventSeen;
     public event Action<string>? UnexpectedStop;
 
     private const byte HciEvent = 2;
@@ -265,6 +266,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
     public uint? LastStartError { get; private set; }
 
     public string? SessionName => _sessionName;
+    public bool SawPacketEvent => _sawPacketEvent;
 
     internal static string BuildSessionName(int sessionId, int processId) =>
         SessionNamePrefix + "S" + sessionId + "_P" + processId;
@@ -532,11 +534,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
             if (header.ProviderId != BthPortProviderGuid) return;
 
             if (header.EventDescriptor.Id != 402) return;
-            if (!_sawPacketEvent)
-            {
-                _sawPacketEvent = true;
-                AppLogger.Info($"BthPort packet event received (version {header.EventDescriptor.Version})", "ChromecastEtwReceiver");
-            }
+            MarkPacketEventSeen(header.EventDescriptor.Version);
 
             var kind = GetEventProperty(pEventRecord, "BIP_Type");
             if (kind is { Length: 1 })
@@ -588,6 +586,16 @@ public sealed class ChromecastEtwReceiver : IDisposable
         catch (Exception ex)
         {
             AppLogger.Warn($"Exception processing ETW event record: {ex.Message}", "ChromecastEtwReceiver");
+        }
+    }
+
+    internal void MarkPacketEventSeen(ushort version = 0)
+    {
+        if (!_sawPacketEvent)
+        {
+            _sawPacketEvent = true;
+            AppLogger.Info($"BthPort packet event received (version {version})", "ChromecastEtwReceiver");
+            PacketEventSeen?.Invoke();
         }
     }
 

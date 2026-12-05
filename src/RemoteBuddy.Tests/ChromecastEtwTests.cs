@@ -1484,4 +1484,27 @@ public class ChromecastEtwTests
     {
         Assert.Equal(expected, ChromecastButtonReceiver.ShouldEscalateAfterInProcessFailure(lastStartError));
     }
+
+    [Fact]
+    public void PacketEventSeen_FiresOncePerSourceGenerationAndResetsOnSetSources()
+    {
+        using var receiver = new ChromecastEtwReceiver();
+        int seenCount = 0;
+        receiver.PacketEventSeen += () => seenCount++;
+
+        receiver.SetSources([new EtwButtonSource(1, Guid.NewGuid(), EtwProtocolKind.GoogleG9N9N)]);
+        Assert.False(receiver.SawPacketEvent);
+
+        receiver.MarkPacketEventSeen();
+        receiver.MarkPacketEventSeen();
+        Assert.True(receiver.SawPacketEvent);
+        Assert.Equal(1, seenCount);
+
+        receiver.SetSources([new EtwButtonSource(1, Guid.NewGuid(), EtwProtocolKind.GoogleG9N9N)]);
+        Assert.False(receiver.SawPacketEvent);
+
+        receiver.MarkPacketEventSeen();
+        Assert.True(receiver.SawPacketEvent);
+        Assert.Equal(2, seenCount);
+    }
 }

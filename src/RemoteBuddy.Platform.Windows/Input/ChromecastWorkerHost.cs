@@ -21,6 +21,7 @@ public static class ChromecastWorkerHost
     public const byte MsgTypeTruncatedDetected = 0x02;
     public const byte MsgTypeDeviceDisconnected = 0x03;
     public const byte MsgTypeSourceBound = 0x04;
+    public const byte MsgTypePacketEventSeen = 0x05;
 
     public const byte CmdSetReadyAddresses = 0x10;
     public const byte CmdBeginProbe = 0x11;
@@ -75,6 +76,7 @@ public static class ChromecastWorkerHost
         receiver.TruncatedPacketDetected += address => Enqueue(MsgTypeTruncatedDetected, address);
         receiver.DeviceDisconnected += address => Enqueue(MsgTypeDeviceDisconnected, address);
         receiver.SourceBound += address => Enqueue(MsgTypeSourceBound, address);
+        receiver.PacketEventSeen += () => Enqueue(MsgTypePacketEventSeen, 0);
         receiver.UnexpectedStop += reason =>
         {
             AppLogger.Warn($"ChromecastWorkerHost receiver stopped unexpectedly: {reason}", "ChromecastWorkerHost");

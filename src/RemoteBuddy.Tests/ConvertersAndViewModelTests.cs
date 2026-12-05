@@ -567,6 +567,39 @@ public class ConvertersAndViewModelTests
     }
 
     [Fact]
+    public void EnvironmentAndGeneralViewModels_SurfaceAndClearEtwStreamSilentState()
+    {
+        using var bluetooth = new DummyBluetoothManager();
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"vib-etw-silent-env-{Guid.NewGuid():N}.json"));
+        var environment = new EnvironmentViewModel(() => true, () => true, () => 0);
+        using var general = new GeneralViewModel(config, bluetooth, () => { }, _ => { });
+        general.ObservePermissionDetails(environment);
+        general.DriverStatus = DriverReadinessStatus.Ready;
+        general.CableOutputStatus = CableOutputReadiness.Active;
+        environment.EtwStatus = EtwCaptureStatus.RunningInProcess;
+        Assert.True(general.PermissionsReady);
+
+        environment.ReportEtwStreamSilent(persistedAfterBluetoothRestart: false);
+        Assert.False(environment.IsEtwReady);
+        Assert.True(environment.IsEtwStreamSilent);
+        Assert.False(environment.EtwSilentPersistedAfterBluetoothRestart);
+        Assert.Equal("已启动 · 未收到事件", environment.EtwStatusBadgeText);
+        Assert.Equal("已配置，未收到事件", environment.BthPortRegistryStatus);
+        Assert.True(environment.ShowRestartBluetooth);
+        Assert.False(general.PermissionsReady);
+        Assert.Contains("BthPort ETW 未收到事件", general.PermissionsSummary);
+
+        environment.ReportEtwStreamSilent(persistedAfterBluetoothRestart: true);
+        Assert.True(environment.EtwSilentPersistedAfterBluetoothRestart);
+        Assert.Contains("请重启电脑", environment.EtwStatusDescription);
+
+        environment.ClearEtwStreamSilent();
+        Assert.False(environment.IsEtwStreamSilent);
+        Assert.True(environment.IsEtwReady);
+        Assert.True(general.PermissionsReady);
+    }
+
+    [Fact]
     public void EnvironmentViewModel_DriverStatusBadgeText_TranslatesAccurately()
     {
         var vm = new EnvironmentViewModel();

@@ -29,6 +29,7 @@ public sealed class ChromecastButtonReceiver : IDisposable
     public event Action<ulong>? TruncatedPacketDetected;
     public event Action<ulong>? DeviceDisconnected;
     public event Action<ulong>? SourceBound;
+    public event Action? PacketEventSeen;
     public event Action? UnexpectedDisconnect;
     public event Action<EtwCaptureStatus>? StatusChanged;
 
@@ -38,8 +39,10 @@ public sealed class ChromecastButtonReceiver : IDisposable
     private readonly object _lock = new();
     private CancellationTokenSource? _startCts;
     private volatile EtwCaptureStatus _status = EtwCaptureStatus.Idle;
+    private volatile bool _sawPacketEvent;
 
     public EtwCaptureStatus Status => _status;
+    public bool SawPacketEvent => _sawPacketEvent;
 
     public bool IsRunning
     {
@@ -58,13 +61,21 @@ public sealed class ChromecastButtonReceiver : IDisposable
         _etwReceiver.TruncatedPacketDetected += address => TruncatedPacketDetected?.Invoke(address);
         _etwReceiver.DeviceDisconnected += address => DeviceDisconnected?.Invoke(address);
         _etwReceiver.SourceBound += address => SourceBound?.Invoke(address);
+        _etwReceiver.PacketEventSeen += OnPacketEventSeen;
         _etwReceiver.UnexpectedStop += OnEtwUnexpectedStop;
 
         _workerClient.ButtonEvent += (address, btn, down) => ButtonEvent?.Invoke(address, btn, down);
         _workerClient.TruncatedPacketDetected += address => TruncatedPacketDetected?.Invoke(address);
         _workerClient.DeviceDisconnected += address => DeviceDisconnected?.Invoke(address);
         _workerClient.SourceBound += address => SourceBound?.Invoke(address);
+        _workerClient.PacketEventSeen += OnPacketEventSeen;
         _workerClient.Disconnected += OnWorkerDisconnected;
+    }
+
+    private void OnPacketEventSeen()
+    {
+        _sawPacketEvent = true;
+        PacketEventSeen?.Invoke();
     }
 
     private void SetStatus(EtwCaptureStatus status)
@@ -111,6 +122,7 @@ public sealed class ChromecastButtonReceiver : IDisposable
     {
         if (_workerClient.IsRunning)
         {
+            _sawPacketEvent = false;
             if (await _workerClient.SendSourcesAsync(sources).ConfigureAwait(false)) return true;
 
             // A canceled write may have left a partial frame in the pipe.
@@ -119,6 +131,7 @@ public sealed class ChromecastButtonReceiver : IDisposable
         }
 
         if (!_etwReceiver.IsRunning) return false;
+        _sawPacketEvent = false;
         _etwReceiver.SetSources(sources);
         return true;
     }
@@ -179,6 +192,7 @@ public sealed class ChromecastButtonReceiver : IDisposable
             if (IsRunning) return true;
             if (localCts.IsCancellationRequested) return false;
 
+            _sawPacketEvent = false;
             SetStatus(EtwCaptureStatus.Starting);
 
             // 1. If elevated or permitted (e.g. Performance Log Users group), start in-process ETW session
@@ -241,11 +255,18 @@ public sealed class ChromecastButtonReceiver : IDisposable
         }
     }
 
+    public async Task<bool> RestartAsync(IReadOnlyList<EtwButtonSource> sources, CancellationToken ct = default)
+    {
+        Stop();
+        return await StartAsync(sources, ct).ConfigureAwait(false);
+    }
+
     public void Stop()
     {
         lock (_lock)
         {
             try { _startCts?.Cancel(); } catch { }
+            _sawPacketEvent = false;
             _etwReceiver.Stop();
             _workerClient.Stop();
             SetStatus(EtwCaptureStatus.Idle);

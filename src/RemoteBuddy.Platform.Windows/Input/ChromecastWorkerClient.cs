@@ -25,6 +25,7 @@ public sealed class ChromecastWorkerClient : IDisposable
     public event Action<ulong>? TruncatedPacketDetected;
     public event Action<ulong>? DeviceDisconnected;
     public event Action<ulong>? SourceBound;
+    public event Action? PacketEventSeen;
     public event Action<bool>? Disconnected;
 
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
@@ -245,7 +246,8 @@ public sealed class ChromecastWorkerClient : IDisposable
                 }
                 else if (msgType is ChromecastWorkerHost.MsgTypeTruncatedDetected
                     or ChromecastWorkerHost.MsgTypeDeviceDisconnected
-                    or ChromecastWorkerHost.MsgTypeSourceBound)
+                    or ChromecastWorkerHost.MsgTypeSourceBound
+                    or ChromecastWorkerHost.MsgTypePacketEventSeen)
                 {
                     var payload = new byte[8];
                     await ReadExactAsync(server, payload, ct).ConfigureAwait(false);
@@ -254,8 +256,10 @@ public sealed class ChromecastWorkerClient : IDisposable
                         TruncatedPacketDetected?.Invoke(address);
                     else if (msgType == ChromecastWorkerHost.MsgTypeDeviceDisconnected)
                         DeviceDisconnected?.Invoke(address);
-                    else
+                    else if (msgType == ChromecastWorkerHost.MsgTypeSourceBound)
                         SourceBound?.Invoke(address);
+                    else
+                        PacketEventSeen?.Invoke();
                 }
                 else
                 {

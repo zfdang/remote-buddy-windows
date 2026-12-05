@@ -124,6 +124,15 @@ public class MainViewModelTests
 
         public int StartVoiceSessionCount { get; private set; }
         public int StopVoiceSessionCount { get; private set; }
+        public bool ProbeResult { get; set; }
+        private int _probeCallCount;
+        public int ProbeCallCount => Volatile.Read(ref _probeCallCount);
+
+        public Task<bool> ProbeButtonSourceAsync(Guid marker, ulong address)
+        {
+            Interlocked.Increment(ref _probeCallCount);
+            return Task.FromResult(ProbeResult);
+        }
 
         public void RaiseConnectionStatusChanged(bool connected, string name, ulong address = 0) =>
             ConnectionStatusChanged?.Invoke(address != 0 ? address : ConnectedDeviceAddress, connected, name);
@@ -2029,6 +2038,452 @@ public class MainViewModelTests
             Assert.False(vm.HasWarningBanner);
             Assert.Equal(EtwCaptureStatus.RunningElevatedWorker, vm.EtwCaptureStatus);
             Assert.True(vm.EnvironmentVm.IsEtwReady);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 3000)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (!condition() && Environment.TickCount64 < deadline)
+        {
+            await Task.Delay(10);
+        }
+        Assert.True(condition(), "Timed out waiting for asynchronous condition.");
+    }
+
+    [Fact]
+    public async Task EtwStreamSilence_DoesNotTriggerWithoutConfirmedBleTraffic()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"etw-no-traffic-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = 0x112233445566,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N
+            };
+            config.Current.Devices.Add(dev);
+            using var bluetooth = new TestBluetoothManager
+            {
+                IsConnected = true,
+                IsReady = true,
+                ConnectedDeviceAddress = dev.BluetoothAddress,
+                ProbeResult = false
+            };
+            bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
+
+            int restartCount = 0;
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                IsAdministratorForTest = () => true,
+                IsBthPortConfiguredForTest = () => true,
+                IsEtwRunningForTest = true,
+                ProbeRetryDelaysMsForTest = [1, 1, 1],
+                StartEtwCaptureForTest = _ => Task.FromResult(true),
+                UpdateEtwSourcesForTest = _ => Task.FromResult(true),
+                RestartEtwCaptureForTest = _ => { Interlocked.Increment(ref restartCount); return Task.FromResult(true); }
+            };
+            vm.SimulateEtwStatusForTest(EtwCaptureStatus.RunningInProcess);
+
+            vm.RefreshInputSources();
+            await WaitUntilAsync(() => bluetooth.ProbeCallCount >= 4);
+            await Task.Delay(40);
+
+            Assert.Equal(0, restartCount);
+            Assert.False(vm.HasWarningBanner);
+            Assert.False(vm.EnvironmentVm.IsEtwStreamSilent);
+            Assert.True(vm.EnvironmentVm.IsEtwReady);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task EtwStreamSilence_Tier1AutoRestartRecoversSilentlyWhenEvent402Arrives()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"etw-tier1-ok-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = 0x112233445566,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N
+            };
+            config.Current.Devices.Add(dev);
+            using var bluetooth = new TestBluetoothManager
+            {
+                IsConnected = true,
+                IsReady = true,
+                ConnectedDeviceAddress = dev.BluetoothAddress,
+                ProbeResult = true
+            };
+            bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
+
+            int restartCount = 0;
+            MainViewModel? vm = null;
+            vm = new MainViewModel(config, bluetooth)
+            {
+                IsAdministratorForTest = () => true,
+                IsBthPortConfiguredForTest = () => true,
+                IsEtwRunningForTest = true,
+                ProbeRetryDelaysMsForTest = [1, 1, 1],
+                StartEtwCaptureForTest = _ => Task.FromResult(true),
+                UpdateEtwSourcesForTest = _ => Task.FromResult(true),
+                RestartEtwCaptureForTest = _ =>
+                {
+                    Interlocked.Increment(ref restartCount);
+                    vm!.SimulateEtwPacketEventSeenForTest();
+                    return Task.FromResult(true);
+                }
+            };
+            using var ownedVm = vm;
+            vm.SimulateEtwStatusForTest(EtwCaptureStatus.RunningInProcess);
+
+            vm.RefreshInputSources();
+            await WaitUntilAsync(() => restartCount == 1 && bluetooth.ProbeCallCount >= 5);
+            await Task.Delay(40);
+
+            Assert.False(vm.HasWarningBanner);
+            Assert.False(vm.EnvironmentVm.IsEtwStreamSilent);
+            Assert.True(vm.EnvironmentVm.IsEtwReady);
+            Assert.Equal(OrdinaryButtonCaptureStatus.Unverified, dev.OrdinaryButtonCapture);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(RemoteModelType.GoogleG9N9N, true)]
+    [InlineData(RemoteModelType.XiaomiRC003, false)]
+    public async Task EtwStreamSilence_Tier2ShowsBannerIndicatorEnvironmentGeneralAndDeviceStatus(
+        RemoteModelType modelType,
+        bool expectsPrimaryWording)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"etw-tier2-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "rem",
+                BluetoothAddress = 0x112233445566,
+                Name = modelType == RemoteModelType.GoogleG9N9N ? "Chromecast Remote" : "Xiaomi RC003",
+                ModelType = modelType
+            };
+            config.Current.Devices.Add(dev);
+            using var bluetooth = new TestBluetoothManager
+            {
+                IsConnected = true,
+                IsReady = true,
+                ConnectedDeviceAddress = dev.BluetoothAddress,
+                ProbeResult = true
+            };
+            bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
+
+            int restartCount = 0;
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                IsAdministratorForTest = () => true,
+                IsBthPortConfiguredForTest = () => true,
+                IsEtwRunningForTest = true,
+                ProbeRetryDelaysMsForTest = [1, 1, 1],
+                StartEtwCaptureForTest = _ => Task.FromResult(true),
+                UpdateEtwSourcesForTest = _ => Task.FromResult(true),
+                RestartEtwCaptureForTest = _ => { Interlocked.Increment(ref restartCount); return Task.FromResult(true); }
+            };
+            vm.GeneralVm.DriverStatus = RemoteBuddy.Platform.Windows.Audio.DriverReadinessStatus.Ready;
+            vm.GeneralVm.CableOutputStatus = RemoteBuddy.Platform.Windows.Audio.CableOutputReadiness.Active;
+            vm.SimulateEtwStatusForTest(EtwCaptureStatus.RunningInProcess);
+
+            vm.RefreshInputSources();
+            await WaitUntilAsync(() => vm.HasWarningBanner);
+
+            Assert.Equal(1, restartCount);
+            Assert.Equal("重启蓝牙适配器", vm.WarningBannerActionText);
+            if (expectsPrimaryWording)
+                Assert.Contains("普通按键暂不可用（语音键不受影响）", vm.WarningBannerMessage);
+            else
+                Assert.Contains("补充按键暂不可用", vm.WarningBannerMessage);
+
+            Assert.Equal("ETW 按键捕获：未收到事件", vm.EtwIndicatorText);
+            Assert.Equal("#FFB347", vm.EtwIndicatorColor);
+            Assert.True(vm.EnvironmentVm.IsEtwStreamSilent);
+            Assert.False(vm.EnvironmentVm.IsEtwReady);
+            Assert.Equal("已启动 · 未收到事件", vm.EnvironmentVm.EtwStatusBadgeText);
+            Assert.Contains("BthPort ETW 未收到事件", vm.GeneralVm.PermissionsSummary);
+            Assert.Equal(OrdinaryButtonCaptureStatus.EtwStreamSilent, dev.OrdinaryButtonCapture);
+
+            string snapshotStatus = vm.BuildDiagnosticSnapshot().EtwCaptureStatus;
+            Assert.Contains("silent", snapshotStatus);
+            Assert.Contains("event402Seen=False", snapshotStatus);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task EtwStreamSilence_PersistingAfterBluetoothRestartEscalatesToRebootPrompt()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"etw-tier3-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = 0x112233445566,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N
+            };
+            config.Current.Devices.Add(dev);
+            using var bluetooth = new TestBluetoothManager
+            {
+                IsConnected = true,
+                IsReady = true,
+                ConnectedDeviceAddress = dev.BluetoothAddress,
+                ProbeResult = true
+            };
+            bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
+
+            int adapterRestarts = 0;
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                IsAdministratorForTest = () => true,
+                IsBthPortConfiguredForTest = () => true,
+                IsEtwRunningForTest = true,
+                ProbeRetryDelaysMsForTest = [1, 1, 1],
+                StartEtwCaptureForTest = _ => Task.FromResult(true),
+                UpdateEtwSourcesForTest = _ => Task.FromResult(true),
+                RestartEtwCaptureForTest = _ => Task.FromResult(true),
+                RestartBluetoothAdapterForTest = () =>
+                {
+                    adapterRestarts++;
+                    return Task.FromResult((true, "蓝牙适配器已重启。"));
+                }
+            };
+            vm.SimulateEtwStatusForTest(EtwCaptureStatus.RunningInProcess);
+
+            vm.RefreshInputSources();
+            await WaitUntilAsync(() => vm.HasWarningBanner && vm.WarningBannerActionText == "重启蓝牙适配器");
+
+            vm.ExecuteWarningBannerAction();
+            await WaitUntilAsync(() => adapterRestarts == 1 && vm.WarningBannerMessage == "蓝牙适配器已重启。");
+
+            // Simulate remote cycling disconnect -> reconnect after adapter restart, still with 0 Event 402.
+            bluetooth.ReadyAddresses.Clear();
+            bluetooth.IsConnected = false;
+            bluetooth.IsReady = false;
+            bluetooth.RaiseConnectionStatusChanged(false, dev.Name, dev.BluetoothAddress);
+
+            bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
+            bluetooth.IsConnected = true;
+            bluetooth.IsReady = true;
+            bluetooth.RaiseConnectionStatusChanged(true, dev.Name, dev.BluetoothAddress);
+
+            await WaitUntilAsync(() => vm.EnvironmentVm.EtwSilentPersistedAfterBluetoothRestart);
+            Assert.True(vm.HasWarningBanner);
+            Assert.Equal(string.Empty, vm.WarningBannerActionText);
+            Assert.Contains("请重启电脑", vm.WarningBannerMessage);
+            Assert.Contains("请重启电脑", vm.EnvironmentVm.EtwStatusDescription);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task EtwStreamSilence_ReceivingEvent402ClearsBannerAndRestoresReadyState()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"etw-recover-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = 0x112233445566,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N
+            };
+            config.Current.Devices.Add(dev);
+            using var bluetooth = new TestBluetoothManager
+            {
+                IsConnected = true,
+                IsReady = true,
+                ConnectedDeviceAddress = dev.BluetoothAddress,
+                ProbeResult = true
+            };
+            bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
+
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                IsAdministratorForTest = () => true,
+                IsBthPortConfiguredForTest = () => true,
+                IsEtwRunningForTest = true,
+                ProbeRetryDelaysMsForTest = [1, 1, 1],
+                StartEtwCaptureForTest = _ => Task.FromResult(true),
+                UpdateEtwSourcesForTest = _ => Task.FromResult(true),
+                RestartEtwCaptureForTest = _ => Task.FromResult(true)
+            };
+            vm.SimulateEtwStatusForTest(EtwCaptureStatus.RunningInProcess);
+
+            vm.RefreshInputSources();
+            await WaitUntilAsync(() => vm.HasWarningBanner && vm.EnvironmentVm.IsEtwStreamSilent);
+
+            vm.SimulateEtwPacketEventSeenForTest();
+            Assert.False(vm.HasWarningBanner);
+            Assert.False(vm.EnvironmentVm.IsEtwStreamSilent);
+            Assert.True(vm.EnvironmentVm.IsEtwReady);
+            Assert.Equal("ETW 按键捕获：运行中", vm.EtwIndicatorText);
+            Assert.Equal(OrdinaryButtonCaptureStatus.Unverified, dev.OrdinaryButtonCapture);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task EtwStreamSilence_SystemResumeResetsEvent402HistoryAndDetectsPostSleepSilence()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"etw-resume-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = 0x112233445566,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N
+            };
+            config.Current.Devices.Add(dev);
+            using var bluetooth = new TestBluetoothManager
+            {
+                IsConnected = true,
+                IsReady = true,
+                ConnectedDeviceAddress = dev.BluetoothAddress,
+                ProbeResult = true
+            };
+            bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
+
+            int sourceUpdates = 0;
+            MainViewModel? vm = null;
+            vm = new MainViewModel(config, bluetooth)
+            {
+                IsAdministratorForTest = () => true,
+                IsBthPortConfiguredForTest = () => true,
+                IsEtwRunningForTest = true,
+                ProbeRetryDelaysMsForTest = [1, 1, 1],
+                StartEtwCaptureForTest = _ => Task.FromResult(true),
+                UpdateEtwSourcesForTest = _ =>
+                {
+                    if (Interlocked.Increment(ref sourceUpdates) == 1)
+                    {
+                        vm!.SimulateEtwPacketEventSeenForTest();
+                    }
+                    return Task.FromResult(true);
+                },
+                RestartEtwCaptureForTest = _ => Task.FromResult(true)
+            };
+            using var ownedVm = vm;
+            vm.SimulateEtwStatusForTest(EtwCaptureStatus.RunningInProcess);
+
+            vm.RefreshInputSources();
+            await WaitUntilAsync(() => bluetooth.ProbeCallCount >= 4);
+            await Task.Delay(30);
+            Assert.False(vm.HasWarningBanner);
+            Assert.Contains("event402Seen=True", vm.BuildDiagnosticSnapshot().EtwCaptureStatus);
+
+            // Simulate sleep/resume + remote reconnect without any Event 402 arriving.
+            vm.HandleSystemResume();
+            Assert.Contains("event402Seen=False", vm.BuildDiagnosticSnapshot().EtwCaptureStatus);
+            bluetooth.ReadyAddresses.Clear();
+            bluetooth.IsConnected = false;
+            bluetooth.IsReady = false;
+            bluetooth.RaiseConnectionStatusChanged(false, dev.Name, dev.BluetoothAddress);
+
+            bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
+            bluetooth.IsConnected = true;
+            bluetooth.IsReady = true;
+            bluetooth.RaiseConnectionStatusChanged(true, dev.Name, dev.BluetoothAddress);
+
+            await WaitUntilAsync(() => vm.HasWarningBanner);
+            Assert.True(vm.EnvironmentVm.IsEtwStreamSilent);
+            Assert.Equal("重启蓝牙适配器", vm.WarningBannerActionText);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task EtwStreamSilence_VoiceSessionConfirmsTrafficAndDetectsSilenceAfterProbes()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"etw-voice-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = 0x112233445566,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N
+            };
+            config.Current.Devices.Add(dev);
+            using var bluetooth = new TestBluetoothManager
+            {
+                IsConnected = true,
+                IsReady = true,
+                ConnectedDeviceAddress = dev.BluetoothAddress,
+                ProbeResult = false
+            };
+            bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
+
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                IsAdministratorForTest = () => true,
+                IsBthPortConfiguredForTest = () => true,
+                IsEtwRunningForTest = true,
+                ProbeRetryDelaysMsForTest = [1, 1, 1],
+                StartEtwCaptureForTest = _ => Task.FromResult(true),
+                UpdateEtwSourcesForTest = _ => Task.FromResult(true),
+                RestartEtwCaptureForTest = _ => Task.FromResult(true),
+                SendVoiceShortcutDownForTest = _ => true,
+                SendVoiceShortcutUpForTest = _ => true
+            };
+            vm.SimulateEtwStatusForTest(EtwCaptureStatus.RunningInProcess);
+
+            vm.RefreshInputSources();
+            await WaitUntilAsync(() => bluetooth.ProbeCallCount >= 4);
+            await Task.Delay(30);
+            Assert.False(vm.HasWarningBanner);
+
+            // Real voice session proves BLE link traffic is active while Event 402 stayed silent.
+            bluetooth.RaiseVoiceSessionStarted(dev.BluetoothAddress);
+            await WaitUntilAsync(() => vm.HasWarningBanner);
+            Assert.True(vm.EnvironmentVm.IsEtwStreamSilent);
+            Assert.Equal("重启蓝牙适配器", vm.WarningBannerActionText);
+            bluetooth.RaiseVoiceSessionEnded(dev.BluetoothAddress);
         }
         finally
         {

@@ -162,7 +162,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         }
     }
 
-    internal async Task ProbeButtonSourceAsync(Guid marker)
+    internal async Task<bool> ProbeButtonSourceAsync(Guid marker)
     {
         BluetoothLEDevice? device;
         int capturedConnGen;
@@ -173,7 +173,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             capturedConnGen = _connectionGeneration;
             connToken = _connectionCts?.Token ?? CancellationToken.None;
         }
-        if (device == null) return;
+        if (device == null) return false;
 
         bool IsStillCurrent()
         {
@@ -187,23 +187,22 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         {
             // Give ETW trace session 150ms to attach to driver buffers
             await Task.Delay(150, connToken).ConfigureAwait(false);
-            if (!IsStillCurrent()) return;
+            if (!IsStillCurrent()) return false;
 
             AppLogger.Info($"ETW GATT probe submitted: addr=0x{device.BluetoothAddress:X12}, attempt=1, cache=Uncached", "BluetoothManager");
             var result = await device.GetGattServicesForUuidAsync(marker, BluetoothCacheMode.Uncached).AsTask().ConfigureAwait(false);
             AppLogger.Info($"ETW GATT probe completed: addr=0x{device.BluetoothAddress:X12}, attempt=1, status={result.Status}, services={result.Services.Count}, protocolError={result.ProtocolError}", "BluetoothManager");
             foreach (var service in result.Services) service.Dispose();
+            if (result.Status == GattCommunicationStatus.Success) return true;
 
-            if (result.Status != GattCommunicationStatus.Success)
-            {
-                await Task.Delay(250, connToken).ConfigureAwait(false);
-                if (!IsStillCurrent()) return;
+            await Task.Delay(250, connToken).ConfigureAwait(false);
+            if (!IsStillCurrent()) return false;
 
-                AppLogger.Info($"ETW GATT probe submitted: addr=0x{device.BluetoothAddress:X12}, attempt=2, cache=Uncached", "BluetoothManager");
-                var retryResult = await device.GetGattServicesForUuidAsync(marker, BluetoothCacheMode.Uncached).AsTask().ConfigureAwait(false);
-                AppLogger.Info($"ETW GATT probe completed: addr=0x{device.BluetoothAddress:X12}, attempt=2, status={retryResult.Status}, services={retryResult.Services.Count}, protocolError={retryResult.ProtocolError}", "BluetoothManager");
-                foreach (var service in retryResult.Services) service.Dispose();
-            }
+            AppLogger.Info($"ETW GATT probe submitted: addr=0x{device.BluetoothAddress:X12}, attempt=2, cache=Uncached", "BluetoothManager");
+            var retryResult = await device.GetGattServicesForUuidAsync(marker, BluetoothCacheMode.Uncached).AsTask().ConfigureAwait(false);
+            AppLogger.Info($"ETW GATT probe completed: addr=0x{device.BluetoothAddress:X12}, attempt=2, status={retryResult.Status}, services={retryResult.Services.Count}, protocolError={retryResult.ProtocolError}", "BluetoothManager");
+            foreach (var service in retryResult.Services) service.Dispose();
+            return retryResult.Status == GattCommunicationStatus.Success;
         }
         catch (OperationCanceledException)
         {
@@ -221,6 +220,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         {
             AppLogger.Info($"Chromecast button source query failed: {ex.Message}", "BluetoothManager");
         }
+
+        return false;
     }
 
     public void StartScan() => StartScanning();

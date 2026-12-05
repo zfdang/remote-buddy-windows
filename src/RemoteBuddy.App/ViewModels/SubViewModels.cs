@@ -629,7 +629,26 @@ public partial class EnvironmentViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsEtwReady))]
     private EtwCaptureStatus _etwStatus = EtwCaptureStatus.Idle;
 
-    public string EtwStatusBadgeText => EtwStatus switch
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EtwStatusBadgeText))]
+    [NotifyPropertyChangedFor(nameof(EtwStatusBadgeColor))]
+    [NotifyPropertyChangedFor(nameof(EtwStatusBadgeBgColor))]
+    [NotifyPropertyChangedFor(nameof(EtwStatusBadgeBorderColor))]
+    [NotifyPropertyChangedFor(nameof(EtwStatusDescription))]
+    [NotifyPropertyChangedFor(nameof(IsEtwReady))]
+    [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
+    [NotifyPropertyChangedFor(nameof(ShowRestartBluetooth))]
+    [NotifyCanExecuteChangedFor(nameof(RestartBluetoothCommand))]
+    private bool _isEtwStreamSilent;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EtwStatusDescription))]
+    private bool _etwSilentPersistedAfterBluetoothRestart;
+
+    private bool IsEtwRunningSilent => IsEtwStreamSilent &&
+        EtwStatus is EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker;
+
+    public string EtwStatusBadgeText => IsEtwRunningSilent ? "已启动 · 未收到事件" : EtwStatus switch
     {
         EtwCaptureStatus.RunningInProcess => "就绪 · 主进程",
         EtwCaptureStatus.RunningElevatedWorker => "就绪 · 提权进程",
@@ -640,7 +659,7 @@ public partial class EnvironmentViewModel : ObservableObject
         _ => "待机"
     };
 
-    public string EtwStatusBadgeColor => EtwStatus switch
+    public string EtwStatusBadgeColor => IsEtwRunningSilent ? "#FFB347" : EtwStatus switch
     {
         EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker => "#44FF88",
         EtwCaptureStatus.Starting => "#88CCFF",
@@ -649,7 +668,7 @@ public partial class EnvironmentViewModel : ObservableObject
         _ => "#AAB1BE"
     };
 
-    public string EtwStatusBadgeBgColor => EtwStatus switch
+    public string EtwStatusBadgeBgColor => IsEtwRunningSilent ? "#3D2E18" : EtwStatus switch
     {
         EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker => "#1C3827",
         EtwCaptureStatus.Starting => "#1E2836",
@@ -658,7 +677,7 @@ public partial class EnvironmentViewModel : ObservableObject
         _ => "#25272B"
     };
 
-    public string EtwStatusBadgeBorderColor => EtwStatus switch
+    public string EtwStatusBadgeBorderColor => IsEtwRunningSilent ? "#8A5A1A" : EtwStatus switch
     {
         EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker => "#2D6A42",
         EtwCaptureStatus.Starting => "#385373",
@@ -667,18 +686,23 @@ public partial class EnvironmentViewModel : ObservableObject
         _ => "#3E4249"
     };
 
-    public string EtwStatusDescription => EtwStatus switch
-    {
-        EtwCaptureStatus.RunningInProcess => "ETW 正在主进程中捕获遥控器按键。",
-        EtwCaptureStatus.RunningElevatedWorker => "ETW 正在独立的提权进程中捕获遥控器按键。",
-        EtwCaptureStatus.Starting => "正在启动 ETW 提权捕获工作进程，如弹出 UAC 权限确认请点击“是”。",
-        EtwCaptureStatus.ElevationDeclined => "Windows 授权已取消或被拒绝。可以在上方以管理员身份重启，否则部分按键可能无法使用。",
-        EtwCaptureStatus.Disconnected => "按键补充捕获已断开。点击「刷新状态」重试。",
-        EtwCaptureStatus.Failed => "按键补充捕获未就绪。点击「刷新状态」重试。",
-        _ => "ETW 按键捕获尚未启动。"
-    };
+    public string EtwStatusDescription => IsEtwRunningSilent
+        ? (EtwSilentPersistedAfterBluetoothRestart
+            ? "ETW 会话已启动，但重启蓝牙适配器后仍未收到任何 BthPort 402 事件。常见于系统多次休眠唤醒后蓝牙驱动事件流停滞，请重启电脑以恢复普通按键捕获。"
+            : "ETW 会话已启动，但在遥控器已连接且发生通信后仍未收到任何 BthPort 402 事件。常见于系统长时间运行或休眠唤醒后蓝牙驱动事件流停滞，建议先尝试下方「一键重启蓝牙」，若仍无效请重启电脑。")
+        : EtwStatus switch
+        {
+            EtwCaptureStatus.RunningInProcess => "ETW 正在主进程中捕获遥控器按键。",
+            EtwCaptureStatus.RunningElevatedWorker => "ETW 正在独立的提权进程中捕获遥控器按键。",
+            EtwCaptureStatus.Starting => "正在启动 ETW 提权捕获工作进程，如弹出 UAC 权限确认请点击“是”。",
+            EtwCaptureStatus.ElevationDeclined => "Windows 授权已取消或被拒绝。可以在上方以管理员身份重启，否则部分按键可能无法使用。",
+            EtwCaptureStatus.Disconnected => "按键补充捕获已断开。点击「刷新状态」重试。",
+            EtwCaptureStatus.Failed => "按键补充捕获未就绪。点击「刷新状态」重试。",
+            _ => "ETW 按键捕获尚未启动。"
+        };
 
-    public bool IsEtwReady => EtwStatus is EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker;
+    public bool IsEtwReady =>
+        (EtwStatus is EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker) && !IsEtwStreamSilent;
     public void UpdateEtwStatus(EtwCaptureStatus status)
     {
         EtwStatus = status;
@@ -736,13 +760,15 @@ public partial class EnvironmentViewModel : ObservableObject
     public string BthPortRegistryStatus => !IsBthPortRegistryConfigured ? "未配置" :
         BthPortRestartPending ? "待生效" :
         HasIncompleteSupplementaryCapture ? "已配置，补充捕获不完整" :
+        IsEtwStreamSilent ? "已配置，未收到事件" :
         IsBthPortCaptureVerified ? "已生效" : "已配置，尚未验证";
     public bool BthPortRestartNeedsElevation => !IsBthPortRegistryConfigured && !IsAdministrator;
     public bool ShowRestartBluetooth => !IsBthPortRegistryConfigured
-        ? IsAdministrator : BthPortRestartPending || HasIncompleteSupplementaryCapture;
+        ? IsAdministrator : BthPortRestartPending || HasIncompleteSupplementaryCapture || IsEtwStreamSilent;
 
     internal Func<Task<(bool Success, string Message)>> RestartBluetoothAdapter { get; init; } =
         BluetoothAdapterHelper.RestartBluetoothAdapterAsync;
+    internal Action? OnBluetoothRestartStarted { get; init; }
 
     private void RefreshBthPortRegistryStatus()
     {
@@ -792,8 +818,22 @@ public partial class EnvironmentViewModel : ObservableObject
     {
         _remotesWithTruncatedEtwReports.Remove(address);
         _pendingBthPortChanges = false;
+        ClearEtwStreamSilent();
         IsBthPortCaptureVerified = IsBthPortRegistryConfigured && _remotesWithTruncatedEtwReports.Count == 0;
         UpdateBthPortRestartPending();
+    }
+
+    internal void ReportEtwStreamSilent(bool persistedAfterBluetoothRestart = false)
+    {
+        EtwSilentPersistedAfterBluetoothRestart = persistedAfterBluetoothRestart;
+        IsEtwStreamSilent = true;
+        IsBthPortCaptureVerified = false;
+    }
+
+    internal void ClearEtwStreamSilent()
+    {
+        EtwSilentPersistedAfterBluetoothRestart = false;
+        IsEtwStreamSilent = false;
     }
 
     private void UpdateBthPortRestartPending()
@@ -803,16 +843,25 @@ public partial class EnvironmentViewModel : ObservableObject
             _remotesWithTruncatedEtwReports.Any(address => !_remotesWithStandardButtonCapture.Contains(address));
     }
 
-    partial void OnEtwStatusChanged(EtwCaptureStatus value) => RefreshBthPortRegistryStatus();
+    partial void OnEtwStatusChanged(EtwCaptureStatus value)
+    {
+        if (value is not (EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker))
+        {
+            ClearEtwStreamSilent();
+        }
+        RefreshBthPortRegistryStatus();
+    }
 
     internal async Task<(bool Success, string Message)> RestartBthPortAsync()
     {
+        OnBluetoothRestartStarted?.Invoke();
         var result = await RestartBluetoothAdapter();
         RefreshBthPortRegistryStatus();
         if (result.Success)
         {
             _pendingBthPortChanges = false;
             _remotesWithTruncatedEtwReports.Clear();
+            ClearEtwStreamSilent();
             IsBthPortCaptureVerified = false;
             UpdateBthPortRestartPending();
         }
@@ -1213,7 +1262,8 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             if (args.PropertyName == nameof(EnvironmentViewModel.CableOutputStatus)) CableOutputStatus = details.CableOutputStatus;
         }
 
-        if (args.PropertyName is nameof(EnvironmentViewModel.IsEtwReady) or nameof(EnvironmentViewModel.IsBthPortRegistryConfigured)
+        if (args.PropertyName is nameof(EnvironmentViewModel.IsEtwReady) or nameof(EnvironmentViewModel.IsEtwStreamSilent)
+            or nameof(EnvironmentViewModel.IsBthPortRegistryConfigured)
             or nameof(EnvironmentViewModel.BthPortRestartPending) or nameof(UsbKeyboardDriverViewModel.IsRequired)
             or nameof(UsbKeyboardDriverViewModel.NeedsElevation))
             NotifyPermissionsSummaryChanged();
@@ -1260,7 +1310,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             List<string> pending = [];
             if (KeyboardNeedsAttention)
                 pending.Add("当前输入工具需要管理员权限");
-            if (EtwNeedsAttention) pending.Add("ETW 捕获未就绪");
+            if (EtwNeedsAttention) pending.Add(_permissionDetails?.IsEtwStreamSilent == true ? "BthPort ETW 未收到事件" : "ETW 捕获未就绪");
             if (RegistryNeedsAttention) pending.Add(_permissionDetails?.IsBthPortRegistryConfigured == true ? "BthPort 设置待生效" : "BthPort 注册表未配置");
             return string.Join("、", pending) + "。";
         }
