@@ -400,7 +400,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             RefreshInputSources();
             UpdateUsbKeyboardRequirement();
             UpdateVoiceKeyGuard();
-            if (value == null) ApplyPendingTemporaryVoiceShortcut();
+            if (value == null)
+            {
+                ApplyPendingTemporaryVoiceShortcut();
+                ReconnectDeferredProbeDevicesAfterOnboarding();
+            }
         }
     }
 
@@ -1684,7 +1688,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_isNewRemoteProbeActive) return;
         _isNewRemoteProbeActive = true;
         CancelPendingAppFocus();
-        _probeSuspendedConnectedAddresses = _bluetoothManager.ConnectedDeviceAddresses.ToArray();
+        _probeSuspendedConnectedAddresses = _probeSuspendedConnectedAddresses
+            .Concat(_bluetoothManager.ConnectedDeviceAddresses)
+            .Where(addr => addr != 0)
+            .Distinct()
+            .ToArray();
         _bluetoothManager.StopScanning();
         _bluetoothManager.SetAutoReconnectTargets([]);
         _bluetoothManager.Disconnect();
@@ -1722,19 +1730,49 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (ActiveOnboardingVm == null)
         {
-            foreach (ulong addr in _probeSuspendedConnectedAddresses)
+            ReconnectProbeSuspendedDevices(savedAddresses);
+        }
+        else if (ActiveOnboardingVm.SelectedDevice is { BluetoothAddress: not 0 } selected &&
+                 _probeSuspendedConnectedAddresses.Contains(selected.BluetoothAddress))
+        {
+            _probeSuspendedConnectedAddresses = _probeSuspendedConnectedAddresses
+                .Where(addr => addr != selected.BluetoothAddress)
+                .ToArray();
+            if (!_bluetoothManager.IsDeviceReady(selected.BluetoothAddress))
             {
-                if (addr != 0 && savedAddresses.Contains(addr) && !_bluetoothManager.IsDeviceReady(addr))
-                {
-                    _ = _bluetoothManager.ConnectAsync(addr);
-                }
+                _ = _bluetoothManager.ConnectAsync(selected.BluetoothAddress);
             }
         }
-        _probeSuspendedConnectedAddresses = [];
 
         RefreshInputSources();
         DevicesVm.Reload();
         UpdateVoiceKeyGuard();
+    }
+
+    private void ReconnectProbeSuspendedDevices(ulong[] savedAddresses)
+    {
+        var pending = _probeSuspendedConnectedAddresses;
+        _probeSuspendedConnectedAddresses = [];
+        foreach (ulong addr in pending)
+        {
+            if (addr != 0 && savedAddresses.Contains(addr) && !_bluetoothManager.IsDeviceReady(addr))
+            {
+                _ = _bluetoothManager.ConnectAsync(addr);
+            }
+        }
+    }
+
+    private void ReconnectDeferredProbeDevicesAfterOnboarding()
+    {
+        if (_isNewRemoteProbeActive || _probeSuspendedConnectedAddresses.Length == 0) return;
+
+        var savedAddresses = _configService.Current.Devices
+            .Where(d => d.BluetoothAddress != 0)
+            .Select(d => d.BluetoothAddress)
+            .Distinct()
+            .ToArray();
+        _bluetoothManager.SetAutoReconnectTargets(savedAddresses);
+        ReconnectProbeSuspendedDevices(savedAddresses);
     }
 
     public void RegisterRawInput(IntPtr hwnd)

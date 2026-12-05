@@ -258,39 +258,78 @@ public partial class App : Application
         if (Windows.OfType<NewRemoteProbeWindow>().Any(w => w.IsVisible)) return;
 
         AppLogger.Info("Opening Detect New Remote probe wizard", "App");
-        _mainViewModel.SuspendForNewRemoteProbe();
+        RunWithProbeSuspension(
+            _mainViewModel,
+            runProbe: () =>
+            {
+                WindowsNewRemoteProbeBackend? backend = null;
+                NewRemoteProbeViewModel? probeVm = null;
+                try
+                {
+                    backend = new WindowsNewRemoteProbeBackend();
+                    probeVm = new NewRemoteProbeViewModel(
+                        backend,
+                        AboutViewModel.ResolveAppVersion(),
+                        Environment.Is64BitProcess ? "x64" : "x86");
+                    backend = null;
 
-        var backend = new WindowsNewRemoteProbeBackend();
-        using var probeVm = new NewRemoteProbeViewModel(
-            backend,
-            AboutViewModel.ResolveAppVersion(),
-            Environment.Is64BitProcess ? "x64" : "x86");
+                    var probeWin = new NewRemoteProbeWindow { DataContext = probeVm };
+                    var effectiveOwner = owner ?? (MainWindow is { IsVisible: true } ? MainWindow : null);
+                    if (effectiveOwner != null)
+                    {
+                        probeWin.Owner = effectiveOwner;
+                    }
 
-        var probeWin = new NewRemoteProbeWindow { DataContext = probeVm };
-        var effectiveOwner = owner ?? (MainWindow is { IsVisible: true } ? MainWindow : null);
-        if (effectiveOwner != null)
-        {
-            probeWin.Owner = effectiveOwner;
-        }
+                    probeVm.RequestClose += () => probeWin.Close();
+                    probeWin.ShowDialog();
+                }
+                finally
+                {
+                    probeVm?.StopAll();
+                    probeVm?.Dispose();
+                    backend?.Dispose();
+                }
+            },
+            resolveRestoreHwnd: () =>
+            {
+                nint restoreHwnd = 0;
+                if (owner is { IsLoaded: true })
+                {
+                    restoreHwnd = new System.Windows.Interop.WindowInteropHelper(owner).Handle;
+                }
+                if (restoreHwnd == 0 && MainWindow != null)
+                {
+                    restoreHwnd = new System.Windows.Interop.WindowInteropHelper(MainWindow).Handle;
+                }
+                return restoreHwnd;
+            });
+    }
 
-        probeVm.RequestClose += () => probeWin.Close();
+    internal static void RunWithProbeSuspension(
+        MainViewModel mainViewModel,
+        Action runProbe,
+        Func<nint> resolveRestoreHwnd)
+    {
+        bool alreadySuspended = mainViewModel.IsNewRemoteProbeActive;
+        bool didSuspend = false;
         try
         {
-            probeWin.ShowDialog();
+            if (!alreadySuspended)
+            {
+                didSuspend = true;
+                mainViewModel.SuspendForNewRemoteProbe();
+            }
+
+            runProbe();
         }
         finally
         {
-            probeVm.StopAll();
-            nint restoreHwnd = 0;
-            if (owner is { IsLoaded: true })
+            if (didSuspend && mainViewModel.IsNewRemoteProbeActive)
             {
-                restoreHwnd = new System.Windows.Interop.WindowInteropHelper(owner).Handle;
+                nint restoreHwnd = 0;
+                try { restoreHwnd = resolveRestoreHwnd(); } catch { }
+                mainViewModel.ResumeAfterNewRemoteProbe(restoreHwnd);
             }
-            if (restoreHwnd == 0 && MainWindow != null)
-            {
-                restoreHwnd = new System.Windows.Interop.WindowInteropHelper(MainWindow).Handle;
-            }
-            _mainViewModel.ResumeAfterNewRemoteProbe(restoreHwnd);
         }
     }
 
