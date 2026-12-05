@@ -784,6 +784,14 @@ public partial class EnvironmentViewModel : ObservableObject
         UpdateBthPortRestartPending();
     }
 
+    internal void ResetBthPortRegistryBaselineForTest()
+    {
+        _hasReadBthPortRegistry = false;
+        _pendingBthPortChanges = false;
+        _seenBthPortRevision = _readBthPortRevision();
+        RefreshBthPortRegistryStatus();
+    }
+
     internal void ReportTruncatedEtwButton(ulong address)
     {
         if (_remotesWithTruncatedEtwReports.Add(address))

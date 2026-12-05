@@ -1543,6 +1543,7 @@ public class MainViewModelTests
             {
                 IsAdministratorForTest = () => isAdmin,
                 IsBthPortConfiguredForTest = () => configured,
+                BthPortRevisionForTest = () => 0,
                 IsBthPortJustConfiguredForTest = () => justConfigured,
                 RestartAsAdministratorForTest = () =>
                 {
@@ -2083,6 +2084,7 @@ public class MainViewModelTests
             {
                 IsAdministratorForTest = () => true,
                 IsBthPortConfiguredForTest = () => true,
+                BthPortRevisionForTest = () => 0,
                 IsEtwRunningForTest = true,
                 ProbeRetryDelaysMsForTest = [1, 1, 1],
                 StartEtwCaptureForTest = _ => Task.FromResult(true),
@@ -2136,6 +2138,7 @@ public class MainViewModelTests
             {
                 IsAdministratorForTest = () => true,
                 IsBthPortConfiguredForTest = () => true,
+                BthPortRevisionForTest = () => 0,
                 IsEtwRunningForTest = true,
                 ProbeRetryDelaysMsForTest = [1, 1, 1],
                 StartEtwCaptureForTest = _ => Task.FromResult(true),
@@ -2203,6 +2206,7 @@ public class MainViewModelTests
             {
                 IsAdministratorForTest = () => true,
                 IsBthPortConfiguredForTest = () => true,
+                BthPortRevisionForTest = () => 0,
                 IsEtwRunningForTest = true,
                 ProbeRetryDelaysMsForTest = [1, 1, 1],
                 StartEtwCaptureForTest = _ => Task.FromResult(true),
@@ -2256,6 +2260,7 @@ public class MainViewModelTests
             {
                 IsAdministratorForTest = () => true,
                 IsBthPortConfiguredForTest = () => true,
+                BthPortRevisionForTest = () => 0,
                 IsEtwRunningForTest = true,
                 ProbeRetryDelaysMsForTest = [1, 1, 1],
                 StartEtwCaptureForTest = _ => Task.FromResult(true),
@@ -2329,6 +2334,7 @@ public class MainViewModelTests
             {
                 IsAdministratorForTest = () => true,
                 IsBthPortConfiguredForTest = () => true,
+                BthPortRevisionForTest = () => 0,
                 IsEtwRunningForTest = true,
                 ProbeRetryDelaysMsForTest = [1, 1, 1],
                 StartEtwCaptureForTest = _ => Task.FromResult(true),

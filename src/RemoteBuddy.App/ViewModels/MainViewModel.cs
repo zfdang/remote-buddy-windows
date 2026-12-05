@@ -45,7 +45,28 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal Func<bool> RestartAsAdministratorForTest { get; set; } = BluetoothAdapterHelper.RestartAppAsAdministrator;
     internal Func<Guid, bool> ResumeOnboardingAsAdministrator { get; set; } = id => BluetoothAdapterHelper.RestartAppAsAdministrator(id);
     internal Func<Task<(bool Success, string Message)>> RestartBluetoothAdapterForTest { get; set; } = BluetoothAdapterHelper.RestartBluetoothAdapterAsync;
-    internal Func<bool>? IsBthPortConfiguredForTest { get; set; }
+    private Func<bool>? _isBthPortConfiguredForTest;
+    internal Func<bool>? IsBthPortConfiguredForTest
+    {
+        get => _isBthPortConfiguredForTest;
+        set
+        {
+            _isBthPortConfiguredForTest = value;
+            EnvironmentVm?.ResetBthPortRegistryBaselineForTest();
+        }
+    }
+
+    private Func<int>? _bthPortRevisionForTest;
+    internal Func<int>? BthPortRevisionForTest
+    {
+        get => _bthPortRevisionForTest;
+        set
+        {
+            _bthPortRevisionForTest = value;
+            EnvironmentVm?.ResetBthPortRegistryBaselineForTest();
+        }
+    }
+
     internal Func<bool>? IsBthPortJustConfiguredForTest { get; set; }
     internal ActionFeedbackCenter ActionFeedbackCenter { get; }
     internal IUsbKeyboardSender? UsbKeyboardForTest
@@ -474,7 +495,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         EnvironmentVm = new EnvironmentViewModel(
             () => IsAdministratorForTest(),
             () => IsBthPortConfiguredForTest?.Invoke() ?? BthPortRegistryHelper.IsConfigured(),
-            () => BthPortRegistryHelper.ConfigurationRevision)
+            () => BthPortRevisionForTest?.Invoke() ?? BthPortRegistryHelper.ConfigurationRevision)
         {
             UsbKeyboardDriver = _usbKeyboardDriver,
             RestartBluetoothAdapter = () => RestartBluetoothAdapterForTest(),
