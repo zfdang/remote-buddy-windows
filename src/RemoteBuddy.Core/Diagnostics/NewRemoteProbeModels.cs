@@ -240,7 +240,10 @@ public sealed record NewRemoteProbeEtwEvent(
         }
     }
 
-    public bool ShouldMarkButtonCaptured => !IsRedacted && !IsAllZeroRelease;
+    public bool ShouldMarkButtonCaptured =>
+        !IsRedacted &&
+        !IsAllZeroRelease &&
+        !string.Equals(RawHex, "<omitted>", StringComparison.Ordinal);
 
     public string CompactSummary => IsRedacted
         ? $"ETW 0x{AttributeHandle:X4} <redacted>"
@@ -393,6 +396,10 @@ public sealed class NewRemoteProbeAudioStreamStats
 {
     public const int MaxSampleHeaderCount = 2;
     public const int MaxHeaderPrefixBytes = 4;
+    public const int MaxContinuousPacketGapMilliseconds = 500;
+
+    private int? _currentBurstStartMs;
+    private int? _currentBurstEndMs;
 
     public List<string> CharacteristicUuids { get; } = [];
     public int PacketCount { get; private set; }
@@ -401,12 +408,19 @@ public sealed class NewRemoteProbeAudioStreamStats
     public int? MaxPacketBytes { get; private set; }
     public int? FirstPacketElapsedMilliseconds { get; private set; }
     public int? LastPacketElapsedMilliseconds { get; private set; }
+    public int MaxContinuousStreamDurationMilliseconds { get; private set; }
     public List<string> SampleHeaderPrefixesHex { get; } = [];
 
     public int StreamDurationMilliseconds =>
         FirstPacketElapsedMilliseconds is { } first && LastPacketElapsedMilliseconds is { } last
             ? Math.Max(0, last - first)
             : 0;
+
+    public void EndCurrentBurst()
+    {
+        _currentBurstStartMs = null;
+        _currentBurstEndMs = null;
+    }
 
     public void RecordPacket(string characteristicUuid, int byteCount, int elapsedMilliseconds)
     {
@@ -420,6 +434,25 @@ public sealed class NewRemoteProbeAudioStreamStats
         MaxPacketBytes = MaxPacketBytes.HasValue ? Math.Max(MaxPacketBytes.Value, byteCount) : byteCount;
         FirstPacketElapsedMilliseconds ??= elapsedMilliseconds;
         LastPacketElapsedMilliseconds = elapsedMilliseconds;
+
+        if (_currentBurstStartMs == null ||
+            _currentBurstEndMs == null ||
+            elapsedMilliseconds < _currentBurstEndMs.Value ||
+            (elapsedMilliseconds - _currentBurstEndMs.Value) > MaxContinuousPacketGapMilliseconds)
+        {
+            _currentBurstStartMs = elapsedMilliseconds;
+            _currentBurstEndMs = elapsedMilliseconds;
+        }
+        else
+        {
+            _currentBurstEndMs = elapsedMilliseconds;
+        }
+
+        int burstDuration = Math.Max(0, _currentBurstEndMs.Value - _currentBurstStartMs.Value);
+        if (burstDuration > MaxContinuousStreamDurationMilliseconds)
+        {
+            MaxContinuousStreamDurationMilliseconds = burstDuration;
+        }
     }
 
     public void RecordPacket(string characteristicUuid, ReadOnlySpan<byte> data, int elapsedMilliseconds)
@@ -479,6 +512,7 @@ public sealed class NewRemoteProbeVoiceModeAttempt
         switch (opcode)
         {
             case ATVVProtocol.OpcodeAudioStart:
+                AudioStreamStats.EndCurrentBurst();
                 if (data.Length >= 4)
                 {
                     byte sessionId = data[3];
@@ -489,6 +523,7 @@ public sealed class NewRemoteProbeVoiceModeAttempt
                 }
                 break;
             case ATVVProtocol.OpcodeAudioStop:
+                AudioStreamStats.EndCurrentBurst();
                 DeviceSentAudioStop = true;
                 break;
         }
@@ -535,7 +570,7 @@ public sealed class NewRemoteProbeVoiceModeAttempt
         switch (Mode)
         {
             case NewRemoteProbeVoiceTestMode.TapMode:
-                if (AudioStreamStats.StreamDurationMilliseconds >= 900)
+                if (AudioStreamStats.MaxContinuousStreamDurationMilliseconds >= 900)
                 {
                     Result = NewRemoteProbeVoiceModeResult.Supported;
                     EvaluationReason = DeviceSentAudioStop
@@ -951,7 +986,7 @@ public sealed record NewRemoteProbeReport
 
     private static void AppendVoiceAttemptLines(NewRemoteProbeVoiceModeAttempt attempt, List<string> lines)
     {
-        lines.Add($"VOICE_TEST mode={attempt.Mode.ToLogValue()} tested={attempt.Tested.ToString().ToLowerInvariant()} result={attempt.Result.ToLogValue()} result_basis={attempt.EvaluationReason} audio_packets={attempt.AudioStreamStats.PacketCount} audio_bytes={attempt.AudioStreamStats.TotalBytes} audio_duration_ms={attempt.AudioStreamStats.StreamDurationMilliseconds}");
+        lines.Add($"VOICE_TEST mode={attempt.Mode.ToLogValue()} tested={attempt.Tested.ToString().ToLowerInvariant()} result={attempt.Result.ToLogValue()} result_basis={attempt.EvaluationReason} audio_packets={attempt.AudioStreamStats.PacketCount} audio_bytes={attempt.AudioStreamStats.TotalBytes} audio_duration_ms={attempt.AudioStreamStats.StreamDurationMilliseconds} audio_max_burst_ms={attempt.AudioStreamStats.MaxContinuousStreamDurationMilliseconds}");
         if (!attempt.Tested) return;
 
         lines.Add($"  host_sent_mic_open={attempt.HostSentMicOpen.ToString().ToLowerInvariant()} host_mic_open_trigger={attempt.HostMicOpenTrigger} device_sent_audio_stop={attempt.DeviceSentAudioStop.ToString().ToLowerInvariant()}");

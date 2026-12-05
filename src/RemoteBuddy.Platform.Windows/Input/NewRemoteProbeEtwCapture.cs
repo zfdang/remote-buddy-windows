@@ -20,6 +20,7 @@ public sealed class NewRemoteProbeEtwCapture : IDisposable
     private const byte HciEvent = 2;
     private const byte AclReceived = 3;
     private const byte AclSent = 4;
+    internal const int MaxButtonPayloadHexBytes = 16;
 
     public readonly record struct ProbeRawEtwPacket(
         ushort ConnectionHandle,
@@ -338,7 +339,9 @@ public sealed class NewRemoteProbeEtwCapture : IDisposable
                     else if (!incomplete)
                     {
                         var report = att[3..];
-                        string hex = NewRemoteProbeAudioStreamStats.FormatHexSpaced(report);
+                        string hex = report.Length > MaxButtonPayloadHexBytes
+                            ? "<omitted>"
+                            : NewRemoteProbeAudioStreamStats.FormatHexSpaced(report);
                         observed = new ProbeRawEtwPacket(
                             connection,
                             attribute,

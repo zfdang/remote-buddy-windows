@@ -629,6 +629,12 @@ public sealed class WindowsNewRemoteProbeBackend : INewRemoteProbeBackend
         _hidCallback = null;
     }
 
+    internal static ushort[] BuildExcludedAudioAttributes(ushort? audioDeclarationHandle)
+    {
+        if (audioDeclarationHandle is not { } h) return [];
+        return h < ushort.MaxValue ? [h, (ushort)(h + 1)] : [h];
+    }
+
     public async Task<NewRemoteProbeEtwStartResult> StartEtwCaptureAsync(
         NewRemoteProbeBleCandidate? bleCandidate,
         ushort? excludedAudioAttributeHandle,
@@ -647,7 +653,7 @@ public sealed class WindowsNewRemoteProbeBackend : INewRemoteProbeBackend
         }
 
         Guid marker = Guid.NewGuid();
-        ushort[] excluded = excludedAudioAttributeHandle is { } h ? [h] : [];
+        ushort[] excluded = BuildExcludedAudioAttributes(excludedAudioAttributeHandle);
         var capture = new NewRemoteProbeEtwCapture();
         capture.EventObserved += packet =>
         {

@@ -144,6 +144,7 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
     private string? _discoveredReportDescriptorHex;
     private ushort? _atvvAudioAttributeHandle;
     private bool _suppressEtwToggleHandler;
+    private bool _etwUsedInSession;
     private bool _disposed;
 
     public ObservableCollection<ProbeStepIndicatorViewModel> StepIndicators { get; } =
@@ -659,6 +660,9 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         AtvvSummary = new NewRemoteProbeAtvvSummary();
         _discoveredReportDescriptorHex = null;
         _atvvAudioAttributeHandle = null;
+        _etwUsedInSession = false;
+        EtwBoundAclHandle = null;
+        EtwRedactedObserved = false;
 
         if (SelectedBleCandidate == null)
         {
@@ -1091,6 +1095,7 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
             return;
         }
 
+        _etwUsedInSession = true;
         EtwBoundAclHandle = res.BoundAclHandle;
         EtwStatusText = res.BoundAclHandle is { } handle
             ? $"ETW 运行中 · 已绑定 ACL 0x{handle:X4}"
@@ -1256,7 +1261,7 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
             GattServices = GattServices,
             Atvv = AtvvSummary,
             HidCandidate = hidWithDescriptor,
-            EtwCaptureEnabled = EtwCaptureEnabled,
+            EtwCaptureEnabled = EtwCaptureEnabled || _etwUsedInSession,
             BthPortRegistryConfigured = IsBthPortRegistryConfigured,
             EtwRedactedObserved = EtwRedactedObserved,
             EtwBoundAclHandle = EtwBoundAclHandle,

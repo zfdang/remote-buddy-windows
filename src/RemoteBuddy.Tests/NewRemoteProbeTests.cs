@@ -8,6 +8,7 @@ using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.App.Views;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Protocols;
+using RemoteBuddy.Platform.Windows.Bluetooth;
 using RemoteBuddy.Platform.Windows.Input;
 using Xunit;
 
@@ -146,8 +147,12 @@ public class NewRemoteProbeTests
 
         var sustainedTap = new NewRemoteProbeVoiceModeAttempt(NewRemoteProbeVoiceTestMode.TapMode, tested: true);
         sustainedTap.AudioStreamStats.RecordPacket("AB5E0003", [0x11, 0x22], 100);
-        sustainedTap.AudioStreamStats.RecordPacket("AB5E0003", [0x33, 0x44], 1200);
+        sustainedTap.AudioStreamStats.RecordPacket("AB5E0003", [0x22, 0x33], 350);
+        sustainedTap.AudioStreamStats.RecordPacket("AB5E0003", [0x33, 0x44], 600);
+        sustainedTap.AudioStreamStats.RecordPacket("AB5E0003", [0x44, 0x55], 850);
+        sustainedTap.AudioStreamStats.RecordPacket("AB5E0003", [0x55, 0x66], 1100);
         sustainedTap.EvaluateResult();
+        Assert.Equal(1000, sustainedTap.AudioStreamStats.MaxContinuousStreamDurationMilliseconds);
         Assert.True(sustainedTap.ShouldSendMicrophoneClose);
         Assert.Equal(NewRemoteProbeVoiceModeResult.Supported, sustainedTap.Result);
         Assert.Equal("tap_stream_ge_900ms_no_device_audio_stop", sustainedTap.EvaluationReason);
@@ -172,6 +177,57 @@ public class NewRemoteProbeTests
         Assert.False(silent.ShouldSendMicrophoneClose);
         Assert.Equal(NewRemoteProbeVoiceModeResult.NoSignal, silent.Result);
         Assert.Equal("no_inbound_signal", silent.EvaluationReason);
+    }
+
+    [Fact]
+    public void TapModeEvaluatesContinuousBurstsAndDoesNotMisclassifyDoubleTap()
+    {
+        // Case A: Real G9N9N double-tap reproduction (~2.6s total span across two stopped short taps)
+        var doubleTap = new NewRemoteProbeVoiceModeAttempt(NewRemoteProbeVoiceTestMode.TapMode, tested: true)
+        {
+            HostSentMicOpen = true,
+            HostMicOpenTrigger = "on_0x08_start_search"
+        };
+        doubleTap.RecordObservedControlFrame([0x04, 0x03, 0x02, 0x09]);
+        doubleTap.AudioStreamStats.RecordPacket("AB5E0003", new byte[160], 1312);
+        doubleTap.AudioStreamStats.RecordPacket("AB5E0003", new byte[160], 1328);
+        doubleTap.RecordObservedControlFrame([0x00, 0x02]);
+        doubleTap.RecordObservedControlFrame([0x04, 0x03, 0x02, 0x00]);
+        doubleTap.AudioStreamStats.RecordPacket("AB5E0003", new byte[160], 3984);
+        doubleTap.AudioStreamStats.RecordPacket("AB5E0003", new byte[160], 4000);
+        doubleTap.RecordObservedControlFrame([0x00, 0x02]);
+        doubleTap.EvaluateResult();
+
+        Assert.Equal(2688, doubleTap.AudioStreamStats.StreamDurationMilliseconds);
+        Assert.Equal(16, doubleTap.AudioStreamStats.MaxContinuousStreamDurationMilliseconds);
+        Assert.Equal(NewRemoteProbeVoiceModeResult.StopsImmediately, doubleTap.Result);
+        Assert.Equal("tap_stream_lt_900ms_device_sent_audio_stop", doubleTap.EvaluationReason);
+
+        string rendered = new NewRemoteProbeReport { TapVoiceAttempt = doubleTap }.RenderLogText();
+        Assert.Contains("audio_max_burst_ms=16", rendered);
+
+        // Case B: Silent gap > 500ms without AUDIO_STOP splits continuous bursts
+        var gapSplit = new NewRemoteProbeVoiceModeAttempt(NewRemoteProbeVoiceTestMode.TapMode, tested: true);
+        gapSplit.AudioStreamStats.RecordPacket("AB5E0003", new byte[160], 100);
+        gapSplit.AudioStreamStats.RecordPacket("AB5E0003", new byte[160], 120);
+        gapSplit.AudioStreamStats.RecordPacket("AB5E0003", new byte[160], 1200);
+        gapSplit.AudioStreamStats.RecordPacket("AB5E0003", new byte[160], 1220);
+        gapSplit.EvaluateResult();
+
+        Assert.Equal(20, gapSplit.AudioStreamStats.MaxContinuousStreamDurationMilliseconds);
+        Assert.Equal(NewRemoteProbeVoiceModeResult.StopsImmediately, gapSplit.Result);
+
+        // Case C: AUDIO_STOP splits two bursts even when gap < 500ms
+        var stopSplit = new NewRemoteProbeVoiceModeAttempt(NewRemoteProbeVoiceTestMode.TapMode, tested: true);
+        stopSplit.AudioStreamStats.RecordPacket("AB5E0003", new byte[160], 100);
+        stopSplit.AudioStreamStats.RecordPacket("AB5E0003", new byte[160], 400);
+        stopSplit.RecordObservedControlFrame([0x00, 0x02]);
+        stopSplit.AudioStreamStats.RecordPacket("AB5E0003", new byte[160], 600);
+        stopSplit.AudioStreamStats.RecordPacket("AB5E0003", new byte[160], 1100);
+        stopSplit.EvaluateResult();
+
+        Assert.Equal(500, stopSplit.AudioStreamStats.MaxContinuousStreamDurationMilliseconds);
+        Assert.Equal(NewRemoteProbeVoiceModeResult.StopsImmediately, stopSplit.Result);
     }
 
     [Fact]
@@ -316,10 +372,31 @@ public class NewRemoteProbeTests
         Assert.True(events[1].IsRedacted);
         Assert.Equal(2, events[1].ExpectedByteCount);
 
+        // Large payload (> 16 bytes) must omit raw hex to protect potential audio bytes
+        byte[] largePayloadAtt = new byte[3 + 20];
+        largePayloadAtt[0] = 0x1B;
+        largePayloadAtt[1] = 0x77;
+        largePayloadAtt[2] = 0x00;
+        Array.Fill(largePayloadAtt, (byte)0xAA, 3, 20);
+        capture.ProcessPacket(3, BuildAclPacket(0x0041, largePayloadAtt));
+        Assert.Equal(3, events.Count);
+        Assert.False(events[2].IsRedacted);
+        Assert.Equal(20, events[2].ByteCount);
+        Assert.Equal("<omitted>", events[2].RawHex);
+        Assert.False(new NewRemoteProbeEtwEvent(130, 0x0077, 0x1B, 20, 20, "<omitted>", IsRedacted: false).ShouldMarkButtonCaptured);
+
         // HCI Disconnect Complete unbinds handle 0x0041
         capture.ProcessPacket(2, [0x05, 0x04, 0x00, 0x41, 0x00, 0x13]);
         capture.ProcessPacket(3, BuildAclPacket(0x0041, [0x1B, 0x29, 0x00, 0x01]));
-        Assert.Equal(2, events.Count);
+        Assert.Equal(3, events.Count);
+    }
+
+    [Fact]
+    public void BuildExcludedAudioAttributes_IncludesDeclarationAndValueHandles()
+    {
+        Assert.Empty(WindowsNewRemoteProbeBackend.BuildExcludedAudioAttributes(null));
+        Assert.Equal([0x003B, 0x003C], WindowsNewRemoteProbeBackend.BuildExcludedAudioAttributes(0x003B));
+        Assert.Equal([0xFFFF], WindowsNewRemoteProbeBackend.BuildExcludedAudioAttributes(0xFFFF));
     }
 
     [Fact]
@@ -509,6 +586,7 @@ public class NewRemoteProbeTests
         await vm.NextStepAsync();
         Assert.Equal(NewRemoteProbeStep.ReviewAndExport, vm.CurrentStep);
         Assert.Contains("probe_schema=2", vm.RenderedReportText);
+        Assert.Contains("etw_capture_enabled=true", vm.RenderedReportText);
 
         vm.CopyLog();
         Assert.Equal(vm.RenderedReportText, copiedText);
