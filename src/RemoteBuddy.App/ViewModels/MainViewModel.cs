@@ -2368,7 +2368,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             string details = $"manufacturer='{hwInfo?.ManufacturerName ?? "unknown"}' " +
                 $"vidPid={hwInfo?.VendorProductId ?? "unknown"} hid={hwInfo?.HidVersionText ?? "unknown"} " +
                 $"hardware={hwInfo?.HardwareRevision ?? "unknown"} software={hwInfo?.SoftwareRevision ?? "unknown"} " +
-                $"voice='{hwInfo?.VoiceProtocol ?? "unknown"}' audio='{hwInfo?.AudioFormat ?? "unknown"}'";
+                $"voice='{hwInfo?.VoiceProtocol ?? "unknown"}' audio='{hwInfo?.AudioFormat ?? "unknown"}' " +
+                $"voiceMode={dev?.VoiceButtonMode.ToString() ?? "unknown"} " +
+                $"buttonCapture={dev?.OrdinaryButtonCapture.ToString() ?? "unknown"} " +
+                $"captureSources={dev?.OrdinaryButtonCaptureSources.ToString() ?? "None"}";
             modelDescriptions.Add($"{modelType}{hwDetail}{fwDetail} {identity} {details}");
         }
 
@@ -2396,7 +2399,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ? $"{EtwCaptureStatus} (silent, event402Seen={_etwPacketEventSeen}, uptimeSec={Environment.TickCount64 / 1000})"
             : $"{EtwCaptureStatus} (event402Seen={_etwPacketEventSeen})";
 
-        var input = _configService.Current.InputTool;
+        var cfg = _configService.Current;
+        var input = cfg.InputTool;
+        var enabledApps = cfg.AppIntegrations
+            .Where(kv => kv.Value)
+            .Select(kv => kv.Key)
+            .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        int appProfileCount = known.Values.Sum(d => d.ApplicationButtonProfiles.Count);
+        string selectedRemoteId = string.IsNullOrWhiteSpace(cfg.SelectedDeviceId) ? "none" : cfg.SelectedDeviceId;
+
         return new WindowsDiagnosticSnapshot(
             AppVersion: AboutVm.AppVersion,
             OsVersion: Environment.OSVersion.VersionString,
@@ -2415,7 +2427,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
             RuntimeLogEnabled: AboutVm.DiagnosticLoggingEnabled,
             RuntimeLogAvailable: logExists,
             RuntimeLogPath: logPath,
-            RuntimeLogSizeBytes: logSize);
+            RuntimeLogSizeBytes: logSize,
+            SystemUptimeSeconds: Environment.TickCount64 / 1000,
+            AppLanguage: string.IsNullOrWhiteSpace(cfg.Language) ? "system" : cfg.Language,
+            ColorMode: cfg.ColorMode.ToString(),
+            OnboardingCompleted: cfg.HasCompletedOnboarding,
+            OnboardingSkipped: cfg.HasSkippedOnboarding,
+            SavedRemoteCount: cfg.Devices.Count,
+            SelectedRemoteId: selectedRemoteId,
+            BthPortRegistryStatus: EnvironmentVm.BthPortRegistryStatus,
+            UsbKeyboardStatus: _usbKeyboardDriver.StatusSummary,
+            VoiceKeyHookInstalled: _voiceKeyGuardInstalled,
+            T1SearchGuardEnabled: _voiceKeyGuard.IsT1SearchSuppressionEnabled,
+            TemporaryVoiceShortcut: _temporaryVoiceShortcut,
+            VoiceUsesUsbIp: input.UsesUsbIpShortcut,
+            VoiceAutoStopMinutes: cfg.VoiceAutoStopMinutes,
+            EnabledAppIntegrations: enabledApps,
+            ApplicationButtonProfileCount: appProfileCount,
+            SettingsSaveFailed: _configService.HasSaveFailure);
     }
 
     public void HandleDeviceRemoval(IntPtr hDevice)

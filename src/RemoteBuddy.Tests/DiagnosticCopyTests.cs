@@ -296,6 +296,112 @@ public class DiagnosticCopyTests : IDisposable
     }
 
     [Fact]
+    public void MainViewModel_BuildDiagnosticSnapshot_IncludesExtendedTroubleshootingContextAndExcludesSnippets()
+    {
+        string configPath = Path.Combine(Path.GetTempPath(), $"diag-ext-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong addr = 0x4754514CA28D;
+            var config = new ConfigService(configPath);
+            config.Current.SelectedDeviceId = "g9";
+            config.Current.Language = "en-US";
+            config.Current.ColorMode = ColorMode.Dark;
+            config.Current.HasCompletedOnboarding = false;
+            config.Current.HasSkippedOnboarding = true;
+            config.Current.VoiceAutoStopMinutes = 10;
+            config.Current.AppIntegrations["antigravity"] = true;
+            config.Current.AppIntegrations["chatgpt"] = false;
+            config.Current.AppIntegrations["vscode"] = true;
+            config.Current.InputTool = new InputToolConfig
+            {
+                Tool = TargetInputTool.DoubaoInput,
+                TriggerMode = VoiceTriggerMode.HoldToTalk,
+                Shortcut = "RAlt"
+            };
+
+            var device = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                VoiceButtonMode = G9N9NVoiceButtonMode.HoldToTalk,
+                OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Decoded,
+                OrdinaryButtonCaptureSources = OrdinaryButtonCaptureSource.Etw,
+                ApplicationButtonProfiles =
+                [
+                    new ApplicationButtonProfile { ExecutablePath = @"C:\Apps\Editor.exe" }
+                ],
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Home,
+                        SingleClick = new ConfiguredButtonAction
+                        {
+                            Action = ButtonAction.TextSnippet,
+                            Text = "CONFIDENTIAL_USER_PHRASE_CONTENT"
+                        }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(device);
+
+            var bt = new StubBluetoothManager
+            {
+                IsConnected = true,
+                IsReady = true,
+                ConnectedDeviceAddress = addr,
+                ConnectedDeviceName = "Chromecast Remote"
+            };
+
+            using var mvm = new MainViewModel(config, bt);
+            var snapshot = mvm.BuildDiagnosticSnapshot();
+            string summary = snapshot.BuildSummary();
+            string audit = snapshot.BuildAuditLog();
+
+            Assert.True(snapshot.SystemUptimeSeconds >= 0);
+            Assert.Equal("en-US", snapshot.AppLanguage);
+            Assert.Equal("Dark", snapshot.ColorMode);
+            Assert.False(snapshot.OnboardingCompleted);
+            Assert.True(snapshot.OnboardingSkipped);
+            Assert.Equal(1, snapshot.SavedRemoteCount);
+            Assert.Equal("g9", snapshot.SelectedRemoteId);
+            Assert.True(snapshot.VoiceUsesUsbIp);
+            Assert.Equal(10, snapshot.VoiceAutoStopMinutes);
+            Assert.Equal(["antigravity", "vscode"], snapshot.EnabledAppIntegrations);
+            Assert.Equal(1, snapshot.ApplicationButtonProfileCount);
+
+            Assert.Contains("System Uptime:", summary);
+            Assert.Contains("en-US / Dark", summary);
+            Assert.Contains("已跳过 (Skipped)", summary);
+            Assert.Contains("Saved Remotes: 1 (selected=g9)", summary);
+            Assert.Contains("BthPort Registry:", summary);
+            Assert.Contains("USB/IP Virtual Keyboard:", summary);
+            Assert.Contains("Voice Key Hook: installed=False, t1SearchGuard=False", summary);
+            Assert.Contains("RAlt (temporary=none, usbIp=True)", summary);
+            Assert.Contains("Voice Auto-Stop: 10 min", summary);
+            Assert.Contains("App Integrations: antigravity, vscode", summary);
+            Assert.Contains("Per-App Mapping Profiles: 1", summary);
+            Assert.Contains("Settings Health: save_failed=False", summary);
+            Assert.Contains("voiceMode=HoldToTalk", summary);
+            Assert.Contains("buttonCapture=Decoded", summary);
+            Assert.Contains("captureSources=Etw", summary);
+            Assert.DoesNotContain("CONFIDENTIAL_USER_PHRASE_CONTENT", summary);
+
+            Assert.Contains("voice_tool=DoubaoInput", audit);
+            Assert.Contains("voice_key=RAlt", audit);
+            Assert.Contains("bthport=", audit);
+            Assert.Contains("usb_keyboard=", audit);
+            Assert.Contains("save_failed=False", audit);
+        }
+        finally
+        {
+            if (File.Exists(configPath)) File.Delete(configPath);
+        }
+    }
+
+    [Fact]
     public void AppLogger_SetEnabledFalse_StopsExportingPriorInMemoryOrDiskLogs()
     {
         AppLogger.Info("Prior line before disable", "TestComp");
