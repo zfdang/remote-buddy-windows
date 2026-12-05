@@ -190,19 +190,31 @@ public class MappingDeviceTests
         Assert.Equal(first.Id, config.Current.SelectedDeviceId);
     }
 
-    [Fact]
-    public void MappingViewModel_XiaomiNativeNavigationButtons_AreLockedAgainstOverlappingActions()
+    [Theory]
+    [InlineData(RemoteModelType.XiaomiRC003)]
+    [InlineData(RemoteModelType.T1Remote)]
+    public void MappingViewModel_XiaomiNativeNavigationButtons_AreLockedAgainstOverlappingActions(RemoteModelType modelType)
     {
-        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"vib-xiaomi-lock-{Guid.NewGuid():N}.json"));
-        var xiaomi = new RemoteDevice { Id = "mi", Name = "MI RC", ModelType = RemoteModelType.XiaomiRC003 };
-        config.Current.Devices.Add(xiaomi);
-        config.Current.SelectedDeviceId = xiaomi.Id;
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"vib-native-lock-{Guid.NewGuid():N}.json"));
+        var device = new RemoteDevice { Id = "native", Name = modelType.ToString(), ModelType = modelType };
+        config.Current.Devices.Add(device);
+        config.Current.SelectedDeviceId = device.Id;
 
         var vm = new MappingViewModel(config);
         Assert.Equal("原生 Enter", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick));
+        Assert.Equal("系统原生键盘输入（不叠加自定义动作）", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, detailed: true));
         Assert.Equal("原生上下文菜单", vm.GetActionSummary(RemoteButton.Menu, ButtonTrigger.SingleClick));
         Assert.Equal("-", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress));
         Assert.Equal("原生 ↑", vm.GetActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick));
+
+        vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
+        Assert.True(vm.IsNativeKeyboardLocked);
+        Assert.False(vm.ShowCategoryGrid);
+        Assert.False(vm.ShowDirectPassthroughHelp);
+        Assert.Empty(vm.VisibleCategories);
+        Assert.Empty(vm.VisibleActionOptions);
+        Assert.DoesNotContain("空格", vm.DirectPassthroughHelpText);
+        Assert.DoesNotContain("VK 0x20", vm.DirectPassthroughHelpText);
 
         vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.LongPress);
         Assert.True(vm.IsNativeKeyboardLocked);

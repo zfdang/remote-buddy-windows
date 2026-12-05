@@ -251,14 +251,16 @@ public sealed record DirectPassthroughRepeatTiming(int InitialDelayMilliseconds,
     }
 
     /// <summary>
-    /// Converts Windows SPI_GETKEYBOARDDELAY (0..3 -> 250..1000ms) and SPI_GETKEYBOARDSPEED (0..31 -> 2.5..30 Hz) to milliseconds.
+    /// Converts Windows SPI_GETKEYBOARDDELAY (0..3 -> 250..1000ms) and SPI_GETKEYBOARDSPEED (0..31 -> ~2.5..30 Hz) to milliseconds.
+    /// Windows typematic repeat speed follows a non-linear curve, so geometric interpolation is used as an approximation
+    /// (while Windows FilterKeys supplies exact millisecond timings when enabled).
     /// </summary>
     public static DirectPassthroughRepeatTiming FromWindowsKeyboardSettings(int keyboardDelay, int keyboardSpeed)
     {
         int delay = Math.Clamp(keyboardDelay, 0, 3);
         int initialDelayMs = (delay + 1) * 250;
         int speed = Math.Clamp(keyboardSpeed, 0, 31);
-        double repeatsPerSecond = 2.5 + speed * (27.5 / 31.0);
+        double repeatsPerSecond = 2.5 * Math.Pow(12.0, speed / 31.0);
         int intervalMs = Math.Clamp((int)Math.Round(1000.0 / repeatsPerSecond), 15, 2000);
         return new DirectPassthroughRepeatTiming(initialDelayMs, intervalMs);
     }
@@ -352,8 +354,13 @@ public static class ButtonActionCatalog
         _ => null
     };
 
-    public static string? GetDirectPassthroughBadgeLabel(RemoteButton button)
+    public static string? GetDirectPassthroughBadgeLabel(RemoteButton button, RemoteModelType? modelType = null)
     {
+        if (modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, button))
+        {
+            return null;
+        }
+
         if (GetDirectPassthroughKeySymbol(button) is not { } symbol ||
             !TryGetDirectPassthroughVirtualKey(button, out ushort vk))
         {
@@ -362,29 +369,39 @@ public static class ButtonActionCatalog
         return $"{symbol} · VK 0x{vk:X2}";
     }
 
-    public static string GetDirectPassthroughHelpText(RemoteButton? button)
+    public static string GetDirectPassthroughHelpText(RemoteButton? button, RemoteModelType? modelType = null)
     {
-        if (button is { } btn && TryGetDirectPassthroughVirtualKey(btn, out ushort vk))
+        if (button is { } btn && modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, btn))
         {
-            if (btn == RemoteButton.Ok)
+            return "ℹ️ 此按键在 Windows 上由系统原生键盘直接输入，不使用软件按键直通。";
+        }
+
+        if (button is { } passthroughBtn && TryGetDirectPassthroughVirtualKey(passthroughBtn, out ushort vk))
+        {
+            if (passthroughBtn == RemoteButton.Ok)
             {
-                return $"ℹ️ 按下时立即映射发送空格键（Space，VK 0x{vk:X2}），持续按住期间按 Windows 键盘重复设置自动连发按住事件，松开时立即结束。适合在浏览器或播放器中按住开启倍速或持续快进，不支持双击与长按手势。";
+                return $"ℹ️ 按下时立即映射发送空格键（Space，VK 0x{vk:X2}），持续按住期间按 Windows 键盘重复设置近似换算并自动连发按住事件，松开时立即结束。适合在浏览器或播放器中按住开启倍速或持续快进，不支持双击与长按手势。";
             }
 
-            if (GetDirectPassthroughTargetLabel(btn) is { } targetLabel)
+            if (GetDirectPassthroughTargetLabel(passthroughBtn) is { } targetLabel)
             {
-                return $"ℹ️ 按下时立即发送 {targetLabel}（VK 0x{vk:X2}），持续按住期间按 Windows 键盘重复设置自动连发按住事件，松开时立即结束。适合观看视频时按住开启倍速播放或持续快进，不支持双击与长按手势。";
+                return $"ℹ️ 按下时立即发送 {targetLabel}（VK 0x{vk:X2}），持续按住期间按 Windows 键盘重复设置近似换算并自动连发按住事件，松开时立即结束。适合观看视频时按住开启倍速播放或持续快进，不支持双击与长按手势。";
             }
         }
 
         return "ℹ️ 按下时立即发送按键，松开时立即结束。适合观看视频时按住开启倍速播放，不支持双击与长按手势。";
     }
 
-    public static string GetDirectPassthroughActiveNote(RemoteButton? button)
+    public static string GetDirectPassthroughActiveNote(RemoteButton? button, RemoteModelType? modelType = null)
     {
-        if (button is { } btn &&
-            GetDirectPassthroughTargetLabel(btn) is { } targetLabel &&
-            TryGetDirectPassthroughVirtualKey(btn, out ushort vk))
+        if (button is { } btn && modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, btn))
+        {
+            return "ℹ️ 此按键在 Windows 上由系统原生键盘直接输入，不支持叠加手势。";
+        }
+
+        if (button is { } passthroughBtn &&
+            GetDirectPassthroughTargetLabel(passthroughBtn) is { } targetLabel &&
+            TryGetDirectPassthroughVirtualKey(passthroughBtn, out ushort vk))
         {
             return $"ℹ️ 当前按键的「单击」已设置为「按键直通」（{targetLabel}，VK 0x{vk:X2}），按下时立即发送按键、松开时立即结束，不支持双击与长按手势。";
         }
@@ -616,9 +633,15 @@ public static class ButtonActionCatalog
         _ => MediaCommand.None
     };
 
-    public static IReadOnlyList<ButtonActionCategory> GetVisibleCategories(RemoteButton? button = null, ButtonTrigger? trigger = null)
+    public static IReadOnlyList<ButtonActionCategory> GetVisibleCategories(
+        RemoteButton? button = null,
+        ButtonTrigger? trigger = null,
+        RemoteModelType? modelType = null)
     {
-        if (button is { } btn && SupportsDirectPassthrough(btn) && (trigger == null || trigger == ButtonTrigger.SingleClick))
+        if (button is { } btn &&
+            SupportsDirectPassthrough(btn) &&
+            (trigger == null || trigger == ButtonTrigger.SingleClick) &&
+            !(modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, btn)))
         {
             return
             [
@@ -645,10 +668,14 @@ public static class ButtonActionCatalog
         IReadOnlySet<PresetApplication> installedApplications,
         ButtonAction currentAction,
         RemoteButton? button = null,
-        ButtonTrigger? trigger = null)
+        ButtonTrigger? trigger = null,
+        RemoteModelType? modelType = null)
     {
         var result = new List<ButtonAction>();
-        bool allowPassthrough = button is { } btn && SupportsDirectPassthrough(btn) && (trigger == null || trigger == ButtonTrigger.SingleClick);
+        bool allowPassthrough = button is { } btn &&
+            SupportsDirectPassthrough(btn) &&
+            (trigger == null || trigger == ButtonTrigger.SingleClick) &&
+            !(modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, btn));
 
         foreach (var action in Enum.GetValues<ButtonAction>())
         {
@@ -688,8 +715,33 @@ public static class ButtonActionCatalog
         ConfiguredButtonAction configured,
         ConfiguredButtonAction singleClick,
         Func<string?, string?>? resolveCustomAppName = null,
-        bool detailed = false)
+        bool detailed = false,
+        RemoteModelType? modelType = null)
     {
+        if (modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, button))
+        {
+            if (trigger != ButtonTrigger.SingleClick)
+            {
+                return detailed ? "此按键在 Windows 上保留系统原生键盘输入，不支持叠加手势" : "-";
+            }
+
+            if (detailed)
+            {
+                return "系统原生键盘输入（不叠加自定义动作）";
+            }
+
+            return button switch
+            {
+                RemoteButton.Up => "原生 ↑",
+                RemoteButton.Down => "原生 ↓",
+                RemoteButton.Left => "原生 ←",
+                RemoteButton.Right => "原生 →",
+                RemoteButton.Ok => "原生 Enter",
+                RemoteButton.Menu => "原生上下文菜单",
+                _ => "原生"
+            };
+        }
+
         if (trigger != ButtonTrigger.SingleClick && singleClick.Action == ButtonAction.DirectPassthrough)
         {
             return detailed ? "按键直通已接管该按键，不支持此手势" : "-";

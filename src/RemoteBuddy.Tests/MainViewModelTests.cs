@@ -1245,6 +1245,77 @@ public class MainViewModelTests
         }
     }
 
+    [Fact]
+    public void DirectPassthrough_WatchdogTimeoutStopsRepeatAndIgnoresLatePhysicalUp()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"direct-watchdog-late-up-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            using var bluetooth = new TestBluetoothManager();
+            const ulong address = 0x112233445566;
+            bluetooth.ReadyAddresses.Add(address);
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = address,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = [new ButtonMapping
+                {
+                    Button = RemoteButton.Ok,
+                    SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                }]
+            });
+
+            var clock = new ControlledClock();
+            var events = new List<(ushort Vk, bool IsKeyUp, bool IsAutorepeat)>();
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                SendDirectPassthroughKeyForTest = (vk, up, repeat) => { events.Add((vk, up, repeat)); return true; },
+                ScheduleDirectPassthroughTimerForTest = clock.Schedule,
+                DirectPassthroughRepeatTimingForTest = () => new DirectPassthroughRepeatTiming(500, 100),
+                CaptureForegroundApplicationForTest = () => new ForegroundApplication(99999, @"C:\Apps\browser.exe", null, (nint)1)
+            };
+
+            vm.HandleDeviceButton(address, RemoteButton.Ok, true);
+            Assert.Single(events);
+            Assert.Equal((NativeInputSender.VK_SPACE, false, false), events[0]);
+
+            clock.AdvanceTo(500);
+            clock.AdvanceTo(600);
+            Assert.Equal(3, events.Count);
+            Assert.Equal((NativeInputSender.VK_SPACE, false, true), events[1]);
+            Assert.Equal((NativeInputSender.VK_SPACE, false, true), events[2]);
+
+            clock.AdvanceTo(60_000);
+            Assert.Equal((NativeInputSender.VK_SPACE, true, false), events[^1]);
+            Assert.Equal(1, events.Count(e => e.IsKeyUp));
+            Assert.All(events.SkipLast(1), e => Assert.False(e.IsKeyUp));
+
+            int countAtTimeout = events.Count;
+            clock.AdvanceTo(61_000);
+            Assert.Equal(countAtTimeout, events.Count);
+
+            // Late physical release after watchdog timeout must not emit a duplicate KeyUp.
+            vm.HandleDeviceButton(address, RemoteButton.Ok, false);
+            Assert.Equal(countAtTimeout, events.Count);
+
+            // A subsequent fresh press and release still works normally.
+            vm.HandleDeviceButton(address, RemoteButton.Ok, true);
+            Assert.Equal(countAtTimeout + 1, events.Count);
+            Assert.Equal((NativeInputSender.VK_SPACE, false, false), events[^1]);
+
+            vm.HandleDeviceButton(address, RemoteButton.Ok, false);
+            Assert.Equal(countAtTimeout + 2, events.Count);
+            Assert.Equal((NativeInputSender.VK_SPACE, true, false), events[^1]);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
     [Theory]
     [InlineData(RemoteModelType.XiaomiRC003, ButtonAction.ContextMenu)]
     [InlineData(RemoteModelType.XiaomiRC003, ButtonAction.TaskView)]

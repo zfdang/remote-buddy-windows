@@ -68,8 +68,18 @@ public sealed class ButtonActionCatalogTests
     public void DirectPassthroughRepeatTiming_ValidatesBoundsAndWindowsSettings()
     {
         Assert.Equal(new DirectPassthroughRepeatTiming(500, 33), DirectPassthroughRepeatTiming.FromWindowsKeyboardSettings(1, 31));
+        Assert.Equal(new DirectPassthroughRepeatTiming(500, 120), DirectPassthroughRepeatTiming.FromWindowsKeyboardSettings(1, 15));
         Assert.Equal(new DirectPassthroughRepeatTiming(250, 400), DirectPassthroughRepeatTiming.FromWindowsKeyboardSettings(0, 0));
         Assert.Equal(new DirectPassthroughRepeatTiming(1000, 33), DirectPassthroughRepeatTiming.FromWindowsKeyboardSettings(99, 99));
+
+        int previousInterval = int.MaxValue;
+        for (int speed = 0; speed <= 31; speed++)
+        {
+            var timing = DirectPassthroughRepeatTiming.FromWindowsKeyboardSettings(1, speed);
+            Assert.InRange(timing.RepeatIntervalMilliseconds, 33, 400);
+            Assert.True(timing.RepeatIntervalMilliseconds <= previousInterval);
+            previousInterval = timing.RepeatIntervalMilliseconds;
+        }
 
         Assert.Equal(new DirectPassthroughRepeatTiming(100, 15), DirectPassthroughRepeatTiming.FromMilliseconds(20, 5));
         Assert.Null(DirectPassthroughRepeatTiming.FromMilliseconds(500, 0));
@@ -138,5 +148,30 @@ public sealed class ButtonActionCatalogTests
 
         var customApp = new ConfiguredButtonAction { Action = ButtonAction.OpenCustomApplication, ApplicationProfileId = "p1" };
         Assert.Equal("MyApp", ButtonActionCatalog.FormatActionSummary(RemoteButton.Home, ButtonTrigger.SingleClick, customApp, customApp, _ => "MyApp"));
+    }
+
+    [Theory]
+    [InlineData(RemoteModelType.XiaomiRC003)]
+    [InlineData(RemoteModelType.T1Remote)]
+    public void DirectPassthrough_NativeKeyboardModelsDoNotExposeSoftwarePassthroughOrSpaceCopy(RemoteModelType modelType)
+    {
+        Assert.DoesNotContain(ButtonActionCategory.DirectPassthrough,
+            ButtonActionCatalog.GetVisibleCategories(RemoteButton.Ok, ButtonTrigger.SingleClick, modelType));
+        Assert.DoesNotContain(ButtonAction.DirectPassthrough,
+            ButtonActionCatalog.GetPickerActions(new HashSet<PresetApplication>(), ButtonAction.Disabled, RemoteButton.Ok, ButtonTrigger.SingleClick, modelType));
+        Assert.Null(ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Ok, modelType));
+
+        string helpText = ButtonActionCatalog.GetDirectPassthroughHelpText(RemoteButton.Ok, modelType);
+        string activeNote = ButtonActionCatalog.GetDirectPassthroughActiveNote(RemoteButton.Ok, modelType);
+        Assert.DoesNotContain("空格", helpText);
+        Assert.DoesNotContain("VK 0x20", helpText);
+        Assert.DoesNotContain("空格", activeNote);
+        Assert.DoesNotContain("VK 0x20", activeNote);
+
+        var passthrough = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough };
+        Assert.Equal("原生 Enter",
+            ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, passthrough, passthrough, detailed: false, modelType: modelType));
+        Assert.Equal("系统原生键盘输入（不叠加自定义动作）",
+            ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, passthrough, passthrough, detailed: true, modelType: modelType));
     }
 }

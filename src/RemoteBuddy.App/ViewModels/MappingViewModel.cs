@@ -404,8 +404,8 @@ public partial class MappingViewModel : ObservableObject
     public bool ShowCategoryGrid => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked;
     public int ActionGridColumns => SelectedCategory == ButtonActionCategory.DirectPassthrough ? 1 : 3;
     public bool ShowDirectPassthroughHelp => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.DirectPassthrough;
-    public string DirectPassthroughHelpText => ButtonActionCatalog.GetDirectPassthroughHelpText(EditingButton);
-    public string DirectPassthroughActiveNote => ButtonActionCatalog.GetDirectPassthroughActiveNote(EditingButton);
+    public string DirectPassthroughHelpText => ButtonActionCatalog.GetDirectPassthroughHelpText(EditingButton, SelectedDevice?.ModelType);
+    public string DirectPassthroughActiveNote => ButtonActionCatalog.GetDirectPassthroughActiveNote(EditingButton, SelectedDevice?.ModelType);
     public bool ShowGenericActionGrid => ShowCategoryGrid && SelectedCategory != ButtonActionCategory.CommonPhrases;
     public bool ShowPhraseActionRow => ShowCategoryGrid && SelectedCategory == ButtonActionCategory.CommonPhrases;
     public bool ShowCustomShortcutEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Custom && ButtonActionCatalog.UsesShortcut(EditingConfiguredAction.Action);
@@ -892,30 +892,6 @@ public partial class MappingViewModel : ObservableObject
 
     public string GetActionSummary(RemoteButton button, ButtonTrigger trigger, bool detailed = false)
     {
-        if (IsNativeKeyboardPassthrough(button))
-        {
-            if (trigger != ButtonTrigger.SingleClick)
-            {
-                return detailed ? "此按键在 Windows 上保留系统原生键盘输入，不支持叠加手势" : "-";
-            }
-
-            if (detailed)
-            {
-                return "系统原生键盘输入（不叠加自定义动作）";
-            }
-
-            return button switch
-            {
-                RemoteButton.Up => "原生 ↑",
-                RemoteButton.Down => "原生 ↓",
-                RemoteButton.Left => "原生 ←",
-                RemoteButton.Right => "原生 →",
-                RemoteButton.Ok => "原生 Enter",
-                RemoteButton.Menu => "原生上下文菜单",
-                _ => "原生"
-            };
-        }
-
         var configured = GetConfiguredAction(button, trigger);
         var single = GetConfiguredAction(button, ButtonTrigger.SingleClick);
         return ButtonActionCatalog.FormatActionSummary(
@@ -924,7 +900,8 @@ public partial class MappingViewModel : ObservableObject
             configured,
             single,
             ResolveCustomApplicationName,
-            detailed);
+            detailed,
+            SelectedDevice?.ModelType);
     }
 
     private string? ResolveCustomApplicationName(string? profileId)
@@ -1263,9 +1240,10 @@ public partial class MappingViewModel : ObservableObject
         VisibleActionOptions.Clear();
         CustomApplications.Clear();
 
-        if (EditingButton is not { } btn || EditingTrigger is not { } trig) return;
+        if (EditingButton is not { } btn || EditingTrigger is not { } trig || IsNativeKeyboardLocked) return;
 
-        var visibleCats = ButtonActionCatalog.GetVisibleCategories(btn, trig);
+        var modelType = SelectedDevice?.ModelType;
+        var visibleCats = ButtonActionCatalog.GetVisibleCategories(btn, trig, modelType);
         if (!visibleCats.Contains(SelectedCategory))
         {
             SelectedCategory = ButtonActionCategory.BasicKeys;
@@ -1283,7 +1261,7 @@ public partial class MappingViewModel : ObservableObject
 
         var installedApps = _installedAppsOverride ?? WindowsApplicationLauncher.DetectInstalledPresetApplications();
         var currentAction = EditingConfiguredAction.Action;
-        var pickerActions = ButtonActionCatalog.GetPickerActions(installedApps, currentAction, btn, trig);
+        var pickerActions = ButtonActionCatalog.GetPickerActions(installedApps, currentAction, btn, trig, modelType);
 
         foreach (var action in pickerActions.Where(a => ButtonActionCatalog.GetCategory(a) == SelectedCategory))
         {
@@ -1291,7 +1269,7 @@ public partial class MappingViewModel : ObservableObject
             bool available = preset == null || installedApps.Contains(preset.Value);
             string title = ButtonActionCatalog.GetDisplayName(action) + (available ? string.Empty : " (未安装)");
             string? badge = action == ButtonAction.DirectPassthrough
-                ? ButtonActionCatalog.GetDirectPassthroughBadgeLabel(btn)
+                ? ButtonActionCatalog.GetDirectPassthroughBadgeLabel(btn, modelType)
                 : ButtonActionCatalog.GetShortcutBadge(action);
             VisibleActionOptions.Add(new ActionOptionViewModel
             {
