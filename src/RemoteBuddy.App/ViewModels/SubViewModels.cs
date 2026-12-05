@@ -1613,6 +1613,7 @@ public partial class AboutViewModel : ObservableObject
     private readonly ConfigService? _config;
     private readonly Func<WindowsDiagnosticSnapshot>? _diagnosticSnapshotProvider;
     private readonly Action<string> _clipboardWriter;
+    private readonly Action? _openNewRemoteProbe;
 
     private bool _diagnosticLoggingEnabled;
     public bool DiagnosticLoggingEnabled
@@ -1660,12 +1661,14 @@ public partial class AboutViewModel : ObservableObject
         ConfigService? config,
         Func<CancellationToken, Task<WindowsRelease>> fetchRelease,
         Func<WindowsDiagnosticSnapshot>? diagnosticSnapshotProvider = null,
-        Action<string>? clipboardWriter = null)
+        Action<string>? clipboardWriter = null,
+        Action? openNewRemoteProbe = null)
     {
         _config = config;
         _fetchRelease = fetchRelease;
         _diagnosticSnapshotProvider = diagnosticSnapshotProvider;
         _clipboardWriter = clipboardWriter ?? WriteTextToClipboard;
+        _openNewRemoteProbe = openNewRemoteProbe;
         _receiveUpdateNotifications = _config?.Current.ReceiveUpdateNotifications ?? true;
         _diagnosticLoggingEnabled = _config?.Current.DiagnosticLoggingEnabled ?? AppLogger.IsEnabled;
         LogDirectoryPath = AppLogger.LogDirectory;
@@ -1770,6 +1773,9 @@ public partial class AboutViewModel : ObservableObject
         }
         throw lastError ?? new InvalidOperationException("无法访问系统剪贴板");
     }
+
+    [RelayCommand]
+    public void OpenNewRemoteProbe() => _openNewRemoteProbe?.Invoke();
 
     [RelayCommand]
     public void OpenWebsite() => AppLinks.OpenExternalUrl(AppLinks.WebsiteUrl);

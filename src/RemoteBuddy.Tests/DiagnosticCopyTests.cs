@@ -459,6 +459,8 @@ public class DiagnosticCopyTests : IDisposable
                     $"Expected CopyDiagnosticSummaryButton width >= 150, got {page.CopyDiagnosticSummaryButton.RenderSize.Width}");
                 Assert.True(page.CopyDiagnosticSummaryButton.RenderSize.Width + 0.5 >= page.CopyDiagnosticSummaryButton.DesiredSize.Width,
                     "CopyDiagnosticSummaryButton was clipped below its desired width.");
+                Assert.True(page.OpenNewRemoteProbeButton.RenderSize.Width + 0.5 >= page.OpenNewRemoteProbeButton.DesiredSize.Width,
+                    "OpenNewRemoteProbeButton was clipped below its desired width.");
             }
             catch (Exception ex)
             {
@@ -470,6 +472,37 @@ public class DiagnosticCopyTests : IDisposable
         thread.Join();
 
         if (threadEx != null) throw threadEx;
+    }
+
+    [Fact]
+    public void AboutViewModel_OpenNewRemoteProbe_AndMainViewModel_SuspendResumeLifecycle()
+    {
+        bool probeRequested = false;
+        var about = new AboutViewModel(
+            config: null,
+            fetchRelease: _ => Task.FromCanceled<App.Services.WindowsRelease>(new CancellationToken(true)),
+            openNewRemoteProbe: () => probeRequested = true);
+
+        about.OpenNewRemoteProbeCommand.Execute(null);
+        Assert.True(probeRequested);
+
+        string configPath = Path.Combine(Path.GetTempPath(), $"probe-suspend-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(configPath);
+            using var mvm = new MainViewModel(config, new StubBluetoothManager());
+            Assert.False(mvm.IsNewRemoteProbeActive);
+
+            mvm.SuspendForNewRemoteProbe();
+            Assert.True(mvm.IsNewRemoteProbeActive);
+
+            mvm.ResumeAfterNewRemoteProbe(IntPtr.Zero);
+            Assert.False(mvm.IsNewRemoteProbeActive);
+        }
+        finally
+        {
+            if (File.Exists(configPath)) File.Delete(configPath);
+        }
     }
 }
 

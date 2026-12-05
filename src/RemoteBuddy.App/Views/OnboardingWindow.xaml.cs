@@ -106,6 +106,18 @@ public partial class OnboardingWindow : Window
         permissions.ShowDialog();
     }
 
+    private void OnOpenNewRemoteProbeClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is OnboardingViewModel vm)
+        {
+            vm.StopScanIfNeeded();
+        }
+        if (Application.Current is App app)
+        {
+            app.ShowNewRemoteProbeWindow(this);
+        }
+    }
+
     private void OnVoiceShortcutRecordChecked(object sender, RoutedEventArgs e)
     {
         _voiceShortcutRecorder.Reset();

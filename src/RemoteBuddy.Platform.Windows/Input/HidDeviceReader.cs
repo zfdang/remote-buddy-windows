@@ -16,6 +16,7 @@ public sealed record HidDeviceInfo(string Path, ushort UsagePage, ushort Usage, 
     public ushort? VersionNumber { get; init; }
     public ushort OutputReportByteLength { get; init; }
     public ushort FeatureReportByteLength { get; init; }
+    public string? ProductName { get; init; }
 }
 
 public sealed class HidDeviceReader : IDisposable
@@ -95,6 +96,10 @@ public sealed class HidDeviceReader : IDisposable
 
     [DllImport("hid.dll", SetLastError = true)]
     private static extern bool HidD_FreePreparsedData(IntPtr PreparsedData);
+
+    [DllImport("hid.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool HidD_GetProductString(SafeFileHandle HidDeviceObject, IntPtr Buffer, uint BufferLength);
 
     [DllImport("hid.dll", SetLastError = true)]
     private static extern int HidP_GetCaps(IntPtr PreparsedData, out HIDP_CAPS Capabilities);
@@ -186,13 +191,15 @@ public sealed class HidDeviceReader : IDisposable
                     {
                         var attributes = new HIDD_ATTRIBUTES { Size = (uint)Marshal.SizeOf<HIDD_ATTRIBUTES>() };
                         bool hasAttributes = HidD_GetAttributes(handle, ref attributes);
+                        string? productName = ReadProductString(handle);
                         return new HidDeviceInfo(path, caps.UsagePage, caps.Usage, caps.InputReportByteLength)
                         {
                             VendorId = hasAttributes ? attributes.VendorID : null,
                             ProductId = hasAttributes ? attributes.ProductID : null,
                             VersionNumber = hasAttributes ? attributes.VersionNumber : null,
                             OutputReportByteLength = caps.OutputReportByteLength,
-                            FeatureReportByteLength = caps.FeatureReportByteLength
+                            FeatureReportByteLength = caps.FeatureReportByteLength,
+                            ProductName = productName
                         };
                     }
                 }
@@ -207,6 +214,76 @@ public sealed class HidDeviceReader : IDisposable
             AppLogger.Debug($"Failed to query HID device info for '{path}': {ex.Message}", "HidDeviceReader");
         }
         return null;
+    }
+
+    private static string? ReadProductString(SafeFileHandle handle)
+    {
+        const uint byteLength = 512;
+        IntPtr buffer = Marshal.AllocHGlobal((int)byteLength);
+        try
+        {
+            Marshal.WriteInt16(buffer, 0);
+            if (!HidD_GetProductString(handle, buffer, byteLength)) return null;
+            string? value = Marshal.PtrToStringUni(buffer)?.Trim('\0', ' ', '\t', '\r', '\n');
+            return string.IsNullOrEmpty(value) ? null : value;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    internal static bool IsBluetoothHidPath(string path, out string transport)
+    {
+        transport = string.Empty;
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        string upper = path.ToUpperInvariant();
+        if (upper.Contains("00001812-0000-1000-8000-00805F9B34FB") || upper.Contains("BTHLEDEVICE"))
+        {
+            transport = "Bluetooth Low Energy";
+            return true;
+        }
+        if (upper.Contains("00001124-0000-1000-8000-00805F9B34FB"))
+        {
+            transport = "Bluetooth Classic";
+            return true;
+        }
+        if (upper.Contains("BTHENUM"))
+        {
+            transport = "Bluetooth";
+            return true;
+        }
+        return false;
+    }
+
+    internal static ulong TryExtractBluetoothAddressFromHidPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return 0;
+        foreach (string segment in path.Split(['#', '_', '&', '\\'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (segment.Length == 12 && IsHex12(segment) &&
+                ulong.TryParse(segment, System.Globalization.NumberStyles.HexNumber, null, out ulong parsed) &&
+                parsed != 0)
+            {
+                return parsed;
+            }
+        }
+        return 0;
+    }
+
+    private static bool IsHex12(string value)
+    {
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            bool isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!isHex) return false;
+        }
+        return true;
     }
 
     public static bool PathMatchesVendorId(string pathUpper, ushort vendorId)

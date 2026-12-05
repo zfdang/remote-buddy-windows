@@ -975,6 +975,13 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     public string NextButtonText => CurrentStep == TotalSteps ? "完成" : "下一步";
     public bool CanGoPrevious => CurrentStep > 1;
 
+    internal void StopScanIfNeeded()
+    {
+        if (!IsScanning) return;
+        _bt.StopScanning();
+        IsScanning = false;
+    }
+
     [RelayCommand]
     public void NextStep()
     {

@@ -97,7 +97,28 @@
                 </StackPanel>
             </Border>
 
-            <!-- Card 3: Open Source & Links -->
+            <!-- Card 3: Detect New Remote -->
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,18">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="检测新遥控器" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                        <TextBlock Text="采集未支持遥控器的硬件与协议信息。按向导依次探测蓝牙服务、按键报文与语音协议，生成纯文本诊断日志并贴到 GitHub Issue，帮助我们远程适配新遥控器。"
+                                   FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,6"/>
+                        <TextBlock Text="仅记录蓝牙服务结构、HID 按键报文与语音协议统计信息，不录制、不保存任何语音内容。"
+                                   FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" MinWidth="168" Margin="16,0,0,0">
+                        <Button x:Name="OpenNewRemoteProbeButton" Content="📡 检测新遥控器…" Padding="14,8"
+                                Command="{Binding OpenNewRemoteProbeCommand}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Card 4: Open Source & Links -->
             <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,18">
                 <Grid>
                     <Grid.ColumnDefinitions>

@@ -156,6 +156,7 @@ public partial class App : Application
         }
 
         _mainViewModel.RequestOpenWizard += ShowWizardWindow;
+        _mainViewModel.RequestOpenNewRemoteProbe += owner => ShowNewRemoteProbeWindow(owner as Window);
         _mainViewModel.RefreshInputSources();
 
         OnboardingElevationDraft? draft = null;
@@ -248,6 +249,48 @@ public partial class App : Application
             _mainViewModel.MappingVm.LoadMappings();
             _mainViewModel.GeneralVm.RefreshState();
             _mainViewModel.UpdateVoiceKeyGuard();
+        }
+    }
+
+    internal void ShowNewRemoteProbeWindow(Window? owner = null)
+    {
+        if (_mainViewModel == null) return;
+        if (Windows.OfType<NewRemoteProbeWindow>().Any(w => w.IsVisible)) return;
+
+        AppLogger.Info("Opening Detect New Remote probe wizard", "App");
+        _mainViewModel.SuspendForNewRemoteProbe();
+
+        var backend = new WindowsNewRemoteProbeBackend();
+        using var probeVm = new NewRemoteProbeViewModel(
+            backend,
+            AboutViewModel.ResolveAppVersion(),
+            Environment.Is64BitProcess ? "x64" : "x86");
+
+        var probeWin = new NewRemoteProbeWindow { DataContext = probeVm };
+        var effectiveOwner = owner ?? (MainWindow is { IsVisible: true } ? MainWindow : null);
+        if (effectiveOwner != null)
+        {
+            probeWin.Owner = effectiveOwner;
+        }
+
+        probeVm.RequestClose += () => probeWin.Close();
+        try
+        {
+            probeWin.ShowDialog();
+        }
+        finally
+        {
+            probeVm.StopAll();
+            nint restoreHwnd = 0;
+            if (owner is { IsLoaded: true })
+            {
+                restoreHwnd = new System.Windows.Interop.WindowInteropHelper(owner).Handle;
+            }
+            if (restoreHwnd == 0 && MainWindow != null)
+            {
+                restoreHwnd = new System.Windows.Interop.WindowInteropHelper(MainWindow).Handle;
+            }
+            _mainViewModel.ResumeAfterNewRemoteProbe(restoreHwnd);
         }
     }
 
