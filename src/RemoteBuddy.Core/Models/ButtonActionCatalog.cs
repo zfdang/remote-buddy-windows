@@ -233,6 +233,37 @@ public static class CustomActionUrlPolicy
     }
 }
 
+public sealed record DirectPassthroughRepeatTiming(int InitialDelayMilliseconds, int RepeatIntervalMilliseconds)
+{
+    /// <summary>
+    /// Validates and bounds raw millisecond timings; returns null when repeat is disabled or out of range.
+    /// </summary>
+    public static DirectPassthroughRepeatTiming? FromMilliseconds(int delayMs, int intervalMs)
+    {
+        if (delayMs <= 0 || intervalMs <= 0 || delayMs > 5000 || intervalMs > 2000)
+        {
+            return null;
+        }
+
+        return new DirectPassthroughRepeatTiming(
+            Math.Clamp(delayMs, 100, 5000),
+            Math.Clamp(intervalMs, 15, 2000));
+    }
+
+    /// <summary>
+    /// Converts Windows SPI_GETKEYBOARDDELAY (0..3 -> 250..1000ms) and SPI_GETKEYBOARDSPEED (0..31 -> 2.5..30 Hz) to milliseconds.
+    /// </summary>
+    public static DirectPassthroughRepeatTiming FromWindowsKeyboardSettings(int keyboardDelay, int keyboardSpeed)
+    {
+        int delay = Math.Clamp(keyboardDelay, 0, 3);
+        int initialDelayMs = (delay + 1) * 250;
+        int speed = Math.Clamp(keyboardSpeed, 0, 31);
+        double repeatsPerSecond = 2.5 + speed * (27.5 / 31.0);
+        int intervalMs = Math.Clamp((int)Math.Round(1000.0 / repeatsPerSecond), 15, 2000);
+        return new DirectPassthroughRepeatTiming(initialDelayMs, intervalMs);
+    }
+}
+
 public static class ButtonActionCatalog
 {
     public static bool UsesShortcut(ButtonAction action) =>
@@ -283,6 +314,83 @@ public static class ButtonActionCatalog
 
     public static bool IsDirectional(RemoteButton button) =>
         button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right;
+
+    public static bool SupportsDirectPassthrough(RemoteButton button) =>
+        IsDirectional(button) || button == RemoteButton.Ok;
+
+    public static bool TryGetDirectPassthroughVirtualKey(RemoteButton button, out ushort virtualKey)
+    {
+        virtualKey = button switch
+        {
+            RemoteButton.Up => 0x26,
+            RemoteButton.Down => 0x28,
+            RemoteButton.Left => 0x25,
+            RemoteButton.Right => 0x27,
+            RemoteButton.Ok => 0x20,
+            _ => 0
+        };
+        return virtualKey != 0;
+    }
+
+    public static string? GetDirectPassthroughKeySymbol(RemoteButton button) => button switch
+    {
+        RemoteButton.Up => "↑",
+        RemoteButton.Down => "↓",
+        RemoteButton.Left => "←",
+        RemoteButton.Right => "→",
+        RemoteButton.Ok => "空格",
+        _ => null
+    };
+
+    public static string? GetDirectPassthroughTargetLabel(RemoteButton button) => button switch
+    {
+        RemoteButton.Up => "方向上 ↑",
+        RemoteButton.Down => "方向下 ↓",
+        RemoteButton.Left => "方向左 ←",
+        RemoteButton.Right => "方向右 →",
+        RemoteButton.Ok => "空格",
+        _ => null
+    };
+
+    public static string? GetDirectPassthroughBadgeLabel(RemoteButton button)
+    {
+        if (GetDirectPassthroughKeySymbol(button) is not { } symbol ||
+            !TryGetDirectPassthroughVirtualKey(button, out ushort vk))
+        {
+            return null;
+        }
+        return $"{symbol} · VK 0x{vk:X2}";
+    }
+
+    public static string GetDirectPassthroughHelpText(RemoteButton? button)
+    {
+        if (button is { } btn && TryGetDirectPassthroughVirtualKey(btn, out ushort vk))
+        {
+            if (btn == RemoteButton.Ok)
+            {
+                return $"ℹ️ 按下时立即映射发送空格键（Space，VK 0x{vk:X2}），持续按住期间按 Windows 键盘重复设置自动连发按住事件，松开时立即结束。适合在浏览器或播放器中按住开启倍速或持续快进，不支持双击与长按手势。";
+            }
+
+            if (GetDirectPassthroughTargetLabel(btn) is { } targetLabel)
+            {
+                return $"ℹ️ 按下时立即发送 {targetLabel}（VK 0x{vk:X2}），持续按住期间按 Windows 键盘重复设置自动连发按住事件，松开时立即结束。适合观看视频时按住开启倍速播放或持续快进，不支持双击与长按手势。";
+            }
+        }
+
+        return "ℹ️ 按下时立即发送按键，松开时立即结束。适合观看视频时按住开启倍速播放，不支持双击与长按手势。";
+    }
+
+    public static string GetDirectPassthroughActiveNote(RemoteButton? button)
+    {
+        if (button is { } btn &&
+            GetDirectPassthroughTargetLabel(btn) is { } targetLabel &&
+            TryGetDirectPassthroughVirtualKey(btn, out ushort vk))
+        {
+            return $"ℹ️ 当前按键的「单击」已设置为「按键直通」（{targetLabel}，VK 0x{vk:X2}），按下时立即发送按键、松开时立即结束，不支持双击与长按手势。";
+        }
+
+        return "ℹ️ 当前按键的「单击」已设置为「按键直通」，按下时立即发送原生按键、松开时立即结束，不支持双击与长按手势。";
+    }
 
     public static PresetApplication? GetPresetApplication(ButtonAction action) => action switch
     {
@@ -510,7 +618,7 @@ public static class ButtonActionCatalog
 
     public static IReadOnlyList<ButtonActionCategory> GetVisibleCategories(RemoteButton? button = null, ButtonTrigger? trigger = null)
     {
-        if (button is { } btn && IsDirectional(btn) && (trigger == null || trigger == ButtonTrigger.SingleClick))
+        if (button is { } btn && SupportsDirectPassthrough(btn) && (trigger == null || trigger == ButtonTrigger.SingleClick))
         {
             return
             [
@@ -540,7 +648,7 @@ public static class ButtonActionCatalog
         ButtonTrigger? trigger = null)
     {
         var result = new List<ButtonAction>();
-        bool allowPassthrough = button is { } btn && IsDirectional(btn) && (trigger == null || trigger == ButtonTrigger.SingleClick);
+        bool allowPassthrough = button is { } btn && SupportsDirectPassthrough(btn) && (trigger == null || trigger == ButtonTrigger.SingleClick);
 
         foreach (var action in Enum.GetValues<ButtonAction>())
         {
@@ -594,14 +702,15 @@ public static class ButtonActionCatalog
 
         if (configured.Action == ButtonAction.DirectPassthrough)
         {
-            return button switch
+            if (detailed && GetDirectPassthroughBadgeLabel(button) is { } badge)
             {
-                RemoteButton.Up => "↑ 直通",
-                RemoteButton.Down => "↓ 直通",
-                RemoteButton.Left => "← 直通",
-                RemoteButton.Right => "→ 直通",
-                _ => "按键直通"
-            };
+                return $"按键直通 ({badge})";
+            }
+            if (GetDirectPassthroughKeySymbol(button) is { } symbol)
+            {
+                return $"{symbol} 直通";
+            }
+            return "按键直通";
         }
 
         if (configured.Action == ButtonAction.CustomShortcut)

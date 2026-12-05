@@ -402,7 +402,10 @@ public partial class MappingViewModel : ObservableObject
         !ButtonActionCatalog.CanRepeatOnHold(GetConfiguredAction(btn, ButtonTrigger.SingleClick).Action);
 
     public bool ShowCategoryGrid => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked;
+    public int ActionGridColumns => SelectedCategory == ButtonActionCategory.DirectPassthrough ? 1 : 3;
     public bool ShowDirectPassthroughHelp => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.DirectPassthrough;
+    public string DirectPassthroughHelpText => ButtonActionCatalog.GetDirectPassthroughHelpText(EditingButton);
+    public string DirectPassthroughActiveNote => ButtonActionCatalog.GetDirectPassthroughActiveNote(EditingButton);
     public bool ShowGenericActionGrid => ShowCategoryGrid && SelectedCategory != ButtonActionCategory.CommonPhrases;
     public bool ShowPhraseActionRow => ShowCategoryGrid && SelectedCategory == ButtonActionCategory.CommonPhrases;
     public bool ShowCustomShortcutEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Custom && ButtonActionCatalog.UsesShortcut(EditingConfiguredAction.Action);
@@ -1287,11 +1290,14 @@ public partial class MappingViewModel : ObservableObject
             var preset = ButtonActionCatalog.GetPresetApplication(action);
             bool available = preset == null || installedApps.Contains(preset.Value);
             string title = ButtonActionCatalog.GetDisplayName(action) + (available ? string.Empty : " (未安装)");
+            string? badge = action == ButtonAction.DirectPassthrough
+                ? ButtonActionCatalog.GetDirectPassthroughBadgeLabel(btn)
+                : ButtonActionCatalog.GetShortcutBadge(action);
             VisibleActionOptions.Add(new ActionOptionViewModel
             {
                 Action = action,
                 DisplayName = title,
-                ShortcutBadge = ButtonActionCatalog.GetShortcutBadge(action),
+                ShortcutBadge = badge,
                 IsSelected = currentAction == action,
                 IsAvailable = available
             });
@@ -1321,7 +1327,10 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(IsHoldRepeatSelected));
         OnPropertyChanged(nameof(ShowRepeatNeedsClickWarning));
         OnPropertyChanged(nameof(ShowCategoryGrid));
+        OnPropertyChanged(nameof(ActionGridColumns));
         OnPropertyChanged(nameof(ShowDirectPassthroughHelp));
+        OnPropertyChanged(nameof(DirectPassthroughHelpText));
+        OnPropertyChanged(nameof(DirectPassthroughActiveNote));
         OnPropertyChanged(nameof(ShowGenericActionGrid));
         OnPropertyChanged(nameof(ShowPhraseActionRow));
         OnPropertyChanged(nameof(PhraseOpenOption));

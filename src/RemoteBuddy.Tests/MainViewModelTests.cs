@@ -843,7 +843,7 @@ public class MainViewModelTests
         try
         {
             var config = new ConfigService(path);
-            using var bluetooth = new TestBluetoothManager();
+            using var bluetooth = new TestBluetoothManager { IsConnected = true };
             foreach (ulong address in new ulong[] { 0x112233445566, 0x112233445577 })
             {
                 bluetooth.ReadyAddresses.Add(address);
@@ -864,7 +864,9 @@ public class MainViewModelTests
             var edges = new List<bool>();
             using var vm = new MainViewModel(config, bluetooth)
             {
-                SendDirectionalKeyForTest = (_, up) => { edges.Add(up); return true; }
+                SendDirectPassthroughKeyForTest = (_, up, _) => { edges.Add(up); return true; },
+                DirectPassthroughRepeatTimingForTest = () => null,
+                CaptureForegroundApplicationForTest = () => new ForegroundApplication(99999, @"C:\Apps\player.exe", null, (nint)1)
             };
 
             vm.HandleDeviceButton(first, RemoteButton.Left, true, MainViewModel.InputSource.Etw);
@@ -880,6 +882,362 @@ public class MainViewModelTests
 
             vm.HandleDeviceButton(second, RemoteButton.Left, false);
             Assert.Equal([false, true, false, true], edges);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    private sealed class ControlledClock
+    {
+        private readonly List<(long Deadline, long Id, Action Callback)> _timers = [];
+        private long _nextId;
+        public long Now { get; private set; }
+
+        public Action Schedule(int delayMs, Action callback)
+        {
+            long id = ++_nextId;
+            _timers.Add((Now + delayMs, id, callback));
+            return () => _timers.RemoveAll(item => item.Id == id);
+        }
+
+        public void AdvanceTo(long targetMs)
+        {
+            while (true)
+            {
+                int nextIdx = -1;
+                long earliest = long.MaxValue;
+                for (int i = 0; i < _timers.Count; i++)
+                {
+                    if (_timers[i].Deadline <= targetMs && _timers[i].Deadline < earliest)
+                    {
+                        earliest = _timers[i].Deadline;
+                        nextIdx = i;
+                    }
+                }
+                if (nextIdx < 0) break;
+
+                var item = _timers[nextIdx];
+                _timers.RemoveAt(nextIdx);
+                Now = item.Deadline;
+                item.Callback();
+            }
+            Now = targetMs;
+        }
+    }
+
+    [Theory]
+    [InlineData(RemoteButton.Ok, NativeInputSender.VK_SPACE)]
+    [InlineData(RemoteButton.Right, NativeInputSender.VK_RIGHT)]
+    public void DirectPassthrough_EmitsAutorepeatKeyDownsWithoutIntermediateKeyUpsAndSingleKeyUpOnRelease(
+        RemoteButton button,
+        ushort expectedVk)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"direct-repeat-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            using var bluetooth = new TestBluetoothManager();
+            const ulong address = 0x112233445566;
+            bluetooth.ReadyAddresses.Add(address);
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = address,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = [new ButtonMapping
+                {
+                    Button = button,
+                    SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                }]
+            });
+
+            var clock = new ControlledClock();
+            var events = new List<(ushort Vk, bool IsKeyUp, bool IsAutorepeat)>();
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                SendDirectPassthroughKeyForTest = (vk, up, repeat) => { events.Add((vk, up, repeat)); return true; },
+                ScheduleDirectPassthroughTimerForTest = clock.Schedule,
+                DirectPassthroughRepeatTimingForTest = () => new DirectPassthroughRepeatTiming(500, 100),
+                CaptureForegroundApplicationForTest = () => new ForegroundApplication(99999, @"C:\Apps\browser.exe", null, (nint)1)
+            };
+
+            vm.HandleDeviceButton(address, button, true);
+            Assert.Single(events);
+            Assert.Equal((expectedVk, false, false), events[0]);
+
+            clock.AdvanceTo(499);
+            Assert.Single(events);
+
+            clock.AdvanceTo(750);
+            Assert.Equal(4, events.Count);
+            Assert.All(events, e => Assert.Equal(expectedVk, e.Vk));
+            Assert.All(events, e => Assert.False(e.IsKeyUp));
+            Assert.All(events.Skip(1), e => Assert.True(e.IsAutorepeat));
+
+            vm.HandleDeviceButton(address, button, false);
+            Assert.Equal(5, events.Count);
+            Assert.Equal((expectedVk, true, false), events[^1]);
+
+            clock.AdvanceTo(1200);
+            Assert.Equal(5, events.Count);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(RemoteButton.Right, NativeInputSender.VK_RIGHT)]
+    [InlineData(RemoteButton.Ok, NativeInputSender.VK_SPACE)]
+    public void DirectPassthrough_SuppressesAutorepeatWhileRemoteBuddyIsFrontmost(
+        RemoteButton button,
+        ushort expectedVk)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"direct-self-front-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            using var bluetooth = new TestBluetoothManager();
+            const ulong address = 0x112233445566;
+            bluetooth.ReadyAddresses.Add(address);
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = address,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = [new ButtonMapping
+                {
+                    Button = button,
+                    SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                }]
+            });
+
+            var clock = new ControlledClock();
+            var events = new List<(ushort Vk, bool IsKeyUp, bool IsAutorepeat)>();
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                SendDirectPassthroughKeyForTest = (vk, up, repeat) => { events.Add((vk, up, repeat)); return true; },
+                ScheduleDirectPassthroughTimerForTest = clock.Schedule,
+                DirectPassthroughRepeatTimingForTest = () => new DirectPassthroughRepeatTiming(500, 100),
+                CaptureForegroundApplicationForTest = () => new ForegroundApplication((uint)Environment.ProcessId, @"C:\Apps\RemoteBuddy.App.exe", null, (nint)1)
+            };
+
+            vm.HandleDeviceButton(address, button, true);
+            clock.AdvanceTo(1200);
+            Assert.Single(events);
+            Assert.Equal((expectedVk, false, false), events[0]);
+
+            vm.HandleDeviceButton(address, button, false);
+            Assert.Equal(2, events.Count);
+            Assert.Equal((expectedVk, true, false), events[1]);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void DirectPassthrough_ReleasesHeldKeyWhenLeavingAppOverrideDuringRepeat()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"direct-app-leave-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            using var bluetooth = new TestBluetoothManager();
+            const ulong address = 0x112233445566;
+            bluetooth.ReadyAddresses.Add(address);
+            var browserProfile = new ApplicationButtonProfile
+            {
+                ExecutablePath = @"C:\Apps\browser.exe",
+                Overrides = [new ButtonMapping
+                {
+                    Button = RemoteButton.Ok,
+                    SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                }]
+            };
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = address,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = [new ButtonMapping
+                {
+                    Button = RemoteButton.Ok,
+                    SingleClick = new ConfiguredButtonAction { Action = ButtonAction.ReturnKey }
+                }],
+                ApplicationButtonProfiles = [browserProfile]
+            });
+
+            var clock = new ControlledClock();
+            var foreground = new ForegroundApplication(1001, @"C:\Apps\browser.exe", null, (nint)10);
+            var events = new List<(ushort Vk, bool IsKeyUp, bool IsAutorepeat)>();
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                SendDirectPassthroughKeyForTest = (vk, up, repeat) => { events.Add((vk, up, repeat)); return true; },
+                ScheduleDirectPassthroughTimerForTest = clock.Schedule,
+                DirectPassthroughRepeatTimingForTest = () => new DirectPassthroughRepeatTiming(500, 100),
+                CaptureForegroundApplicationForTest = () => foreground
+            };
+
+            vm.HandleDeviceButton(address, RemoteButton.Ok, true);
+            clock.AdvanceTo(550);
+            Assert.Equal(2, events.Count);
+            Assert.Equal((NativeInputSender.VK_SPACE, false, true), events[1]);
+
+            foreground = new ForegroundApplication(2002, @"C:\Apps\notepad.exe", null, (nint)20);
+            clock.AdvanceTo(800);
+            Assert.Equal(3, events.Count);
+            Assert.Equal((NativeInputSender.VK_SPACE, true, false), events[2]);
+
+            vm.HandleDeviceButton(address, RemoteButton.Ok, false);
+            Assert.Equal(3, events.Count);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData("disconnect")]
+    [InlineData("watchdog")]
+    [InlineData("dispose")]
+    public void DirectPassthrough_ReleasesHeldKeyAndStopsRepeatOnInterrupt(string reason)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"direct-interrupt-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            using var bluetooth = new TestBluetoothManager();
+            const ulong address = 0x112233445566;
+            bluetooth.ReadyAddresses.Add(address);
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = address,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = [new ButtonMapping
+                {
+                    Button = RemoteButton.Ok,
+                    SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                }]
+            });
+
+            var clock = new ControlledClock();
+            var events = new List<(ushort Vk, bool IsKeyUp, bool IsAutorepeat)>();
+            var vm = new MainViewModel(config, bluetooth)
+            {
+                SendDirectPassthroughKeyForTest = (vk, up, repeat) => { events.Add((vk, up, repeat)); return true; },
+                ScheduleDirectPassthroughTimerForTest = clock.Schedule,
+                DirectPassthroughRepeatTimingForTest = () => new DirectPassthroughRepeatTiming(500, 100),
+                CaptureForegroundApplicationForTest = () => new ForegroundApplication(99999, @"C:\Apps\browser.exe", null, (nint)1)
+            };
+
+            try
+            {
+                vm.HandleDeviceButton(address, RemoteButton.Ok, true);
+                Assert.Single(events);
+
+                if (reason == "disconnect")
+                {
+                    bluetooth.ReadyAddresses.Remove(address);
+                    bluetooth.RaiseConnectionStatusChanged(false, "Chromecast Remote", address);
+                }
+                else if (reason == "watchdog")
+                {
+                    clock.AdvanceTo(60_000);
+                }
+                else
+                {
+                    vm.Dispose();
+                }
+
+                Assert.True(events[^1].IsKeyUp);
+                Assert.Equal(NativeInputSender.VK_SPACE, events[^1].Vk);
+                int countAtRelease = events.Count;
+                clock.AdvanceTo(clock.Now + 1000);
+                Assert.Equal(countAtRelease, events.Count);
+
+                if (reason == "watchdog")
+                {
+                    // After watchdog timeout, a fresh press should still work without getting stuck in wasDown.
+                    vm.HandleDeviceButton(address, RemoteButton.Ok, true);
+                    Assert.Equal(countAtRelease + 1, events.Count);
+                    Assert.Equal((NativeInputSender.VK_SPACE, false, false), events[^1]);
+                }
+            }
+            finally
+            {
+                vm.Dispose();
+            }
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void DirectPassthrough_TwoRemotesHoldingSameKeyKeepSingleRepeatStreamAndHandOverOnFirstRelease()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"direct-two-remotes-repeat-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            using var bluetooth = new TestBluetoothManager();
+            const ulong first = 0x112233445566;
+            const ulong second = 0x112233445577;
+            foreach (ulong address in new[] { first, second })
+            {
+                bluetooth.ReadyAddresses.Add(address);
+                config.Current.Devices.Add(new RemoteDevice
+                {
+                    Id = address.ToString("X12"),
+                    BluetoothAddress = address,
+                    Name = "Chromecast Remote",
+                    ModelType = RemoteModelType.GoogleG9N9N,
+                    Mappings = [new ButtonMapping
+                    {
+                        Button = RemoteButton.Ok,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                    }]
+                });
+            }
+
+            var clock = new ControlledClock();
+            var events = new List<(ushort Vk, bool IsKeyUp, bool IsAutorepeat)>();
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                SendDirectPassthroughKeyForTest = (vk, up, repeat) => { events.Add((vk, up, repeat)); return true; },
+                ScheduleDirectPassthroughTimerForTest = clock.Schedule,
+                DirectPassthroughRepeatTimingForTest = () => new DirectPassthroughRepeatTiming(500, 100),
+                CaptureForegroundApplicationForTest = () => new ForegroundApplication(99999, @"C:\Apps\browser.exe", null, (nint)1)
+            };
+
+            vm.HandleDeviceButton(first, RemoteButton.Ok, true);
+            vm.HandleDeviceButton(second, RemoteButton.Ok, true);
+            clock.AdvanceTo(650);
+            Assert.Equal(3, events.Count); // initial down + repeats at 500 and 600 only once
+
+            // Releasing first remote must NOT send KeyUp and must hand over repeat to second remote.
+            vm.HandleDeviceButton(first, RemoteButton.Ok, false);
+            Assert.Equal(3, events.Count);
+
+            clock.AdvanceTo(850);
+            Assert.Equal(5, events.Count); // repeats continue at 750 and 850
+            Assert.All(events.Skip(1), e => Assert.Equal((NativeInputSender.VK_SPACE, false, true), e));
+
+            vm.HandleDeviceButton(second, RemoteButton.Ok, false);
+            Assert.Equal(6, events.Count);
+            Assert.Equal((NativeInputSender.VK_SPACE, true, false), events[^1]);
         }
         finally
         {

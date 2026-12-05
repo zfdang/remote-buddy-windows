@@ -56,10 +56,42 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal enum InputSource { Direct, RawInput, HidReader, Etw }
 
+    private const int DirectPassthroughWatchdogMilliseconds = 60_000;
+
+    private sealed class HeldDirectPassthrough(
+        ulong address,
+        RemoteButton button,
+        ushort virtualKey,
+        bool usesApplicationOverride,
+        ForegroundApplication? capturedForeground)
+    {
+        public ulong Address { get; } = address;
+        public RemoteButton Button { get; } = button;
+        public ushort VirtualKey { get; } = virtualKey;
+        public bool UsesApplicationOverride { get; } = usesApplicationOverride;
+        public ForegroundApplication? CapturedForeground { get; } = capturedForeground;
+        public Action? CancelRepeatTimer { get; set; }
+        public Action? CancelWatchdogTimer { get; set; }
+        public bool HasActiveRepeat => CancelRepeatTimer != null;
+
+        public void CancelRepeat()
+        {
+            CancelRepeatTimer?.Invoke();
+            CancelRepeatTimer = null;
+        }
+
+        public void CancelTimers()
+        {
+            CancelRepeat();
+            CancelWatchdogTimer?.Invoke();
+            CancelWatchdogTimer = null;
+        }
+    }
+
     private readonly Dictionary<ulong, RemoteButtonGestures> _gestures = new();
     private readonly Dictionary<ulong, Dictionary<(RemoteButton Button, bool Down), (long Time, InputSource Source)>> _dedup = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), bool> _buttonLogicalDown = new();
-    private readonly HashSet<(ulong Address, RemoteButton Button)> _heldDirectPassthrough = new();
+    private readonly Dictionary<(ulong Address, RemoteButton Button), HeldDirectPassthrough> _heldDirectPassthrough = new();
     private readonly CommonPhraseStore _commonPhraseStore;
     private readonly CommonPhraseRouting _commonPhraseRouting = new();
     private bool _isCommonPhraseOverlayOpen;
@@ -90,7 +122,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private long _etwProbeRound;
     private bool _etwElevationDeclined;
     private bool _voiceKeyGuardInstalled;
-    internal Func<ushort, bool, bool> SendDirectionalKeyForTest { get; set; } = NativeInputSender.SendKey;
+    internal Func<ushort, bool, bool, bool> SendDirectPassthroughKeyForTest { get; set; } =
+        (vk, isKeyUp, _) => NativeInputSender.SendKey(vk, isKeyUp);
+    internal Func<int, Action, Action> ScheduleDirectPassthroughTimerForTest { get; set; } = ScheduleButtonGesture;
+    internal Func<DirectPassthroughRepeatTiming?> DirectPassthroughRepeatTimingForTest { get; set; } =
+        NativeInputSender.GetSystemDirectPassthroughRepeatTiming;
+    internal Func<ForegroundApplication?> CaptureForegroundApplicationForTest { get; set; } = ForegroundApplication.Capture;
 
     private void ResetGestures()
     {
@@ -119,20 +156,124 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void ReleaseHeldDirectPassthrough(ulong? address)
     {
-        foreach (var entry in _heldDirectPassthrough.Where(e => address == null || e.Address == address.Value).ToArray())
+        foreach (var key in _heldDirectPassthrough.Keys.Where(e => address == null || e.Address == address.Value).ToArray())
         {
-            ReleaseDirectionalKey(entry.Address, entry.Button);
+            ReleaseDirectPassthroughKey(key.Address, key.Button, clearLogicalDown: false, reason: "reset");
         }
     }
 
-    private bool ReleaseDirectionalKey(ulong address, RemoteButton button)
+    private bool ReleaseDirectPassthroughKey(
+        ulong address,
+        RemoteButton button,
+        bool clearLogicalDown = false,
+        string reason = "release")
     {
-        if (!_heldDirectPassthrough.Remove((address, button))) return false;
+        if (!_heldDirectPassthrough.Remove((address, button), out var entry)) return false;
 
-        if (!_heldDirectPassthrough.Any(entry => entry.Button == button) &&
-            NativeInputSender.TryGetDirectionVirtualKey(button, out ushort vk))
-            SendDirectionalKeyForTest(vk, true);
+        bool hadActiveRepeat = entry.HasActiveRepeat;
+        entry.CancelTimers();
+        if (clearLogicalDown)
+        {
+            _buttonLogicalDown[(address, button)] = false;
+        }
+
+        var remaining = _heldDirectPassthrough.Values.FirstOrDefault(e => e.VirtualKey == entry.VirtualKey);
+        if (remaining == null)
+        {
+            SendDirectPassthroughKeyForTest(entry.VirtualKey, true, false);
+            AppLogger.Info(
+                $"Direct passthrough release: addr=0x{address:X12}, button={button}, vk=0x{entry.VirtualKey:X2}, reason={reason}",
+                "MainViewModel");
+        }
+        else if (hadActiveRepeat && !_heldDirectPassthrough.Values.Any(e => e.VirtualKey == entry.VirtualKey && e.HasActiveRepeat))
+        {
+            var remainingDevice = KnownRemotes().FirstOrDefault(device => device.BluetoothAddress == remaining.Address);
+            if (remainingDevice != null && _bluetoothManager.IsDeviceReady(remaining.Address))
+            {
+                var currentForeground = CaptureForegroundApplicationForTest();
+                StartDirectPassthroughRepeatIfNeeded(remaining, remainingDevice, currentForeground, useRepeatIntervalImmediately: true);
+            }
+        }
         return true;
+    }
+
+    private void StartDirectPassthroughRepeatIfNeeded(
+        HeldDirectPassthrough entry,
+        RemoteDevice sourceDevice,
+        ForegroundApplication? currentForeground,
+        bool useRepeatIntervalImmediately)
+    {
+        entry.CancelRepeat();
+        if (currentForeground is { IsRemoteBuddyProcess: true }) return;
+        if (DirectPassthroughRepeatTimingForTest() is not { } timing) return;
+
+        int nextDelay = useRepeatIntervalImmediately ? timing.RepeatIntervalMilliseconds : timing.InitialDelayMilliseconds;
+        ScheduleNextTick(nextDelay);
+
+        void ScheduleNextTick(int delayMilliseconds)
+        {
+            entry.CancelRepeatTimer = ScheduleDirectPassthroughTimerForTest(delayMilliseconds, OnRepeatTick);
+        }
+
+        void OnRepeatTick()
+        {
+            entry.CancelRepeatTimer = null;
+            if (!_heldDirectPassthrough.TryGetValue((entry.Address, entry.Button), out var activeEntry) ||
+                !ReferenceEquals(activeEntry, entry) ||
+                !_buttonLogicalDown.GetValueOrDefault((entry.Address, entry.Button), false) ||
+                !_bluetoothManager.IsDeviceReady(entry.Address))
+            {
+                return;
+            }
+
+            if (ActiveOnboardingVm != null || IsMappingPreviewSuppressed() || _isCommonPhraseOverlayOpen)
+            {
+                ReleaseDirectPassthroughKey(entry.Address, entry.Button, clearLogicalDown: false, reason: "ui_interrupted");
+                return;
+            }
+
+            var nowForeground = CaptureForegroundApplicationForTest();
+            if (nowForeground is { IsRemoteBuddyProcess: true })
+            {
+                ReleaseDirectPassthroughKey(entry.Address, entry.Button, clearLogicalDown: false, reason: "self_app_frontmost");
+                return;
+            }
+
+            if (entry.UsesApplicationOverride &&
+                entry.CapturedForeground is { } captured &&
+                !IsSameForegroundApplication(captured, nowForeground))
+            {
+                ReleaseDirectPassthroughKey(entry.Address, entry.Button, clearLogicalDown: false, reason: "frontmost_application_changed");
+                return;
+            }
+
+            var liveDevice = KnownRemotes().FirstOrDefault(device => device.BluetoothAddress == entry.Address) ?? sourceDevice;
+            var liveMapping = liveDevice.ResolveButtonMapping(entry.Button, nowForeground?.ExecutablePath, nowForeground?.PackageFamilyName);
+            if (liveMapping == null ||
+                !ButtonActionCatalog.SupportsDirectPassthrough(entry.Button) ||
+                liveMapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action != ButtonAction.DirectPassthrough)
+            {
+                ReleaseDirectPassthroughKey(entry.Address, entry.Button, clearLogicalDown: false, reason: "mapping_changed");
+                return;
+            }
+
+            if (!SendDirectPassthroughKeyForTest(entry.VirtualKey, false, true))
+            {
+                return;
+            }
+
+            ScheduleNextTick(timing.RepeatIntervalMilliseconds);
+        }
+    }
+
+    private static bool IsSameForegroundApplication(ForegroundApplication captured, ForegroundApplication? current)
+    {
+        if (current is not { } now) return false;
+        return now.ProcessId == captured.ProcessId ||
+            (captured.PackageFamilyName is not null &&
+             string.Equals(captured.PackageFamilyName, now.PackageFamilyName, StringComparison.OrdinalIgnoreCase)) ||
+            (captured.ExecutablePath is not null &&
+             string.Equals(captured.ExecutablePath, now.ExecutablePath, StringComparison.OrdinalIgnoreCase));
     }
 
     private static string GetPhraseRoutingSource(ulong address) => $"hid:{address:X12}";
@@ -1079,6 +1220,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             if (!anyConnected || address == 0)
             {
+                ResetGestures();
                 _rawInputReceiver.ResetDeviceState();
                 lock (_etwProbeLock) _boundEtwAddresses.Clear();
             }
@@ -1519,7 +1661,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (!isDown)
         {
-            if (!ReleaseDirectionalKey(address, button) &&
+            if (!ReleaseDirectPassthroughKey(address, button) &&
                 _gestures.TryGetValue(address, out var receivingGestures))
             {
                 receivingGestures.HandleUp(button);
@@ -1529,20 +1671,38 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (wasDown) return;
 
-        var foreground = sourceDevice.ApplicationButtonProfiles.Count == 0 ? null : ForegroundApplication.Capture();
+        var foreground = sourceDevice.ApplicationButtonProfiles.Count == 0 ? null : CaptureForegroundApplicationForTest();
         var mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath, foreground?.PackageFamilyName, out bool usesApplicationOverride);
         LogMappingResolution(sourceDevice, button, source, foreground, mapping, usesApplicationOverride);
         if (mapping != null &&
-            ButtonActionCatalog.IsDirectional(button) &&
+            ButtonActionCatalog.SupportsDirectPassthrough(button) &&
             mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action == ButtonAction.DirectPassthrough)
         {
             if (_gestures.TryGetValue(address, out var pendingGestures)) pendingGestures.CancelButton(button);
             if (!RemoteDevice.HasNativeKeyboardNavigation(sourceDevice.ModelType) &&
-                NativeInputSender.TryGetDirectionVirtualKey(button, out ushort vk))
+                NativeInputSender.TryGetDirectPassthroughVirtualKey(button, out ushort vk) &&
+                !_heldDirectPassthrough.ContainsKey((address, button)))
             {
-                bool alreadyHeld = _heldDirectPassthrough.Any(entry => entry.Button == button);
-                if (_heldDirectPassthrough.Add((address, button)) && !alreadyHeld)
-                    SendDirectionalKeyForTest(vk, false);
+                bool alreadyHeld = _heldDirectPassthrough.Values.Any(entry => entry.VirtualKey == vk);
+                var currentForeground = foreground ?? CaptureForegroundApplicationForTest();
+                if (alreadyHeld || SendDirectPassthroughKeyForTest(vk, false, false))
+                {
+                    var heldEntry = new HeldDirectPassthrough(address, button, vk, usesApplicationOverride, currentForeground);
+                    _heldDirectPassthrough[(address, button)] = heldEntry;
+                    heldEntry.CancelWatchdogTimer = ScheduleDirectPassthroughTimerForTest(DirectPassthroughWatchdogMilliseconds, () =>
+                    {
+                        if (_heldDirectPassthrough.TryGetValue((address, button), out var current) && ReferenceEquals(current, heldEntry))
+                        {
+                            AppLogger.Warn($"Direct passthrough watchdog timeout after {DirectPassthroughWatchdogMilliseconds}ms: addr=0x{address:X12}, button={button}, vk=0x{vk:X2}", "MainViewModel");
+                            ReleaseDirectPassthroughKey(address, button, clearLogicalDown: true, reason: "watchdog_timeout");
+                        }
+                    });
+                    if (!alreadyHeld)
+                    {
+                        AppLogger.Info($"Direct passthrough press: addr=0x{address:X12}, button={button}, vk=0x{vk:X2}", "MainViewModel");
+                        StartDirectPassthroughRepeatIfNeeded(heldEntry, sourceDevice, currentForeground, useRepeatIntervalImmediately: false);
+                    }
+                }
             }
             LogButtonRoute("direct passthrough");
             return;
@@ -2384,6 +2544,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal void ReleaseVoiceKeysOnCrash()
     {
+        try { ReleaseHeldDirectPassthrough(null); } catch { }
         try { ReleaseHeldVoiceShortcut(); } catch { }
         try { _voiceKeyGuard.Clear(); } catch { }
     }

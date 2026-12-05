@@ -129,7 +129,7 @@ public class ButtonMapping
 
         var configured = GetConfiguredAction(trigger);
         if (configured.Action == ButtonAction.DirectPassthrough &&
-            (!ButtonActionCatalog.IsDirectional(Button) || trigger != ButtonTrigger.SingleClick))
+            (!ButtonActionCatalog.SupportsDirectPassthrough(Button) || trigger != ButtonTrigger.SingleClick))
         {
             return ConfiguredButtonAction.Disabled;
         }

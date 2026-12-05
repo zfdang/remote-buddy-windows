@@ -174,7 +174,7 @@
                             <!-- Direct Passthrough Lock Notice -->
                             <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,8"
                                     Visibility="{Binding IsDirectPassthroughLockActive, Converter={StaticResource BoolToVisibilityConverter}}">
-                                <TextBlock Text="ℹ️ 当前按键的「单击」已设置为「按键直通」，按下时立即发送原生按键、松开时立即结束，不支持双击与长按手势。"
+                                <TextBlock Text="{Binding DirectPassthroughActiveNote}"
                                            FontSize="12.5" Foreground="{DynamicResource Palette_A9D7FF}" TextWrapping="Wrap"/>
                             </Border>
 
@@ -255,7 +255,7 @@
                                     </ItemsControl.ItemContainerStyle>
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
-                                            <UniformGrid Columns="3"/>
+                                            <UniformGrid Columns="{Binding ActionGridColumns}"/>
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                 </ItemsControl>
@@ -309,7 +309,7 @@
                                 <!-- Direct Passthrough Help Callout -->
                                 <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10"
                                         Visibility="{Binding ShowDirectPassthroughHelp, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <TextBlock Text="ℹ️ 按下时立即发送按键，松开时立即结束。适合观看视频时按住开启倍速播放，不支持双击与长按手势。"
+                                    <TextBlock Text="{Binding DirectPassthroughHelpText}"
                                                FontSize="12.5" Foreground="{DynamicResource Palette_A9D7FF}" TextWrapping="Wrap"/>
                                 </Border>
 

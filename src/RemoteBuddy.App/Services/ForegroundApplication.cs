@@ -13,6 +13,8 @@ internal readonly record struct ForegroundApplication(
     string? PackageFamilyName,
     nint WindowHandle)
 {
+    public bool IsRemoteBuddyProcess => ProcessId == (uint)Environment.ProcessId;
+
     public static ForegroundApplication? Capture()
     {
         nint window = GetForegroundWindow();

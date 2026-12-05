@@ -126,6 +126,23 @@ public static class NativeInputSender
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FILTERKEYS
+    {
+        public uint cbSize;
+        public uint dwFlags;
+        public uint iWaitMSec;
+        public uint iDelayMSec;
+        public uint iRepeatMSec;
+        public uint iBounceMSec;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, ref FILTERKEYS pvParam, uint fWinIni);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, out int pvParam, uint fWinIni);
+
     public static bool IsKeyPhysicallyDown(ushort vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
     public static void TrackHeldKey(ushort vk) => _heldSyntheticKeys.TryAdd(vk, 0);
@@ -520,6 +537,41 @@ public static class NativeInputSender
             _ => 0
         };
         return vk != 0;
+    }
+
+    public static bool TryGetDirectPassthroughVirtualKey(RemoteButton button, out ushort vk) =>
+        ButtonActionCatalog.TryGetDirectPassthroughVirtualKey(button, out vk);
+
+    public static DirectPassthroughRepeatTiming? GetSystemDirectPassthroughRepeatTiming()
+    {
+        const uint spiGetKeyboardSpeed = 0x000A;
+        const uint spiGetKeyboardDelay = 0x0016;
+        const uint spiGetFilterKeys = 0x0032;
+        const uint fkfFilterKeysOn = 0x00000001;
+
+        try
+        {
+            var filterKeys = new FILTERKEYS { cbSize = (uint)Marshal.SizeOf<FILTERKEYS>() };
+            if (SystemParametersInfoW(spiGetFilterKeys, filterKeys.cbSize, ref filterKeys, 0) &&
+                (filterKeys.dwFlags & fkfFilterKeysOn) != 0)
+            {
+                if (filterKeys.iRepeatMSec == 0) return null;
+                if (filterKeys.iDelayMSec > 0)
+                {
+                    return DirectPassthroughRepeatTiming.FromMilliseconds(
+                        (int)Math.Min(filterKeys.iDelayMSec, int.MaxValue),
+                        (int)Math.Min(filterKeys.iRepeatMSec, int.MaxValue));
+                }
+            }
+
+            int delay = SystemParametersInfoW(spiGetKeyboardDelay, 0, out int rawDelay, 0) ? rawDelay : 1;
+            int speed = SystemParametersInfoW(spiGetKeyboardSpeed, 0, out int rawSpeed, 0) ? rawSpeed : 31;
+            return DirectPassthroughRepeatTiming.FromWindowsKeyboardSettings(delay, speed);
+        }
+        catch
+        {
+            return DirectPassthroughRepeatTiming.FromWindowsKeyboardSettings(1, 31);
+        }
     }
 
     public static INPUT CreateKeyInput(ushort vk, bool isKeyUp)
