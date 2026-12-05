@@ -255,12 +255,6 @@ public sealed class ChromecastButtonReceiver : IDisposable
         }
     }
 
-    public async Task<bool> RestartAsync(IReadOnlyList<EtwButtonSource> sources, CancellationToken ct = default)
-    {
-        Stop();
-        return await StartAsync(sources, ct).ConfigureAwait(false);
-    }
-
     public void Stop()
     {
         lock (_lock)

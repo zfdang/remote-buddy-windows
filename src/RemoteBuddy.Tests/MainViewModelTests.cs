@@ -2079,7 +2079,6 @@ public class MainViewModelTests
             };
             bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
 
-            int restartCount = 0;
             using var vm = new MainViewModel(config, bluetooth)
             {
                 IsAdministratorForTest = () => true,
@@ -2087,8 +2086,7 @@ public class MainViewModelTests
                 IsEtwRunningForTest = true,
                 ProbeRetryDelaysMsForTest = [1, 1, 1],
                 StartEtwCaptureForTest = _ => Task.FromResult(true),
-                UpdateEtwSourcesForTest = _ => Task.FromResult(true),
-                RestartEtwCaptureForTest = _ => { Interlocked.Increment(ref restartCount); return Task.FromResult(true); }
+                UpdateEtwSourcesForTest = _ => Task.FromResult(true)
             };
             vm.SimulateEtwStatusForTest(EtwCaptureStatus.RunningInProcess);
 
@@ -2096,69 +2094,9 @@ public class MainViewModelTests
             await WaitUntilAsync(() => bluetooth.ProbeCallCount >= 4);
             await Task.Delay(40);
 
-            Assert.Equal(0, restartCount);
             Assert.False(vm.HasWarningBanner);
             Assert.False(vm.EnvironmentVm.IsEtwStreamSilent);
             Assert.True(vm.EnvironmentVm.IsEtwReady);
-        }
-        finally
-        {
-            if (File.Exists(path)) File.Delete(path);
-        }
-    }
-
-    [Fact]
-    public async Task EtwStreamSilence_Tier1AutoRestartRecoversSilentlyWhenEvent402Arrives()
-    {
-        string path = Path.Combine(Path.GetTempPath(), $"etw-tier1-ok-{Guid.NewGuid():N}.json");
-        try
-        {
-            var config = new ConfigService(path);
-            var dev = new RemoteDevice
-            {
-                Id = "g9",
-                BluetoothAddress = 0x112233445566,
-                Name = "Chromecast Remote",
-                ModelType = RemoteModelType.GoogleG9N9N
-            };
-            config.Current.Devices.Add(dev);
-            using var bluetooth = new TestBluetoothManager
-            {
-                IsConnected = true,
-                IsReady = true,
-                ConnectedDeviceAddress = dev.BluetoothAddress,
-                ProbeResult = true
-            };
-            bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
-
-            int restartCount = 0;
-            MainViewModel? vm = null;
-            vm = new MainViewModel(config, bluetooth)
-            {
-                IsAdministratorForTest = () => true,
-                IsBthPortConfiguredForTest = () => true,
-                IsEtwRunningForTest = true,
-                ProbeRetryDelaysMsForTest = [1, 1, 1],
-                StartEtwCaptureForTest = _ => Task.FromResult(true),
-                UpdateEtwSourcesForTest = _ => Task.FromResult(true),
-                RestartEtwCaptureForTest = _ =>
-                {
-                    Interlocked.Increment(ref restartCount);
-                    vm!.SimulateEtwPacketEventSeenForTest();
-                    return Task.FromResult(true);
-                }
-            };
-            using var ownedVm = vm;
-            vm.SimulateEtwStatusForTest(EtwCaptureStatus.RunningInProcess);
-
-            vm.RefreshInputSources();
-            await WaitUntilAsync(() => restartCount == 1 && bluetooth.ProbeCallCount >= 5);
-            await Task.Delay(40);
-
-            Assert.False(vm.HasWarningBanner);
-            Assert.False(vm.EnvironmentVm.IsEtwStreamSilent);
-            Assert.True(vm.EnvironmentVm.IsEtwReady);
-            Assert.Equal(OrdinaryButtonCaptureStatus.Unverified, dev.OrdinaryButtonCapture);
         }
         finally
         {
@@ -2169,11 +2107,11 @@ public class MainViewModelTests
     [Theory]
     [InlineData(RemoteModelType.GoogleG9N9N, true)]
     [InlineData(RemoteModelType.XiaomiRC003, false)]
-    public async Task EtwStreamSilence_Tier2ShowsBannerIndicatorEnvironmentGeneralAndDeviceStatus(
+    public async Task EtwStreamSilence_ShowsRebootBannerAndUpdatesAllUiSurfaces(
         RemoteModelType modelType,
         bool expectsPrimaryWording)
     {
-        string path = Path.Combine(Path.GetTempPath(), $"etw-tier2-{Guid.NewGuid():N}.json");
+        string path = Path.Combine(Path.GetTempPath(), $"etw-reboot-banner-{Guid.NewGuid():N}.json");
         try
         {
             var config = new ConfigService(path);
@@ -2194,7 +2132,6 @@ public class MainViewModelTests
             };
             bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
 
-            int restartCount = 0;
             using var vm = new MainViewModel(config, bluetooth)
             {
                 IsAdministratorForTest = () => true,
@@ -2202,8 +2139,7 @@ public class MainViewModelTests
                 IsEtwRunningForTest = true,
                 ProbeRetryDelaysMsForTest = [1, 1, 1],
                 StartEtwCaptureForTest = _ => Task.FromResult(true),
-                UpdateEtwSourcesForTest = _ => Task.FromResult(true),
-                RestartEtwCaptureForTest = _ => { Interlocked.Increment(ref restartCount); return Task.FromResult(true); }
+                UpdateEtwSourcesForTest = _ => Task.FromResult(true)
             };
             vm.GeneralVm.DriverStatus = RemoteBuddy.Platform.Windows.Audio.DriverReadinessStatus.Ready;
             vm.GeneralVm.CableOutputStatus = RemoteBuddy.Platform.Windows.Audio.CableOutputReadiness.Active;
@@ -2212,95 +2148,26 @@ public class MainViewModelTests
             vm.RefreshInputSources();
             await WaitUntilAsync(() => vm.HasWarningBanner);
 
-            Assert.Equal(1, restartCount);
-            Assert.Equal("重启蓝牙适配器", vm.WarningBannerActionText);
+            Assert.Equal(string.Empty, vm.WarningBannerActionText);
+            Assert.Contains("请重启电脑", vm.WarningBannerMessage);
             if (expectsPrimaryWording)
                 Assert.Contains("普通按键暂不可用（语音键不受影响）", vm.WarningBannerMessage);
             else
-                Assert.Contains("补充按键暂不可用", vm.WarningBannerMessage);
+                Assert.Contains("补充按键暂不可用（语音键不受影响）", vm.WarningBannerMessage);
 
             Assert.Equal("ETW 按键捕获：未收到事件", vm.EtwIndicatorText);
             Assert.Equal("#FFB347", vm.EtwIndicatorColor);
             Assert.True(vm.EnvironmentVm.IsEtwStreamSilent);
             Assert.False(vm.EnvironmentVm.IsEtwReady);
+            Assert.False(vm.EnvironmentVm.ShowRestartBluetooth);
             Assert.Equal("已启动 · 未收到事件", vm.EnvironmentVm.EtwStatusBadgeText);
+            Assert.Contains("请重启电脑", vm.EnvironmentVm.EtwStatusDescription);
             Assert.Contains("BthPort ETW 未收到事件", vm.GeneralVm.PermissionsSummary);
             Assert.Equal(OrdinaryButtonCaptureStatus.EtwStreamSilent, dev.OrdinaryButtonCapture);
 
             string snapshotStatus = vm.BuildDiagnosticSnapshot().EtwCaptureStatus;
             Assert.Contains("silent", snapshotStatus);
             Assert.Contains("event402Seen=False", snapshotStatus);
-        }
-        finally
-        {
-            if (File.Exists(path)) File.Delete(path);
-        }
-    }
-
-    [Fact]
-    public async Task EtwStreamSilence_PersistingAfterBluetoothRestartEscalatesToRebootPrompt()
-    {
-        string path = Path.Combine(Path.GetTempPath(), $"etw-tier3-{Guid.NewGuid():N}.json");
-        try
-        {
-            var config = new ConfigService(path);
-            var dev = new RemoteDevice
-            {
-                Id = "g9",
-                BluetoothAddress = 0x112233445566,
-                Name = "Chromecast Remote",
-                ModelType = RemoteModelType.GoogleG9N9N
-            };
-            config.Current.Devices.Add(dev);
-            using var bluetooth = new TestBluetoothManager
-            {
-                IsConnected = true,
-                IsReady = true,
-                ConnectedDeviceAddress = dev.BluetoothAddress,
-                ProbeResult = true
-            };
-            bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
-
-            int adapterRestarts = 0;
-            using var vm = new MainViewModel(config, bluetooth)
-            {
-                IsAdministratorForTest = () => true,
-                IsBthPortConfiguredForTest = () => true,
-                IsEtwRunningForTest = true,
-                ProbeRetryDelaysMsForTest = [1, 1, 1],
-                StartEtwCaptureForTest = _ => Task.FromResult(true),
-                UpdateEtwSourcesForTest = _ => Task.FromResult(true),
-                RestartEtwCaptureForTest = _ => Task.FromResult(true),
-                RestartBluetoothAdapterForTest = () =>
-                {
-                    adapterRestarts++;
-                    return Task.FromResult((true, "蓝牙适配器已重启。"));
-                }
-            };
-            vm.SimulateEtwStatusForTest(EtwCaptureStatus.RunningInProcess);
-
-            vm.RefreshInputSources();
-            await WaitUntilAsync(() => vm.HasWarningBanner && vm.WarningBannerActionText == "重启蓝牙适配器");
-
-            vm.ExecuteWarningBannerAction();
-            await WaitUntilAsync(() => adapterRestarts == 1 && vm.WarningBannerMessage == "蓝牙适配器已重启。");
-
-            // Simulate remote cycling disconnect -> reconnect after adapter restart, still with 0 Event 402.
-            bluetooth.ReadyAddresses.Clear();
-            bluetooth.IsConnected = false;
-            bluetooth.IsReady = false;
-            bluetooth.RaiseConnectionStatusChanged(false, dev.Name, dev.BluetoothAddress);
-
-            bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
-            bluetooth.IsConnected = true;
-            bluetooth.IsReady = true;
-            bluetooth.RaiseConnectionStatusChanged(true, dev.Name, dev.BluetoothAddress);
-
-            await WaitUntilAsync(() => vm.EnvironmentVm.EtwSilentPersistedAfterBluetoothRestart);
-            Assert.True(vm.HasWarningBanner);
-            Assert.Equal(string.Empty, vm.WarningBannerActionText);
-            Assert.Contains("请重启电脑", vm.WarningBannerMessage);
-            Assert.Contains("请重启电脑", vm.EnvironmentVm.EtwStatusDescription);
         }
         finally
         {
@@ -2339,8 +2206,7 @@ public class MainViewModelTests
                 IsEtwRunningForTest = true,
                 ProbeRetryDelaysMsForTest = [1, 1, 1],
                 StartEtwCaptureForTest = _ => Task.FromResult(true),
-                UpdateEtwSourcesForTest = _ => Task.FromResult(true),
-                RestartEtwCaptureForTest = _ => Task.FromResult(true)
+                UpdateEtwSourcesForTest = _ => Task.FromResult(true)
             };
             vm.SimulateEtwStatusForTest(EtwCaptureStatus.RunningInProcess);
 
@@ -2400,8 +2266,7 @@ public class MainViewModelTests
                         vm!.SimulateEtwPacketEventSeenForTest();
                     }
                     return Task.FromResult(true);
-                },
-                RestartEtwCaptureForTest = _ => Task.FromResult(true)
+                }
             };
             using var ownedVm = vm;
             vm.SimulateEtwStatusForTest(EtwCaptureStatus.RunningInProcess);
@@ -2427,7 +2292,8 @@ public class MainViewModelTests
 
             await WaitUntilAsync(() => vm.HasWarningBanner);
             Assert.True(vm.EnvironmentVm.IsEtwStreamSilent);
-            Assert.Equal("重启蓝牙适配器", vm.WarningBannerActionText);
+            Assert.Equal(string.Empty, vm.WarningBannerActionText);
+            Assert.Contains("请重启电脑", vm.WarningBannerMessage);
         }
         finally
         {
@@ -2467,7 +2333,6 @@ public class MainViewModelTests
                 ProbeRetryDelaysMsForTest = [1, 1, 1],
                 StartEtwCaptureForTest = _ => Task.FromResult(true),
                 UpdateEtwSourcesForTest = _ => Task.FromResult(true),
-                RestartEtwCaptureForTest = _ => Task.FromResult(true),
                 SendVoiceShortcutDownForTest = _ => true,
                 SendVoiceShortcutUpForTest = _ => true
             };
@@ -2482,7 +2347,8 @@ public class MainViewModelTests
             bluetooth.RaiseVoiceSessionStarted(dev.BluetoothAddress);
             await WaitUntilAsync(() => vm.HasWarningBanner);
             Assert.True(vm.EnvironmentVm.IsEtwStreamSilent);
-            Assert.Equal("重启蓝牙适配器", vm.WarningBannerActionText);
+            Assert.Equal(string.Empty, vm.WarningBannerActionText);
+            Assert.Contains("请重启电脑", vm.WarningBannerMessage);
             bluetooth.RaiseVoiceSessionEnded(dev.BluetoothAddress);
         }
         finally

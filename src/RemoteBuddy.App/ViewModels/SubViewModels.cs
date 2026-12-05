@@ -637,13 +637,7 @@ public partial class EnvironmentViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(EtwStatusDescription))]
     [NotifyPropertyChangedFor(nameof(IsEtwReady))]
     [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
-    [NotifyPropertyChangedFor(nameof(ShowRestartBluetooth))]
-    [NotifyCanExecuteChangedFor(nameof(RestartBluetoothCommand))]
     private bool _isEtwStreamSilent;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(EtwStatusDescription))]
-    private bool _etwSilentPersistedAfterBluetoothRestart;
 
     private bool IsEtwRunningSilent => IsEtwStreamSilent &&
         EtwStatus is EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker;
@@ -687,9 +681,7 @@ public partial class EnvironmentViewModel : ObservableObject
     };
 
     public string EtwStatusDescription => IsEtwRunningSilent
-        ? (EtwSilentPersistedAfterBluetoothRestart
-            ? "ETW 会话已启动，但重启蓝牙适配器后仍未收到任何 BthPort 402 事件。常见于系统多次休眠唤醒后蓝牙驱动事件流停滞，请重启电脑以恢复普通按键捕获。"
-            : "ETW 会话已启动，但在遥控器已连接且发生通信后仍未收到任何 BthPort 402 事件。常见于系统长时间运行或休眠唤醒后蓝牙驱动事件流停滞，建议先尝试下方「一键重启蓝牙」，若仍无效请重启电脑。")
+        ? "ETW 会话已启动，但在遥控器已连接且发生通信后仍未收到任何 BthPort 402 事件。常见于系统长时间运行或休眠唤醒后蓝牙驱动事件流停滞，请重启电脑以重新加载蓝牙驱动并恢复按键捕获。"
         : EtwStatus switch
         {
             EtwCaptureStatus.RunningInProcess => "ETW 正在主进程中捕获遥控器按键。",
@@ -764,11 +756,10 @@ public partial class EnvironmentViewModel : ObservableObject
         IsBthPortCaptureVerified ? "已生效" : "已配置，尚未验证";
     public bool BthPortRestartNeedsElevation => !IsBthPortRegistryConfigured && !IsAdministrator;
     public bool ShowRestartBluetooth => !IsBthPortRegistryConfigured
-        ? IsAdministrator : BthPortRestartPending || HasIncompleteSupplementaryCapture || IsEtwStreamSilent;
+        ? IsAdministrator : BthPortRestartPending || HasIncompleteSupplementaryCapture;
 
     internal Func<Task<(bool Success, string Message)>> RestartBluetoothAdapter { get; init; } =
         BluetoothAdapterHelper.RestartBluetoothAdapterAsync;
-    internal Action? OnBluetoothRestartStarted { get; init; }
 
     private void RefreshBthPortRegistryStatus()
     {
@@ -823,16 +814,14 @@ public partial class EnvironmentViewModel : ObservableObject
         UpdateBthPortRestartPending();
     }
 
-    internal void ReportEtwStreamSilent(bool persistedAfterBluetoothRestart = false)
+    internal void ReportEtwStreamSilent()
     {
-        EtwSilentPersistedAfterBluetoothRestart = persistedAfterBluetoothRestart;
         IsEtwStreamSilent = true;
         IsBthPortCaptureVerified = false;
     }
 
     internal void ClearEtwStreamSilent()
     {
-        EtwSilentPersistedAfterBluetoothRestart = false;
         IsEtwStreamSilent = false;
     }
 
@@ -854,7 +843,6 @@ public partial class EnvironmentViewModel : ObservableObject
 
     internal async Task<(bool Success, string Message)> RestartBthPortAsync()
     {
-        OnBluetoothRestartStarted?.Invoke();
         var result = await RestartBluetoothAdapter();
         RefreshBthPortRegistryStatus();
         if (result.Success)

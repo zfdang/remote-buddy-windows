@@ -126,8 +126,8 @@ public partial class RemoteDevice : ObservableObject
         {
             if (OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.EtwStreamSilent)
                 return IsG9N9N
-                    ? "蓝牙 ETW 通道未收到事件，普通按键暂不可用（语音不受影响）。请先重启蓝牙适配器或重启电脑。"
-                    : "蓝牙 ETW 通道未收到事件，部分补充按键暂不可用。请先重启蓝牙适配器或重启电脑。";
+                    ? "蓝牙 ETW 通道未收到事件，普通按键暂不可用（语音不受影响）。请重启电脑以恢复。"
+                    : "蓝牙 ETW 通道未收到事件，部分补充按键暂不可用（语音不受影响）。请重启电脑以恢复。";
             if (OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.MissingKeyCode)
                 return "ETW 检测到按键活动，Windows 未提供键码。";
             if (OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.Decoded)

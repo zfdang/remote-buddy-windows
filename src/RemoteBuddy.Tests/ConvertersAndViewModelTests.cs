@@ -579,19 +579,15 @@ public class ConvertersAndViewModelTests
         environment.EtwStatus = EtwCaptureStatus.RunningInProcess;
         Assert.True(general.PermissionsReady);
 
-        environment.ReportEtwStreamSilent(persistedAfterBluetoothRestart: false);
+        environment.ReportEtwStreamSilent();
         Assert.False(environment.IsEtwReady);
         Assert.True(environment.IsEtwStreamSilent);
-        Assert.False(environment.EtwSilentPersistedAfterBluetoothRestart);
         Assert.Equal("已启动 · 未收到事件", environment.EtwStatusBadgeText);
         Assert.Equal("已配置，未收到事件", environment.BthPortRegistryStatus);
-        Assert.True(environment.ShowRestartBluetooth);
+        Assert.Contains("请重启电脑", environment.EtwStatusDescription);
+        Assert.False(environment.ShowRestartBluetooth);
         Assert.False(general.PermissionsReady);
         Assert.Contains("BthPort ETW 未收到事件", general.PermissionsSummary);
-
-        environment.ReportEtwStreamSilent(persistedAfterBluetoothRestart: true);
-        Assert.True(environment.EtwSilentPersistedAfterBluetoothRestart);
-        Assert.Contains("请重启电脑", environment.EtwStatusDescription);
 
         environment.ClearEtwStreamSilent();
         Assert.False(environment.IsEtwStreamSilent);

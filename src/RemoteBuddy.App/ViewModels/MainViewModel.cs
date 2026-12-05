@@ -113,11 +113,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private bool _etwSourceUpdateFailed;
     private volatile bool _etwPacketEventSeen;
     private bool _isEtwStreamSilent;
-    private bool _etwAutoRestartAttempted;
-    private bool _etwBluetoothRestartAttempted;
     private int _probeRetryCompletedGeneration;
     internal Func<EtwButtonSource[], Task<bool>>? StartEtwCaptureForTest { get; set; }
-    internal Func<EtwButtonSource[], Task<bool>>? RestartEtwCaptureForTest { get; set; }
     internal Func<EtwButtonSource[], Task<bool>>? UpdateEtwSourcesForTest { get; set; }
     internal int[] ProbeRetryDelaysMsForTest { get; set; } = [1500, 3000, 6000];
     internal bool IsEtwRunningForTest { get; set; }
@@ -481,7 +478,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             UsbKeyboardDriver = _usbKeyboardDriver,
             RestartBluetoothAdapter = () => RestartBluetoothAdapterForTest(),
-            OnBluetoothRestartStarted = NotifyBluetoothRestartStarted,
             RestartApplicationAsAdministrator = RestartAsAdministrator,
             RetryFailedButtonCapture = () =>
             {
@@ -610,38 +606,26 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 RetryEtwCapture();
                 break;
             case WarningKind.TruncatedInput:
-            case WarningKind.EtwSilent:
                 if (WarningBannerActionText == "以管理员身份重启")
                     RestartAsAdministrator();
                 else
-                    _ = RestartBluetoothAdapterFromBannerAsync(_activeWarningKind);
+                    _ = RestartBluetoothAdapterFromBannerAsync();
                 break;
         }
     }
 
-    private void NotifyBluetoothRestartStarted()
-    {
-        if (_isEtwStreamSilent)
-        {
-            _etwBluetoothRestartAttempted = true;
-            _etwAutoRestartAttempted = false;
-        }
-    }
-
-    private async Task RestartBluetoothAdapterFromBannerAsync(WarningKind sourceKind = WarningKind.TruncatedInput)
+    private async Task RestartBluetoothAdapterFromBannerAsync()
     {
         if (_isRestartingBluetoothAdapter) return;
         _isRestartingBluetoothAdapter = true;
-        _activeWarningKind = sourceKind;
-        WarningBannerMessage = sourceKind == WarningKind.EtwSilent
-            ? "正在重启系统蓝牙适配器以尝试恢复 BthPort ETW 事件流，请稍候…"
-            : "正在重启系统蓝牙适配器以使 BthPort 设置生效，请稍候…";
+        _activeWarningKind = WarningKind.TruncatedInput;
+        WarningBannerMessage = "正在重启系统蓝牙适配器以使 BthPort 设置生效，请稍候…";
         WarningBannerActionText = string.Empty;
 
         try
         {
             var (success, message) = await EnvironmentVm.RestartBthPortAsync();
-            if (_activeWarningKind != sourceKind) return;
+            if (_activeWarningKind != WarningKind.TruncatedInput) return;
             WarningBannerMessage = message;
             bool configured = IsBthPortConfiguredForTest?.Invoke() ?? BthPortRegistryHelper.IsConfigured();
             WarningBannerActionText = !success && !IsAdministratorForTest() && !configured
@@ -650,7 +634,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            if (_activeWarningKind != sourceKind) return;
+            if (_activeWarningKind != WarningKind.TruncatedInput) return;
             WarningBannerMessage = $"重启蓝牙适配器失败：{ex.Message}";
             WarningBannerActionText = "重启蓝牙适配器";
         }
@@ -713,7 +697,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             _etwElevationDeclined = false;
             _etwSourceUpdateFailed = false;
-            _etwAutoRestartAttempted = false;
             ClearEtwStreamSilentState(dismissWarningBanner: true);
         }
         _nonTargetRawHandles.Clear();
@@ -1128,89 +1111,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             if (affected.Length > 0)
             {
-                await EvaluateEtwStreamSilenceAsync(generation, affected, token).ConfigureAwait(false);
+                ReportEtwStreamSilence(generation, affected);
             }
         }, CancellationToken.None);
     }
 
-    private async Task EvaluateEtwStreamSilenceAsync(int generation, ulong[] affectedAddresses, CancellationToken token)
+    private void ReportEtwStreamSilence(int generation, ulong[] affectedAddresses)
     {
-        if (token.IsCancellationRequested ||
-            generation != Volatile.Read(ref _buttonSourceGeneration) ||
+        if (generation != Volatile.Read(ref _buttonSourceGeneration) ||
             !IsEtwEffectivelyRunning ||
-            _etwPacketEventSeen)
-        {
-            return;
-        }
-
-        if (!_etwAutoRestartAttempted)
-        {
-            _etwAutoRestartAttempted = true;
-            var sources = Volatile.Read(ref _etwSources);
-            AppLogger.Warn(
-                $"BthPort ETW stream silent after confirmed BLE traffic (event402Seen=False, uptimeSeconds={Environment.TickCount64 / 1000}); restarting ETW session before notifying user",
-                "MainViewModel");
-
-            if (sources.Length > 0)
-            {
-                int nextGen = Interlocked.Increment(ref _buttonSourceGeneration);
-                CancelEtwTasks();
-                var nextStartCts = new CancellationTokenSource();
-                _etwStartCts = nextStartCts;
-
-                var readyTargets = sources
-                    .Where(s => _bluetoothManager.IsDeviceReady(s.Address))
-                    .Select(s => s.Address)
-                    .ToArray();
-
-                lock (_etwProbeLock)
-                {
-                    _etwPacketEventSeen = false;
-                    _probeRetryCompletedGeneration = 0;
-                    _confirmedBleTrafficAddresses.IntersectWith(readyTargets);
-                    _boundEtwAddresses.Clear();
-                    _unboundEtwAddresses.Clear();
-                    foreach (ulong addr in readyTargets) _unboundEtwAddresses.Add(addr);
-                }
-
-                bool restarted;
-                try
-                {
-                    restarted = await (RestartEtwCaptureForTest?.Invoke(sources) ??
-                        _chromecastButtonReceiver.RestartAsync(sources, nextStartCts.Token)).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    AppLogger.Warn($"Automatic ETW restart failed: {ex.Message}", "MainViewModel");
-                    restarted = false;
-                }
-
-                if (restarted &&
-                    !nextStartCts.IsCancellationRequested &&
-                    nextGen == Volatile.Read(ref _buttonSourceGeneration))
-                {
-                    if (readyTargets.Length > 0)
-                    {
-                        _ = ProbeAddressesSerializedAsync(readyTargets, nextGen, nextStartCts.Token);
-                    }
-                    StartProbeRetryLoop(nextGen);
-                    return;
-                }
-
-                if (!IsEtwEffectivelyRunning)
-                {
-                    return;
-                }
-
-                generation = nextGen;
-                token = nextStartCts.Token;
-            }
-        }
-
-        if (token.IsCancellationRequested ||
-            generation != Volatile.Read(ref _buttonSourceGeneration) ||
-            !IsEtwEffectivelyRunning ||
-            _etwPacketEventSeen)
+            _etwPacketEventSeen ||
+            _isEtwStreamSilent)
         {
             return;
         }
@@ -1218,21 +1129,25 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ulong[] liveAffected = affectedAddresses.Where(addr => _bluetoothManager.IsDeviceReady(addr)).ToArray();
         if (liveAffected.Length == 0) return;
 
-        bool persistedAfterBtRestart = _etwBluetoothRestartAttempted;
         string addressList = string.Join(", ", liveAffected.Select(a => $"0x{a:X12}"));
         AppLogger.Warn(
-            $"BthPort ETW stream still silent (event402Seen=False, bluetoothRestartAttempted={persistedAfterBtRestart}, addresses=[{addressList}], uptimeSeconds={Environment.TickCount64 / 1000}); surfacing recovery guidance",
+            $"BthPort ETW stream silent after confirmed BLE traffic (event402Seen=False, addresses=[{addressList}], uptimeSeconds={Environment.TickCount64 / 1000}); advising Windows reboot",
             "MainViewModel");
 
         RunOnUi(() =>
         {
-            if (generation != Volatile.Read(ref _buttonSourceGeneration) || _etwPacketEventSeen || !IsEtwEffectivelyRunning)
+            if (generation != Volatile.Read(ref _buttonSourceGeneration) ||
+                _etwPacketEventSeen ||
+                !IsEtwEffectivelyRunning ||
+                _isEtwStreamSilent)
+            {
                 return;
+            }
 
             _isEtwStreamSilent = true;
             OnPropertyChanged(nameof(EtwIndicatorText));
             OnPropertyChanged(nameof(EtwIndicatorColor));
-            EnvironmentVm.ReportEtwStreamSilent(persistedAfterBtRestart);
+            EnvironmentVm.ReportEtwStreamSilent();
 
             foreach (var device in KnownRemotes().Where(d => liveAffected.Contains(d.BluetoothAddress) && _bluetoothManager.IsDeviceReady(d.BluetoothAddress)))
             {
@@ -1250,29 +1165,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             bool affectsPrimaryButtons = KnownRemotes().Any(d => liveAffected.Contains(d.BluetoothAddress) && d.IsG9N9N);
             _activeWarningKind = WarningKind.EtwSilent;
-            if (persistedAfterBtRestart)
-            {
-                WarningBannerMessage = affectsPrimaryButtons
-                    ? "重启蓝牙适配器后仍未收到 BthPort ETW 事件，可能是系统休眠后蓝牙驱动事件流卡死。请重启电脑以重新加载蓝牙驱动并恢复普通按键（语音键不受影响）。"
-                    : "重启蓝牙适配器后仍未收到 BthPort ETW 事件，部分补充按键（返回/音量）暂不可用。请重启电脑以重新加载蓝牙驱动。";
-                WarningBannerActionText = string.Empty;
-            }
-            else
-            {
-                bool configured = IsBthPortConfiguredForTest?.Invoke() ?? BthPortRegistryHelper.IsConfigured();
-                if (!configured && !IsAdministratorForTest())
-                {
-                    WarningBannerMessage = "蓝牙按键捕获通道（BthPort ETW）未收到事件且 BthPort 注册表尚未配置。请以管理员身份重启 Remote Buddy 后重启蓝牙适配器。";
-                    WarningBannerActionText = "以管理员身份重启";
-                }
-                else
-                {
-                    WarningBannerMessage = affectsPrimaryButtons
-                        ? "蓝牙按键捕获通道（BthPort ETW）未收到事件，遥控器普通按键暂不可用（语音键不受影响）。建议先尝试重启蓝牙适配器，若仍无效请重启电脑。"
-                        : "蓝牙按键捕获通道（BthPort ETW）未收到事件，返回或音量等补充按键暂不可用。建议先尝试重启蓝牙适配器，若仍无效请重启电脑。";
-                    WarningBannerActionText = "重启蓝牙适配器";
-                }
-            }
+            WarningBannerMessage = affectsPrimaryButtons
+                ? "Windows 蓝牙按键捕获通道（BthPort ETW）未收到事件，遥控器普通按键暂不可用（语音键不受影响）。请重启电脑以重新加载蓝牙驱动。"
+                : "Windows 蓝牙按键捕获通道（BthPort ETW）未收到事件，返回或音量等补充按键暂不可用（语音键不受影响）。请重启电脑以重新加载蓝牙驱动。";
+            WarningBannerActionText = string.Empty;
         });
     }
 
@@ -1280,8 +1176,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         bool needsUiClear = _isEtwStreamSilent;
         _etwPacketEventSeen = true;
-        _etwAutoRestartAttempted = false;
-        _etwBluetoothRestartAttempted = false;
         if (needsUiClear)
         {
             RunOnUi(() => ClearEtwStreamSilentState(dismissWarningBanner: true));
@@ -1463,7 +1357,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             if ((!anyConnected || !connectedAddresses.Any(_bluetoothManager.IsDeviceReady)) && !_isRestartingBluetoothAdapter)
             {
-                ClearEtwStreamSilentState(dismissWarningBanner: !_etwBluetoothRestartAttempted);
+                ClearEtwStreamSilentState(dismissWarningBanner: true);
             }
 
             bool matchesActiveVoice = address == 0 || !anyConnected || _activeVoiceSession?.DeviceAddress == address;
@@ -1586,7 +1480,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 }
                 if (triggerSilenceEvaluation)
                 {
-                    _ = EvaluateEtwStreamSilenceAsync(currentGen, [owner], CancellationToken.None);
+                    ReportEtwStreamSilence(currentGen, [owner]);
                 }
             }
 
@@ -2428,7 +2322,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         lock (_etwProbeLock)
         {
             _etwPacketEventSeen = false;
-            _etwAutoRestartAttempted = false;
             _confirmedBleTrafficAddresses.Clear();
         }
         _bluetoothManager.NotifySystemResume();
@@ -2479,7 +2372,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         EnvironmentVm.CableOutputStatus = cableOutputStatus;
 
         string etwDiagnosticStatus = _isEtwStreamSilent
-            ? $"{EtwCaptureStatus} (silent, event402Seen={_etwPacketEventSeen}, autoRestarted={_etwAutoRestartAttempted}, btRestarted={_etwBluetoothRestartAttempted}, uptimeSec={Environment.TickCount64 / 1000})"
+            ? $"{EtwCaptureStatus} (silent, event402Seen={_etwPacketEventSeen}, uptimeSec={Environment.TickCount64 / 1000})"
             : $"{EtwCaptureStatus} (event402Seen={_etwPacketEventSeen})";
 
         var input = _configService.Current.InputTool;
