@@ -220,6 +220,7 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
 
     private void RefreshHardwareDetails()
     {
+        bool anyModelRefined = false;
         foreach (var device in DiscoveredDevices)
         {
             ulong address = device.BluetoothAddress;
@@ -228,15 +229,27 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
             if (address == 0 || bluetooth is { PnpId: not null, ProductVersion: not null })
             {
                 device.HardwareInformation = bluetooth;
-                continue;
+            }
+            else
+            {
+                string addressHex = address.ToString("X12");
+                var hid = device.HidDevicePath is { } path && path.Contains(addressHex, StringComparison.OrdinalIgnoreCase)
+                    ? HidDeviceReader.QueryDeviceInfo(path)
+                    : null;
+                hid ??= HidDeviceReader.FindBestDevice(address);
+                device.HardwareInformation = AddHidIdentity(address, bluetooth, hid);
             }
 
-            string addressHex = address.ToString("X12");
-            var hid = device.HidDevicePath is { } path && path.Contains(addressHex, StringComparison.OrdinalIgnoreCase)
-                ? HidDeviceReader.QueryDeviceInfo(path)
-                : null;
-            hid ??= HidDeviceReader.FindBestDevice(address);
-            device.HardwareInformation = AddHidIdentity(address, bluetooth, hid);
+            if (device.ApplyHardwareModelRefinement(device.HardwareInformation))
+            {
+                anyModelRefined = true;
+            }
+        }
+
+        if (anyModelRefined && !_isReloading)
+        {
+            _config.Save();
+            DevicesChanged?.Invoke();
         }
     }
 
