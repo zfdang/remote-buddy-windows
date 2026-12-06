@@ -152,6 +152,7 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
 
     public void Reload()
     {
+        bool anyModelRefined = false;
         _isReloading = true;
         try
         {
@@ -186,11 +187,17 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
                 _bt.SetDeviceVoiceSettings(SelectedDevice);
             }
             OnPropertyChanged(nameof(HasDevices));
-            RefreshHardwareDetails();
+            anyModelRefined = RefreshHardwareDetailsCore();
         }
         finally
         {
             _isReloading = false;
+        }
+
+        if (anyModelRefined)
+        {
+            _config.Save();
+            DevicesChanged?.Invoke();
         }
     }
 
@@ -220,6 +227,15 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
 
     private void RefreshHardwareDetails()
     {
+        if (RefreshHardwareDetailsCore() && !_isReloading)
+        {
+            _config.Save();
+            DevicesChanged?.Invoke();
+        }
+    }
+
+    private bool RefreshHardwareDetailsCore()
+    {
         bool anyModelRefined = false;
         foreach (var device in DiscoveredDevices)
         {
@@ -246,11 +262,7 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
             }
         }
 
-        if (anyModelRefined && !_isReloading)
-        {
-            _config.Save();
-            DevicesChanged?.Invoke();
-        }
+        return anyModelRefined;
     }
 
     internal static RemoteDeviceInformation? AddHidIdentity(

@@ -496,6 +496,10 @@ public sealed class HidDeviceReader : IDisposable
         buttons = new();
         if (preparsed == IntPtr.Zero || bytesRead <= 0 || bytesRead > buffer.Length) return false;
 
+        // Consumer Control reports carry at most a handful of pressed keys (up to 4 indices),
+        // so 16 slots avoids heap reallocation. HidP_GetUsages returns an NTSTATUS where >= 0
+        // is HIDP_STATUS_SUCCESS (0x00110000); negative statuses (e.g. BUFFER_TOO_SMALL or
+        // USAGE_NOT_FOUND) fall back to G9N9NProtocol.TryParseReport.
         uint usageLength = 16;
         ushort[] usages = new ushort[usageLength];
         var pinned = GCHandle.Alloc(buffer, GCHandleType.Pinned);
