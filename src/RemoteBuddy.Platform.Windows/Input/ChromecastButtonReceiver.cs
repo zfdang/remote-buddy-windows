@@ -40,6 +40,7 @@ public sealed class ChromecastButtonReceiver : IDisposable
     private CancellationTokenSource? _startCts;
     private volatile EtwCaptureStatus _status = EtwCaptureStatus.Idle;
     private volatile bool _sawPacketEvent;
+    private bool _hadReadyAddresses;
 
     public EtwCaptureStatus Status => _status;
     public bool SawPacketEvent => _sawPacketEvent;
@@ -114,8 +115,47 @@ public sealed class ChromecastButtonReceiver : IDisposable
     public void SetReadyAddresses(IEnumerable<ulong> addresses)
     {
         var snapshot = addresses.Where(a => a != 0).Distinct().ToArray();
+        lock (_lock)
+        {
+            if (_hadReadyAddresses && snapshot.Length == 0)
+            {
+                _sawPacketEvent = false;
+            }
+            _hadReadyAddresses = snapshot.Length > 0;
+        }
         _etwReceiver.SetReadyAddresses(snapshot);
         _ = _workerClient.SendReadyAddressesAsync(snapshot);
+    }
+
+    public Task RefreshProviderAsync(CancellationToken ct = default)
+    {
+        if (_workerClient.IsRunning)
+        {
+            return _workerClient.SendRefreshProviderAsync(ct);
+        }
+
+        if (_etwReceiver.IsRunning)
+        {
+            _etwReceiver.ReenableBthPortProvider();
+        }
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> RestartSessionAsync(CancellationToken ct = default)
+    {
+        if (_workerClient.IsRunning)
+        {
+            _sawPacketEvent = false;
+            return _workerClient.SendRestartSessionAsync(ct);
+        }
+
+        if (_etwReceiver.IsRunning)
+        {
+            _sawPacketEvent = false;
+            return Task.Run(() => _etwReceiver.RestartSession(), ct);
+        }
+
+        return Task.FromResult(false);
     }
 
     public async Task<bool> UpdateSourcesAsync(IReadOnlyList<EtwButtonSource> sources)
