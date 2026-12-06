@@ -179,7 +179,7 @@ public class LocalizationTests
 
             string phrasesPath = Path.Combine(tempDir, "common-phrases.json");
             var phraseStore = new CommonPhraseStore(phrasesPath);
-            Assert.Equal("好的", phraseStore.Entries[0].Label);
+            Assert.Equal("好的", phraseStore.Archive.Entries[0].Label);
 
             onboarding.AppLanguage = AppLocalization.SystemCode;
             AppLocalization.SetLanguage(AppLocalization.SystemCode, CultureInfo.GetCultureInfo("en-US"));
