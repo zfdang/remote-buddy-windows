@@ -492,40 +492,6 @@ public partial class RemoteDevice : ObservableObject
     }
 }
 
-public enum TargetInputTool
-{
-    WeChatInput,
-    DoubaoInput,
-    Chatterfly,
-    Typeless,
-    WindowsDictation,
-    Custom,
-    WisprFlow
-}
-
-public enum VoiceTriggerMode
-{
-    HoldToTalk,
-    ClickToToggle
-}
-
-public class InputToolConfig
-{
-    public const string DefaultWeChatShortcut = "Ctrl+F5";
-    public TargetInputTool Tool { get; set; } = TargetInputTool.WeChatInput;
-    public VoiceTriggerMode TriggerMode { get; set; } = VoiceTriggerMode.HoldToTalk;
-    public string Shortcut { get; set; } = DefaultWeChatShortcut;
-    public string PreferredAudioInputDevice { get; set; } = "CABLE Output";
-
-    [JsonIgnore]
-    public bool UsesUsbIpShortcut => UsesUsbIp(Tool);
-
-    // Doubao and Chatterfly both filter injected keystrokes, so SendInput cannot wake them.
-    // They need the hardware-level USB/IP virtual keyboard instead.
-    public static bool UsesUsbIp(TargetInputTool tool) =>
-        tool is TargetInputTool.DoubaoInput or TargetInputTool.Chatterfly;
-}
-
 public enum ColorMode
 {
     System,
