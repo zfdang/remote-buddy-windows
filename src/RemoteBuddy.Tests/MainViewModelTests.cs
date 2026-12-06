@@ -2394,9 +2394,12 @@ public class MainViewModelTests
                 IsAdministratorForTest = () => true,
                 IsBthPortConfiguredForTest = () => true,
                 BthPortRevisionForTest = () => 0,
-                IsEtwRunningForTest = true,
                 ProbeRetryDelaysMsForTest = [1, 1, 1],
-                StartEtwCaptureForTest = _ => Task.FromResult(true),
+                StartEtwCaptureForTest = _ =>
+                {
+                    vm!.IsEtwRunningForTest = true;
+                    return Task.FromResult(true);
+                },
                 UpdateEtwSourcesForTest = _ =>
                 {
                     if (Interlocked.Increment(ref sourceUpdates) == 1)

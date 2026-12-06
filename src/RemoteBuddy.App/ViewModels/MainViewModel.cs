@@ -830,7 +830,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             lock (_etwProbeLock)
             {
                 _etwPacketEventSeen = false;
-                _etwSessionRecoveryAttempted = false;
+                if (IsEtwEffectivelyRunning)
+                    _etwSessionRecoveryAttempted = false;
             }
         }
         foreach (ulong address in _readyAddresses.Except(addresses).ToArray())
@@ -884,7 +885,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 filter.HidHandleEnd,
                 filter.ExcludedAttributes);
         }).ToArray();
-        bool shouldStartCapture = !_chromecastButtonReceiver.IsRunning && _etwStartTask is not { IsCompleted: false };
+        bool shouldStartCapture = !IsEtwEffectivelyRunning && _etwStartTask is not { IsCompleted: false };
         bool rebuild = !EtwSourcesMatch(currentEtwSources, wanted) || shouldStartCapture;
         if (rebuild)
         {
@@ -1280,7 +1281,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     {
                         AppLogger.Warn($"Automatic ETW session restart failed: {ex.Message}", "MainViewModel");
                     }
-                    AppLogger.Info($"ETW stream silent after confirmed BLE traffic; automatic session restart result={restarted}", "MainViewModel");
+                    string outcomeLabel = _chromecastButtonReceiver.Status == EtwCaptureStatus.RunningElevatedWorker
+                        ? $"workerCommandSent={restarted}"
+                        : $"restarted={restarted}";
+                    AppLogger.Info($"ETW stream silent after confirmed BLE traffic; automatic session restart requested ({outcomeLabel}, mode={_chromecastButtonReceiver.Status})", "MainViewModel");
 
                     if (token.IsCancellationRequested ||
                         generation != Volatile.Read(ref _buttonSourceGeneration) ||
@@ -1422,6 +1426,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             _unboundEtwAddresses.Clear();
             _boundEtwAddresses.Clear();
+            _confirmedBleTrafficAddresses.Clear();
+            _etwSessionRecoveryAttempted = true;
         }
     });
 

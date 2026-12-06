@@ -242,6 +242,7 @@ public static class ChromecastWorkerHost
             {
                 bool wasRunning = receiver.IsRunning;
                 bool ok = receiver.RestartSession();
+                AppLogger.Info($"ChromecastWorkerHost: RestartSession() completed (wasRunning={wasRunning}, succeeded={ok})", "ChromecastWorkerHost");
                 if (wasRunning && !ok)
                 {
                     AppLogger.Warn("ChromecastWorkerHost: RestartSession() failed; exiting worker", "ChromecastWorkerHost");

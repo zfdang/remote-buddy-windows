@@ -141,21 +141,27 @@ public sealed class ChromecastButtonReceiver : IDisposable
         return Task.CompletedTask;
     }
 
-    public Task<bool> RestartSessionAsync(CancellationToken ct = default)
+    public async Task<bool> RestartSessionAsync(CancellationToken ct = default)
     {
         if (_workerClient.IsRunning)
         {
             _sawPacketEvent = false;
-            return _workerClient.SendRestartSessionAsync(ct);
+            return await _workerClient.SendRestartSessionAsync(ct).ConfigureAwait(false);
         }
 
         if (_etwReceiver.IsRunning)
         {
             _sawPacketEvent = false;
-            return Task.Run(() => _etwReceiver.RestartSession(), ct);
+            bool restarted = await Task.Run(() => _etwReceiver.RestartSession(), ct).ConfigureAwait(false);
+            if (!restarted && !_etwReceiver.IsRunning)
+            {
+                SetStatus(EtwCaptureStatus.Disconnected);
+                UnexpectedDisconnect?.Invoke();
+            }
+            return restarted;
         }
 
-        return Task.FromResult(false);
+        return false;
     }
 
     public async Task<bool> UpdateSourcesAsync(IReadOnlyList<EtwButtonSource> sources)
