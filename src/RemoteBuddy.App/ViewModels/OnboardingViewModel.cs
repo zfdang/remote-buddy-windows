@@ -262,6 +262,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             !IsTestingChromecast || HasButtonTested || TruncationWarningMessage.Length > 0) return;
 
         _truncatedActivityDetected = true;
+        _voiceDetectedBeforeButtonTest = false;
         UpdateLastPressedButtonName();
         TruncationWarningMessage = AppLocalization.Get("Onboarding_Button_TruncatedWarning");
         OnPropertyChanged(nameof(TruncationWarningVisibility));
@@ -758,7 +759,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         SyncShortcutOptionFromText(ShortcutText);
         UpdateConnectionStatusText();
         UpdateLastPressedButtonName();
-        if (_truncatedActivityDetected && TruncationWarningMessage.Length > 0)
+        if (TruncationWarningMessage.Length > 0)
             TruncationWarningMessage = AppLocalization.Get("Onboarding_Button_TruncatedWarning");
         foreach (var dev in DiscoveredDevices)
             dev.RefreshLocalization();
@@ -968,6 +969,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             if (!HasButtonTested)
             {
                 _voiceDetectedBeforeButtonTest = true;
+                _truncatedActivityDetected = false;
                 UpdateLastPressedButtonName();
             }
             return;

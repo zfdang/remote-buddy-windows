@@ -119,7 +119,7 @@ public class LocalizationTests
 
             Assert.Equal("https://remote.zfdang.com/index.en.html", AppLinks.WebsiteUrl);
             Assert.Equal("https://remote.zfdang.com/faq_en.html#hardware", AppLinks.DevicesFaqUrl);
-            Assert.Equal("Not Set", ButtonActionCatalog.GetDisplayName(ButtonAction.Disabled));
+            Assert.Equal("Disabled", ButtonActionCatalog.GetDisplayName(ButtonAction.Disabled));
             Assert.Equal("Enter", ButtonActionCatalog.GetDisplayName(ButtonAction.ReturnKey));
 
             var device = new RemoteDevice { ModelType = RemoteModelType.T1Remote };
