@@ -17,6 +17,8 @@ public static class RemoteCatalog
 {
     private static readonly UnknownRemoteDefinition UnknownDefinition = new();
 
+    // Registration order defines first-match precedence for DetectModelTypeByName and HID PID/keyword inference:
+    // specific models (T1, XiaomiARN9, XiaomiRC003, GoogleGY3LE) must precede broader siblings (XiaomiRC001, GoogleG9N9N).
     public static IReadOnlyList<IRemoteDefinition> All { get; } =
     [
         new T1RemoteDefinition(),
