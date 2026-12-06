@@ -68,7 +68,7 @@ public partial class RemoteDevice : ObservableObject
     [property: JsonIgnore]
     private int _batteryLevel = -1;
 
-    private static readonly RemoteDeviceInformation EmptyHardwareInformation = new();
+    private static readonly RemoteDeviceInformation EmptyHardwareInformation = new(0);
 
     [ObservableProperty]
     [property: JsonIgnore]
