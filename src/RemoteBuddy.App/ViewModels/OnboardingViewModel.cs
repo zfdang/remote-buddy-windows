@@ -13,6 +13,7 @@ using RemoteBuddy.Core.InputTools;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Protocols;
+using RemoteBuddy.Core.Remotes;
 using RemoteBuddy.Platform.Windows.Audio;
 using RemoteBuddy.Platform.Windows.Bluetooth;
 using RemoteBuddy.Platform.Windows.Input;
@@ -951,28 +952,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(RestartBluetoothStatusVisibility));
     }
 
-    private static string GetButtonFriendlyName(RemoteButton button) => button switch
-    {
-        RemoteButton.Up => AppLocalization.Get("Onboarding_Key_Up"),
-        RemoteButton.Down => AppLocalization.Get("Onboarding_Key_Down"),
-        RemoteButton.Left => AppLocalization.Get("Onboarding_Key_Left"),
-        RemoteButton.Right => AppLocalization.Get("Onboarding_Key_Right"),
-        RemoteButton.Ok => AppLocalization.Get("Onboarding_Key_Ok"),
-        RemoteButton.Back => AppLocalization.Get("Onboarding_Key_Back"),
-        RemoteButton.Home => AppLocalization.Get("Onboarding_Key_Home"),
-        RemoteButton.Voice => AppLocalization.Get("Onboarding_Key_Voice"),
-        RemoteButton.VolumeUp => AppLocalization.Get("Onboarding_Key_VolumeUp"),
-        RemoteButton.VolumeDown => AppLocalization.Get("Onboarding_Key_VolumeDown"),
-        RemoteButton.Mute => AppLocalization.Get("Onboarding_Key_Mute"),
-        RemoteButton.Power => AppLocalization.Get("Onboarding_Key_Power"),
-        RemoteButton.LiveTv => AppLocalization.Get("Onboarding_Key_LiveTv"),
-        RemoteButton.Menu => AppLocalization.Get("Onboarding_Key_Menu"),
-        RemoteButton.YouTube => AppLocalization.Get("Onboarding_Key_YouTube"),
-        RemoteButton.Netflix => AppLocalization.Get("Onboarding_Key_Netflix"),
-        RemoteButton.Input => AppLocalization.Get("Onboarding_Key_Input"),
-        RemoteButton.Custom => AppLocalization.Get("Onboarding_Key_Custom"),
-        _ => button.ToString()
-    };
+    private static string GetButtonFriendlyName(RemoteButton button) =>
+        RemoteButtonMetadata.GetOnboardingFriendlyName(button);
 
     partial void OnCurrentStepChanged(int value)
     {
