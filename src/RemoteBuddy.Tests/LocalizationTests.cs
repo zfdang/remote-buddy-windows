@@ -143,7 +143,7 @@ public class LocalizationTests
             AppLocalization.SetLanguage(AppLocalization.ChineseCode);
             Assert.Equal("https://remote.zfdang.com", AppLinks.WebsiteUrl);
             Assert.Equal("https://remote.zfdang.com/faq.html#hardware", AppLinks.DevicesFaqUrl);
-            Assert.Equal("未设置", ButtonActionCatalog.GetDisplayName(ButtonAction.Disabled));
+            Assert.Equal("禁用", ButtonActionCatalog.GetDisplayName(ButtonAction.Disabled));
             Assert.Equal("已就绪 (RawInput & Direct Stream)", device.HidCaptureStatus);
             Assert.Equal("已连接", connConverter.Convert(true, typeof(string), null, CultureInfo.InvariantCulture));
         }
