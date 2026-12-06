@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Protocols;
 
 namespace RemoteBuddy.Core.Remotes.GoogleG9N9N;
 
@@ -22,7 +23,8 @@ public sealed class GoogleG9N9NRemote : RemoteDefinitionBase
         UsesPreparsedConsumerHid: true,
         UsesGoogleEtwCapture: true,
         UsesLowNibbleFirstAdpcm: false,
-        RequiresPnpVersionReadBeforeVoice: true);
+        RequiresPnpVersionReadBeforeVoice: true,
+        SupportsAtvvMicExtendKeepalive: true);
 
     private static readonly RemoteCommonPhraseLayout SharedLayout = new(
         SupportsBaseButtons: true,
@@ -60,6 +62,9 @@ public sealed class GoogleG9N9NRemote : RemoteDefinitionBase
     public override string IllustrationResourcePath => "/Resources/ChromecastG9N9NPhoto.png";
     public override string MappingDeviceNoteKey => "Mapping_DeviceNote_G9N9N";
     public override string EtwSilentCaptureKey => "Device_Capture_SilentG9N9N";
+    public override IReadOnlyList<ushort> VendorIds { get; } = [G9N9NProtocol.VendorId];
+    public override IReadOnlyList<ushort> ProductIds { get; } = [G9N9NProtocol.ProductId];
+    public override RemoteEtwStrategy EtwStrategy => RemoteEtwStrategy.GoogleG9N9N;
     protected override string UsageGuideTitleKey => "Devices_Guide_G9N9N_Title";
     protected override IReadOnlyList<string> UsageGuideStepKeys => GuideSteps;
     public override RemoteCapabilities Capabilities => SharedGoogleCapabilities;
@@ -67,6 +72,23 @@ public sealed class GoogleG9N9NRemote : RemoteDefinitionBase
     public override RemoteCommonPhraseLayout CommonPhraseLayout => SharedLayout;
 
     public override string GetDisplayName() => "Chromecast Voice Remote (G9N9N)";
+
+    public override bool MatchesBluetoothName(string? name) =>
+        G9N9NProtocol.IsCandidate(name) && !G9N9NProtocol.IsGoogleStreamerCandidate(name);
+
+    public override bool MatchesPnpId(ushort vendorId, ushort productId) =>
+        G9N9NProtocol.IdentifyModelFromPnp(vendorId, productId) == ModelType;
+
+    public override bool MatchesDisModelNumber(string? modelNumber) =>
+        G9N9NProtocol.IdentifyModelFromDisModelNumber(modelNumber) == ModelType;
+
+    public override bool CanRefineModelTypeFrom(RemoteModelType currentModel) => true;
+
+    public override RemoteHidDecodeResult DecodeHidReport(ReadOnlySpan<byte> report)
+    {
+        bool ok = G9N9NProtocol.TryParseReport(report, out var buttons, ModelType);
+        return new RemoteHidDecodeResult(ok, buttons);
+    }
 
     public override List<ButtonMapping> CreateDefaultMappings()
     {

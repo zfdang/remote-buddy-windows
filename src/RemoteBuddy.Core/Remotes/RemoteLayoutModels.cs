@@ -48,4 +48,5 @@ public sealed record RemoteCapabilities(
     bool UsesPreparsedConsumerHid = false,
     bool UsesGoogleEtwCapture = false,
     bool UsesLowNibbleFirstAdpcm = false,
-    bool RequiresPnpVersionReadBeforeVoice = false);
+    bool RequiresPnpVersionReadBeforeVoice = false,
+    bool SupportsAtvvMicExtendKeepalive = false);

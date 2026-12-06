@@ -341,21 +341,8 @@ public partial class RemoteDevice : ObservableObject
         return usesApplicationOverride ? resolved : inherited;
     }
 
-    public static RemoteModelType RefineModelTypeFromHardware(RemoteModelType current, RemoteDeviceInformation? info)
-    {
-        if (info?.PnpId is { } pnp &&
-            G9N9NProtocol.IdentifyModelFromPnp(pnp.VendorId, pnp.ProductId) is { } fromPnp)
-        {
-            return fromPnp;
-        }
-
-        if (G9N9NProtocol.IdentifyModelFromDisModelNumber(info?.ModelNumber) is { } fromDis)
-        {
-            return fromDis;
-        }
-
-        return current;
-    }
+    public static RemoteModelType RefineModelTypeFromHardware(RemoteModelType current, RemoteDeviceInformation? info) =>
+        RemoteCatalog.RefineModelTypeFromHardware(current, info) ?? current;
 
     public bool ApplyHardwareModelRefinement(RemoteDeviceInformation? info)
     {

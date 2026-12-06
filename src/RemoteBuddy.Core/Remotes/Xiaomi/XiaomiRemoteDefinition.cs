@@ -3,6 +3,7 @@
 
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Protocols;
 
 namespace RemoteBuddy.Core.Remotes.Xiaomi;
 
@@ -43,10 +44,18 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
     public override string IllustrationResourcePath => "/Resources/BuddyRemoteIllustration.png";
     public override string MappingDeviceNoteKey => "Mapping_DeviceNote_Xiaomi";
     public override string? MappingNoticeKey => "Mapping_XiaomiNotice";
+    public override IReadOnlyList<ushort> VendorIds { get; } = [XiaomiProtocol.VendorId];
+    public override RemoteEtwStrategy EtwStrategy => RemoteEtwStrategy.Xiaomi;
     protected override string UsageGuideTitleKey => "Devices_Guide_Xiaomi_Title";
     protected override IReadOnlyList<string> UsageGuideStepKeys => GuideSteps;
     public override RemoteMappingCanvasSpec MappingCanvas => CanvasSpec;
     public override RemoteCommonPhraseLayout CommonPhraseLayout => SharedLayout;
+
+    public override RemoteHidDecodeResult DecodeHidReport(ReadOnlySpan<byte> report)
+    {
+        bool ok = XiaomiProtocol.TryParseReport(report, out var buttons);
+        return new RemoteHidDecodeResult(ok, buttons);
+    }
 
     public override List<ButtonMapping> CreateDefaultMappings()
     {
@@ -76,6 +85,15 @@ public sealed class XiaomiRC001Remote : XiaomiRemoteDefinitionBase
     public override RemoteModelType ModelType => RemoteModelType.XiaomiRC001;
     public override RemoteCapabilities Capabilities => SharedCapabilities;
     public override string GetDisplayName() => AppLocalization.Get("Device_Model_XiaomiRC001");
+
+    public override bool MatchesBluetoothName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        string clean = name.Trim().ToLowerInvariant();
+        return clean.Contains("rc001") ||
+               (clean.Contains("remote 2") && !clean.Contains("2 pro")) ||
+               (clean.Contains("遥控器2") && !clean.Contains("2 pro"));
+    }
 }
 
 public sealed class XiaomiRC003Remote : XiaomiRemoteDefinitionBase
@@ -84,8 +102,19 @@ public sealed class XiaomiRC003Remote : XiaomiRemoteDefinitionBase
         HasNativeKeyboardNavigation: true);
 
     public override RemoteModelType ModelType => RemoteModelType.XiaomiRC003;
+    public override IReadOnlyList<ushort> ProductIds { get; } = [XiaomiProtocol.ProductId];
     public override RemoteCapabilities Capabilities => SharedCapabilities;
     public override string GetDisplayName() => AppLocalization.Get("Device_Model_XiaomiRC003");
+
+    public override bool MatchesBluetoothName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        string clean = name.Trim().ToLowerInvariant();
+        return clean.Contains("rc003") || clean.Contains("2 pro") || clean.Contains("语音遥控器");
+    }
+
+    public override bool MatchesPnpId(ushort vendorId, ushort productId) =>
+        vendorId == XiaomiProtocol.VendorId && productId == XiaomiProtocol.ProductId;
 }
 
 public sealed class XiaomiARN9Remote : XiaomiRemoteDefinitionBase
@@ -97,4 +126,10 @@ public sealed class XiaomiARN9Remote : XiaomiRemoteDefinitionBase
     public override RemoteModelType ModelType => RemoteModelType.XiaomiARN9;
     public override RemoteCapabilities Capabilities => SharedCapabilities;
     public override string GetDisplayName() => AppLocalization.Get("Device_Model_XiaomiARN9");
+
+    public override bool MatchesBluetoothName(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && name.Contains("arn9", StringComparison.OrdinalIgnoreCase);
+
+    public override bool MatchesDisModelNumber(string? modelNumber) =>
+        !string.IsNullOrWhiteSpace(modelNumber) && modelNumber.Contains("ARN9", StringComparison.OrdinalIgnoreCase);
 }
