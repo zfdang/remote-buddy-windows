@@ -1421,7 +1421,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnConnectionStatusChanged(ulong address, bool connected, string name) => RunOnUi(() =>
     {
-        UpdateConnectedDeviceName(connected, name);
+        var (anyConnected, connectedAddresses) = UpdateConnectedDeviceName(connected, name);
 
         if (!connected)
         {
@@ -2889,7 +2889,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ActivePageName = pageName;
     }
 
-    private void UpdateConnectedDeviceName(bool connected, string name)
+    private (bool AnyConnected, IReadOnlyCollection<ulong> ConnectedAddresses) UpdateConnectedDeviceName(bool connected, string name)
     {
         bool anyConnected = _bluetoothManager.IsConnected;
         IsConnected = anyConnected;
@@ -2910,6 +2910,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 (!string.IsNullOrEmpty(_bluetoothManager.ConnectedDeviceName) ? _bluetoothManager.ConnectedDeviceName :
                 (connected && !string.IsNullOrEmpty(name) ? name : AppLocalization.Get("Sidebar_ConnectedFallback")));
         }
+        return (anyConnected, connectedAddresses);
     }
 
     public void Dispose()
