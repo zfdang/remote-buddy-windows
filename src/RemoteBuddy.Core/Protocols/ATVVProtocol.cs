@@ -3,6 +3,12 @@
 
 namespace RemoteBuddy.Core.Protocols;
 
+public enum ATVVFrameFormat
+{
+    RawAdpcm,
+    InBandSixByteHeader
+}
+
 public record ATVVCapabilities(
     ushort Version,
     byte Codecs,
@@ -13,6 +19,16 @@ public record ATVVCapabilities(
 )
 {
     public int FrameSize => ReportedFrameSize ?? 120;
+
+    /// <summary>
+    /// ZTKA-IR57 reports a 134-byte frame whose first 6 bytes carry the ADPCM
+    /// predictor/stepIndex inline. All other known models use raw ADPCM frames.
+    /// </summary>
+    public ATVVFrameFormat FrameFormat =>
+        FrameSize == InBandHeaderFrameSize ? ATVVFrameFormat.InBandSixByteHeader : ATVVFrameFormat.RawAdpcm;
+
+    public const int InBandHeaderFrameSize = 134;
+    public const int InBandHeaderLength = 6;
 }
 
 public static class ATVVProtocol

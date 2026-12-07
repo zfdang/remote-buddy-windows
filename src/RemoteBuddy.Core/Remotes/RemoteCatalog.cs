@@ -5,6 +5,7 @@ using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Protocols;
 using RemoteBuddy.Core.Remotes.GoogleG9N9N;
 using RemoteBuddy.Core.Remotes.GoogleGY3LE;
+using RemoteBuddy.Core.Remotes.GoogleZTKAIR57;
 using RemoteBuddy.Core.Remotes.T1Remote;
 using RemoteBuddy.Core.Remotes.Xiaomi;
 
@@ -25,6 +26,7 @@ public static class RemoteCatalog
         new XiaomiARN9Remote(),
         new XiaomiRC003Remote(),
         new XiaomiRC001Remote(),
+        new GoogleZTKAIR57Remote(),
         new GoogleGY3LERemote(),
         new GoogleG9N9NRemote()
     ];

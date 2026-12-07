@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Channels;
 using Windows.Devices.Bluetooth;
@@ -78,6 +79,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private readonly object _audioLock = new();
     private readonly PcmPostprocessor _postprocessor = new();
     private short[] _decodedBuffer = new short[1024];
+    private short[] _upsampleBuffer = new short[2048];
     private readonly Channel<AudioWorkItem> _audioChannel = Channel.CreateBounded<AudioWorkItem>(
         new BoundedChannelOptions(256)
         {
@@ -2082,6 +2084,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             _decoder.Reset();
             _decoder.LowNibbleFirst = _lowNibbleFirst;
             _postprocessor.Reset();
+            _lastUpsampleInput = 0;
             _decoderAudioGeneration = generation;
         }
         return true;
@@ -2089,24 +2092,61 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
     private float? DecodeAndPlayFrameLocked(ReadOnlySpan<byte> frame, float gain, long playbackGeneration)
     {
-        if (_frameAccumulator.TryConsumeSyncForNextFrame(out short predictor, out byte stepIndex))
+        bool inBandHeader = _capabilities?.FrameFormat == ATVVFrameFormat.InBandSixByteHeader;
+        ReadOnlySpan<byte> adpcmFrame = frame;
+        if (inBandHeader)
         {
+            int headerLength = ATVVCapabilities.InBandHeaderLength;
+            if (frame.Length <= headerLength) return null;
+            // Layout: [seq hi, seq lo, reserved, predictor hi, predictor lo, stepIndex].
+            short predictor = BinaryPrimitives.ReadInt16BigEndian(frame.Slice(3, 2));
+            byte stepIndex = frame[5];
             _decoder.Synchronize(predictor, stepIndex);
+            adpcmFrame = frame[headerLength..];
+        }
+        else if (_frameAccumulator.TryConsumeSyncForNextFrame(out short syncPredictor, out byte syncStepIndex))
+        {
+            _decoder.Synchronize(syncPredictor, syncStepIndex);
         }
 
-        int requiredSamples = frame.Length * 2;
+        int requiredSamples = adpcmFrame.Length * 2;
         if (_decodedBuffer.Length < requiredSamples)
         {
             Array.Resize(ref _decodedBuffer, Math.Max(requiredSamples, _decodedBuffer.Length * 2));
         }
 
-        int count = _decoder.Decode(frame, _decodedBuffer);
+        int count = _decoder.Decode(adpcmFrame, _decodedBuffer);
         var sampleSpan = _decodedBuffer.AsSpan(0, count);
+        // WASAPI playback is fixed at 16 kHz; 8 kHz streams (ZTKA-IR57) must be upsampled.
+        if (_capabilities?.SampleRate == 8000.0)
+        {
+            sampleSpan = Upsample8kTo16kLocked(sampleSpan);
+        }
         _postprocessor.Process(sampleSpan, gain);
         // Decoding can overlap the next session creating its output buffer.
         return _audioPlayer.TryWriteSamples(playbackGeneration, sampleSpan)
             ? AudioLevelMeter.CalculateRms(sampleSpan)
             : null;
+    }
+
+    private int _lastUpsampleInput;
+
+    private Span<short> Upsample8kTo16kLocked(ReadOnlySpan<short> samples)
+    {
+        if (samples.IsEmpty) return Span<short>.Empty;
+        if (_upsampleBuffer.Length < samples.Length * 2)
+        {
+            Array.Resize(ref _upsampleBuffer, Math.Max(samples.Length * 2, _upsampleBuffer.Length * 2));
+        }
+        for (int i = 0; i < samples.Length; i++)
+        {
+            int current = samples[i];
+            short midpoint = (short)((_lastUpsampleInput + current) / 2);
+            _upsampleBuffer[i * 2] = midpoint;
+            _upsampleBuffer[i * 2 + 1] = samples[i];
+            _lastUpsampleInput = current;
+        }
+        return _upsampleBuffer.AsSpan(0, samples.Length * 2);
     }
 
     internal G9N9NSmartToggleSession.Phase SmartTogglePhaseForTest => _smartToggle.CurrentPhase;
