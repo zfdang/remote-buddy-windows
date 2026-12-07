@@ -9,15 +9,15 @@ namespace RemoteBuddy.Core.Remotes.GoogleZTKAIR57;
 /// <summary>
 /// ZTKA-IR57 is a G9N9N-shell compatible (18D1:9451) whose buttons use compact
 /// 2-byte IDs and whose ATVV voice stream is 8 kHz / 134-byte in-band-header frames.
-/// It shares GY3LE's physical layout but is a distinct HID/voice protocol family.
+/// It uses the G9N9N shell and Input key layout, but is a distinct HID/voice protocol family.
 /// </summary>
 public sealed class GoogleZTKAIR57Remote : RemoteDefinitionBase
 {
     private static readonly string[] GuideSteps =
     [
-        "Devices_Guide_GY3LE_1",
-        "Devices_Guide_GY3LE_2",
-        "Devices_Guide_GY3LE_3"
+        "Devices_Guide_G9N9N_1",
+        "Devices_Guide_G9N9N_2",
+        "Devices_Guide_G9N9N_3"
     ];
 
     private static readonly RemoteCapabilities SharedCapabilities = new(
@@ -32,46 +32,47 @@ public sealed class GoogleZTKAIR57Remote : RemoteDefinitionBase
         SupportsAtvvMicExtendKeepalive: false,
         SuppressesBrowserHomeKey: true);
 
+    // Same G9N9N shell and button positions as macOS: the compact 0x0D key is
+    // Input, not the GY3LE Custom key.
     private static readonly RemoteCommonPhraseLayout SharedLayout = new(
         SupportsBaseButtons: true,
         ExtraButtonRows:
         [
-            [RemoteButton.Mute, RemoteButton.Home],
+            [RemoteButton.Home, RemoteButton.Mute],
             [RemoteButton.YouTube, RemoteButton.Netflix],
-            [RemoteButton.Power, RemoteButton.Custom]
+            [RemoteButton.Power, RemoteButton.Input]
         ]);
 
     private static readonly RemoteMappingCanvasSpec CanvasSpec = new(
         CanvasHeight: 670,
         RemoteSize: new RemoteSizeSpec(156, 468),
-        VoicePlacement: new RemoteVoicePlacementSpec(RemoteMappingSide.Left, new NormalizedPoint(0.235, 0.425), 0.565),
+        VoicePlacement: new RemoteVoicePlacementSpec(RemoteMappingSide.Right, new NormalizedPoint(0.71, 0.38), 0.065),
         ButtonPlacements:
         [
-            new(RemoteButton.Up, RemoteMappingSide.Left, new NormalizedPoint(0.455, 0.055), 0.065),
-            new(RemoteButton.Left, RemoteMappingSide.Left, new NormalizedPoint(0.175, 0.132), 0.190),
-            new(RemoteButton.Ok, RemoteMappingSide.Left, new NormalizedPoint(0.455, 0.132), 0.315),
-            new(RemoteButton.Back, RemoteMappingSide.Left, new NormalizedPoint(0.235, 0.312), 0.440),
-            new(RemoteButton.Mute, RemoteMappingSide.Left, new NormalizedPoint(0.235, 0.540), 0.690),
-            new(RemoteButton.YouTube, RemoteMappingSide.Left, new NormalizedPoint(0.235, 0.652), 0.815),
-            new(RemoteButton.Power, RemoteMappingSide.Left, new NormalizedPoint(0.235, 0.758), 0.940),
+            new(RemoteButton.Up, RemoteMappingSide.Left, new NormalizedPoint(0.50, 0.072), 0.065),
+            new(RemoteButton.Left, RemoteMappingSide.Left, new NormalizedPoint(0.15, 0.185), 0.19),
+            new(RemoteButton.Ok, RemoteMappingSide.Left, new NormalizedPoint(0.50, 0.185), 0.315),
+            new(RemoteButton.Down, RemoteMappingSide.Left, new NormalizedPoint(0.50, 0.295), 0.44),
+            new(RemoteButton.Back, RemoteMappingSide.Left, new NormalizedPoint(0.27, 0.38), 0.565),
+            new(RemoteButton.Home, RemoteMappingSide.Left, new NormalizedPoint(0.27, 0.505), 0.69),
+            new(RemoteButton.YouTube, RemoteMappingSide.Left, new NormalizedPoint(0.27, 0.625), 0.815),
+            new(RemoteButton.Power, RemoteMappingSide.Left, new NormalizedPoint(0.27, 0.74), 0.94),
 
-            new(RemoteButton.Right, RemoteMappingSide.Right, new NormalizedPoint(0.735, 0.132), 0.070),
-            new(RemoteButton.Down, RemoteMappingSide.Right, new NormalizedPoint(0.455, 0.215), 0.205),
-            new(RemoteButton.Home, RemoteMappingSide.Right, new NormalizedPoint(0.660, 0.312), 0.340),
-            new(RemoteButton.VolumeUp, RemoteMappingSide.Right, new NormalizedPoint(0.660, 0.425), 0.475),
-            new(RemoteButton.VolumeDown, RemoteMappingSide.Right, new NormalizedPoint(0.660, 0.540), 0.610),
-            new(RemoteButton.Netflix, RemoteMappingSide.Right, new NormalizedPoint(0.660, 0.652), 0.745),
-            new(RemoteButton.Custom, RemoteMappingSide.Right, new NormalizedPoint(0.660, 0.758), 0.880)
+            new(RemoteButton.Right, RemoteMappingSide.Right, new NormalizedPoint(0.83, 0.185), 0.195),
+            new(RemoteButton.VolumeUp, RemoteMappingSide.Right, new NormalizedPoint(0.95, 0.25), 0.32),
+            new(RemoteButton.VolumeDown, RemoteMappingSide.Right, new NormalizedPoint(0.95, 0.35), 0.445),
+            new(RemoteButton.Mute, RemoteMappingSide.Right, new NormalizedPoint(0.71, 0.505), 0.57),
+            new(RemoteButton.Netflix, RemoteMappingSide.Right, new NormalizedPoint(0.71, 0.625), 0.695),
+            new(RemoteButton.Input, RemoteMappingSide.Right, new NormalizedPoint(0.71, 0.74), 0.82)
         ]);
 
     public override RemoteModelType ModelType => RemoteModelType.GoogleZTKAIR57;
     public override string IllustrationResourcePath => "/Resources/ChromecastG9N9NPhoto.png";
-    public override string MappingDeviceNoteKey => "Mapping_DeviceNote_GY3LE";
+    public override string MappingDeviceNoteKey => "Mapping_DeviceNote_G9N9N";
     public override string EtwSilentCaptureKey => "Device_Capture_SilentG9N9N";
     public override IReadOnlyList<ushort> VendorIds { get; } = [G9N9NProtocol.VendorId];
-    public override IReadOnlyList<ushort> ProductIds { get; } = [G9N9NProtocol.GoogleStreamerProductId];
     public override RemoteEtwStrategy EtwStrategy => RemoteEtwStrategy.GoogleZTKAIR57;
-    protected override string UsageGuideTitleKey => "Devices_Guide_GY3LE_Title";
+    protected override string UsageGuideTitleKey => "Devices_Guide_G9N9N_Title";
     protected override IReadOnlyList<string> UsageGuideStepKeys => GuideSteps;
     public override RemoteCapabilities Capabilities => SharedCapabilities;
     public override RemoteMappingCanvasSpec MappingCanvas => CanvasSpec;
@@ -118,5 +119,28 @@ public sealed class GoogleZTKAIR57Remote : RemoteDefinitionBase
         AddDefaultMapping(list, RemoteButton.Netflix, ButtonAction.NextTrack);
         AddDefaultMapping(list, RemoteButton.Input, ButtonAction.PlayPause);
         return list;
+    }
+
+    public override bool TryMigrateMappingsOnRefinement(
+        RemoteModelType previousModel,
+        List<ButtonMapping>? existingMappings,
+        out List<ButtonMapping>? replacementMappings)
+    {
+        // 18D1:9451 first resolves to GY3LE (Custom key), then DIS refines to
+        // ZTKA-IR57 (Input key). Preserve the user's binding on that button.
+        if (previousModel == RemoteModelType.GoogleGY3LE)
+        {
+            var customMapping = existingMappings?.FirstOrDefault(m => m.Button == RemoteButton.Custom);
+            bool hasInput = existingMappings?.Any(m => m.Button == RemoteButton.Input) == true;
+            if (customMapping != null && !hasInput)
+            {
+                customMapping.Button = RemoteButton.Input;
+            }
+            replacementMappings = null;
+            return false;
+        }
+
+        replacementMappings = null;
+        return false;
     }
 }

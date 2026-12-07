@@ -53,30 +53,42 @@ public static class ZTKAIR57Protocol
     /// </summary>
     public static List<RemoteButton>? TryDecodeReport(ReadOnlySpan<byte> data, bool payloadOnly = false)
     {
-        ReadOnlySpan<byte> bytes = data;
-        if (bytes.IsEmpty) return null;
+        if (data.IsEmpty) return null;
 
-        byte reportId = bytes[0];
-        if (!payloadOnly && (reportId == 1 || reportId == 2))
+        byte reportId;
+        ReadOnlySpan<byte> bytes;
+        if (payloadOnly)
         {
-            bytes = bytes[1..];
+            reportId = data.Length == 6 ? (byte)1 : (byte)2;
+            bytes = data;
         }
-        else if (payloadOnly)
+        else if (data.Length == 7 && data[0] == 1)
         {
-            // With payloadOnly the caller must tell us the report ID; infer from length:
-            // 6 bytes -> volume report, 2 bytes -> key report.
-            reportId = bytes.Length == 6 ? (byte)1 : (byte)2;
+            // Report ID 1 + 6-byte volume payload (as captured in BTLEServer reports).
+            reportId = 1;
+            bytes = data[1..];
+        }
+        else if (data.Length == 3 && data[0] == 2)
+        {
+            reportId = 2;
+            bytes = data[1..];
+        }
+        else
+        {
+            // Payload without a Report ID: volume is 6 bytes, key codes are 2 bytes.
+            reportId = data.Length == 6 ? (byte)1 : (byte)2;
+            bytes = data;
         }
 
         if (reportId == 1)
         {
-            if (bytes.Length != 6 || !bytes.ToArray().All(b => b == 0 || Report1VolumeButtons.ContainsKey(b)))
-                return null;
+            if (bytes.Length != 6) return null;
             var volumeButtons = new List<RemoteButton>();
             foreach (byte b in bytes)
             {
-                if (b != 0 && Report1VolumeButtons.TryGetValue(b, out var button) && !volumeButtons.Contains(button))
-                    volumeButtons.Add(button);
+                if (b == 0) continue;
+                if (!Report1VolumeButtons.TryGetValue(b, out var button)) return null;
+                if (!volumeButtons.Contains(button)) volumeButtons.Add(button);
             }
             return volumeButtons;
         }
@@ -93,8 +105,8 @@ public static class ZTKAIR57Protocol
     }
 
     /// <summary>
-    /// Windows ETW payloads may be 2-byte (key code) or 3-byte ([0x02, lo, hi]).
-    /// Decode only the shapes ZTKA-IR57 is known to emit.
+    /// Windows ETW payloads may be 2-byte key codes, 3-byte ([0x02, lo, hi])
+    /// key codes, or Report ID 1 volume reports. Decode only known shapes.
     /// </summary>
     public static bool TryDecodeEtwPayload(
         ReadOnlySpan<byte> report,
@@ -103,30 +115,26 @@ public static class ZTKAIR57Protocol
     {
         button = RemoteButton.None;
         isDown = false;
-        if (report.Length == 2)
+        if (report.Length is 6 or 7)
         {
-            ushort code = (ushort)(report[0] | (report[1] << 8));
-            if (code == 0)
-            {
-                isDown = false;
-                return true;
-            }
+            var buttons = TryDecodeReport(report);
+            if (buttons is null) return false;
+            if (buttons.Count == 0) return true; // release
+            button = buttons[0];
+            isDown = true;
+            return true;
+        }
+
+        if (report.Length == 2 || (report.Length == 3 && report[0] == 0x02))
+        {
+            ReadOnlySpan<byte> codeBytes = report.Length == 3 ? report[1..] : report;
+            ushort code = (ushort)(codeBytes[0] | (codeBytes[1] << 8));
+            if (code == 0) return true; // universal release
             if (!Report2Buttons.TryGetValue(code, out button)) return false;
             isDown = true;
             return true;
         }
-        if (report.Length == 3 && report[0] == 0x02)
-        {
-            ushort code = (ushort)(report[1] | (report[2] << 8));
-            if (code == 0)
-            {
-                isDown = false;
-                return true;
-            }
-            if (!Report2Buttons.TryGetValue(code, out button)) return false;
-            isDown = true;
-            return true;
-        }
+
         return false;
     }
 }

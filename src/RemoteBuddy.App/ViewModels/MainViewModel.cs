@@ -863,8 +863,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 : RemoteCatalog.DetectModelTypeByName(device.Name);
             // Refine by DIS model number (2A24): ZTKA-IR57 shares VID/PID 18D1:9451
             // with GY3LE but uses a compact key protocol and 8 kHz in-band-header audio.
+            // MultiRemoteBluetoothManager.ConnectedDeviceInformation only describes
+            // the current device; DIS refinement must use this device's own info.
             var readyInfo = _bluetoothManager.IsDeviceReady(device.BluetoothAddress)
-                ? _bluetoothManager.ConnectedDeviceInformation
+                ? _bluetoothManager.GetDeviceInformation(device.BluetoothAddress)
                 : null;
             if (RemoteCatalog.RefineModelTypeFromHardware(effectiveModel, readyInfo) is { } refinedModel)
             {

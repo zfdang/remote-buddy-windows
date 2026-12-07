@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Buffers;
-using System.Buffers.Binary;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Channels;
 using Windows.Devices.Bluetooth;
@@ -1982,10 +1981,14 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
     private void HandleAudioPacketLossLocked()
     {
-        _frameAccumulator.NotifyPacketLoss();
+        bool inBandHeader = _capabilities?.FrameFormat == ATVVFrameFormat.InBandSixByteHeader;
+        _frameAccumulator.NotifyPacketLoss(allowImmediateRestart: inBandHeader);
         _decoder.Reset();
         _postprocessor.Reset();
-        AppLogger.Warn("Audio packet loss detected in queue order; awaiting AudioSync before resuming playback", "BluetoothManager");
+        _lastUpsampleInput = 0;
+        AppLogger.Warn(inBandHeader
+            ? "Audio packet loss detected in queue order; in-band header allows resume on next frame"
+            : "Audio packet loss detected in queue order; awaiting AudioSync before resuming playback", "BluetoothManager");
     }
 
     private async Task ProcessAudioChannelAsync()
@@ -2096,13 +2099,9 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         ReadOnlySpan<byte> adpcmFrame = frame;
         if (inBandHeader)
         {
-            int headerLength = ATVVCapabilities.InBandHeaderLength;
-            if (frame.Length <= headerLength) return null;
-            // Layout: [seq hi, seq lo, reserved, predictor hi, predictor lo, stepIndex].
-            short predictor = BinaryPrimitives.ReadInt16BigEndian(frame.Slice(3, 2));
-            byte stepIndex = frame[5];
+            if (!ATVVProtocol.TryReadInBandHeader(frame, out short predictor, out byte stepIndex, out adpcmFrame))
+                return null;
             _decoder.Synchronize(predictor, stepIndex);
-            adpcmFrame = frame[headerLength..];
         }
         else if (_frameAccumulator.TryConsumeSyncForNextFrame(out short syncPredictor, out byte syncStepIndex))
         {
@@ -2120,7 +2119,11 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         // WASAPI playback is fixed at 16 kHz; 8 kHz streams (ZTKA-IR57) must be upsampled.
         if (_capabilities?.SampleRate == 8000.0)
         {
-            sampleSpan = Upsample8kTo16kLocked(sampleSpan);
+            if (_upsampleBuffer.Length < sampleSpan.Length * 2)
+                Array.Resize(ref _upsampleBuffer, Math.Max(sampleSpan.Length * 2, _upsampleBuffer.Length * 2));
+            int upsampledCount = ATVVProtocol.Upsample8kTo16k(sampleSpan, _lastUpsampleInput, _upsampleBuffer, out int finalInput);
+            _lastUpsampleInput = finalInput;
+            sampleSpan = _upsampleBuffer.AsSpan(0, upsampledCount);
         }
         _postprocessor.Process(sampleSpan, gain);
         // Decoding can overlap the next session creating its output buffer.
@@ -2130,24 +2133,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     }
 
     private int _lastUpsampleInput;
-
-    private Span<short> Upsample8kTo16kLocked(ReadOnlySpan<short> samples)
-    {
-        if (samples.IsEmpty) return Span<short>.Empty;
-        if (_upsampleBuffer.Length < samples.Length * 2)
-        {
-            Array.Resize(ref _upsampleBuffer, Math.Max(samples.Length * 2, _upsampleBuffer.Length * 2));
-        }
-        for (int i = 0; i < samples.Length; i++)
-        {
-            int current = samples[i];
-            short midpoint = (short)((_lastUpsampleInput + current) / 2);
-            _upsampleBuffer[i * 2] = midpoint;
-            _upsampleBuffer[i * 2 + 1] = samples[i];
-            _lastUpsampleInput = current;
-        }
-        return _upsampleBuffer.AsSpan(0, samples.Length * 2);
-    }
 
     internal G9N9NSmartToggleSession.Phase SmartTogglePhaseForTest => _smartToggle.CurrentPhase;
     internal BluetoothSessionState SessionStateForTest => _sessionState;
@@ -2303,11 +2288,12 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         {
             case ATVVProtocol.OpcodeCapabilitiesResp: // 0x0B
                 var caps = ATVVProtocol.ParseCapabilities(data);
-                AppLogger.Info($"ATVV response CapabilitiesResp (0x0B): Version=0x{caps?.Version:X4}, Codecs=0x{caps?.Codecs:X2}, FrameSize={caps?.FrameSize}", "BluetoothManager");
+                AppLogger.Info($"ATVV response CapabilitiesResp (0x0B): Version=0x{caps?.Version:X4}, Codecs=0x{caps?.Codecs:X2}, FrameSize={caps?.FrameSize}, SampleRate={caps?.SampleRate}, FrameFormat={caps?.FrameFormat}", "BluetoothManager");
                 lock (_stateLock)
                 {
                     if (capturedConnGen != _connectionGeneration) return;
-                    if (caps != null && caps.SampleRate == 16000 && (caps.Codecs & 0x02) != 0)
+                    // 8 kHz codec 0x01 is valid for ZTKA-IR57; the pipeline upsamples to 16 kHz.
+                    if (caps is not null && ATVVProtocol.AcceptsCapabilities(caps))
                     {
                         _capabilities = caps;
                         _frameSize = caps.FrameSize;
@@ -2315,6 +2301,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     }
                     else
                     {
+                        AppLogger.Warn("Rejecting unsupported ATVV capabilities", "BluetoothManager");
                         _capabilitiesTcs?.TrySetResult(null);
                     }
                 }
@@ -2324,10 +2311,10 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 if (ATVVProtocol.ParseAudioStart(data, out byte interaction, out byte codec, out byte sessionId, defaultCodec))
                 {
                     AppLogger.Info($"ATVV packet AudioStart (0x04): Interaction=0x{interaction:X2}, Codec=0x{codec:X2}, SessionId={sessionId}", "BluetoothManager");
-                    // Reject non-16kHz codec (e.g. 8kHz)
-                    if (codec != 0x02)
+                    // Codec must match what capabilities negotiation selected (0x01 = 8 kHz, 0x02 = 16 kHz).
+                    if (!ATVVProtocol.IsSupportedAudioStartCodec(codec, _capabilities))
                     {
-                        AppLogger.Warn($"Rejecting non-16kHz codec (0x{codec:X2}), sending MicClose", "BluetoothManager");
+                        AppLogger.Warn($"Rejecting unsupported codec (0x{codec:X2}, negotiated=0x{(_capabilities?.SelectedCodec ?? defaultCodec):X2}), sending MicClose", "BluetoothManager");
                         TaskCompletionSource<bool>? openTcs = null;
                         int rejectedGeneration;
                         lock (_stateLock)
