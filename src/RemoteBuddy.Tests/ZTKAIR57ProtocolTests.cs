@@ -67,9 +67,10 @@ public class ZTKAIR57ProtocolTests
         byte[] withReportId = [0x01, code, 0x00, 0x00, 0x00, 0x00, 0x00];
         Assert.Contains(expected, ZTKAIR57Protocol.TryDecodeReport(withReportId)!);
 
-        // All-zero 6-byte payload is a release (empty list).
-        byte[] release = [0x01, 0x00, 0x00, 0x00, 0x00, 0x00];
+        // All-zero payload is a release (empty list), with or without Report ID.
+        byte[] release = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
         Assert.Empty(ZTKAIR57Protocol.TryDecodeReport(release)!);
+        Assert.Empty(ZTKAIR57Protocol.TryDecodeReport([0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])!);
     }
 
     [Fact]
