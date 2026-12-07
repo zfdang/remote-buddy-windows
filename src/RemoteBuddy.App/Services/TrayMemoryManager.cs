@@ -72,6 +72,16 @@ internal sealed class TrayMemoryManager : IDisposable
         if (_disposed || gen != Volatile.Read(ref _generation)) return;
         if (Interlocked.CompareExchange(ref _isTrimming, 1, 0) != 0) return;
 
+        int slotReleased = 0;
+        void ReleaseTrimSlot()
+        {
+            if (Interlocked.Exchange(ref slotReleased, 1) == 0)
+            {
+                Interlocked.Exchange(ref _isTrimming, 0);
+            }
+        }
+
+        bool handoffStarted = false;
         try
         {
             if (_disposed || gen != Volatile.Read(ref _generation) || !_canTrimNow()) return;
@@ -79,26 +89,46 @@ internal sealed class TrayMemoryManager : IDisposable
             if (_dispatcher != null && !_dispatcher.CheckAccess())
             {
                 if (_dispatcher.HasShutdownStarted) return;
-                _dispatcher.Invoke(() =>
+
+                var operation = _dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
                 {
-                    if (!_disposed && gen == Volatile.Read(ref _generation) && _canTrimNow())
+                    bool compactQueued = false;
+                    try
                     {
+                        if (_disposed || gen != Volatile.Read(ref _generation) || !_canTrimNow()) return;
                         _releaseUiCaches();
+
+                        if (_disposed || gen != Volatile.Read(ref _generation) || !_canTrimNow()) return;
+                        _ = Task.Run(() => RunCompactAndTrim(gen, ReleaseTrimSlot));
+                        compactQueued = true;
                     }
-                }, DispatcherPriority.Background);
-            }
-            else
-            {
-                _releaseUiCaches();
+                    catch (Exception ex)
+                    {
+                        AppLogger.Debug($"Tray idle cache release skipped: {ex.Message}", nameof(TrayMemoryManager));
+                    }
+                    finally
+                    {
+                        if (!compactQueued)
+                        {
+                            ReleaseTrimSlot();
+                        }
+                    }
+                });
+
+                operation.Aborted += (_, _) => ReleaseTrimSlot();
+                if (operation.Status == DispatcherOperationStatus.Aborted)
+                {
+                    return;
+                }
+
+                handoffStarted = true;
+                return;
             }
 
+            _releaseUiCaches();
             if (_disposed || gen != Volatile.Read(ref _generation) || !_canTrimNow()) return;
 
             _compactAndTrim();
-        }
-        catch (OperationCanceledException)
-        {
-            // Dispatcher shutdown while waiting to release UI caches.
         }
         catch (Exception ex)
         {
@@ -106,7 +136,27 @@ internal sealed class TrayMemoryManager : IDisposable
         }
         finally
         {
-            Interlocked.Exchange(ref _isTrimming, 0);
+            if (!handoffStarted)
+            {
+                ReleaseTrimSlot();
+            }
+        }
+    }
+
+    private void RunCompactAndTrim(long gen, Action releaseTrimSlot)
+    {
+        try
+        {
+            if (_disposed || gen != Volatile.Read(ref _generation) || !_canTrimNow()) return;
+            _compactAndTrim();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Debug($"Tray idle memory trim skipped: {ex.Message}", nameof(TrayMemoryManager));
+        }
+        finally
+        {
+            releaseTrimSlot();
         }
     }
 

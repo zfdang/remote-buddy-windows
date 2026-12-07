@@ -132,6 +132,59 @@ public class TrayMemoryOptimizationTests
     }
 
     [Fact]
+    public void TrayMemoryManager_WithDispatcher_ReleasesCachesOnUiThreadAndTrimsOffUiThread()
+    {
+        Exception? threadEx = null;
+        int uiThreadId = 0;
+        int releaseThreadId = 0;
+        int trimThreadId = 0;
+        using var trimmed = new ManualResetEventSlim(false);
+
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                uiThreadId = Environment.CurrentManagedThreadId;
+                var dispatcher = Dispatcher.CurrentDispatcher;
+                using var manager = new TrayMemoryManager(
+                    canTrimNow: () => true,
+                    releaseUiCaches: () => Volatile.Write(ref releaseThreadId, Environment.CurrentManagedThreadId),
+                    compactAndTrim: () =>
+                    {
+                        Volatile.Write(ref trimThreadId, Environment.CurrentManagedThreadId);
+                        trimmed.Set();
+                        dispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
+                    },
+                    dispatcher: dispatcher);
+
+                manager.ScheduleTrim(TimeSpan.FromMilliseconds(30));
+
+                // Safety shutdown timer so the test can never hang on failure.
+                var watchdog = new DispatcherTimer(TimeSpan.FromSeconds(5), DispatcherPriority.Normal, (_, _) =>
+                {
+                    dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
+                }, dispatcher);
+                watchdog.Start();
+
+                Dispatcher.Run();
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (threadEx != null) throw threadEx;
+        Assert.True(trimmed.IsSet, "Expected non-blocking Dispatcher trim to complete.");
+        Assert.Equal(uiThreadId, Volatile.Read(ref releaseThreadId));
+        Assert.NotEqual(0, Volatile.Read(ref trimThreadId));
+        Assert.NotEqual(uiThreadId, Volatile.Read(ref trimThreadId));
+    }
+
+    [Fact]
     public void MainViewModel_GatesAudioLevelUpdatesWhenMainWindowClosed()
     {
         string configPath = CreateTempConfigPath();
