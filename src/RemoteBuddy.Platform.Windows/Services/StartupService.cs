@@ -4,7 +4,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Xml.Linq;
 using Microsoft.Win32;
@@ -30,7 +29,6 @@ internal interface IStartupBackend
     bool IsAdministrator();
     string? GetCurrentExecutablePath();
     string? GetCurrentUserSid();
-    bool IsExecutableInProtectedDirectory(string exePath);
 
     string? ReadRunRegistryValue();
     bool WriteRunRegistryValue(string value);
@@ -47,22 +45,6 @@ public static class StartupService
     internal const string StartupArguments = "--minimized";
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private static readonly XNamespace TaskNamespace = "http://schemas.microsoft.com/windows/2004/02/mit/task";
-    private static readonly SecurityIdentifier LocalSystemSid = new(WellKnownSidType.LocalSystemSid, null);
-    private static readonly SecurityIdentifier BuiltinAdministratorsSid = new(WellKnownSidType.BuiltinAdministratorsSid, null);
-    private static readonly SecurityIdentifier TrustedInstallerSid = new("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
-
-    private const FileSystemRights NonAdminModificationRights =
-        FileSystemRights.WriteData |
-        FileSystemRights.AppendData |
-        FileSystemRights.WriteAttributes |
-        FileSystemRights.WriteExtendedAttributes |
-        FileSystemRights.Delete |
-        FileSystemRights.DeleteSubdirectoriesAndFiles |
-        FileSystemRights.ChangePermissions |
-        FileSystemRights.TakeOwnership;
-
-    private const int GenericWriteBit = 0x40000000;
-    private const int GenericAllBit = 0x10000000;
 
     internal static IStartupBackend BackendForTest { get; set; } = new WindowsStartupBackend();
 
@@ -100,10 +82,9 @@ public static class StartupService
 
     /// <summary>
     /// Enables or disables launch at Windows logon.
-    /// When running as Administrator from an admin-protected directory (such as Program Files),
-    /// registers an interactive Task Scheduler logon task with <c>HighestAvailable</c> run level
-    /// so Windows starts Remote Buddy elevated without UAC prompts, and removes any duplicate HKCU Run entry.
-    /// Otherwise manages the standard-user HKCU Run entry.
+    /// When running as Administrator, registers an interactive Task Scheduler logon task with
+    /// <c>HighestAvailable</c> run level so Windows starts Remote Buddy elevated without UAC prompts,
+    /// and removes any duplicate HKCU Run entry. When running as a standard user, manages the HKCU Run entry.
     /// </summary>
     public static bool SetLaunchAtStartup(bool enable) => SetLaunchAtStartup(enable, BackendForTest);
 
@@ -124,12 +105,6 @@ public static class StartupService
                 {
                     AppLogger.Warn(
                         $"Existing scheduled task '{AppName}' points to an unrelated executable; refusing to overwrite it and falling back to HKCU Run key.",
-                        "StartupService");
-                }
-                else if (!backend.IsExecutableInProtectedDirectory(exePath))
-                {
-                    AppLogger.Info(
-                        $"Skipping elevated startup scheduled task because '{exePath}' is in a user-writable directory; using HKCU Run key instead. Move the app into an admin-protected directory (such as Program Files) to enable silent elevated auto-start.",
                         "StartupService");
                 }
                 else if (TryRegisterElevatedTask(exePath, backend))
@@ -196,9 +171,9 @@ public static class StartupService
     }
 
     /// <summary>
-    /// When the application is running as Administrator from an admin-protected directory and has an active
-    /// standard-user HKCU Run startup entry (or non-elevated scheduled task) pointing to the current executable,
-    /// silently migrates it to an elevated Task Scheduler logon task so future boots start elevated without UAC prompts.
+    /// When the application is running as Administrator and has an active standard-user HKCU Run startup entry
+    /// (or non-elevated scheduled task) pointing to the current executable, silently migrates it to an
+    /// elevated Task Scheduler logon task so future boots start elevated without UAC prompts.
     /// </summary>
     public static bool TryUpgradeStartupToElevatedIfNeeded() => TryUpgradeStartupToElevatedIfNeeded(BackendForTest);
 
@@ -249,14 +224,6 @@ public static class StartupService
             return false;
         }
 
-        if (!backend.IsExecutableInProtectedDirectory(currentExe))
-        {
-            AppLogger.Info(
-                $"Skipping silent startup upgrade because '{currentExe}' is in a user-writable directory. Move the app into an admin-protected directory (such as Program Files) to enable silent elevated auto-start.",
-                "StartupService");
-            return false;
-        }
-
         if (!TryRegisterElevatedTask(currentExe, backend))
         {
             AppLogger.Warn("Silent startup upgrade to elevated scheduled task failed; keeping existing startup entry.", "StartupService");
@@ -282,42 +249,6 @@ public static class StartupService
         return string.Equals(fileName, "RemoteBuddy.App.exe", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(fileName, "RemoteBuddy.exe", StringComparison.OrdinalIgnoreCase);
     }
-
-    internal static bool IsProtectedFileSystemSecurity(FileSystemSecurity security)
-    {
-        if (security.GetOwner(typeof(SecurityIdentifier)) is not SecurityIdentifier owner || !IsPrivilegedSid(owner))
-        {
-            return false;
-        }
-
-        var rules = security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier));
-        foreach (AuthorizationRule rawRule in rules)
-        {
-            if (rawRule is not FileSystemAccessRule rule) continue;
-            if (rule.AccessControlType != AccessControlType.Allow) continue;
-            if ((rule.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
-
-            if (rule.IdentityReference is not SecurityIdentifier sid)
-            {
-                return false;
-            }
-            if (IsPrivilegedSid(sid)) continue;
-
-            int rawRights = (int)rule.FileSystemRights;
-            if ((rule.FileSystemRights & NonAdminModificationRights) != 0 ||
-                (rawRights & (GenericWriteBit | GenericAllBit)) != 0)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool IsPrivilegedSid(SecurityIdentifier sid) =>
-        sid.Equals(LocalSystemSid) ||
-        sid.Equals(BuiltinAdministratorsSid) ||
-        sid.Equals(TrustedInstallerSid);
 
     private static bool TryRegisterElevatedTask(string exePath, IStartupBackend backend)
     {
@@ -519,42 +450,6 @@ public static class StartupService
             {
                 AppLogger.Warn($"Failed to read current Windows user SID: {ex.Message}", "StartupService");
                 return null;
-            }
-        }
-
-        public bool IsExecutableInProtectedDirectory(string exePath)
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(exePath)) return false;
-                string fullPath = Path.GetFullPath(exePath);
-                if (fullPath.StartsWith(@"\\", StringComparison.Ordinal)) return false;
-
-                var fileInfo = new FileInfo(fullPath);
-                if (!fileInfo.Exists) return false;
-                if (!IsProtectedFileSystemSecurity(fileInfo.GetAccessControl())) return false;
-
-                string? root = Path.GetPathRoot(fullPath);
-                var dir = fileInfo.Directory;
-                if (dir == null || !dir.Exists) return false;
-
-                // Ensure the containing directory and every intermediate folder below the volume root
-                // cannot be modified or renamed by non-administrator principals.
-                while (dir != null && !string.Equals(dir.FullName, root, StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!IsProtectedFileSystemSecurity(dir.GetAccessControl()))
-                    {
-                        return false;
-                    }
-                    dir = dir.Parent;
-                }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Warn($"Could not verify executable directory ACL for '{exePath}': {ex.Message}", "StartupService");
-                return false;
             }
         }
 

@@ -1,8 +1,6 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-using System.Security.AccessControl;
-using System.Security.Principal;
 using System.Xml.Linq;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.Platform.Windows.Services;
@@ -17,9 +15,8 @@ public class StartupServiceTests
     private sealed class FakeStartupBackend : IStartupBackend
     {
         public bool Admin { get; set; }
-        public string? CurrentExe { get; set; } = @"C:\Program Files\RemoteBuddy\RemoteBuddy.App.exe";
+        public string? CurrentExe { get; set; } = @"D:\Tools\RemoteBuddy\RemoteBuddy.App.exe";
         public string? UserSid { get; set; } = SampleSid;
-        public bool ProtectedDirectory { get; set; } = true;
         public string? RunRegistryValue { get; set; }
         public ScheduledTaskInfo ScheduledTask { get; set; } = ScheduledTaskInfo.Missing;
 
@@ -39,7 +36,6 @@ public class StartupServiceTests
         public bool IsAdministrator() => Admin;
         public string? GetCurrentExecutablePath() => CurrentExe;
         public string? GetCurrentUserSid() => UserSid;
-        public bool IsExecutableInProtectedDirectory(string exePath) => ProtectedDirectory;
         public string? ReadRunRegistryValue() => RunRegistryValue;
 
         public bool WriteRunRegistryValue(string value)
@@ -83,7 +79,7 @@ public class StartupServiceTests
     [Fact]
     public void BuildTaskXml_SetsRequiredElevatedLogonAndReliabilitySettings()
     {
-        string exe = @"C:\Program Files\Remote & Buddy\中文目录\RemoteBuddy.App.exe";
+        string exe = @"D:\Tools\Remote & Buddy\中文目录\RemoteBuddy.App.exe";
         string xml = StartupService.BuildTaskXml(exe, SampleSid);
 
         var doc = XDocument.Parse(xml);
@@ -118,50 +114,12 @@ public class StartupServiceTests
     }
 
     [Fact]
-    public void IsProtectedFileSystemSecurity_AcceptsAdminOnlyAclAndRejectsUserWritableOrUserOwnedAcl()
-    {
-        var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-        var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-        var creatorOwner = new SecurityIdentifier(WellKnownSidType.CreatorOwnerSid, null);
-
-        var protectedAcl = new DirectorySecurity();
-        protectedAcl.SetOwner(admins);
-        protectedAcl.AddAccessRule(new FileSystemAccessRule(system, FileSystemRights.FullControl, AccessControlType.Allow));
-        protectedAcl.AddAccessRule(new FileSystemAccessRule(admins, FileSystemRights.FullControl, AccessControlType.Allow));
-        protectedAcl.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize, AccessControlType.Allow));
-        // Inherit-only CREATOR OWNER rule (standard on C:\Program Files) must not trigger a false rejection.
-        protectedAcl.AddAccessRule(new FileSystemAccessRule(
-            creatorOwner,
-            FileSystemRights.FullControl,
-            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-            PropagationFlags.InheritOnly,
-            AccessControlType.Allow));
-        Assert.True(StartupService.IsProtectedFileSystemSecurity(protectedAcl));
-
-        // Non-admin write permission must be rejected.
-        var userWritableAcl = new DirectorySecurity();
-        userWritableAcl.SetOwner(admins);
-        userWritableAcl.AddAccessRule(new FileSystemAccessRule(admins, FileSystemRights.FullControl, AccessControlType.Allow));
-        userWritableAcl.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.Modify, AccessControlType.Allow));
-        Assert.False(StartupService.IsProtectedFileSystemSecurity(userWritableAcl));
-
-        // Non-privileged owner must be rejected even if ACEs look read-only (owner can grant WRITE_DAC).
-        var userOwnedAcl = new DirectorySecurity();
-        userOwnedAcl.SetOwner(new SecurityIdentifier(SampleSid));
-        userOwnedAcl.AddAccessRule(new FileSystemAccessRule(admins, FileSystemRights.FullControl, AccessControlType.Allow));
-        userOwnedAcl.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.ReadAndExecute, AccessControlType.Allow));
-        Assert.False(StartupService.IsProtectedFileSystemSecurity(userOwnedAcl));
-    }
-
-    [Fact]
-    public void SetLaunchAtStartup_AsAdminInProtectedDirectory_RegistersElevatedTaskAndCleansRunKey()
+    public void SetLaunchAtStartup_AsAdmin_RegistersElevatedTaskAndCleansRunKey()
     {
         var backend = new FakeStartupBackend
         {
             Admin = true,
-            ProtectedDirectory = true,
-            RunRegistryValue = "\"C:\\Program Files\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized"
+            RunRegistryValue = "\"D:\\Tools\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized"
         };
 
         Assert.True(StartupService.SetLaunchAtStartup(true, backend));
@@ -176,37 +134,18 @@ public class StartupServiceTests
     }
 
     [Fact]
-    public void SetLaunchAtStartup_AsAdminInUserWritableDirectory_UsesRunKeyInsteadOfElevatedTask()
-    {
-        var backend = new FakeStartupBackend
-        {
-            Admin = true,
-            ProtectedDirectory = false,
-            CurrentExe = @"D:\Tools\RemoteBuddy\RemoteBuddy.App.exe"
-        };
-
-        Assert.True(StartupService.SetLaunchAtStartup(true, backend));
-        Assert.Equal(0, backend.RegisterTaskCalls);
-        Assert.Equal(1, backend.WriteRunCalls);
-        Assert.Equal("\"D:\\Tools\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized", backend.RunRegistryValue);
-        Assert.False(backend.ScheduledTask.Exists);
-        Assert.True(StartupService.IsLaunchAtStartupEnabled(backend));
-    }
-
-    [Fact]
     public void SetLaunchAtStartup_AsAdmin_FallsBackToRunKeyIfTaskRegistrationFails()
     {
         var backend = new FakeStartupBackend
         {
             Admin = true,
-            ProtectedDirectory = true,
             RegisterTaskSucceeds = false
         };
 
         Assert.True(StartupService.SetLaunchAtStartup(true, backend));
         Assert.Equal(1, backend.RegisterTaskCalls);
         Assert.Equal(1, backend.WriteRunCalls);
-        Assert.Equal("\"C:\\Program Files\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized", backend.RunRegistryValue);
+        Assert.Equal("\"D:\\Tools\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized", backend.RunRegistryValue);
         Assert.True(StartupService.IsLaunchAtStartupEnabled(backend));
     }
 
@@ -218,12 +157,12 @@ public class StartupServiceTests
         Assert.True(StartupService.SetLaunchAtStartup(true, backend));
         Assert.Equal(0, backend.RegisterTaskCalls);
         Assert.Equal(1, backend.WriteRunCalls);
-        Assert.Equal("\"C:\\Program Files\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized", backend.RunRegistryValue);
+        Assert.Equal("\"D:\\Tools\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized", backend.RunRegistryValue);
 
         var elevatedBackend = new FakeStartupBackend
         {
             Admin = false,
-            ScheduledTask = new ScheduledTaskInfo(true, true, @"C:\Program Files\RemoteBuddy\RemoteBuddy.App.exe", "--minimized", true, SampleSid)
+            ScheduledTask = new ScheduledTaskInfo(true, true, @"D:\Tools\RemoteBuddy\RemoteBuddy.App.exe", "--minimized", true, SampleSid)
         };
         Assert.True(StartupService.SetLaunchAtStartup(true, elevatedBackend));
         Assert.Equal(0, elevatedBackend.WriteRunCalls);
@@ -248,8 +187,8 @@ public class StartupServiceTests
         var adminBackend = new FakeStartupBackend
         {
             Admin = true,
-            RunRegistryValue = "\"C:\\Program Files\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized",
-            ScheduledTask = new ScheduledTaskInfo(true, true, @"C:\Program Files\RemoteBuddy\RemoteBuddy.App.exe", "--minimized", true, SampleSid)
+            RunRegistryValue = "\"D:\\Tools\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized",
+            ScheduledTask = new ScheduledTaskInfo(true, true, @"D:\Tools\RemoteBuddy\RemoteBuddy.App.exe", "--minimized", true, SampleSid)
         };
 
         Assert.True(StartupService.SetLaunchAtStartup(false, adminBackend));
@@ -279,7 +218,6 @@ public class StartupServiceTests
         var enableBackend = new FakeStartupBackend
         {
             Admin = true,
-            ProtectedDirectory = true,
             ScheduledTask = thirdPartyTask
         };
         Assert.True(StartupService.SetLaunchAtStartup(true, enableBackend));
@@ -289,7 +227,7 @@ public class StartupServiceTests
         var disableBackend = new FakeStartupBackend
         {
             Admin = true,
-            RunRegistryValue = "\"C:\\Program Files\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized",
+            RunRegistryValue = "\"D:\\Tools\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized",
             ScheduledTask = thirdPartyTask
         };
         Assert.True(StartupService.SetLaunchAtStartup(false, disableBackend));
@@ -299,8 +237,7 @@ public class StartupServiceTests
         var upgradeBackend = new FakeStartupBackend
         {
             Admin = true,
-            ProtectedDirectory = true,
-            RunRegistryValue = "\"C:\\Program Files\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized",
+            RunRegistryValue = "\"D:\\Tools\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized",
             ScheduledTask = thirdPartyTask
         };
         Assert.False(StartupService.TryUpgradeStartupToElevatedIfNeeded(upgradeBackend));
@@ -313,47 +250,33 @@ public class StartupServiceTests
     {
         var movedExeBackend = new FakeStartupBackend
         {
-            CurrentExe = @"C:\Program Files\RemoteBuddyNew\RemoteBuddy.App.exe",
-            ScheduledTask = new ScheduledTaskInfo(true, true, @"C:\Program Files\RemoteBuddyOld\RemoteBuddy.App.exe", "--minimized", true, SampleSid)
+            CurrentExe = @"D:\Tools\RemoteBuddyNew\RemoteBuddy.App.exe",
+            ScheduledTask = new ScheduledTaskInfo(true, true, @"D:\Tools\RemoteBuddyOld\RemoteBuddy.App.exe", "--minimized", true, SampleSid)
         };
         Assert.False(StartupService.IsLaunchAtStartupEnabled(movedExeBackend));
 
         var disabledTaskBackend = new FakeStartupBackend
         {
-            ScheduledTask = new ScheduledTaskInfo(true, false, @"C:\Program Files\RemoteBuddy\RemoteBuddy.App.exe", "--minimized", true, SampleSid)
+            ScheduledTask = new ScheduledTaskInfo(true, false, @"D:\Tools\RemoteBuddy\RemoteBuddy.App.exe", "--minimized", true, SampleSid)
         };
         Assert.False(StartupService.IsLaunchAtStartupEnabled(disabledTaskBackend));
     }
 
     [Fact]
-    public void TryUpgradeStartupToElevatedIfNeeded_SilentlyMigratesOnlyWhenAdminAndInProtectedDirectory()
+    public void TryUpgradeStartupToElevatedIfNeeded_SilentlyMigratesMatchingRunEntryWhenAdmin()
     {
-        var protectedBackend = new FakeStartupBackend
+        var backend = new FakeStartupBackend
         {
             Admin = true,
-            ProtectedDirectory = true,
-            RunRegistryValue = "\"C:\\Program Files\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized"
-        };
-
-        Assert.True(StartupService.TryUpgradeStartupToElevatedIfNeeded(protectedBackend));
-        Assert.Equal(1, protectedBackend.RegisterTaskCalls);
-        Assert.Equal(1, protectedBackend.DeleteRunCalls);
-        Assert.Null(protectedBackend.RunRegistryValue);
-        Assert.True(protectedBackend.ScheduledTask.Exists);
-        Assert.True(protectedBackend.ScheduledTask.RunsElevated);
-
-        // User-writable portable folder must NOT silently upgrade to HighestAvailable.
-        var writableBackend = new FakeStartupBackend
-        {
-            Admin = true,
-            ProtectedDirectory = false,
-            CurrentExe = @"D:\Tools\RemoteBuddy\RemoteBuddy.App.exe",
             RunRegistryValue = "\"D:\\Tools\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized"
         };
-        Assert.False(StartupService.TryUpgradeStartupToElevatedIfNeeded(writableBackend));
-        Assert.Equal(0, writableBackend.RegisterTaskCalls);
-        Assert.Equal(0, writableBackend.DeleteRunCalls);
-        Assert.NotNull(writableBackend.RunRegistryValue);
+
+        Assert.True(StartupService.TryUpgradeStartupToElevatedIfNeeded(backend));
+        Assert.Equal(1, backend.RegisterTaskCalls);
+        Assert.Equal(1, backend.DeleteRunCalls);
+        Assert.Null(backend.RunRegistryValue);
+        Assert.True(backend.ScheduledTask.Exists);
+        Assert.True(backend.ScheduledTask.RunsElevated);
     }
 
     [Fact]
@@ -362,7 +285,7 @@ public class StartupServiceTests
         var nonAdmin = new FakeStartupBackend
         {
             Admin = false,
-            RunRegistryValue = "\"C:\\Program Files\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized"
+            RunRegistryValue = "\"D:\\Tools\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized"
         };
         Assert.False(StartupService.TryUpgradeStartupToElevatedIfNeeded(nonAdmin));
         Assert.Equal(0, nonAdmin.RegisterTaskCalls);
@@ -388,9 +311,8 @@ public class StartupServiceTests
         var failingUpgrade = new FakeStartupBackend
         {
             Admin = true,
-            ProtectedDirectory = true,
             RegisterTaskSucceeds = false,
-            RunRegistryValue = "\"C:\\Program Files\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized"
+            RunRegistryValue = "\"D:\\Tools\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized"
         };
         Assert.False(StartupService.TryUpgradeStartupToElevatedIfNeeded(failingUpgrade));
         Assert.Equal(0, failingUpgrade.DeleteRunCalls);
@@ -399,9 +321,8 @@ public class StartupServiceTests
         var duplicateEntry = new FakeStartupBackend
         {
             Admin = true,
-            ProtectedDirectory = true,
-            RunRegistryValue = "\"C:\\Program Files\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized",
-            ScheduledTask = new ScheduledTaskInfo(true, true, @"C:\Program Files\RemoteBuddy\RemoteBuddy.App.exe", "--minimized", true, SampleSid)
+            RunRegistryValue = "\"D:\\Tools\\RemoteBuddy\\RemoteBuddy.App.exe\" --minimized",
+            ScheduledTask = new ScheduledTaskInfo(true, true, @"D:\Tools\RemoteBuddy\RemoteBuddy.App.exe", "--minimized", true, SampleSid)
         };
         Assert.False(StartupService.TryUpgradeStartupToElevatedIfNeeded(duplicateEntry));
         Assert.Equal(0, duplicateEntry.RegisterTaskCalls);
