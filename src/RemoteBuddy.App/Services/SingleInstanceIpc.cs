@@ -18,22 +18,15 @@ internal static class SingleInstanceIpc
         mutex = null;
         try
         {
-            var candidate = CreateMutexWithCurrentUserAccess(name);
-            try
+            // Open an existing mutex with minimal required rights first so non-elevated instances
+            // do not request MUTEX_ALL_ACCESS (which MutexAcl.Create demands internally on open).
+            if (MutexAcl.TryOpenExisting(name, MutexRights.Synchronize | MutexRights.Modify, out var existing) && existing != null)
             {
-                if (!candidate.WaitOne(timeout))
-                {
-                    candidate.Dispose();
-                    return false;
-                }
-            }
-            catch (AbandonedMutexException)
-            {
-                // The previous instance stopped without releasing ownership.
+                return TryWaitForMutex(existing, timeout, out mutex);
             }
 
-            mutex = candidate;
-            return true;
+            var candidate = CreateMutexWithCurrentUserAccess(name);
+            return TryWaitForMutex(candidate, timeout, out mutex);
         }
         catch (UnauthorizedAccessException ex)
         {
@@ -42,6 +35,26 @@ internal static class SingleInstanceIpc
             AppLogger.Debug($"Instance mutex '{name}' is already owned with higher privileges: {ex.Message}", nameof(SingleInstanceIpc));
             return false;
         }
+    }
+
+    private static bool TryWaitForMutex(Mutex candidate, TimeSpan timeout, out Mutex? acquired)
+    {
+        acquired = null;
+        try
+        {
+            if (!candidate.WaitOne(timeout))
+            {
+                candidate.Dispose();
+                return false;
+            }
+        }
+        catch (AbandonedMutexException)
+        {
+            // The previous instance stopped without releasing ownership.
+        }
+
+        acquired = candidate;
+        return true;
     }
 
     public static EventWaitHandle CreateShowWindowEvent(string name)

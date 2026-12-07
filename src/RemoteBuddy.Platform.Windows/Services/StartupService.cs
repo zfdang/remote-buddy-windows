@@ -4,6 +4,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Xml.Linq;
 using Microsoft.Win32;
@@ -29,6 +30,7 @@ internal interface IStartupBackend
     bool IsAdministrator();
     string? GetCurrentExecutablePath();
     string? GetCurrentUserSid();
+    bool IsExecutableInProtectedDirectory(string exePath);
 
     string? ReadRunRegistryValue();
     bool WriteRunRegistryValue(string value);
@@ -45,6 +47,22 @@ public static class StartupService
     internal const string StartupArguments = "--minimized";
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private static readonly XNamespace TaskNamespace = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+    private static readonly SecurityIdentifier LocalSystemSid = new(WellKnownSidType.LocalSystemSid, null);
+    private static readonly SecurityIdentifier BuiltinAdministratorsSid = new(WellKnownSidType.BuiltinAdministratorsSid, null);
+    private static readonly SecurityIdentifier TrustedInstallerSid = new("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
+
+    private const FileSystemRights NonAdminModificationRights =
+        FileSystemRights.WriteData |
+        FileSystemRights.AppendData |
+        FileSystemRights.WriteAttributes |
+        FileSystemRights.WriteExtendedAttributes |
+        FileSystemRights.Delete |
+        FileSystemRights.DeleteSubdirectoriesAndFiles |
+        FileSystemRights.ChangePermissions |
+        FileSystemRights.TakeOwnership;
+
+    private const int GenericWriteBit = 0x40000000;
+    private const int GenericAllBit = 0x10000000;
 
     internal static IStartupBackend BackendForTest { get; set; } = new WindowsStartupBackend();
 
@@ -55,6 +73,13 @@ public static class StartupService
         string? currentExe = backend.GetCurrentExecutablePath();
 
         var task = backend.QueryScheduledTask();
+        if (task.AccessDenied)
+        {
+            // An admin-protected Remote Buddy startup task exists that this standard-user
+            // session cannot inspect; treat startup as enabled so the UI stays consistent
+            // (including when an elevated disable prompt is cancelled).
+            return true;
+        }
         if (task.Exists && task.Enabled && IsRegisteredPathMatch(task.CommandPath, currentExe))
         {
             return true;
@@ -75,9 +100,10 @@ public static class StartupService
 
     /// <summary>
     /// Enables or disables launch at Windows logon.
-    /// When running as Administrator, registers an interactive Task Scheduler logon task with
-    /// <c>HighestAvailable</c> run level so Windows starts Remote Buddy elevated without UAC prompts,
-    /// and removes any duplicate HKCU Run entry. When running as a standard user, manages the HKCU Run entry.
+    /// When running as Administrator from an admin-protected directory (such as Program Files),
+    /// registers an interactive Task Scheduler logon task with <c>HighestAvailable</c> run level
+    /// so Windows starts Remote Buddy elevated without UAC prompts, and removes any duplicate HKCU Run entry.
+    /// Otherwise manages the standard-user HKCU Run entry.
     /// </summary>
     public static bool SetLaunchAtStartup(bool enable) => SetLaunchAtStartup(enable, BackendForTest);
 
@@ -91,20 +117,40 @@ public static class StartupService
                 return false;
             }
 
+            var existingTask = backend.QueryScheduledTask();
             if (backend.IsAdministrator())
             {
-                if (TryRegisterElevatedTask(exePath, backend))
+                if (existingTask.Exists && !IsOwnedScheduledTask(existingTask, exePath))
+                {
+                    AppLogger.Warn(
+                        $"Existing scheduled task '{AppName}' points to an unrelated executable; refusing to overwrite it and falling back to HKCU Run key.",
+                        "StartupService");
+                }
+                else if (!backend.IsExecutableInProtectedDirectory(exePath))
+                {
+                    AppLogger.Info(
+                        $"Skipping elevated startup scheduled task because '{exePath}' is in a user-writable directory; using HKCU Run key instead. Move the app into an admin-protected directory (such as Program Files) to enable silent elevated auto-start.",
+                        "StartupService");
+                }
+                else if (TryRegisterElevatedTask(exePath, backend))
                 {
                     backend.DeleteRunRegistryValue();
                     AppLogger.Info($"Registered elevated startup scheduled task for '{exePath}'", "StartupService");
                     return true;
                 }
-
-                AppLogger.Warn("Could not register elevated startup scheduled task; falling back to HKCU Run registry key.", "StartupService");
+                else
+                {
+                    AppLogger.Warn("Could not register elevated startup scheduled task; falling back to HKCU Run registry key.", "StartupService");
+                }
             }
             else
             {
-                var existingTask = backend.QueryScheduledTask();
+                if (existingTask.AccessDenied)
+                {
+                    // Avoid writing a duplicate HKCU Run entry alongside an existing admin-protected task.
+                    AppLogger.Info("Existing admin-protected startup scheduled task detected; skipping duplicate HKCU Run registration.", "StartupService");
+                    return true;
+                }
                 if (existingTask.Exists && existingTask.Enabled && existingTask.RunsElevated &&
                     IsRegisteredPathMatch(existingTask.CommandPath, exePath))
                 {
@@ -126,7 +172,17 @@ public static class StartupService
         var task = backend.QueryScheduledTask();
         if (task.Exists)
         {
-            taskDeleted = backend.DeleteScheduledTask(promptElevationIfNeeded: !backend.IsAdministrator());
+            string? currentExe = backend.GetCurrentExecutablePath();
+            if (!task.AccessDenied && !IsOwnedScheduledTask(task, currentExe))
+            {
+                AppLogger.Warn(
+                    $"Existing scheduled task '{AppName}' does not belong to Remote Buddy; leaving it untouched.",
+                    "StartupService");
+            }
+            else
+            {
+                taskDeleted = backend.DeleteScheduledTask(promptElevationIfNeeded: !backend.IsAdministrator());
+            }
         }
 
         if (runDeleted && taskDeleted)
@@ -140,9 +196,9 @@ public static class StartupService
     }
 
     /// <summary>
-    /// When the application is running as Administrator and has an active standard-user HKCU Run startup entry
-    /// (or non-elevated scheduled task) pointing to the current executable, silently migrates it to an
-    /// elevated Task Scheduler logon task so future boots start elevated without UAC prompts.
+    /// When the application is running as Administrator from an admin-protected directory and has an active
+    /// standard-user HKCU Run startup entry (or non-elevated scheduled task) pointing to the current executable,
+    /// silently migrates it to an elevated Task Scheduler logon task so future boots start elevated without UAC prompts.
     /// </summary>
     public static bool TryUpgradeStartupToElevatedIfNeeded() => TryUpgradeStartupToElevatedIfNeeded(BackendForTest);
 
@@ -164,7 +220,7 @@ public static class StartupService
             IsRegisteredPathMatch(ExtractExecutablePath(runValue), currentExe);
 
         var task = backend.QueryScheduledTask();
-        bool hasMatchingElevatedTask = task.Exists && task.Enabled && task.RunsElevated &&
+        bool hasMatchingElevatedTask = task.Exists && !task.AccessDenied && task.Enabled && task.RunsElevated &&
             IsRegisteredPathMatch(task.CommandPath, currentExe);
 
         if (hasMatchingElevatedTask)
@@ -177,11 +233,27 @@ public static class StartupService
             return false;
         }
 
-        bool hasMatchingNonElevatedTask = task.Exists && task.Enabled && !task.RunsElevated &&
+        if (task.Exists && !IsOwnedScheduledTask(task, currentExe))
+        {
+            AppLogger.Warn(
+                $"Existing scheduled task '{AppName}' points to an unrelated executable; skipping silent startup upgrade.",
+                "StartupService");
+            return false;
+        }
+
+        bool hasMatchingNonElevatedTask = task.Exists && !task.AccessDenied && task.Enabled && !task.RunsElevated &&
             IsRegisteredPathMatch(task.CommandPath, currentExe);
 
         if (!hasMatchingRunEntry && !hasMatchingNonElevatedTask)
         {
+            return false;
+        }
+
+        if (!backend.IsExecutableInProtectedDirectory(currentExe))
+        {
+            AppLogger.Info(
+                $"Skipping silent startup upgrade because '{currentExe}' is in a user-writable directory. Move the app into an admin-protected directory (such as Program Files) to enable silent elevated auto-start.",
+                "StartupService");
             return false;
         }
 
@@ -199,6 +271,53 @@ public static class StartupService
         AppLogger.Info($"Silently upgraded startup registration to elevated scheduled task for '{currentExe}'", "StartupService");
         return true;
     }
+
+    internal static bool IsOwnedScheduledTask(ScheduledTaskInfo task, string? currentExe)
+    {
+        if (!task.Exists || task.AccessDenied) return false;
+        if (IsRegisteredPathMatch(task.CommandPath, currentExe)) return true;
+        if (string.IsNullOrWhiteSpace(task.CommandPath)) return false;
+
+        string fileName = Path.GetFileName(task.CommandPath);
+        return string.Equals(fileName, "RemoteBuddy.App.exe", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(fileName, "RemoteBuddy.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool IsProtectedFileSystemSecurity(FileSystemSecurity security)
+    {
+        if (security.GetOwner(typeof(SecurityIdentifier)) is not SecurityIdentifier owner || !IsPrivilegedSid(owner))
+        {
+            return false;
+        }
+
+        var rules = security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier));
+        foreach (AuthorizationRule rawRule in rules)
+        {
+            if (rawRule is not FileSystemAccessRule rule) continue;
+            if (rule.AccessControlType != AccessControlType.Allow) continue;
+            if ((rule.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
+
+            if (rule.IdentityReference is not SecurityIdentifier sid)
+            {
+                return false;
+            }
+            if (IsPrivilegedSid(sid)) continue;
+
+            int rawRights = (int)rule.FileSystemRights;
+            if ((rule.FileSystemRights & NonAdminModificationRights) != 0 ||
+                (rawRights & (GenericWriteBit | GenericAllBit)) != 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsPrivilegedSid(SecurityIdentifier sid) =>
+        sid.Equals(LocalSystemSid) ||
+        sid.Equals(BuiltinAdministratorsSid) ||
+        sid.Equals(TrustedInstallerSid);
 
     private static bool TryRegisterElevatedTask(string exePath, IStartupBackend backend)
     {
@@ -378,6 +497,8 @@ public static class StartupService
         private const int ErrorFileNotFoundHResult = unchecked((int)0x80070002);
         private const int ErrorPathNotFoundHResult = unchecked((int)0x80070003);
         private const int ErrorAccessDeniedHResult = unchecked((int)0x80070005);
+        private const int ErrorInvalidArgHResult = unchecked((int)0x80070057);
+        private const int ErrorInvalidSecurityDescrHResult = unchecked((int)0x8007053A);
         private const int Win32ErrorCancelled = 1223;
 
         public bool IsAdministrator() => BluetoothAdapterHelper.IsAdministrator();
@@ -398,6 +519,42 @@ public static class StartupService
             {
                 AppLogger.Warn($"Failed to read current Windows user SID: {ex.Message}", "StartupService");
                 return null;
+            }
+        }
+
+        public bool IsExecutableInProtectedDirectory(string exePath)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(exePath)) return false;
+                string fullPath = Path.GetFullPath(exePath);
+                if (fullPath.StartsWith(@"\\", StringComparison.Ordinal)) return false;
+
+                var fileInfo = new FileInfo(fullPath);
+                if (!fileInfo.Exists) return false;
+                if (!IsProtectedFileSystemSecurity(fileInfo.GetAccessControl())) return false;
+
+                string? root = Path.GetPathRoot(fullPath);
+                var dir = fileInfo.Directory;
+                if (dir == null || !dir.Exists) return false;
+
+                // Ensure the containing directory and every intermediate folder below the volume root
+                // cannot be modified or renamed by non-administrator principals.
+                while (dir != null && !string.Equals(dir.FullName, root, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!IsProtectedFileSystemSecurity(dir.GetAccessControl()))
+                    {
+                        return false;
+                    }
+                    dir = dir.Parent;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"Could not verify executable directory ACL for '{exePath}': {ex.Message}", "StartupService");
+                return false;
             }
         }
 
@@ -523,9 +680,9 @@ public static class StartupService
                         sddl);
                     return true;
                 }
-                catch (COMException ex) when (sddl != null)
+                catch (COMException ex) when (sddl != null && ex.HResult is ErrorInvalidArgHResult or ErrorInvalidSecurityDescrHResult)
                 {
-                    AppLogger.Warn($"Scheduled task registration with explicit SDDL failed (0x{ex.HResult:X8}); retrying with default descriptor.", "StartupService");
+                    AppLogger.Warn($"Scheduled task rejected explicit SDDL (0x{ex.HResult:X8}); retrying with default descriptor.", "StartupService");
                     registeredObj = folder.RegisterTask(
                         AppName,
                         taskXml,
