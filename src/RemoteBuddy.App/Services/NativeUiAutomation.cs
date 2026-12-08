@@ -350,7 +350,7 @@ internal interface IUIAutomation2
 /// </summary>
 internal static class NativeUiAutomation
 {
-    public static IUIAutomation Create(uint connectionTimeoutMs = 250, uint transactionTimeoutMs = 2000)
+    public static IUIAutomation Create(uint connectionTimeoutMs = 200, uint transactionTimeoutMs = 350)
     {
         try
         {
