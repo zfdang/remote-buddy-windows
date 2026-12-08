@@ -7,6 +7,7 @@ using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Protocols;
+using RemoteBuddy.Core.Remotes;
 using RemoteBuddy.Platform.Windows.Bluetooth;
 using Xunit;
 
@@ -647,9 +648,9 @@ public class G9N9NSmartToggleTests
     }
 
     [Theory]
-    [InlineData("T1-Remote")]
-    [InlineData("小米蓝牙遥控器")]
-    public async Task DirectAudioStart_NonSmartToggleRemotes_AreUnaffected(string deviceName)
+    [InlineData("T1-Remote", RemoteModelType.T1Remote)]
+    [InlineData("小米蓝牙语音遥控器", RemoteModelType.XiaomiRC003)]
+    public async Task DirectAudioStart_NonSmartToggleRemotes_AreUnaffected(string deviceName, RemoteModelType expectedModel)
     {
         long now = 1000;
         using var manager = CreateReadyBluetoothManager(deviceName, () => now);
@@ -666,6 +667,7 @@ public class G9N9NSmartToggleTests
             return Task.CompletedTask;
         };
 
+        Assert.Equal(expectedModel, RemoteCatalog.DetectModelTypeByName(deviceName));
         Assert.False(manager.IsSmartToggleEligible());
         manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, 0x03, 0x02, 0x5F]);
         Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);

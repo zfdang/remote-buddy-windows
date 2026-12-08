@@ -2829,13 +2829,13 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         bool started = false;
         try
         {
+            Interlocked.Increment(ref _audioPlayerEpoch);
             if (StartAudioHandlerForTest is { } testStartHandler)
             {
                 started = testStartHandler();
             }
             else
             {
-                Interlocked.Increment(ref _audioPlayerEpoch);
                 lock (_audioPlayerGate)
                 {
                     started = _audioPlayer.Start(waitForShortcut: true);
