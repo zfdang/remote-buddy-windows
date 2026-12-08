@@ -918,25 +918,6 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         return controlType == UiaIds.ControlTypeEdit;
     }
 
-    internal static bool ShouldCheckWorkBuddyComposerControls(
-        string integrationId,
-        int currentScore,
-        string automationId,
-        string name) =>
-        integrationId == "workbuddy" &&
-        currentScore == 0 &&
-        !IsExcluded(Normalize(automationId)) &&
-        !IsExcluded(Normalize(name));
-
-    internal static bool HasWorkBuddyComposerButton(IEnumerable<string> buttonNames) =>
-        AppIntegrationCatalog.MatchesAdjacentButtons(ComposerAdjacentButtonMode.AnyComposerButton, buttonNames);
-
-    internal static bool HasChatGptComposerButtons(IEnumerable<string> buttonNames) =>
-        AppIntegrationCatalog.MatchesAdjacentButtons(ComposerAdjacentButtonMode.VoiceAndSendButtons, buttonNames);
-
-    internal static int ComposerScore(string id, string automationId, string name) =>
-        AppIntegrationCatalog.ScoreComposer(id, automationId, name);
-
     private static double GetMaxComposerContainerHeight(nint window) =>
         GetWindowRect(window, out var rect) && (rect.Bottom - rect.Top) > 0
             ? (rect.Bottom - rect.Top) * 0.45

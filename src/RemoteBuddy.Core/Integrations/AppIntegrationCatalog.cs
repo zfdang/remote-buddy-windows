@@ -57,7 +57,11 @@ public static class AppIntegrationCatalog
         {
             foreach (string processName in definition.Launch.ProcessNames)
             {
-                map.TryAdd(processName, definition);
+                if (!map.TryAdd(processName, definition))
+                {
+                    throw new InvalidOperationException(
+                        $"Duplicate process name '{processName}' in app integration catalog.");
+                }
             }
         }
         return map;
