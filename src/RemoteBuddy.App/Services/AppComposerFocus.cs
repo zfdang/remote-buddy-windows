@@ -30,10 +30,10 @@ internal interface IAppComposerFocus
 internal sealed class AppComposerFocus : IAppComposerFocus
 {
     internal static readonly TimeSpan FocusTimeout = TimeSpan.FromMilliseconds(350);
-    private const uint UiaConnectionTimeoutMs = 250;
-    // Bounded tightly enough to release _findingComposer quickly if a provider stalls, while still
-    // giving a slightly slow cold UIA3 scan headroom past FocusTimeout to warm _composerCache.
-    private const uint UiaTransactionTimeoutMs = 750;
+    private const uint UiaConnectionTimeoutMs = 200;
+    // Aligned with FocusTimeout so a stalled UIA3 call never outlives WaitAsync(FocusTimeout)
+    // or holds _findingComposer past the focus budget.
+    private const uint UiaTransactionTimeoutMs = 350;
     private const int MaximumElements = 180;
     private const int MaxCachedWindows = 16;
     private int _findingComposer;
@@ -168,18 +168,6 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         var controlWalker = uia.ControlViewWalker;
         var buttonNameCacheRequest = CreateButtonNameCacheRequest(uia);
         bool isWorkBuddy = target.IntegrationId == "workbuddy";
-        if (isWorkBuddy && TryFindComposerByBottomProbe(
-                uia,
-                controlWalker,
-                candidateCacheRequest,
-                buttonNameCacheRequest,
-                target,
-                CheckTarget,
-                elapsed) is { } probeResult)
-        {
-            return probeResult;
-        }
-
         var root = uia.ElementFromHandle(target.Window);
         var fullCondition = BuildEnabledOnscreenInputCondition(uia, isWorkBuddy);
         var candidates = root.FindAllBuildCache(UiaIds.TreeScopeDescendants, fullCondition, candidateCacheRequest);
@@ -294,146 +282,6 @@ internal sealed class AppComposerFocus : IAppComposerFocus
             AppLogger.Info($"Application integration focus unconfirmed: app={target.IntegrationId}, elapsedMs={elapsed.ElapsedMilliseconds}", "AppComposerFocus");
         }
         return result;
-    }
-
-    // Best-effort fast-path heuristic for WorkBuddy's bottom composer; if a UI redesign shifts
-    // coordinates or exceeds windowHeight * 0.45, callers degrade cleanly to full FindAllBuildCache.
-    private AppFocusResult? TryFindComposerByBottomProbe(
-        IUIAutomation uia,
-        IUIAutomationTreeWalker walker,
-        IUIAutomationCacheRequest candidateCacheRequest,
-        IUIAutomationCacheRequest buttonNameCacheRequest,
-        AppFocusTarget target,
-        Func<AppFocusResult?> checkTarget,
-        Stopwatch elapsed)
-    {
-        if (!GetWindowRect(target.Window, out var rect))
-            return null;
-
-        int windowHeight = rect.Bottom - rect.Top;
-        double maxContainerHeight = windowHeight * 0.45;
-        var probes = BuildBottomComposerProbePoints(
-            rect.Left, rect.Top, rect.Right, rect.Bottom, GetDpiScale(target.Window));
-        if (probes.Count == 0)
-            return null;
-
-        bool isWorkBuddy = target.IntegrationId == "workbuddy";
-        var subtreeCondition = BuildEnabledOnscreenInputCondition(uia, isWorkBuddy);
-
-        long totalFromPointMs = 0;
-        long totalSubtreeMs = 0;
-        for (int index = 0; index < probes.Count; index++)
-        {
-            if (checkTarget() is { } duringProbe)
-            {
-                AppLogger.Info($"Application integration bottom probe timed out: app={target.IntegrationId}, probe={index}, fromPointMs={totalFromPointMs}, subtreeMs={totalSubtreeMs}, elapsedMs={elapsed.ElapsedMilliseconds}", "AppComposerFocus");
-                return duringProbe;
-            }
-
-            var (x, y) = probes[index];
-            nint hwndAtPoint = WindowFromPoint(new POINT { X = x, Y = y });
-            if (hwndAtPoint == 0 || GetAncestor(hwndAtPoint, GaRoot) != target.Window)
-                continue;
-
-            long t0 = elapsed.ElapsedMilliseconds;
-            IUIAutomationElement? hit;
-            try
-            {
-                hit = uia.ElementFromPointBuildCache(new NativePoint { X = x, Y = y }, candidateCacheRequest);
-            }
-            catch (Exception ex) when (ex is COMException or InvalidOperationException or
-                UnauthorizedAccessException or ArgumentException)
-            {
-                totalFromPointMs += elapsed.ElapsedMilliseconds - t0;
-                continue;
-            }
-            totalFromPointMs += elapsed.ElapsedMilliseconds - t0;
-
-            if (hit == null) continue;
-
-            try
-            {
-                if ((uint)hit.CachedProcessId != target.ProcessId)
-                    continue;
-
-                IUIAutomationElement? current = hit;
-                for (int depth = 0; current != null && depth <= 3; depth++)
-                {
-                    if (checkTarget() is { } duringWalk)
-                    {
-                        AppLogger.Info($"Application integration bottom probe timed out: app={target.IntegrationId}, probe={index}, depth={depth}, fromPointMs={totalFromPointMs}, subtreeMs={totalSubtreeMs}, elapsedMs={elapsed.ElapsedMilliseconds}", "AppComposerFocus");
-                        return duringWalk;
-                    }
-
-                    int type = current.CachedControlType;
-                    if (type == UiaIds.ControlTypeWindow || type == UiaIds.ControlTypeDocument)
-                        break;
-
-                    string automationId = current.CachedAutomationId ?? string.Empty;
-                    string name = current.CachedName ?? string.Empty;
-                    if (current.CachedIsEnabled != 0 && current.CachedIsOffscreen == 0 &&
-                        current.CachedIsPassword == 0 &&
-                        !IsExcluded(Normalize(automationId)) && !IsExcluded(Normalize(name)))
-                    {
-                        bool isCandidateInput = isWorkBuddy
-                            ? type == UiaIds.ControlTypeEdit && IsEditableCached(current, type)
-                            : IsPotentialInput(type) && IsEditableCached(current, type);
-
-                        if (isCandidateInput &&
-                            (isWorkBuddy
-                                ? ComposerScore(target.IntegrationId, automationId, name) > 0 ||
-                                  current.CachedBoundingRectangle.Width >= MinimumComposerWidth
-                                : ComposerScore(target.IntegrationId, automationId, name) > 0))
-                        {
-                            StoreCachedComposer(target, current);
-                            AppLogger.Info($"Application integration bottom probe hit: app={target.IntegrationId}, probe={index}, depth={depth}, fromPointMs={totalFromPointMs}, subtreeMs={totalSubtreeMs}, elapsedMs={elapsed.ElapsedMilliseconds}", "AppComposerFocus");
-                            return FocusResolvedComposer(uia, candidateCacheRequest, target, current, checkTarget, elapsed);
-                        }
-                    }
-
-                    var bounds = current.CachedBoundingRectangle;
-                    if (type != UiaIds.ControlTypeText && type != UiaIds.ControlTypeButton &&
-                        type != UiaIds.ControlTypeImage && !bounds.IsEmpty && bounds.Height <= maxContainerHeight)
-                    {
-                        long s0 = elapsed.ElapsedMilliseconds;
-                        var subtreeCandidates = current.FindAllBuildCache(
-                            UiaIds.TreeScopeDescendants,
-                            subtreeCondition,
-                            candidateCacheRequest);
-                        var found = SelectComposerFromCollection(
-                            uia,
-                            walker,
-                            buttonNameCacheRequest,
-                            target,
-                            subtreeCandidates,
-                            12,
-                            isWorkBuddy,
-                            maxContainerHeight,
-                            () => IsForeground(target),
-                            logCandidates: false,
-                            out _,
-                            out _);
-                        totalSubtreeMs += elapsed.ElapsedMilliseconds - s0;
-                        if (found != null)
-                        {
-                            StoreCachedComposer(target, found);
-                            AppLogger.Info($"Application integration bottom probe hit: app={target.IntegrationId}, probe={index}, subtreeDepth={depth}, fromPointMs={totalFromPointMs}, subtreeMs={totalSubtreeMs}, elapsedMs={elapsed.ElapsedMilliseconds}", "AppComposerFocus");
-                            return FocusResolvedComposer(uia, candidateCacheRequest, target, found, checkTarget, elapsed);
-                        }
-                    }
-
-                    current = walker.GetParentElementBuildCache(current, candidateCacheRequest);
-                }
-            }
-            catch (Exception ex) when (ex is COMException or InvalidOperationException or
-                UnauthorizedAccessException or ArgumentException)
-            {
-                // Ignore transient element errors during probe walk.
-            }
-        }
-
-        AppLogger.Info($"Application integration bottom probe miss: app={target.IntegrationId}, probes={probes.Count}, fromPointMs={totalFromPointMs}, subtreeMs={totalSubtreeMs}, elapsedMs={elapsed.ElapsedMilliseconds}", "AppComposerFocus");
-        return null;
     }
 
     private static IUIAutomationElement? SelectComposerFromCollection(
@@ -602,13 +450,11 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         windowHeight = 0;
     }
 
-    private static bool IsLowerHalfWideBounds(int width, double bottom, int windowTop, int windowHeight)
-    {
-        if (width < MinimumComposerWidth || double.IsNaN(bottom))
-            return false;
-        double minBottom = windowHeight > 0 ? windowTop + windowHeight * 0.45 : double.MinValue;
-        return bottom > minBottom;
-    }
+    private static bool IsLowerHalfWideBounds(int width, double bottom, int windowTop, int windowHeight) =>
+        windowHeight > 0 &&
+        width >= MinimumComposerWidth &&
+        !double.IsNaN(bottom) &&
+        bottom > windowTop + windowHeight * 0.45;
 
     internal static int SelectChatGptFallbackEditIndex(
         IReadOnlyList<ChatGptEditCandidate> candidates,
@@ -685,41 +531,6 @@ internal sealed class AppComposerFocus : IAppComposerFocus
             return candidateBottom > currentBottom;
 
         return candidate.Index > current.Index;
-    }
-
-    internal static IReadOnlyList<(int X, int Y)> BuildBottomComposerProbePoints(
-        int left, int top, int right, int bottom, double dpiScale)
-    {
-        int width = right - left;
-        int height = bottom - top;
-        if (width < 200 || height < 150)
-            return Array.Empty<(int X, int Y)>();
-
-        double scale = double.IsFinite(dpiScale) ? Math.Clamp(dpiScale, 0.5, 4.0) : 1.0;
-        double minY = top + height * 0.45;
-        double maxY = bottom - 12;
-
-        // 125 DIP hits the WorkBuddy 5.12+ composer directly; 90/165/55 cover older/compact/multi-line layouts.
-        ReadOnlySpan<int> bottomOffsetsDip = [125, 90, 165, 55];
-        ReadOnlySpan<double> xFractions = [0.60, 0.50, 0.35, 0.78];
-
-        var points = new List<(int X, int Y)>(xFractions.Length * bottomOffsetsDip.Length);
-        foreach (int offsetDip in bottomOffsetsDip)
-        {
-            int y = (int)Math.Round(bottom - offsetDip * scale);
-            if (y < minY || y > maxY) continue;
-
-            foreach (double frac in xFractions)
-            {
-                int x = (int)Math.Round(left + width * frac);
-                if (x > left + 10 && x < right - 10)
-                {
-                    points.Add((x, y));
-                }
-            }
-        }
-
-        return points;
     }
 
     private AppFocusResult? TryFocusCachedComposer(
@@ -1225,19 +1036,6 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         text.Contains("搜索", StringComparison.Ordinal) || text.Contains("密码", StringComparison.Ordinal) ||
         text.Contains("终端", StringComparison.Ordinal);
 
-    private static double GetDpiScale(nint window)
-    {
-        try
-        {
-            uint dpi = GetDpiForWindow(window);
-            return dpi > 0 ? dpi / 96.0 : 1.0;
-        }
-        catch
-        {
-            return 1.0;
-        }
-    }
-
     private const uint GaRoot = 2;
     private const uint MouseEventFLeftDown = 0x0002;
     private const uint MouseEventFLeftUp = 0x0004;
@@ -1273,9 +1071,6 @@ internal sealed class AppComposerFocus : IAppComposerFocus
 
     [DllImport("user32.dll")]
     private static extern nint GetAncestor(nint hwnd, uint gaFlags);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(nint hwnd);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
