@@ -363,8 +363,96 @@ public class MainViewModelTests
         // actually takes foreground belongs to versions\<version>\WorkBuddy-app.exe.
         Assert.Equal("workbuddy", AppComposerFocus.GetIntegrationId("WorkBuddy-app"));
         Assert.Equal("workbuddy", AppComposerFocus.GetIntegrationId("workbuddy-app"));
-        Assert.Contains("WorkBuddy-app",
-            WindowsApplicationLauncher.GetPresetProcessNames(PresetApplication.WorkBuddy));
+        Assert.Equal("workbuddy", AppComposerFocus.GetIntegrationId("WorkBuddy"));
+        var processNames = WindowsApplicationLauncher.GetPresetProcessNames(PresetApplication.WorkBuddy);
+        Assert.Contains("WorkBuddy-app", processNames);
+        Assert.Contains("WorkBuddy", processNames);
+    }
+
+    [Fact]
+    public void NativeUiAutomation_CreatesUia3ClientAndReadsDesktopBounds()
+    {
+        var uia = NativeUiAutomation.Create(connectionTimeoutMs: 250, transactionTimeoutMs: 2000);
+        var cache = uia.CreateCacheRequest();
+        cache.TreeScope = UiaIds.TreeScopeElement;
+        cache.AutomationElementMode = UiaIds.AutomationElementModeFull;
+        cache.AddProperty(UiaIds.PropertyControlType);
+        cache.AddProperty(UiaIds.PropertyBoundingRectangle);
+
+        var editCond = uia.CreatePropertyCondition(UiaIds.PropertyControlType, UiaIds.ControlTypeEdit);
+        var enabledCond = uia.CreatePropertyCondition(UiaIds.PropertyIsEnabled, true);
+        var andCond = uia.CreateAndCondition(editCond, enabledCond);
+        var orCond = uia.CreateOrCondition(editCond, andCond);
+        Assert.NotNull(orCond);
+
+        var root = uia.GetRootElementBuildCache(cache);
+        Assert.NotEqual(0, root.CurrentControlType);
+        Assert.NotEqual(0, root.CachedControlType);
+
+        var currentRect = root.CurrentBoundingRectangle;
+        var cachedRect = root.CachedBoundingRectangle;
+        Assert.True(currentRect.Width > 0 && currentRect.Height > 0);
+        Assert.Equal(currentRect.Left, cachedRect.Left);
+        Assert.Equal(currentRect.Top, cachedRect.Top);
+        Assert.Equal(currentRect.Right, cachedRect.Right);
+        Assert.Equal(currentRect.Bottom, cachedRect.Bottom);
+    }
+
+    [Fact]
+    public void AppIntegration_WorkBuddyBottomProbePointsHitExpectedComposerRegion()
+    {
+        Assert.Empty(AppComposerFocus.BuildBottomComposerProbePoints(0, 0, 100, 100, 1.0));
+
+        var points = AppComposerFocus.BuildBottomComposerProbePoints(0, 0, 2560, 1516, 1.75);
+        Assert.NotEmpty(points);
+        Assert.InRange(points[0].X, 938, 2236);
+        Assert.InRange(points[0].Y, 1245, 1358);
+    }
+
+    [Fact]
+    public void AppIntegration_WorkBuddyCandidateSelectionPrefersExplicitThenButtonThenBottom()
+    {
+        var explicitWins = AppComposerFocus.SelectWorkBuddyCandidateIndex(
+        [
+            new AppComposerFocus.WorkBuddyEditCandidate(0, HasExplicitScore: false, HasComposerButton: true, Bottom: 1400),
+            new AppComposerFocus.WorkBuddyEditCandidate(1, HasExplicitScore: true, HasComposerButton: false, Bottom: 800)
+        ]);
+        Assert.Equal(1, explicitWins);
+
+        var buttonWins = AppComposerFocus.SelectWorkBuddyCandidateIndex(
+        [
+            new AppComposerFocus.WorkBuddyEditCandidate(0, HasExplicitScore: false, HasComposerButton: false, Bottom: 1400),
+            new AppComposerFocus.WorkBuddyEditCandidate(1, HasExplicitScore: false, HasComposerButton: true, Bottom: 1000)
+        ]);
+        Assert.Equal(1, buttonWins);
+
+        var bottomWins = AppComposerFocus.SelectWorkBuddyCandidateIndex(
+        [
+            new AppComposerFocus.WorkBuddyEditCandidate(0, HasExplicitScore: false, HasComposerButton: false, Bottom: 900),
+            new AppComposerFocus.WorkBuddyEditCandidate(1, HasExplicitScore: false, HasComposerButton: false, Bottom: 1350)
+        ]);
+        Assert.Equal(1, bottomWins);
+
+        Assert.True(AppComposerFocus.HasWorkBuddyComposerButton(["语音输入 Ctrl+D 或长按 Alt"]));
+        Assert.True(AppComposerFocus.HasWorkBuddyComposerButton(["Voice input Ctrl+D"]));
+        Assert.True(AppComposerFocus.HasWorkBuddyComposerButton(["发送"]));
+        Assert.True(AppComposerFocus.HasWorkBuddyComposerButton(["Send message"]));
+        Assert.True(AppComposerFocus.HasWorkBuddyComposerButton(["停止"]));
+        Assert.True(AppComposerFocus.HasWorkBuddyComposerButton(["Stop generating"]));
+        Assert.False(AppComposerFocus.HasWorkBuddyComposerButton(["搜索", "新建任务"]));
+    }
+
+    [Fact]
+    public void AppIntegration_TryComputeClickPointValidatesBounds()
+    {
+        Assert.True(AppComposerFocus.TryComputeClickPoint(938, 1245, 1298, 113, out int x, out int y));
+        Assert.Equal(1587, x);
+        Assert.Equal(1302, y);
+
+        Assert.False(AppComposerFocus.TryComputeClickPoint(100, 100, 3, 20, out _, out _));
+        Assert.False(AppComposerFocus.TryComputeClickPoint(100, 100, 20, 3, out _, out _));
+        Assert.False(AppComposerFocus.TryComputeClickPoint(double.NaN, 100, 100, 40, out _, out _));
+        Assert.False(AppComposerFocus.TryComputeClickPoint(100, 100, double.PositiveInfinity, 40, out _, out _));
     }
 
     [Fact]
