@@ -357,6 +357,17 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void AppIntegration_RecognizesWorkBuddyAppProcess()
+    {
+        // WorkBuddy.exe in the install root is only a launcher; the window that
+        // actually takes foreground belongs to versions\<version>\WorkBuddy-app.exe.
+        Assert.Equal("workbuddy", AppComposerFocus.GetIntegrationId("WorkBuddy-app"));
+        Assert.Equal("workbuddy", AppComposerFocus.GetIntegrationId("workbuddy-app"));
+        Assert.Contains("WorkBuddy-app",
+            WindowsApplicationLauncher.GetPresetProcessNames(PresetApplication.WorkBuddy));
+    }
+
+    [Fact]
     public void MainViewModel_InitialState_LoadsConfigAndDefaults()
     {
         string path = Path.Combine(Path.GetTempPath(), $"vib-mvm-{Guid.NewGuid():N}.json");

@@ -43,7 +43,11 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         ["Claude"] = "claude",
         ["DeepSeek"] = "deepseek",
         ["DeepSeek Harness"] = "deepseek",
-        ["WorkBuddy"] = "workbuddy"
+        ["WorkBuddy"] = "workbuddy",
+        // Electron-style installers keep WorkBuddy.exe as a launcher in the install
+        // root; the window that actually takes foreground is versioned
+        // versions\<version>\WorkBuddy-app.exe, whose process name is WorkBuddy-app.
+        ["WorkBuddy-app"] = "workbuddy"
     };
 
     public AppFocusTarget? Capture(IReadOnlyDictionary<string, bool>? enabledIntegrations) =>
