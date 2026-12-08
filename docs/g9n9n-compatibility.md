@@ -36,7 +36,7 @@
 
 在 Windows 上，Remote Buddy 通过 **BthPort ETW（Event 402）** 读取蓝牙栈提供的 **HCI ACL / L2CAP / ATT（`0x1B` Notification / `0x1D` Indication）帧**。只要 Windows 提供载荷且应用能确认连接归属，就可以尝试解码实际报文，即使字节数与 HID 描述符不同。Windows 可能省略载荷，连接探测也可能匹配失败。
 
-> 注意：ATVV 语音按键与 16 kHz 4-bit IMA-ADPCM 音频流走独立的 BLE GATT 服务（`AB5E0001`），与上述 HID 报告格式无关（ATVV `codec = 0x02` 表示 16 kHz 采样率下的 IMA-ADPCM 压缩流，解码还原后为 16 kHz / 16-bit 单声道 PCM，而非空口直传未压缩 PCM）。各批次语音启动存在两条路径：`0x08 (StartSearch) -> MIC_OPEN (0x0C) -> 0x04 (AudioStart)`，以及跳过 `0x08` 直接发送 `0x04 (AudioStart)`（如 `A3 / 26.0`、部分 `0x011B`）。智能切换同时兼容这两条路径，默认按**实际音频流时长（`AudioStart` 至 `AudioStop` 的流持续时间，而非物理按键总按住时长；若 `0x08 -> MIC_OPEN -> 0x04` 握手存在明显 BLE 往返延迟，实际音频流不足 `0.7s` 的短暂按住也会进入免提）**判定短按免提（`< 0.7s`）或长按松手即停（`>= 0.7s`）；仅 `HID 0x011B` 额外保留前文所述的 `1.0–1.5s` 零音频延迟短按兼容窗口作为单独例外。
+> 注意：ATVV 语音按键与 16 kHz 4-bit IMA-ADPCM 音频流走独立的 BLE GATT 服务（`AB5E0001`），与上述 HID 报告格式无关（ATVV `codec = 0x02` 表示 16 kHz 采样率下的 IMA-ADPCM 压缩流，解码还原后为 16 kHz / 16-bit 单声道 PCM，而非空口直传未压缩 PCM）。各批次语音启动存在两条路径：`0x08 (StartSearch) -> MIC_OPEN (0x0C) -> 0x04 (AudioStart)`，以及跳过 `0x08` 直接发送 `0x04 (AudioStart)`（如 `A3 / 26.0`、部分 `0x011B`）。智能切换按能力位统一适配所有支持智能切换的 Google ATVV 遥控器（`G9N9N`、`GY3LE`、`ZTKA-IR57`；不影响 `T1-Remote`、小米 `RC003` 与纯「按住说话」模式），同时兼容上述两条路径，默认按**实际音频流时长（`AudioStart` 至 `AudioStop` 的流持续时间，而非物理按键总按住时长；若 `0x08 -> MIC_OPEN -> 0x04` 握手存在明显 BLE 往返延迟，实际音频流不足 `0.7s` 的短暂按住也会进入免提）**判定短按免提（`< 0.7s`）或长按松手即停（`>= 0.7s`）；仅 `HID 0x011B` 额外保留前文所述的 `1.0–1.5s` 零音频延迟短按兼容窗口作为单独例外。
 
 ### Windows 11（26100）`A0 / 26.7-JP` 实测 GATT 全景与常见误判
 
