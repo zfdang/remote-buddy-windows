@@ -30,13 +30,17 @@ internal interface IAppComposerFocus
 internal sealed class AppComposerFocus : IAppComposerFocus
 {
     internal static readonly TimeSpan FocusTimeout = TimeSpan.FromMilliseconds(350);
+    private const uint UiaConnectionTimeoutMs = 250;
+    // Bounded tightly enough to release _findingComposer quickly if a provider stalls, while still
+    // giving a slightly slow cold UIA3 scan headroom past FocusTimeout to warm _composerCache.
+    private const uint UiaTransactionTimeoutMs = 750;
     private const int MaximumElements = 180;
     private const int MaxCachedWindows = 16;
     private int _findingComposer;
     private readonly object _cacheLock = new();
     private readonly Dictionary<(nint Window, uint ProcessId), (IUIAutomationElement Element, string IntegrationId)> _composerCache = new();
     private readonly Lazy<IUIAutomation> _uia = new(
-        () => NativeUiAutomation.Create(connectionTimeoutMs: 250, transactionTimeoutMs: 2000),
+        () => NativeUiAutomation.Create(connectionTimeoutMs: UiaConnectionTimeoutMs, transactionTimeoutMs: UiaTransactionTimeoutMs),
         LazyThreadSafetyMode.ExecutionAndPublication);
 
     private static readonly Dictionary<string, string> ProcessIntegrations = new(StringComparer.OrdinalIgnoreCase)
@@ -129,7 +133,14 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         int Index,
         bool HasExplicitScore,
         bool HasComposerButton,
+        int Width,
         double Bottom);
+
+    internal readonly record struct ChatGptEditCandidate(
+        int Index,
+        bool HasComposerButtons,
+        int Width,
+        int Bottom);
 
     private AppFocusResult Focus(AppFocusTarget target, Func<bool> isVoiceLive, CancellationToken cancellationToken)
     {
@@ -285,6 +296,8 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         return result;
     }
 
+    // Best-effort fast-path heuristic for WorkBuddy's bottom composer; if a UI redesign shifts
+    // coordinates or exceeds windowHeight * 0.45, callers degrade cleanly to full FindAllBuildCache.
     private AppFocusResult? TryFindComposerByBottomProbe(
         IUIAutomation uia,
         IUIAutomationTreeWalker walker,
@@ -367,7 +380,10 @@ internal sealed class AppComposerFocus : IAppComposerFocus
                             : IsPotentialInput(type) && IsEditableCached(current, type);
 
                         if (isCandidateInput &&
-                            (isWorkBuddy || ComposerScore(target.IntegrationId, automationId, name) > 0))
+                            (isWorkBuddy
+                                ? ComposerScore(target.IntegrationId, automationId, name) > 0 ||
+                                  current.CachedBoundingRectangle.Width >= MinimumComposerWidth
+                                : ComposerScore(target.IntegrationId, automationId, name) > 0))
                         {
                             StoreCachedComposer(target, current);
                             AppLogger.Info($"Application integration bottom probe hit: app={target.IntegrationId}, probe={index}, depth={depth}, fromPointMs={totalFromPointMs}, subtreeMs={totalSubtreeMs}, elapsedMs={elapsed.ElapsedMilliseconds}", "AppComposerFocus");
@@ -440,7 +456,7 @@ internal sealed class AppComposerFocus : IAppComposerFocus
 
         if (isWorkBuddy)
         {
-            var validEdits = new List<(IUIAutomationElement Element, int ExplicitScore, double Bottom)>();
+            var validEdits = new List<(IUIAutomationElement Element, int ExplicitScore, int Width, double Bottom)>();
             for (int index = 0; index < total && index < maxCount; index++)
             {
                 if (!checkForeground()) break;
@@ -459,7 +475,7 @@ internal sealed class AppComposerFocus : IAppComposerFocus
                 int explicitScore = ComposerScore(target.IntegrationId, automationId, name);
                 var bounds = element.CachedBoundingRectangle;
                 double bottom = bounds.IsEmpty ? double.NaN : bounds.Bottom;
-                validEdits.Add((element, explicitScore, bottom));
+                validEdits.Add((element, explicitScore, bounds.Width, bottom));
                 matchingControls++;
                 if (logCandidates && matchingControls <= 4)
                 {
@@ -470,7 +486,18 @@ internal sealed class AppComposerFocus : IAppComposerFocus
             }
 
             if (validEdits.Count == 0) return null;
-            if (validEdits.Count == 1) return validEdits[0].Element;
+            TryGetWindowVerticalBounds(target.Window, out int wbTop, out int wbHeight);
+            if (validEdits.Count == 1)
+            {
+                var single = validEdits[0];
+                if (single.ExplicitScore > 0 ||
+                    IsLowerHalfWideBounds(single.Width, single.Bottom, wbTop, wbHeight) ||
+                    (checkForeground() && HasWorkBuddyComposerControls(uia, single.Element, walker, buttonNameCacheRequest, maxContainerHeight)))
+                {
+                    return single.Element;
+                }
+                return null;
+            }
 
             var scored = new List<WorkBuddyEditCandidate>(validEdits.Count);
             for (int i = 0; i < validEdits.Count; i++)
@@ -478,15 +505,18 @@ internal sealed class AppComposerFocus : IAppComposerFocus
                 var entry = validEdits[i];
                 bool hasButton = entry.ExplicitScore == 0 && checkForeground() &&
                     HasWorkBuddyComposerControls(uia, entry.Element, walker, buttonNameCacheRequest, maxContainerHeight);
-                scored.Add(new WorkBuddyEditCandidate(i, entry.ExplicitScore > 0, hasButton, entry.Bottom));
+                scored.Add(new WorkBuddyEditCandidate(i, entry.ExplicitScore > 0, hasButton, entry.Width, entry.Bottom));
             }
 
-            int winnerIndex = SelectWorkBuddyCandidateIndex(scored);
+            int winnerIndex = SelectWorkBuddyCandidateIndex(scored, wbTop, wbHeight);
             return winnerIndex >= 0 ? validEdits[winnerIndex].Element : null;
         }
 
+        bool supportsLocaleAgnosticFallback = target.IntegrationId is "chatgpt" or "antigravity";
         IUIAutomationElement? composer = null;
         int bestScore = 0;
+        List<(IUIAutomationElement Element, ChatGptEditCandidate Candidate)>? fallbackCandidates =
+            supportsLocaleAgnosticFallback ? [] : null;
         for (int index = 0; index < total && index < maxCount; index++)
         {
             if (!checkForeground()) break;
@@ -499,7 +529,28 @@ internal sealed class AppComposerFocus : IAppComposerFocus
 
             string automationId = element.CachedAutomationId ?? string.Empty;
             string name = element.CachedName ?? string.Empty;
+            bool excluded = IsExcluded(Normalize(automationId)) || IsExcluded(Normalize(name));
             int score = ComposerScore(target.IntegrationId, automationId, name);
+            bool hasChatGptButtons = false;
+            if (score == 0 &&
+                target.IntegrationId == "chatgpt" &&
+                type == UiaIds.ControlTypeEdit &&
+                !excluded)
+            {
+                hasChatGptButtons = HasChatGptComposerControls(uia, element, walker, buttonNameCacheRequest, maxContainerHeight);
+                if (hasChatGptButtons)
+                    score = 1;
+            }
+            if (fallbackCandidates != null &&
+                !excluded &&
+                IsEditableCached(element, type) &&
+                (target.IntegrationId == "chatgpt"
+                    ? type == UiaIds.ControlTypeEdit
+                    : type == UiaIds.ControlTypeComboBox || type == UiaIds.ControlTypeEdit))
+            {
+                var bounds = element.CachedBoundingRectangle;
+                fallbackCandidates.Add((element, new ChatGptEditCandidate(fallbackCandidates.Count, hasChatGptButtons, bounds.Width, bounds.Bottom)));
+            }
             if (score == 0) continue;
 
             matchingControls++;
@@ -520,7 +571,70 @@ internal sealed class AppComposerFocus : IAppComposerFocus
             }
         }
 
+        if (composer == null && !ambiguous && fallbackCandidates is { Count: > 0 })
+        {
+            TryGetWindowVerticalBounds(target.Window, out int windowTop, out int windowHeight);
+            int fallbackIndex = SelectChatGptFallbackEditIndex(
+                fallbackCandidates.Select(entry => entry.Candidate).ToList(),
+                windowTop,
+                windowHeight);
+            if (fallbackIndex >= 0)
+            {
+                composer = fallbackCandidates[fallbackIndex].Element;
+                matchingControls++;
+            }
+        }
+
         return ambiguous ? null : composer;
+    }
+
+    private const int MinimumComposerWidth = 180;
+
+    private static void TryGetWindowVerticalBounds(nint window, out int windowTop, out int windowHeight)
+    {
+        if (GetWindowRect(window, out var rect))
+        {
+            windowTop = rect.Top;
+            windowHeight = rect.Bottom - rect.Top;
+            return;
+        }
+        windowTop = 0;
+        windowHeight = 0;
+    }
+
+    private static bool IsLowerHalfWideBounds(int width, double bottom, int windowTop, int windowHeight)
+    {
+        if (width < MinimumComposerWidth || double.IsNaN(bottom))
+            return false;
+        double minBottom = windowHeight > 0 ? windowTop + windowHeight * 0.45 : double.MinValue;
+        return bottom > minBottom;
+    }
+
+    internal static int SelectChatGptFallbackEditIndex(
+        IReadOnlyList<ChatGptEditCandidate> candidates,
+        int windowTop,
+        int windowHeight)
+    {
+        int bestIndex = -1;
+        ChatGptEditCandidate best = default;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            var candidate = candidates[i];
+            if (!IsLowerHalfWideBounds(candidate.Width, candidate.Bottom, windowTop, windowHeight))
+                continue;
+
+            if (bestIndex < 0 ||
+                (candidate.HasComposerButtons != best.HasComposerButtons
+                    ? candidate.HasComposerButtons
+                    : candidate.Bottom != best.Bottom
+                        ? candidate.Bottom > best.Bottom
+                        : candidate.Index > best.Index))
+            {
+                best = candidate;
+                bestIndex = i;
+            }
+        }
+        return bestIndex;
     }
 
     private static string ControlTypeLogName(int controlType) => controlType switch
@@ -532,16 +646,24 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         _ => $"ControlType({controlType})"
     };
 
-    internal static int SelectWorkBuddyCandidateIndex(IReadOnlyList<WorkBuddyEditCandidate> candidates)
+    internal static int SelectWorkBuddyCandidateIndex(
+        IReadOnlyList<WorkBuddyEditCandidate> candidates,
+        int windowTop,
+        int windowHeight)
     {
         if (candidates.Count == 0) return -1;
 
-        int bestIndex = 0;
-        var best = candidates[0];
-        for (int i = 1; i < candidates.Count; i++)
+        int bestIndex = -1;
+        WorkBuddyEditCandidate best = default;
+        for (int i = 0; i < candidates.Count; i++)
         {
             var candidate = candidates[i];
-            if (IsBetterWorkBuddyCandidate(candidate, best))
+            bool eligible = candidate.HasExplicitScore ||
+                candidate.HasComposerButton ||
+                IsLowerHalfWideBounds(candidate.Width, candidate.Bottom, windowTop, windowHeight);
+            if (!eligible) continue;
+
+            if (bestIndex < 0 || IsBetterWorkBuddyCandidate(candidate, best))
             {
                 best = candidate;
                 bestIndex = i;
@@ -963,16 +1085,37 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         foreach (string name in buttonNames)
         {
             string label = Normalize(name);
-            if (label.StartsWith("语音输入", StringComparison.Ordinal) ||
-                label.StartsWith("voiceinput", StringComparison.Ordinal) ||
-                label is "发送" or "发送消息" or "send" or "sendmessage" or
-                "停止" or "停止生成" or "stop" or "stopgenerating")
+            if (IsVoiceOrDictateButtonLabel(label) || IsSendOrStopButtonLabel(label))
             {
                 return true;
             }
         }
         return false;
     }
+
+    internal static bool HasChatGptComposerButtons(IEnumerable<string> buttonNames)
+    {
+        bool hasDictate = false;
+        bool hasSendOrStop = false;
+        foreach (string name in buttonNames)
+        {
+            string label = Normalize(name);
+            hasDictate |= IsVoiceOrDictateButtonLabel(label);
+            hasSendOrStop |= IsSendOrStopButtonLabel(label);
+            if (hasDictate && hasSendOrStop)
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsVoiceOrDictateButtonLabel(string label) =>
+        label is "听写" or "dictate" ||
+        label.StartsWith("语音输入", StringComparison.Ordinal) ||
+        label.StartsWith("voiceinput", StringComparison.Ordinal);
+
+    private static bool IsSendOrStopButtonLabel(string label) =>
+        label is "发送" or "发送消息" or "send" or "sendmessage" or
+        "停止" or "停止生成" or "stop" or "stopgenerating";
 
     internal static int ComposerScore(string id, string automationId, string name)
     {
@@ -989,7 +1132,11 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         {
             "wechat" => label is "编辑消息",
             "antigravity" => label is "askagent" or "messageagent" or "agentinput" or "向agent提问",
-            "chatgpt" => label is "askanything" or "messagechatgpt" or "询问任何问题",
+            "chatgpt" => label is "askanything" or "askcodexanything" or "messagechatgpt" or "typeanything" or
+                "询问任何问题" or "随心输入" or "随便问点什么" or "输入任何内容" or "给chatgpt发送消息" or "向chatgpt提问" ||
+                label.StartsWith("askanything", StringComparison.Ordinal) ||
+                label.StartsWith("随心输入", StringComparison.Ordinal) ||
+                label.StartsWith("询问任何问题", StringComparison.Ordinal),
             "claude" => label is "replytoclaude" or "messageclaude" or "回复claude",
             "deepseek" => label is "messagedeepseek" or "给deepseek发送消息" ||
                 label.StartsWith("描述你想要构建的内容", StringComparison.Ordinal),
@@ -1009,7 +1156,24 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         IUIAutomationElement editor,
         IUIAutomationTreeWalker walker,
         IUIAutomationCacheRequest buttonNameCacheRequest,
-        double maxContainerHeight)
+        double maxContainerHeight) =>
+        HasComposerControls(uia, editor, walker, buttonNameCacheRequest, maxContainerHeight, HasWorkBuddyComposerButton);
+
+    private static bool HasChatGptComposerControls(
+        IUIAutomation uia,
+        IUIAutomationElement editor,
+        IUIAutomationTreeWalker walker,
+        IUIAutomationCacheRequest buttonNameCacheRequest,
+        double maxContainerHeight) =>
+        HasComposerControls(uia, editor, walker, buttonNameCacheRequest, maxContainerHeight, HasChatGptComposerButtons);
+
+    private static bool HasComposerControls(
+        IUIAutomation uia,
+        IUIAutomationElement editor,
+        IUIAutomationTreeWalker walker,
+        IUIAutomationCacheRequest buttonNameCacheRequest,
+        double maxContainerHeight,
+        Func<IEnumerable<string>, bool> matchesButtons)
     {
         var container = editor;
         for (int depth = 0; depth < 2; depth++)
@@ -1025,8 +1189,8 @@ internal sealed class AppComposerFocus : IAppComposerFocus
             if (bounds.IsEmpty || bounds.Height <= 0 || bounds.Height > maxContainerHeight)
                 return false;
 
-            if (ContainsWorkBuddyComposerButton(uia, container, UiaIds.TreeScopeChildren, buttonNameCacheRequest) ||
-                ContainsWorkBuddyComposerButton(uia, container, UiaIds.TreeScopeDescendants, buttonNameCacheRequest))
+            if (ContainsComposerButtons(uia, container, UiaIds.TreeScopeChildren, buttonNameCacheRequest, matchesButtons) ||
+                ContainsComposerButtons(uia, container, UiaIds.TreeScopeDescendants, buttonNameCacheRequest, matchesButtons))
             {
                 return true;
             }
@@ -1034,11 +1198,12 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         return false;
     }
 
-    private static bool ContainsWorkBuddyComposerButton(
+    private static bool ContainsComposerButtons(
         IUIAutomation uia,
         IUIAutomationElement container,
         int scope,
-        IUIAutomationCacheRequest buttonNameCacheRequest)
+        IUIAutomationCacheRequest buttonNameCacheRequest,
+        Func<IEnumerable<string>, bool> matchesButtons)
     {
         var buttonCond = uia.CreatePropertyCondition(UiaIds.PropertyControlType, UiaIds.ControlTypeButton);
         var buttons = container.FindAllBuildCache(scope, buttonCond, buttonNameCacheRequest);
@@ -1048,7 +1213,7 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         {
             names.Add(buttons.GetElement(i).CachedName ?? string.Empty);
         }
-        return HasWorkBuddyComposerButton(names);
+        return matchesButtons(names);
     }
 
     private static string Normalize(string text) =>

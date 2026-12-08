@@ -369,10 +369,13 @@ public class MainViewModelTests
         Assert.Contains("WorkBuddy", processNames);
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int nIndex);
+
     [Fact]
     public void NativeUiAutomation_CreatesUia3ClientAndReadsDesktopBounds()
     {
-        var uia = NativeUiAutomation.Create(connectionTimeoutMs: 250, transactionTimeoutMs: 2000);
+        var uia = NativeUiAutomation.Create(connectionTimeoutMs: 250, transactionTimeoutMs: 750);
         var cache = uia.CreateCacheRequest();
         cache.TreeScope = UiaIds.TreeScopeElement;
         cache.AutomationElementMode = UiaIds.AutomationElementModeFull;
@@ -391,7 +394,11 @@ public class MainViewModelTests
 
         var currentRect = root.CurrentBoundingRectangle;
         var cachedRect = root.CachedBoundingRectangle;
-        Assert.True(currentRect.Width > 0 && currentRect.Height > 0);
+        Assert.True(currentRect.Right >= currentRect.Left && currentRect.Bottom >= currentRect.Top);
+        if (GetSystemMetrics(0) > 0 && GetSystemMetrics(1) > 0)
+        {
+            Assert.True(currentRect.Width > 0 && currentRect.Height > 0);
+        }
         Assert.Equal(currentRect.Left, cachedRect.Left);
         Assert.Equal(currentRect.Top, cachedRect.Top);
         Assert.Equal(currentRect.Right, cachedRect.Right);
@@ -414,24 +421,31 @@ public class MainViewModelTests
     {
         var explicitWins = AppComposerFocus.SelectWorkBuddyCandidateIndex(
         [
-            new AppComposerFocus.WorkBuddyEditCandidate(0, HasExplicitScore: false, HasComposerButton: true, Bottom: 1400),
-            new AppComposerFocus.WorkBuddyEditCandidate(1, HasExplicitScore: true, HasComposerButton: false, Bottom: 800)
-        ]);
+            new AppComposerFocus.WorkBuddyEditCandidate(0, HasExplicitScore: false, HasComposerButton: true, Width: 1298, Bottom: 1400),
+            new AppComposerFocus.WorkBuddyEditCandidate(1, HasExplicitScore: true, HasComposerButton: false, Width: 1298, Bottom: 800)
+        ], windowTop: 0, windowHeight: 1516);
         Assert.Equal(1, explicitWins);
 
         var buttonWins = AppComposerFocus.SelectWorkBuddyCandidateIndex(
         [
-            new AppComposerFocus.WorkBuddyEditCandidate(0, HasExplicitScore: false, HasComposerButton: false, Bottom: 1400),
-            new AppComposerFocus.WorkBuddyEditCandidate(1, HasExplicitScore: false, HasComposerButton: true, Bottom: 1000)
-        ]);
+            new AppComposerFocus.WorkBuddyEditCandidate(0, HasExplicitScore: false, HasComposerButton: false, Width: 1298, Bottom: 1400),
+            new AppComposerFocus.WorkBuddyEditCandidate(1, HasExplicitScore: false, HasComposerButton: true, Width: 1298, Bottom: 1000)
+        ], windowTop: 0, windowHeight: 1516);
         Assert.Equal(1, buttonWins);
 
         var bottomWins = AppComposerFocus.SelectWorkBuddyCandidateIndex(
         [
-            new AppComposerFocus.WorkBuddyEditCandidate(0, HasExplicitScore: false, HasComposerButton: false, Bottom: 900),
-            new AppComposerFocus.WorkBuddyEditCandidate(1, HasExplicitScore: false, HasComposerButton: false, Bottom: 1350)
-        ]);
+            new AppComposerFocus.WorkBuddyEditCandidate(0, HasExplicitScore: false, HasComposerButton: false, Width: 1298, Bottom: 900),
+            new AppComposerFocus.WorkBuddyEditCandidate(1, HasExplicitScore: false, HasComposerButton: false, Width: 1298, Bottom: 1350)
+        ], windowTop: 0, windowHeight: 1516);
         Assert.Equal(1, bottomWins);
+
+        var rejectsTopOrNarrow = AppComposerFocus.SelectWorkBuddyCandidateIndex(
+        [
+            new AppComposerFocus.WorkBuddyEditCandidate(0, HasExplicitScore: false, HasComposerButton: false, Width: 1298, Bottom: 200),
+            new AppComposerFocus.WorkBuddyEditCandidate(1, HasExplicitScore: false, HasComposerButton: false, Width: 100, Bottom: 1350)
+        ], windowTop: 0, windowHeight: 1516);
+        Assert.Equal(-1, rejectsTopOrNarrow);
 
         Assert.True(AppComposerFocus.HasWorkBuddyComposerButton(["语音输入 Ctrl+D 或长按 Alt"]));
         Assert.True(AppComposerFocus.HasWorkBuddyComposerButton(["Voice input Ctrl+D"]));
@@ -453,6 +467,37 @@ public class MainViewModelTests
         Assert.False(AppComposerFocus.TryComputeClickPoint(100, 100, 20, 3, out _, out _));
         Assert.False(AppComposerFocus.TryComputeClickPoint(double.NaN, 100, 100, 40, out _, out _));
         Assert.False(AppComposerFocus.TryComputeClickPoint(100, 100, double.PositiveInfinity, 40, out _, out _));
+    }
+
+    [Fact]
+    public void AppIntegration_MatchesChatGptCodexComposerAndButtons()
+    {
+        Assert.True(AppComposerFocus.ComposerScore("chatgpt", "", "随心输入") > 0);
+        Assert.True(AppComposerFocus.ComposerScore("chatgpt", "", "Ask Codex anything") > 0);
+        Assert.Equal(0, AppComposerFocus.ComposerScore("chatgpt", "", "Type here"));
+
+        Assert.True(AppComposerFocus.HasChatGptComposerButtons(["听写", "发送"]));
+        Assert.True(AppComposerFocus.HasChatGptComposerButtons(["Dictate", "Stop"]));
+        Assert.False(AppComposerFocus.HasChatGptComposerButtons(["发送"]));
+        Assert.False(AppComposerFocus.HasChatGptComposerButtons(["听写"]));
+
+        Assert.Equal(-1, AppComposerFocus.SelectChatGptFallbackEditIndex(
+        [
+            new AppComposerFocus.ChatGptEditCandidate(0, HasComposerButtons: false, Width: 1000, Bottom: 200),
+            new AppComposerFocus.ChatGptEditCandidate(1, HasComposerButtons: false, Width: 100, Bottom: 1400)
+        ], windowTop: 0, windowHeight: 1516));
+
+        Assert.Equal(1, AppComposerFocus.SelectChatGptFallbackEditIndex(
+        [
+            new AppComposerFocus.ChatGptEditCandidate(0, HasComposerButtons: false, Width: 1000, Bottom: 200),
+            new AppComposerFocus.ChatGptEditCandidate(1, HasComposerButtons: false, Width: 1247, Bottom: 1413)
+        ], windowTop: 0, windowHeight: 1516));
+
+        Assert.Equal(0, AppComposerFocus.SelectChatGptFallbackEditIndex(
+        [
+            new AppComposerFocus.ChatGptEditCandidate(0, HasComposerButtons: true, Width: 1247, Bottom: 1300),
+            new AppComposerFocus.ChatGptEditCandidate(1, HasComposerButtons: false, Width: 1247, Bottom: 1450)
+        ], windowTop: 0, windowHeight: 1516));
     }
 
     [Fact]
