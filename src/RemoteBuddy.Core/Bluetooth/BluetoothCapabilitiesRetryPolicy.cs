@@ -62,7 +62,10 @@ public static class BluetoothCapabilitiesRetryPolicy
         {
             if (capabilitiesTask.IsCompleted)
             {
-                return new NegotiationOutcome<TCapabilities>(await capabilitiesTask.ConfigureAwait(false), true, retriesSent);
+                return new NegotiationOutcome<TCapabilities>(
+                    await TryGetCapabilitiesAsync(capabilitiesTask, cancellationToken).ConfigureAwait(false),
+                    true,
+                    retriesSent);
             }
 
             try
@@ -70,7 +73,10 @@ public static class BluetoothCapabilitiesRetryPolicy
                 var winner = await Task.WhenAny(capabilitiesTask, Task.Delay(delays[i], token)).ConfigureAwait(false);
                 if (winner == capabilitiesTask)
                 {
-                    return new NegotiationOutcome<TCapabilities>(await capabilitiesTask.ConfigureAwait(false), true, retriesSent);
+                    return new NegotiationOutcome<TCapabilities>(
+                        await TryGetCapabilitiesAsync(capabilitiesTask, cancellationToken).ConfigureAwait(false),
+                        true,
+                        retriesSent);
                 }
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -99,7 +105,10 @@ public static class BluetoothCapabilitiesRetryPolicy
 
         if (capabilitiesTask.IsCompleted)
         {
-            return new NegotiationOutcome<TCapabilities>(await capabilitiesTask.ConfigureAwait(false), true, retriesSent);
+            return new NegotiationOutcome<TCapabilities>(
+                await TryGetCapabilitiesAsync(capabilitiesTask, cancellationToken).ConfigureAwait(false),
+                true,
+                retriesSent);
         }
 
         try
@@ -107,7 +116,10 @@ public static class BluetoothCapabilitiesRetryPolicy
             var finalWinner = await Task.WhenAny(capabilitiesTask, Task.Delay(Timeout.Infinite, token)).ConfigureAwait(false);
             if (finalWinner == capabilitiesTask)
             {
-                return new NegotiationOutcome<TCapabilities>(await capabilitiesTask.ConfigureAwait(false), true, retriesSent);
+                return new NegotiationOutcome<TCapabilities>(
+                    await TryGetCapabilitiesAsync(capabilitiesTask, cancellationToken).ConfigureAwait(false),
+                    true,
+                    retriesSent);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -117,8 +129,29 @@ public static class BluetoothCapabilitiesRetryPolicy
 
         cancellationToken.ThrowIfCancellationRequested();
         return new NegotiationOutcome<TCapabilities>(
-            capabilitiesTask.IsCompleted ? await capabilitiesTask.ConfigureAwait(false) : null,
+            capabilitiesTask.IsCompleted
+                ? await TryGetCapabilitiesAsync(capabilitiesTask, cancellationToken).ConfigureAwait(false)
+                : null,
             InitialWriteSucceeded: true,
             RetryAttemptsSent: retriesSent);
+    }
+
+    private static async Task<TCapabilities?> TryGetCapabilitiesAsync<TCapabilities>(
+        Task<TCapabilities?> capabilitiesTask,
+        CancellationToken callerToken)
+        where TCapabilities : class
+    {
+        try
+        {
+            return await capabilitiesTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!callerToken.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception) when (!callerToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 }

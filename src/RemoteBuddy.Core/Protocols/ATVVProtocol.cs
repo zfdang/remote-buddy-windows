@@ -62,6 +62,13 @@ public static class ATVVProtocol
     public const long HostOpenAnswerWindowMs = 250;
     public const byte HostOpenedStreamId = 0x00;
 
+    /// <summary>
+    /// ATVV v1.0 <c>MIC_OPEN</c> (<c>0x0C</c>) mode byte.
+    /// <list type="bullet">
+    ///   <item><description><see cref="Playback"/> (<c>0x00</c>): standard on-request host open used by most ATVV v1.0 remotes.</description></item>
+    ///   <item><description><see cref="Capture"/> (<c>0x01</c>): capture/PTT mode byte required by G9N9N A3 / 26.5 when <c>0x00</c> goes unanswered (logged as <c>v10_mode_ptt</c> in the new-remote probe).</description></item>
+    /// </list>
+    /// </summary>
     public enum MicrophoneMode : byte
     {
         Playback = 0x00,

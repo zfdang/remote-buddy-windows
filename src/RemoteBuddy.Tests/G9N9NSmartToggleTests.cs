@@ -872,6 +872,66 @@ public class G9N9NSmartToggleTests
         Assert.False(manager.PrefersCaptureModeMicrophoneOpenForTest);
         Assert.Equal(ATVVProtocol.HostOpenedStreamId, manager.EffectiveMicrophoneCommandSessionIdForTest);
     }
+
+    [Fact]
+    public async Task HostInitiatedVoiceSession_A3_265_CaptureModeFallback_OpensLatchesAndAddressesStreamZero()
+    {
+        long now = 1000;
+        using var manager = CreateReadyBluetoothManager("Chromecast Remote", () => now);
+        manager.CaptureModeFallbackDelayMsForTest = 25;
+
+        var firstOpenTcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fallbackOpenTcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondSessionOpenTcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int sendCount = 0;
+
+        manager.SendMicrophoneOpenPacketHandlerForTest = packet =>
+        {
+            int n = Interlocked.Increment(ref sendCount);
+            if (n == 1) firstOpenTcs.TrySetResult(packet);
+            else if (n == 2) fallbackOpenTcs.TrySetResult(packet);
+            else if (n == 3) secondSessionOpenTcs.TrySetResult(packet);
+            return Task.FromResult(GattCommunicationStatus.Success);
+        };
+
+        var closedSessions = new ConcurrentQueue<byte>();
+        manager.SendClosePacketHandlerForTest = session =>
+        {
+            closedSessions.Enqueue(session);
+            return Task.CompletedTask;
+        };
+
+        // 1. Initial host-initiated voice session (no prior smart toggle): sends 0C 00
+        var startTask = manager.StartVoiceSessionAsync();
+        Assert.Equal(new byte[] { 0x0C, 0x00 }, await firstOpenTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+
+        // 2. No answer to 0C 00 -> fallback timer sends capture-mode 0C 01
+        now = 2000;
+        Assert.Equal(new byte[] { 0x0C, 0x01 }, await fallbackOpenTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+
+        // 3. A3 / 26.5 answers 0C 01 with 04 03 02 44 within 250ms -> session starts, latches capture mode, addresses stream 0x00
+        now = 2040;
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, 0x03, 0x02, 0x44]);
+        Assert.True(await startTask.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
+        Assert.True(manager.PrefersCaptureModeMicrophoneOpenForTest);
+        Assert.Equal(ATVVProtocol.HostOpenedStreamId, manager.EffectiveMicrophoneCommandSessionIdForTest);
+
+        // 4. Stopping the host-opened session closes stream 0x00 (not 0x44)
+        var stopTask = manager.StopVoiceSessionAsync();
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStop, 0x00]);
+        Assert.True(await stopTask.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.Equal(new byte[] { 0x00 }, closedSessions.ToArray());
+
+        // 5. Subsequent host-initiated voice session on the same connection uses 0C 01 directly
+        now = 5000;
+        var secondStartTask = manager.StartVoiceSessionAsync();
+        Assert.Equal(new byte[] { 0x0C, 0x01 }, await secondSessionOpenTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+        now = 5040;
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, 0x03, 0x02, 0x45]);
+        Assert.True(await secondStartTask.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
+    }
 }
 
 [Collection("AppLogger")]

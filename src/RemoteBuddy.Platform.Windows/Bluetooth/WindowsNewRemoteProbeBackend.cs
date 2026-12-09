@@ -893,10 +893,12 @@ public sealed class WindowsNewRemoteProbeBackend : INewRemoteProbeBackend
                 return false;
             }
 
+            bool atvvServiceDetected = false;
             foreach (var service in servicesResult.Services)
             {
                 string serviceShort = FormatShortOrFullUuid(service.Uuid);
                 bool isAtvvService = service.Uuid == ATVVProtocol.ServiceUuid;
+                if (isAtvvService) atvvServiceDetected = true;
                 bool keepService = isAtvvService;
 
                 var charsResult = await service.GetCharacteristicsAsync(BluetoothCacheMode.Uncached).AsTask(token).ConfigureAwait(false);
@@ -928,10 +930,11 @@ public sealed class WindowsNewRemoteProbeBackend : INewRemoteProbeBackend
                     service.Dispose();
             }
 
-            bool ready = device.ConnectionStatus == BluetoothConnectionStatus.Connected ||
-                         _atvvControl != null ||
-                         _atvvAudio != null;
-            log($"VOICE BLE reconnect {(ready ? "succeeded" : "incomplete")} status={device.ConnectionStatus} atvv_tx={_atvvTx != null} atvv_audio={_atvvAudio != null} atvv_control={_atvvControl != null}");
+            bool hasAtvvCharacteristics = _atvvTx != null && _atvvControl != null;
+            bool ready = atvvServiceDetected
+                ? hasAtvvCharacteristics
+                : (device.ConnectionStatus == BluetoothConnectionStatus.Connected && _retainedServices.Count > 0);
+            log($"VOICE BLE reconnect {(ready ? "succeeded" : "incomplete")} status={device.ConnectionStatus} atvv_service={atvvServiceDetected} atvv_tx={_atvvTx != null} atvv_audio={_atvvAudio != null} atvv_control={_atvvControl != null} retained_services={_retainedServices.Count}");
             return ready;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

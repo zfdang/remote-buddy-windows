@@ -419,6 +419,12 @@ public static class NewRemoteProbeVoiceMicOpenProbe
 {
     public const int FallbackDelayMilliseconds = 1200;
 
+    /// <summary>
+    /// Returns fallback <c>MIC_OPEN</c> payload variants to probe when the primary host-initiated
+    /// open gets no response. Variant labels (<c>legacy_codec_explicit</c>, <c>v10_mode_htt</c> for
+    /// <c>0x03</c>, and <c>v10_mode_ptt</c> for <c>0x01</c> / <see cref="ATVVProtocol.MicrophoneMode.Capture"/>)
+    /// match the cross-platform probe log schema shared with macOS.
+    /// </summary>
     public static IReadOnlyList<NewRemoteProbeMicOpenCandidate> GetFallbackCandidates(
         ushort version,
         byte codec,
@@ -428,8 +434,8 @@ public static class NewRemoteProbeVoiceMicOpenProbe
         NewRemoteProbeMicOpenCandidate[] raw =
         [
             new("legacy_codec_explicit", [ATVVProtocol.OpcodeMicrophoneOpen, 0x00, codec]),
-            new("v10_mode_htt", [ATVVProtocol.OpcodeMicrophoneOpen, 0x03]),
-            new("v10_mode_ptt", [ATVVProtocol.OpcodeMicrophoneOpen, 0x01]),
+            new("v10_mode_htt", [ATVVProtocol.OpcodeMicrophoneOpen, ATVVProtocol.InteractionHoldToTalk]),
+            new("v10_mode_ptt", [ATVVProtocol.OpcodeMicrophoneOpen, (byte)ATVVProtocol.MicrophoneMode.Capture]),
         ];
         return raw.Where(candidate => !candidate.Payload.AsSpan().SequenceEqual(primaryPayload)).ToArray();
     }

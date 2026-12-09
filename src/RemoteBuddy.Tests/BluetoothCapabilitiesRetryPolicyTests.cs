@@ -116,4 +116,34 @@ public class BluetoothCapabilitiesRetryPolicyTests
         Assert.Equal(3, writes);
         Assert.Null(outcome.Capabilities);
     }
+
+    [Fact]
+    public async Task NegotiateAsync_CanceledOrFaultedCapabilitiesTask_ReturnsNullWithoutThrowing()
+    {
+        var canceledTcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        canceledTcs.SetCanceled();
+
+        var canceledOutcome = await BluetoothCapabilitiesRetryPolicy.NegotiateAsync(
+            writeGetCapabilitiesAsync: _ => Task.FromResult(true),
+            capabilitiesTask: canceledTcs.Task,
+            retryDelaysMs: [20, 40],
+            totalTimeoutMs: 500);
+
+        Assert.True(canceledOutcome.InitialWriteSucceeded);
+        Assert.Equal(0, canceledOutcome.RetryAttemptsSent);
+        Assert.Null(canceledOutcome.Capabilities);
+
+        var faultedTcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        faultedTcs.SetException(new InvalidOperationException("simulated capabilities fault"));
+
+        var faultedOutcome = await BluetoothCapabilitiesRetryPolicy.NegotiateAsync(
+            writeGetCapabilitiesAsync: _ => Task.FromResult(true),
+            capabilitiesTask: faultedTcs.Task,
+            retryDelaysMs: [20, 40],
+            totalTimeoutMs: 500);
+
+        Assert.True(faultedOutcome.InitialWriteSucceeded);
+        Assert.Equal(0, faultedOutcome.RetryAttemptsSent);
+        Assert.Null(faultedOutcome.Capabilities);
+    }
 }
