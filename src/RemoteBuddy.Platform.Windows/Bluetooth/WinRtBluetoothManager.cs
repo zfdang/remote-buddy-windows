@@ -1832,7 +1832,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 lock (_stateLock)
                 {
                     if (connectionGeneration != _connectionGeneration || sessionGeneration != _sessionGeneration ||
-                        _sessionState != BluetoothSessionState.Streaming || _txCharacteristic == null) return;
+                        _sessionState != BluetoothSessionState.Streaming || _txCharacteristic == null ||
+                        _smartToggle.IsAwaitingReopen || _smartToggle.IsRollingOverSegment || _smartToggle.IsClosing) return;
                     tx = _txCharacteristic;
                     sessId = MicrophoneCommandSessionIdLocked;
                     connToken = _connectionCts?.Token ?? CancellationToken.None;
@@ -2085,6 +2086,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             }
             CancelSmartToggleSegmentRolloverTimer();
             if (_smartToggle.EnterSegmentRollover() is not { } rolloverGeneration) return;
+            StopKeepaliveTimer();
             sessionIdToClose = MicrophoneCommandSessionIdLocked;
             // Arm the reopen timeout as a safety net in case the remote never answers MIC_CLOSE with AUDIO_STOP.
             ScheduleSmartToggleReopenTimeout(rolloverGeneration);
@@ -2639,7 +2641,11 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                                     ScheduleSmartToggleSegmentRolloverLocked(handsFreeGeneration);
                                 }
                                 AppLogger.Info($"G9N9N smart-toggle reopened (SessionId={sessionId}, hostOpened={_hostOpenedStream}); hands-free speech active", "BluetoothManager");
-                                if (_sessionState == BluetoothSessionState.Streaming) return;
+                                if (_sessionState == BluetoothSessionState.Streaming)
+                                {
+                                    StartKeepaliveTimer();
+                                    return;
+                                }
                             }
                         }
                     }
@@ -2922,6 +2928,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                         if (_smartToggle.TryBeginReopenOnSegmentRolloverStop(out ulong rolloverReopenGeneration))
                         {
                             reopenGeneration = rolloverReopenGeneration;
+                            StopKeepaliveTimer();
                             ScheduleSmartToggleReopenTimeout(rolloverReopenGeneration);
                         }
                         else if (_smartToggle.TryBeginReopenOnPhysicalStop(isRemotePhysicalStop, _canceledVoiceOpen.HasValue,
@@ -2929,6 +2936,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                             ConnectedDeviceInformation?.ProductVersion))
                         {
                             reopenGeneration = generation;
+                            StopKeepaliveTimer();
                             ScheduleSmartToggleReopenTimeout(generation);
                         }
                         else
