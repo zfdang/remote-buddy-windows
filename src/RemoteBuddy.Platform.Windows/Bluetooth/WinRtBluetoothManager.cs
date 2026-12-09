@@ -118,6 +118,11 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private System.Threading.Timer? _sessionWatchdogTimer;
     private readonly G9N9NSmartToggleSession _smartToggle = new();
     private System.Threading.Timer? _smartToggleReopenTimer;
+    private System.Threading.Timer? _microphoneOpenFallbackTimer;
+    private long? _hostMicrophoneOpenSentAtMs;
+    private bool _hostMicrophoneOpenUsedCaptureMode;
+    private bool _prefersCaptureModeMicrophoneOpen;
+    private bool _hostOpenedStream;
     public G9N9NVoiceButtonMode VoiceButtonMode { get; set; } = G9N9NVoiceButtonMode.SmartToggle;
     private readonly object _stateLock = new();
     private readonly Queue<Action> _voiceNotifications = new();
@@ -369,6 +374,9 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             targetConnGen = ++_connectionGeneration;
             _activeOpeningOperationId++;
             _capabilities = null;
+            _prefersCaptureModeMicrophoneOpen = false;
+            _hostOpenedStream = false;
+            ClearHostMicrophoneOpenRequestLocked();
             _connectionCts?.Dispose();
             _connectionCts = new CancellationTokenSource();
             connToken = _connectionCts.Token;
@@ -1379,6 +1387,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         ATVVCapabilities? caps;
         CancellationToken connToken;
         TaskCompletionSource<bool> startTcs;
+        ATVVProtocol.MicrophoneMode openMode;
 
         lock (_stateLock)
         {
@@ -1403,6 +1412,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             _audioStopReceived = false;
             _lastEndedSessionId = null;
             _currentSessionId = null;
+            _hostOpenedStream = false;
+            ClearHostMicrophoneOpenRequestLocked();
             currentConnGen = _connectionGeneration;
             currentSessGen = ++_sessionGeneration;
             Interlocked.Increment(ref _audioGeneration);
@@ -1410,7 +1421,11 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             startTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             _audioStartTcs = startTcs;
 
-            long now = Environment.TickCount64;
+            long now = CurrentTickMs;
+            openMode = _prefersCaptureModeMicrophoneOpen
+                ? ATVVProtocol.MicrophoneMode.Capture
+                : ATVVProtocol.MicrophoneMode.Playback;
+            RecordHostMicrophoneOpenRequestLocked(openMode, now);
             Volatile.Write(ref _lastAudioPacketTimeMs, now);
             Volatile.Write(ref _sessionStartedTimeMs, now);
         }
@@ -1421,7 +1436,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         {
             ushort version = caps?.Version ?? 0x0100;
             byte selectedCodec = caps?.SelectedCodec ?? 0x02;
-            byte[] micOpen = ATVVProtocol.BuildMicrophoneOpen(version, selectedCodec);
+            byte[] micOpen = ATVVProtocol.BuildMicrophoneOpen(version, selectedCodec, openMode);
             var writeStatus = await WriteCharacteristicWithTimeoutAsync(tx, micOpen, MicOpenWriteTimeout, connToken)
                 .ConfigureAwait(false);
 
@@ -1478,6 +1493,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     RememberCanceledVoiceOpen(sessionIdToClose);
                     _smartToggle.Reset();
                     CancelSmartToggleReopenTimer();
+                    ClearHostMicrophoneOpenRequestLocked();
+                    _hostOpenedStream = false;
                     _audioPlayer.Stop();
                     _sessionState = BluetoothSessionState.Idle;
                     if (!_voiceSessionStartedEmitted) _voiceArbiter?.Release(this);
@@ -1520,6 +1537,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     RememberCanceledVoiceOpen(_currentSessionId);
                     _smartToggle.Reset();
                     CancelSmartToggleReopenTimer();
+                    ClearHostMicrophoneOpenRequestLocked();
+                    _hostOpenedStream = false;
                     _audioPlayer.Stop();
                     _sessionState = BluetoothSessionState.Idle;
                     _voiceArbiter?.Release(this);
@@ -1589,6 +1608,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 _audioStartTcs = null;
                 _smartToggle.Reset();
                 CancelSmartToggleReopenTimer();
+                ClearHostMicrophoneOpenRequestLocked();
+                _hostOpenedStream = false;
                 StopSessionWatchdogTimer();
                 _audioPlayer.Stop();
                 _sessionState = BluetoothSessionState.Idle;
@@ -1608,15 +1629,16 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 {
                     _smartToggle.Reset();
                     CancelSmartToggleReopenTimer();
+                    ClearHostMicrophoneOpenRequestLocked();
                 }
                 AppLogger.Debug($"StopVoiceSession ignored, current state is {_sessionState}", "BluetoothManager");
                 return false;
             }
 
             _sessionState = BluetoothSessionState.Draining;
-            sessionIdToClose = _currentSessionId ?? 0;
-            _lastEndedSessionId = sessionIdToClose;
-            _lastEndedSessionTimeMs = Environment.TickCount64;
+            sessionIdToClose = MicrophoneCommandSessionIdLocked;
+            _lastEndedSessionId = _currentSessionId ?? sessionIdToClose;
+            _lastEndedSessionTimeMs = CurrentTickMs;
             currentConnGen = _connectionGeneration;
             currentSessGen = _sessionGeneration;
             currentAudioGen = Volatile.Read(ref _audioGeneration);
@@ -1627,6 +1649,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             StopKeepaliveTimer();
             StopSessionWatchdogTimer();
             CancelSmartToggleReopenTimer();
+            ClearHostMicrophoneOpenRequestLocked();
             if (_smartToggle.IsActive)
             {
                 _smartToggle.EnterClosing();
@@ -1669,6 +1692,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             StopSessionWatchdogTimer();
             _smartToggle.Reset();
             CancelSmartToggleReopenTimer();
+            ClearHostMicrophoneOpenRequestLocked();
+            _hostOpenedStream = false;
             _audioPlayer.Stop();
             _sessionState = BluetoothSessionState.Idle;
             if (!_voiceSessionStartedEmitted) _voiceArbiter?.Release(this);
@@ -1696,7 +1721,18 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     internal Func<byte[], Task<GattCommunicationStatus>>? SendReopenPacketHandlerForTest { get; set; }
     internal Func<bool>? StartAudioHandlerForTest { get; set; }
     internal Func<long>? TickCountProviderForTest { get; set; }
+    internal int CaptureModeFallbackDelayMsForTest { get; set; } = ATVVProtocol.CaptureModeOpenFallbackDelayMs;
+    internal bool PrefersCaptureModeMicrophoneOpenForTest
+    {
+        get { lock (_stateLock) return _prefersCaptureModeMicrophoneOpen; }
+    }
+    internal byte EffectiveMicrophoneCommandSessionIdForTest
+    {
+        get { lock (_stateLock) return MicrophoneCommandSessionIdLocked; }
+    }
     private long CurrentTickMs => TickCountProviderForTest?.Invoke() ?? Environment.TickCount64;
+    private byte MicrophoneCommandSessionIdLocked =>
+        _hostOpenedStream ? ATVVProtocol.HostOpenedStreamId : (_currentSessionId ?? 0);
 
     internal async Task SendClosePacketAsync(byte sessionId, int connection, int session)
     {
@@ -1763,7 +1799,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     if (connectionGeneration != _connectionGeneration || sessionGeneration != _sessionGeneration ||
                         _sessionState != BluetoothSessionState.Streaming || _txCharacteristic == null) return;
                     tx = _txCharacteristic;
-                    sessId = _currentSessionId ?? 0;
+                    sessId = MicrophoneCommandSessionIdLocked;
                     connToken = _connectionCts?.Token ?? CancellationToken.None;
                 }
                 byte[] extend = ATVVProtocol.BuildMicrophoneExtend(sessId);
@@ -1868,6 +1904,78 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         _smartToggleReopenTimer = null;
     }
 
+    private void CancelMicrophoneOpenFallbackTimerLocked()
+    {
+        _microphoneOpenFallbackTimer?.Dispose();
+        _microphoneOpenFallbackTimer = null;
+    }
+
+    private void ClearHostMicrophoneOpenRequestLocked()
+    {
+        CancelMicrophoneOpenFallbackTimerLocked();
+        _hostMicrophoneOpenSentAtMs = null;
+        _hostMicrophoneOpenUsedCaptureMode = false;
+    }
+
+    private void RecordHostMicrophoneOpenRequestLocked(ATVVProtocol.MicrophoneMode mode, long nowMs)
+    {
+        _hostMicrophoneOpenSentAtMs = nowMs;
+        _hostMicrophoneOpenUsedCaptureMode = mode == ATVVProtocol.MicrophoneMode.Capture;
+    }
+
+    private bool IsAnswerToHostMicrophoneOpenLocked(byte interaction, long nowMs)
+    {
+        if (_hostMicrophoneOpenSentAtMs is not { } sentAt) return false;
+        if (interaction == ATVVProtocol.InteractionOnRequest) return true;
+        return _hostMicrophoneOpenUsedCaptureMode &&
+               nowMs >= sentAt &&
+               (nowMs - sentAt) <= ATVVProtocol.HostOpenAnswerWindowMs;
+    }
+
+    private void ScheduleCaptureModeMicrophoneOpenFallbackLocked(
+        int connection, int session, ulong generation, ushort version, byte codec)
+    {
+        CancelMicrophoneOpenFallbackTimerLocked();
+        int delayMs = Math.Max(1, CaptureModeFallbackDelayMsForTest);
+        _microphoneOpenFallbackTimer = new System.Threading.Timer(_ =>
+            _ = SendCaptureModeMicrophoneOpenFallbackAsync(connection, session, generation, version, codec),
+            null, delayMs, Timeout.Infinite);
+    }
+
+    private async Task SendCaptureModeMicrophoneOpenFallbackAsync(
+        int connection, int session, ulong generation, ushort version, byte codec)
+    {
+        var handler = SendReopenPacketHandlerForTest;
+        GattCharacteristic? tx;
+        CancellationToken connToken;
+        lock (_stateLock)
+        {
+            if (!IsCurrentReopen(connection, session, generation)) return;
+            if (_hostMicrophoneOpenUsedCaptureMode) return;
+            tx = _txCharacteristic;
+            connToken = _connectionCts?.Token ?? CancellationToken.None;
+            CancelMicrophoneOpenFallbackTimerLocked();
+            RecordHostMicrophoneOpenRequestLocked(ATVVProtocol.MicrophoneMode.Capture, CurrentTickMs);
+        }
+        if (handler == null && tx == null) return;
+
+        AppLogger.Info("G9N9N playback-mode MIC_OPEN (0C 00) received no AUDIO_START; retrying in capture mode (0C 01)", "BluetoothManager");
+        try
+        {
+            byte[] micOpen = ATVVProtocol.BuildMicrophoneOpen(version, codec, ATVVProtocol.MicrophoneMode.Capture);
+            var status = handler != null
+                ? await handler(micOpen).ConfigureAwait(false)
+                : await WriteCharacteristicWithTimeoutAsync(tx!, micOpen, MicOpenWriteTimeout, connToken)
+                    .ConfigureAwait(false);
+            if (status != GattCommunicationStatus.Success)
+                AbortSmartToggleReopen(connection, session, generation, $"G9N9N capture-mode reopen write failed: {status}");
+        }
+        catch (Exception ex)
+        {
+            AbortSmartToggleReopen(connection, session, generation, $"G9N9N capture-mode reopen write failed: {ex.Message}");
+        }
+    }
+
     private void ScheduleSmartToggleReopenTimeout(ulong generation)
     {
         CancelSmartToggleReopenTimer();
@@ -1891,6 +1999,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             AppLogger.Warn(reason, "BluetoothManager");
             _smartToggle.Reset();
             CancelSmartToggleReopenTimer();
+            ClearHostMicrophoneOpenRequestLocked();
         }
         _ = StopVoiceSessionAsync(connection, session);
     }
@@ -1902,6 +2011,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         ushort version;
         byte codec;
         CancellationToken connToken;
+        ATVVProtocol.MicrophoneMode mode;
         lock (_stateLock)
         {
             if (!IsCurrentReopen(connection, session, generation)) return;
@@ -1909,12 +2019,22 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             version = _capabilities?.Version ?? 0x0100;
             codec = _capabilities?.SelectedCodec ?? 0x02;
             connToken = _connectionCts?.Token ?? CancellationToken.None;
+            mode = _prefersCaptureModeMicrophoneOpen
+                ? ATVVProtocol.MicrophoneMode.Capture
+                : ATVVProtocol.MicrophoneMode.Playback;
+            RecordHostMicrophoneOpenRequestLocked(mode, CurrentTickMs);
+            if (mode == ATVVProtocol.MicrophoneMode.Playback &&
+                version >= 0x0100 &&
+                ResolveConnectedDefinition().Capabilities.SupportsSmartToggleVoiceMode)
+            {
+                ScheduleCaptureModeMicrophoneOpenFallbackLocked(connection, session, generation, version, codec);
+            }
         }
         if (handler == null && tx == null) return;
 
         try
         {
-            byte[] micOpen = ATVVProtocol.BuildMicrophoneOpen(version, codec);
+            byte[] micOpen = ATVVProtocol.BuildMicrophoneOpen(version, codec, mode);
             var status = handler != null
                 ? await handler(micOpen).ConfigureAwait(false)
                 : await WriteCharacteristicWithTimeoutAsync(tx!, micOpen, MicOpenWriteTimeout, connToken)
@@ -2329,6 +2449,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                             if (capturedConnGen != _connectionGeneration) return;
                             _smartToggle.Reset();
                             CancelSmartToggleReopenTimer();
+                            ClearHostMicrophoneOpenRequestLocked();
+                            _hostOpenedStream = false;
                             rejectedGeneration = ++_sessionGeneration;
                             RememberCanceledVoiceOpen(sessionId);
                             openTcs = _audioStartTcs;
@@ -2358,14 +2480,19 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                         {
                             _smartToggle.Reset();
                             CancelSmartToggleReopenTimer();
+                            ClearHostMicrophoneOpenRequestLocked();
                         }
                         if (_sessionState is BluetoothSessionState.Streaming or BluetoothSessionState.Opening && IsSmartToggleEligible())
                         {
-                            if (_smartToggle.ShouldStopOnRemoteAudioStart(interaction, _currentSessionId, sessionId))
+                            long smartNowMs = CurrentTickMs;
+                            bool answersHostOpen = IsAnswerToHostMicrophoneOpenLocked(interaction, smartNowMs);
+                            byte effectiveInteraction = answersHostOpen ? ATVVProtocol.InteractionOnRequest : interaction;
+                            if (_smartToggle.ShouldStopOnRemoteAudioStart(effectiveInteraction, _currentSessionId, sessionId))
                             {
+                                ClearHostMicrophoneOpenRequestLocked();
                                 _smartToggle.EnterClosing();
                                 CancelSmartToggleReopenTimer();
-                                if (_currentSessionId != sessionId)
+                                if (MicrophoneCommandSessionIdLocked != sessionId)
                                 {
                                     _voiceNotifications.Enqueue(() => _ = SendClosePacketAsync(sessionId, capturedConnGen, observedSessionGeneration));
                                 }
@@ -2374,12 +2501,19 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                             }
                             if (_smartToggle.EnterHandsFreeActive().HasValue)
                             {
+                                if (answersHostOpen && _hostMicrophoneOpenUsedCaptureMode && !_prefersCaptureModeMicrophoneOpen)
+                                {
+                                    _prefersCaptureModeMicrophoneOpen = true;
+                                    AppLogger.Info("G9N9N answered capture-mode MIC_OPEN (0C 01); preferring capture mode for this connection", "BluetoothManager");
+                                }
+                                ClearHostMicrophoneOpenRequestLocked();
                                 CancelSmartToggleReopenTimer();
-                                Volatile.Write(ref _lastAudioPacketTimeMs, CurrentTickMs);
+                                _hostOpenedStream = answersHostOpen;
+                                Volatile.Write(ref _lastAudioPacketTimeMs, smartNowMs);
                                 _currentSessionId = sessionId;
                                 _audioStopReceived = false;
                                 Interlocked.Increment(ref _audioGeneration);
-                                AppLogger.Info($"G9N9N smart-toggle reopened (SessionId={sessionId}); hands-free speech active", "BluetoothManager");
+                                AppLogger.Info($"G9N9N smart-toggle reopened (SessionId={sessionId}, hostOpened={_hostOpenedStream}); hands-free speech active", "BluetoothManager");
                                 if (_sessionState == BluetoothSessionState.Streaming) return;
                             }
                         }
@@ -2422,6 +2556,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                                 _lastEndedSessionId = null;
                                 _canceledVoiceOpen = null;
                                 _audioStopReceived = false;
+                                _hostOpenedStream = false;
+                                ClearHostMicrophoneOpenRequestLocked();
                                 _sessionState = BluetoothSessionState.Opening;
                                 remoteSessionGen = ++_sessionGeneration;
                                 Interlocked.Increment(ref _audioGeneration);
@@ -2437,6 +2573,17 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                         }
                         else if (_sessionState == BluetoothSessionState.Opening)
                         {
+                            bool openAnswered = IsAnswerToHostMicrophoneOpenLocked(interaction, nowMs);
+                            if (openAnswered && _hostMicrophoneOpenUsedCaptureMode && !_prefersCaptureModeMicrophoneOpen)
+                            {
+                                _prefersCaptureModeMicrophoneOpen = true;
+                                AppLogger.Info("G9N9N answered capture-mode MIC_OPEN (0C 01); preferring capture mode for this connection", "BluetoothManager");
+                            }
+                            ClearHostMicrophoneOpenRequestLocked();
+                            if (_smartToggle.CurrentPhase != G9N9NSmartToggleSession.Phase.HandsFreeActive)
+                            {
+                                _hostOpenedStream = openAnswered;
+                            }
                             _currentSessionId = sessionId;
                             if (_audioStartTcs != null)
                             {
@@ -2549,6 +2696,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     _activeOpeningOperationId++;
                     _smartToggle.Reset();
                     CancelSmartToggleReopenTimer();
+                    ClearHostMicrophoneOpenRequestLocked();
+                    _hostOpenedStream = false;
                     refusedOpenTcs = _audioStartTcs;
                     _audioStartTcs = null;
                     if (_sessionState == BluetoothSessionState.Opening || _sessionState == BluetoothSessionState.Streaming)
@@ -2627,6 +2776,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     if (_sessionState == BluetoothSessionState.Idle)
                     {
                         _canceledVoiceOpen = null;
+                        ClearHostMicrophoneOpenRequestLocked();
                         if (_smartToggle.IsActive)
                         {
                             _smartToggle.Reset();
@@ -2663,6 +2813,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                             }
                             _smartToggle.Reset();
                             CancelSmartToggleReopenTimer();
+                            ClearHostMicrophoneOpenRequestLocked();
                         }
                     }
                 }
@@ -2719,6 +2870,9 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             StopSessionWatchdogTimer();
             _smartToggle.Reset();
             CancelSmartToggleReopenTimer();
+            ClearHostMicrophoneOpenRequestLocked();
+            _prefersCaptureModeMicrophoneOpen = false;
+            _hostOpenedStream = false;
             if (_voiceSessionStartedEmitted)
             {
                 _voiceSessionStartedEmitted = false;
