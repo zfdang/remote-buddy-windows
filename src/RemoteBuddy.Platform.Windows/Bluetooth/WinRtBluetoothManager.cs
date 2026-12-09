@@ -626,29 +626,33 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 }
             }
 
-            // Negotiate capabilities before declaring ready
+            // Negotiate capabilities before declaring ready, with bounded in-place GET_CAPS retries
+            // so a single dropped command during a post-wake GATT race does not tear down the link.
             byte[] getCaps = ATVVProtocol.BuildGetCapabilities();
-            var writeStatus = await WriteCharacteristicWithTimeoutAsync(tx, getCaps, TimeSpan.FromSeconds(3), handshakeToken).ConfigureAwait(false);
-            lock (_stateLock)
-            {
-                if (targetConnGen != _connectionGeneration)
-                {
-                    return false;
-                }
-
-                if (writeStatus != GattCommunicationStatus.Success)
-                {
-                    AppLogger.Error($"Failed to write ATVV GetCapabilities command: Status={writeStatus}", component: "BluetoothManager");
-                    CleanupAttempt();
-                    ConnectionStatusChanged?.Invoke(bluetoothAddress, false, AppLocalization.Get("Platform_Ble_SendCapsFailed"));
-                    return false;
-                }
-            }
-
+            GattCommunicationStatus lastWriteStatus = GattCommunicationStatus.Success;
             AppLogger.Info(
-                $"ATVV GetCapabilities sent, awaiting remote response... (txProps={tx.CharacteristicProperties}, writeOption={SelectWriteOption(tx.CharacteristicProperties)})",
+                $"ATVV GetCapabilities negotiating... (txProps={tx.CharacteristicProperties}, writeOption={SelectWriteOption(tx.CharacteristicProperties)})",
                 "BluetoothManager");
-            var completedTask = await Task.WhenAny(capabilitiesTcs.Task, Task.Delay(5000, handshakeToken)).ConfigureAwait(false);
+
+            var negotiation = await BluetoothCapabilitiesRetryPolicy.NegotiateAsync(
+                writeGetCapabilitiesAsync: async ct =>
+                {
+                    lock (_stateLock)
+                    {
+                        if (targetConnGen != _connectionGeneration) return false;
+                    }
+                    lastWriteStatus = await WriteCharacteristicWithTimeoutAsync(tx, getCaps, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+                    return lastWriteStatus == GattCommunicationStatus.Success;
+                },
+                capabilitiesTask: capabilitiesTcs.Task,
+                onRetryAttempt: (attempt, writeOk) =>
+                {
+                    AppLogger.Info(
+                        $"ATVV GetCapabilities in-place retry attempt={attempt}, writeOk={writeOk}, status={lastWriteStatus}",
+                        "BluetoothManager");
+                },
+                cancellationToken: handshakeToken).ConfigureAwait(false);
+
             handshakeToken.ThrowIfCancellationRequested();
             ATVVCapabilities? capabilities;
             lock (_stateLock)
@@ -658,10 +662,18 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     return false;
                 }
 
-                capabilities = completedTask == capabilitiesTcs.Task ? capabilitiesTcs.Task.Result : null;
+                if (!negotiation.InitialWriteSucceeded)
+                {
+                    AppLogger.Error($"Failed to write ATVV GetCapabilities command: Status={lastWriteStatus}", component: "BluetoothManager");
+                    CleanupAttempt();
+                    ConnectionStatusChanged?.Invoke(bluetoothAddress, false, AppLocalization.Get("Platform_Ble_SendCapsFailed"));
+                    return false;
+                }
+
+                capabilities = negotiation.Capabilities;
                 if (capabilities == null)
                 {
-                    AppLogger.Warn("ATVV capabilities negotiation timed out or failed 16kHz validation", "BluetoothManager");
+                    AppLogger.Warn($"ATVV capabilities negotiation timed out or failed 16kHz validation after {negotiation.RetryAttemptsSent} retries", "BluetoothManager");
                     CleanupAttempt();
                     ConnectionStatusChanged?.Invoke(bluetoothAddress, false, AppLocalization.Get("Platform_Ble_CapsTimeout"));
                     return false;
