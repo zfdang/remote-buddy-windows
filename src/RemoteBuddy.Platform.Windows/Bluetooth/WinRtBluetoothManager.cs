@@ -123,6 +123,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private System.Threading.Timer? _microphoneOpenFallbackTimer;
     private long? _hostMicrophoneOpenSentAtMs;
     private bool _hostMicrophoneOpenUsedCaptureMode;
+    private bool _hostMicrophoneOpenCanceled;
     private bool _prefersCaptureModeMicrophoneOpen;
     private bool _hostOpenedStream;
     public G9N9NVoiceButtonMode VoiceButtonMode { get; set; } = G9N9NVoiceButtonMode.SmartToggle;
@@ -1958,12 +1959,23 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         CancelMicrophoneOpenFallbackTimerLocked();
         _hostMicrophoneOpenSentAtMs = null;
         _hostMicrophoneOpenUsedCaptureMode = false;
+        _hostMicrophoneOpenCanceled = false;
+    }
+
+    private void CancelInFlightHostMicrophoneOpenLocked()
+    {
+        CancelMicrophoneOpenFallbackTimerLocked();
+        if (_hostMicrophoneOpenSentAtMs.HasValue)
+        {
+            _hostMicrophoneOpenCanceled = true;
+        }
     }
 
     private void RecordHostMicrophoneOpenRequestLocked(ATVVProtocol.MicrophoneMode mode, long nowMs)
     {
         _hostMicrophoneOpenSentAtMs = nowMs;
         _hostMicrophoneOpenUsedCaptureMode = mode == ATVVProtocol.MicrophoneMode.Capture;
+        _hostMicrophoneOpenCanceled = false;
     }
 
     private bool IsAnswerToHostMicrophoneOpenLocked(byte interaction, long nowMs)
@@ -2598,6 +2610,41 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                             byte effectiveInteraction = answersHostOpen ? ATVVProtocol.InteractionOnRequest : interaction;
                             if (_smartToggle.ShouldStopOnRemoteAudioStart(effectiveInteraction, _currentSessionId, sessionId))
                             {
+                                if (_smartToggle.IsAwaitingReopen && _hostMicrophoneOpenSentAtMs.HasValue)
+                                {
+                                    // Host MIC_OPEN is still in flight; writing MIC_CLOSE now can trigger 0x0C on G9N9N.
+                                    // Defer closing the host-opened stream until its delayed AUDIO_START reply arrives.
+                                    AppLogger.Info($"G9N9N second press (SessionId={sessionId}) arrived while MIC_OPEN is in flight; deferring MIC_CLOSE until delayed reply", "BluetoothManager");
+                                    CancelInFlightHostMicrophoneOpenLocked();
+                                    StopKeepaliveTimer();
+                                    StopSessionWatchdogTimer();
+                                    _smartToggle.Reset();
+                                    CancelSmartToggleReopenTimer();
+                                    _hostOpenedStream = false;
+                                    _lastEndedSessionId = sessionId;
+                                    _lastEndedSessionTimeMs = smartNowMs;
+                                    _sessionGeneration++;
+                                    _activeOpeningOperationId++;
+                                    var deferredOpenTcs = _audioStartTcs;
+                                    _audioStartTcs = null;
+                                    _audioPlayer.Stop();
+                                    _sessionState = BluetoothSessionState.Idle;
+                                    if (_voiceSessionStartedEmitted)
+                                    {
+                                        _voiceSessionStartedEmitted = false;
+                                        EndVoiceSession(CurrentEventAddress);
+                                    }
+                                    else
+                                    {
+                                        _voiceArbiter?.Release(this);
+                                    }
+                                    if (deferredOpenTcs != null)
+                                    {
+                                        _voiceNotifications.Enqueue(() => deferredOpenTcs.TrySetResult(false));
+                                    }
+                                    return;
+                                }
+
                                 ClearHostMicrophoneOpenRequestLocked();
                                 _smartToggle.EnterClosing();
                                 CancelSmartToggleReopenTimer();
@@ -2636,6 +2683,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     // AudioStart directly without StartSearch. Adopt that stream instead of closing it.
                     bool wasCancelledOrEnded = false;
                     bool canceledOpen = false;
+                    bool canceledHostOpen = false;
                     bool remoteInitiated = false;
                     int remoteSessionGen = 0;
 
@@ -2646,8 +2694,15 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                         bool hasSessionId = data.Length >= 4;
                         bool isStaleDuplicateSession = hasSessionId && _lastEndedSessionId == sessionId &&
                             (nowMs - _lastEndedSessionTimeMs) < 500;
-                        canceledOpen = _sessionState == BluetoothSessionState.Idle &&
-                            ShouldRejectCanceledOpen(sessionId, hasSessionId, nowMs);
+                        canceledHostOpen = _sessionState == BluetoothSessionState.Idle &&
+                            _hostMicrophoneOpenCanceled &&
+                            IsAnswerToHostMicrophoneOpenLocked(interaction, nowMs);
+                        if (canceledHostOpen)
+                        {
+                            ClearHostMicrophoneOpenRequestLocked();
+                        }
+                        canceledOpen = canceledHostOpen || (_sessionState == BluetoothSessionState.Idle &&
+                            ShouldRejectCanceledOpen(sessionId, hasSessionId, nowMs));
 
                         if (canceledOpen || _sessionState == BluetoothSessionState.Draining ||
                             (_sessionState == BluetoothSessionState.Idle && (!IsReady || isStaleDuplicateSession)))
@@ -2725,8 +2780,9 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
                     if (wasCancelledOrEnded)
                     {
-                        AppLogger.Info($"AudioStart received while state={_sessionState}/cancelPending={canceledOpen}, sending close", "BluetoothManager");
-                        _ = SendClosePacketAsync(sessionId, capturedConnGen, observedSessionGeneration);
+                        byte closeSessionId = canceledHostOpen ? ATVVProtocol.HostOpenedStreamId : sessionId;
+                        AppLogger.Info($"AudioStart received while state={_sessionState}/cancelPending={canceledOpen}/canceledHostOpen={canceledHostOpen}, sending close (sessionId={closeSessionId})", "BluetoothManager");
+                        _ = SendClosePacketAsync(closeSessionId, capturedConnGen, observedSessionGeneration);
                     }
                     else if (remoteInitiated)
                     {
@@ -2809,7 +2865,13 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     _activeOpeningOperationId++;
                     _smartToggle.Reset();
                     CancelSmartToggleReopenTimer();
-                    ClearHostMicrophoneOpenRequestLocked();
+                    bool preserveCanceledHostOpen = _sessionState == BluetoothSessionState.Idle &&
+                        _hostMicrophoneOpenCanceled &&
+                        _hostMicrophoneOpenSentAtMs.HasValue;
+                    if (!preserveCanceledHostOpen)
+                    {
+                        ClearHostMicrophoneOpenRequestLocked();
+                    }
                     _hostOpenedStream = false;
                     refusedOpenTcs = _audioStartTcs;
                     _audioStartTcs = null;
@@ -2890,7 +2952,10 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     if (_sessionState == BluetoothSessionState.Idle)
                     {
                         _canceledVoiceOpen = null;
-                        ClearHostMicrophoneOpenRequestLocked();
+                        if (!(_hostMicrophoneOpenCanceled && _hostMicrophoneOpenSentAtMs.HasValue))
+                        {
+                            ClearHostMicrophoneOpenRequestLocked();
+                        }
                         if (_smartToggle.IsActive)
                         {
                             _smartToggle.Reset();
