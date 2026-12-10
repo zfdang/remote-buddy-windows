@@ -2476,12 +2476,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         // Pure reset: never emit a ClickToToggle stop click (which would flip an out-of-phase
         // third-party voice tool back ON). Still release any physically held HoldToTalk shortcut.
-        if (session is { ShortcutSent: true, TriggerMode: VoiceTriggerMode.HoldToTalk })
+        if (session is { TriggerMode: VoiceTriggerMode.HoldToTalk } activeSession)
         {
-            EndVoiceShortcut(session);
-        }
-        if (session is { TriggerMode: VoiceTriggerMode.HoldToTalk })
-        {
+            if (activeSession.ShortcutSent)
+            {
+                EndVoiceShortcut(activeSession);
+            }
             NativeInputSender.ReleaseAllHeldSyntheticKeys();
         }
 
