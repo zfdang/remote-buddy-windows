@@ -114,7 +114,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<ulong, RemoteButtonGestures> _gestures = new();
     private readonly Dictionary<ulong, Dictionary<(RemoteButton Button, bool Down), (long Time, InputSource Source)>> _dedup = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), bool> _buttonLogicalDown = new();
-    private readonly HashSet<(ulong Address, RemoteButton Button)> _realtimeHidButtons = [];
+    private readonly HashSet<(ulong Address, RemoteButton Button, InputSource Source)> _realtimeHidButtons = [];
     internal Func<long> GetTickCount64ForTest { get; set; } = static () => Environment.TickCount64;
     private readonly Dictionary<(ulong Address, RemoteButton Button), HeldDirectPassthrough> _heldDirectPassthrough = new();
     private readonly CommonPhraseStore _commonPhraseStore;
@@ -164,13 +164,30 @@ public partial class MainViewModel : ObservableObject, IDisposable
         NativeInputSender.GetSystemDirectPassthroughRepeatTiming;
     internal Func<ForegroundApplication?> CaptureForegroundApplicationForTest { get; set; } = ForegroundApplication.Capture;
 
+    private bool HasRealtimeHidButton(ulong address, RemoteButton button) =>
+        _realtimeHidButtons.Contains((address, button, InputSource.HidReader)) ||
+        _realtimeHidButtons.Contains((address, button, InputSource.RawInput));
+
+    private void ClearRealtimeHidButtons() => _realtimeHidButtons.Clear();
+
+    private void ClearRealtimeHidButtons(ulong address) =>
+        _realtimeHidButtons.RemoveWhere(key => key.Address == address);
+
+    private void ClearRealtimeHidButtons(ulong address, InputSource source) =>
+        _realtimeHidButtons.RemoveWhere(key => key.Address == address && key.Source == source);
+
+    internal void SimulateRealtimeHidSourceExitForTest(ulong address, InputSource source)
+    {
+        ClearRealtimeHidButtons(address, source);
+        ResetDeviceGestures(address);
+    }
+
     private void ResetGestures()
     {
         foreach (var gestures in _gestures.Values) gestures.Reset();
         _gestures.Clear();
         _dedup.Clear();
         _buttonLogicalDown.Clear();
-        _realtimeHidButtons.Clear();
         ReleaseHeldDirectPassthrough(null);
     }
 
@@ -180,7 +197,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _dedup.Remove(address);
         foreach (var key in _buttonLogicalDown.Keys.Where(k => k.Address == address).ToArray())
             _buttonLogicalDown.Remove(key);
-        _realtimeHidButtons.RemoveWhere(key => key.Address == address);
         ReleaseHeldDirectPassthrough(address);
         _voiceOverlayDismissHeld.Remove(address);
         string phraseSource = GetPhraseRoutingSource(address);
@@ -867,6 +883,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             _loggedButtonRoutes.RemoveWhere(entry => entry.Address == address);
             _loggedMappingResolutions.RemoveWhere(entry => entry.Address == address);
+            ClearRealtimeHidButtons(address);
             ResetDeviceGestures(address);
             lock (_etwProbeLock)
             {
@@ -1043,6 +1060,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_hidReaders.GetValueOrDefault(address) != reader) return;
         _hidReaders.Remove(address);
         reader.Dispose();
+        ClearRealtimeHidButtons(address, InputSource.HidReader);
         ResetDeviceGestures(address);
     }
 
@@ -1618,6 +1636,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             if (!anyConnected || address == 0)
             {
+                ClearRealtimeHidButtons();
                 ResetGestures();
                 _rawInputReceiver.ResetDeviceState();
                 lock (_etwProbeLock)
@@ -1628,6 +1647,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             else
             {
+                ClearRealtimeHidButtons(address);
                 ResetDeviceGestures(address);
                 lock (_etwProbeLock)
                 {
@@ -1912,6 +1932,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         CancelEtwTasks();
         _chromecastButtonReceiver.Stop();
         _readyAddresses.Clear();
+        ClearRealtimeHidButtons();
         ResetGestures();
         _voiceKeyGuard.Clear();
         _voiceKeyGuardOwnerAddress = 0;
@@ -2114,13 +2135,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         // Once a real-time HID source (DirectHid/RawInput) delivers a button on this
         // connection, ETW reports for the same (device, button) are delayed kernel-buffered
         // echoes (often >150ms later after the HID release) and must not re-trigger or
-        // prematurely release a subsequent press. Cleared on disconnect / device removal
-        // so ETW seamlessly takes over again if real-time HID detaches.
+        // prematurely release a subsequent press.
+        // Assumption: for a connected device, the set of buttons deliverable by an active
+        // real-time HID source stays consistent while that source remains attached.
+        // Ownership is tracked per real-time source and cleared only when that source
+        // exits or the device disconnects, not on ETW rebuilds or UI gesture resets.
         if (source is InputSource.HidReader or InputSource.RawInput)
         {
-            _realtimeHidButtons.Add((address, button));
+            _realtimeHidButtons.Add((address, button, source));
         }
-        else if (source == InputSource.Etw && _realtimeHidButtons.Contains((address, button)))
+        else if (source == InputSource.Etw && HasRealtimeHidButton(address, button))
         {
             LogButtonRoute("suppressed ETW echo (real-time HID active)");
             return;
@@ -2797,7 +2821,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AppLogger.Info($"Device removal notification received for hDevice=0x{hDevice:X}", "MainViewModel");
         _nonTargetRawHandles.Remove(hDevice);
         _rawInputReceiver.ResetDeviceState(hDevice);
-        if (_rawAddresses.Remove(hDevice, out ulong address)) ResetDeviceGestures(address);
+        if (_rawAddresses.Remove(hDevice, out ulong address))
+        {
+            ClearRealtimeHidButtons(address, InputSource.RawInput);
+            ResetDeviceGestures(address);
+        }
     }
 
     private static Action ScheduleButtonGesture(int delayMilliseconds, Action callback)
@@ -3118,6 +3146,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         CloseCommonPhraseOverlay();
         _usbKeyboardDriver.Dispose();
         _voiceKeyGuard.Dispose();
+        ClearRealtimeHidButtons();
         ResetGestures();
         GeneralVm.PreferencesChanged -= OnGeneralPreferencesChanged;
         AppIntegrationVm.SettingsChanged -= CancelPendingAppFocus;
