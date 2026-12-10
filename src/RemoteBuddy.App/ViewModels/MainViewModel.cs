@@ -114,6 +114,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<ulong, RemoteButtonGestures> _gestures = new();
     private readonly Dictionary<ulong, Dictionary<(RemoteButton Button, bool Down), (long Time, InputSource Source)>> _dedup = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), bool> _buttonLogicalDown = new();
+    private readonly HashSet<(ulong Address, RemoteButton Button)> _realtimeHidButtons = [];
+    internal Func<long> GetTickCount64ForTest { get; set; } = static () => Environment.TickCount64;
     private readonly Dictionary<(ulong Address, RemoteButton Button), HeldDirectPassthrough> _heldDirectPassthrough = new();
     private readonly CommonPhraseStore _commonPhraseStore;
     private readonly CommonPhraseRouting _commonPhraseRouting = new();
@@ -168,6 +170,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _gestures.Clear();
         _dedup.Clear();
         _buttonLogicalDown.Clear();
+        _realtimeHidButtons.Clear();
         ReleaseHeldDirectPassthrough(null);
     }
 
@@ -177,6 +180,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _dedup.Remove(address);
         foreach (var key in _buttonLogicalDown.Keys.Where(k => k.Address == address).ToArray())
             _buttonLogicalDown.Remove(key);
+        _realtimeHidButtons.RemoveWhere(key => key.Address == address);
         ReleaseHeldDirectPassthrough(address);
         _voiceOverlayDismissHeld.Remove(address);
         string phraseSource = GetPhraseRoutingSource(address);
@@ -2107,7 +2111,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 (WizardStep.AudioTest or WizardStep.TranscriptionVerify)) return;
         }
 
-        long now = Environment.TickCount64;
+        // Once a real-time HID source (DirectHid/RawInput) delivers a button on this
+        // connection, ETW reports for the same (device, button) are delayed kernel-buffered
+        // echoes (often >150ms later after the HID release) and must not re-trigger or
+        // prematurely release a subsequent press. Cleared on disconnect / device removal
+        // so ETW seamlessly takes over again if real-time HID detaches.
+        if (source is InputSource.HidReader or InputSource.RawInput)
+        {
+            _realtimeHidButtons.Add((address, button));
+        }
+        else if (source == InputSource.Etw && _realtimeHidButtons.Contains((address, button)))
+        {
+            LogButtonRoute("suppressed ETW echo (real-time HID active)");
+            return;
+        }
+
+        long now = GetTickCount64ForTest();
         if (!_dedup.TryGetValue(address, out var deviceDedup))
         {
             deviceDedup = new Dictionary<(RemoteButton, bool), (long, InputSource)>();
