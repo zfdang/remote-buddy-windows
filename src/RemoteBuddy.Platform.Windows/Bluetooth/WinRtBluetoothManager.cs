@@ -1607,6 +1607,79 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
     public Task<bool> StopVoiceSessionAsync() => StopVoiceSessionInternalAsync(null, null);
 
+    public void ResetVoiceState()
+    {
+        byte? sessionIdToClose = null;
+        int connGen;
+        int sessGen;
+        TaskCompletionSource<bool>? openTcs;
+        TaskCompletionSource<bool>? stopTcs;
+
+        lock (_stateLock)
+        {
+            bool hasInFlightHostOpen = _hostMicrophoneOpenSentAtMs.HasValue &&
+                (_hostMicrophoneOpenCanceled ||
+                 _smartToggle.IsAwaitingReopen ||
+                 (_sessionState == BluetoothSessionState.Opening && !_currentSessionId.HasValue));
+
+            if (!hasInFlightHostOpen &&
+                (_sessionState is BluetoothSessionState.Streaming or BluetoothSessionState.Draining ||
+                 (_sessionState == BluetoothSessionState.Opening && _currentSessionId.HasValue)))
+            {
+                sessionIdToClose = _sessionState == BluetoothSessionState.Opening
+                    ? _currentSessionId!.Value
+                    : MicrophoneCommandSessionIdLocked;
+            }
+
+            connGen = _connectionGeneration;
+            sessGen = ++_sessionGeneration;
+            _activeOpeningOperationId++;
+            Interlocked.Increment(ref _audioGeneration);
+
+            if (hasInFlightHostOpen)
+            {
+                CancelInFlightHostMicrophoneOpenLocked();
+            }
+            else
+            {
+                ClearHostMicrophoneOpenRequestLocked();
+            }
+
+            if (_sessionState == BluetoothSessionState.Opening && !_currentSessionId.HasValue)
+            {
+                RememberCanceledVoiceOpen(null);
+            }
+            else
+            {
+                _canceledVoiceOpen = null;
+            }
+
+            StopKeepaliveTimer();
+            StopSessionWatchdogTimer();
+            _smartToggle.Reset();
+            CancelSmartToggleReopenTimer();
+            _hostOpenedStream = false;
+            _currentSessionId = null;
+            _audioStopReceived = false;
+            openTcs = _audioStartTcs;
+            _audioStartTcs = null;
+            stopTcs = _audioStopTcs;
+            _audioStopTcs = null;
+            _audioPlayer.Stop();
+            _sessionState = BluetoothSessionState.Idle;
+            _voiceSessionStartedEmitted = false;
+            _voiceArbiter?.Release(this);
+        }
+
+        AppLogger.Info($"Voice state manually reset (closeSessionId={(sessionIdToClose.HasValue ? sessionIdToClose.Value.ToString() : "none")}). State -> Idle", "BluetoothManager");
+        openTcs?.TrySetResult(false);
+        stopTcs?.TrySetResult(true);
+        if (sessionIdToClose is { } closeId)
+        {
+            _ = SendClosePacketAsync(closeId, connGen, sessGen);
+        }
+    }
+
     internal Task<bool> StopVoiceSessionAsync(int expectedConnGen, int expectedSessGen) =>
         StopVoiceSessionInternalAsync(expectedConnGen, expectedSessGen);
 

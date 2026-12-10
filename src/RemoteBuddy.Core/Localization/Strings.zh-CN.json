@@ -23,6 +23,7 @@
   "Tray_Tip_Default": "Remote Buddy (Windows)",
   "Tray_Tip_Recording": "Remote Buddy · 正在接收遥控器语音",
   "Tray_Menu_Show": "显示主界面",
+  "Tray_Menu_ResetVoiceState": "复位语音状态",
   "Tray_Menu_Exit": "退出",
 
   "Banner_SaveFailed": "设置保存失败。更改目前只在本次运行中生效。",

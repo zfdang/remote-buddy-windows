@@ -23,6 +23,7 @@
   "Tray_Tip_Default": "Remote Buddy (Windows)",
   "Tray_Tip_Recording": "Remote Buddy · Receiving remote voice",
   "Tray_Menu_Show": "Show Window",
+  "Tray_Menu_ResetVoiceState": "Reset Voice State",
   "Tray_Menu_Exit": "Quit",
 
   "Banner_SaveFailed": "Failed to save settings. Changes only apply to this session.",
