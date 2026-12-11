@@ -72,6 +72,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private GattDeviceService? _vendorTvControlService;
     private GattCharacteristic? _vendorTvControlCharacteristic;
     private TypedEventHandler<GattCharacteristic, GattValueChangedEventArgs>? _vendorTvControlChangedHandler;
+    private bool _vendorTvControlSubscriptionAttempted;
 
     private readonly ImaAdpcmDecoder _decoder = new();
     private readonly WasapiAudioPlayer _audioPlayer = new();
@@ -749,7 +750,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             _ = LoadBatteryLevelAsync(device, targetConnGen);
             if (detectedDefinition.Capabilities.UsesGoogleEtwCapture)
             {
-                _ = SubscribeVendorTvControlButtonsAsync(device, targetConnGen, connToken);
+                TryStartVendorTvControlSubscription(device, targetConnGen, connToken);
             }
             return true;
         }
@@ -988,7 +989,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         {
             if (generation != _connectionGeneration) return;
             if (updated != information) ConnectedDeviceInformation = updated;
-            if (_vendorTvControlCharacteristic == null && _vendorTvControlService == null)
+            if (!_vendorTvControlSubscriptionAttempted)
             {
                 var refinedModel = RemoteDevice.RefineModelTypeFromHardware(
                     RemoteCatalog.DetectModelTypeByName(device.Name),
@@ -1002,7 +1003,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             "BluetoothManager");
         if (shouldSubscribeVendorTvControl)
         {
-            _ = SubscribeVendorTvControlButtonsAsync(device, generation, connToken);
+            TryStartVendorTvControlSubscription(device, generation, connToken);
         }
         if (updated == information) return;
 
@@ -1164,6 +1165,21 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     /// On G9N9N remotes previously configured for TV CEC/IR, Power / Volume / Mute / Input
     /// are emitted as 3-byte notifications on this characteristic instead of HID (0x1812).
     /// </summary>
+    private void TryStartVendorTvControlSubscription(BluetoothLEDevice device, int generation, CancellationToken connToken)
+    {
+        lock (_stateLock)
+        {
+            if (generation != _connectionGeneration ||
+                !ReferenceEquals(_connectedDevice, device) ||
+                _vendorTvControlSubscriptionAttempted)
+            {
+                return;
+            }
+            _vendorTvControlSubscriptionAttempted = true;
+        }
+        _ = SubscribeVendorTvControlButtonsAsync(device, generation, connToken);
+    }
+
     private async Task SubscribeVendorTvControlButtonsAsync(BluetoothLEDevice device, int generation, CancellationToken connToken)
     {
         GattDeviceService? unownedService = null;
@@ -1246,27 +1262,38 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 unownedService = null;
             }
 
-            var notifyStatus = await AwaitWinRtOperationAsync(
-                () => characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(cccdValue),
-                connToken).ConfigureAwait(false);
-            if (notifyStatus == GattCommunicationStatus.Success)
+            bool subscribed = false;
+            try
             {
-                AppLogger.Info($"Subscribed to vendor TV-control GATT notifications on '{device.Name}' (addr=0x{device.BluetoothAddress:X12}, handle=0x{characteristic.AttributeHandle:X4}, mode={cccdValue})", "BluetoothManager");
-            }
-            else
-            {
-                AppLogger.Info($"Vendor TV-control GATT notifications unavailable on '{device.Name}': Status={notifyStatus}", "BluetoothManager");
-                lock (_stateLock)
+                var notifyStatus = await AwaitWinRtOperationAsync(
+                    () => characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(cccdValue),
+                    connToken).ConfigureAwait(false);
+                if (notifyStatus == GattCommunicationStatus.Success)
                 {
-                    if (ReferenceEquals(_vendorTvControlCharacteristic, characteristic))
+                    subscribed = true;
+                    AppLogger.Info($"Subscribed to vendor TV-control GATT notifications on '{device.Name}' (addr=0x{device.BluetoothAddress:X12}, handle=0x{characteristic.AttributeHandle:X4}, mode={cccdValue})", "BluetoothManager");
+                }
+                else
+                {
+                    AppLogger.Info($"Vendor TV-control GATT notifications unavailable on '{device.Name}': Status={notifyStatus}", "BluetoothManager");
+                }
+            }
+            finally
+            {
+                if (!subscribed)
+                {
+                    lock (_stateLock)
                     {
-                        try { characteristic.ValueChanged -= receivePacket; } catch { }
-                        _vendorTvControlCharacteristic = null;
-                        _vendorTvControlChangedHandler = null;
-                        if (ReferenceEquals(_vendorTvControlService, service))
+                        if (ReferenceEquals(_vendorTvControlCharacteristic, characteristic))
                         {
-                            _vendorTvControlService = null;
-                            unownedService = service;
+                            try { characteristic.ValueChanged -= receivePacket; } catch { }
+                            _vendorTvControlCharacteristic = null;
+                            _vendorTvControlChangedHandler = null;
+                            if (ReferenceEquals(_vendorTvControlService, service))
+                            {
+                                _vendorTvControlService = null;
+                                unownedService = service;
+                            }
                         }
                     }
                 }
@@ -3370,6 +3397,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 try { _vendorTvControlService.Dispose(); } catch { }
                 _vendorTvControlService = null;
             }
+
+            _vendorTvControlSubscriptionAttempted = false;
 
             if (_gattService != null)
             {
