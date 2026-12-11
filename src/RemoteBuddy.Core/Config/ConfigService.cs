@@ -22,10 +22,16 @@ public class ConfigService
     private readonly string _configFilePath;
     private readonly string _backupFilePath;
     private bool _hasSaveFailure;
+    private AppConfig _current = new();
 
     public string ConfigFilePath => _configFilePath;
 
-    public AppConfig Current { get; private set; }
+    public AppConfig Current
+    {
+        get => Volatile.Read(ref _current);
+        private set => Volatile.Write(ref _current, value);
+    }
+
     public bool HasSaveFailure => Volatile.Read(ref _hasSaveFailure);
     public event Action? SaveFailureChanged;
 
@@ -433,6 +439,23 @@ public class ConfigService
                 config.InputTool.Shortcut = tool.Shortcut;
             }
             return device == null ? null : UpsertDeviceLocked(config, device, select: true);
+        }
+    }
+
+    public AppConfig GetSnapshot()
+    {
+        lock (_lock)
+        {
+            return CreateSnapshot(Current);
+        }
+    }
+
+    public T Read<T>(Func<AppConfig, T> selector)
+    {
+        ArgumentNullException.ThrowIfNull(selector);
+        lock (_lock)
+        {
+            return selector(Current);
         }
     }
 

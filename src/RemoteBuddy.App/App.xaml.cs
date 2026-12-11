@@ -135,7 +135,7 @@ public partial class App : Application
         _configService = new ConfigService();
         AppLocalization.SetLanguage(_configService.Current.Language);
         StartupService.TryUpgradeStartupToElevatedIfNeeded();
-        _bluetoothManager = new MultiRemoteBluetoothManager(() => _configService.Current.VoiceAutoStopMinutes);
+        _bluetoothManager = new MultiRemoteBluetoothManager(() => _configService.Read(c => c.VoiceAutoStopMinutes));
         _mainViewModel = new MainViewModel(_configService, _bluetoothManager);
         _mainViewModel.GeneralVm.ColorModeChanged += RefreshColorModeIfApplied;
 
