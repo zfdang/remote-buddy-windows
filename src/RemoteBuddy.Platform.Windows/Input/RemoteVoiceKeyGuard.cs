@@ -27,11 +27,16 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
     private ushort[] _requiredModifierVks = [];
     private int _allowedUsbF5Downs;
     private int _allowedUsbF5Ups;
+    private volatile bool _isT1SearchSuppressionEnabled;
     private volatile bool _isBrowserHomeSuppressionEnabled;
     private bool _t1SearchKeySuppressed;
     private bool _browserHomeKeySuppressed;
 
-    public bool IsT1SearchSuppressionEnabled { get; set; }
+    public bool IsT1SearchSuppressionEnabled
+    {
+        get => _isT1SearchSuppressionEnabled;
+        set => _isT1SearchSuppressionEnabled = value;
+    }
 
     public bool IsBrowserHomeSuppressionEnabled
     {
