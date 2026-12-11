@@ -91,6 +91,50 @@ public class ConfigService
         return true;
     }
 
+    public static string ReadLanguageSetting(string? customPath = null)
+    {
+        string configPath;
+        if (!string.IsNullOrEmpty(customPath))
+        {
+            configPath = customPath;
+        }
+        else
+        {
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            configPath = Path.Combine(appData, "RemoteBuddy", "config.json");
+        }
+
+        foreach (string candidate in new[] { configPath, configPath + ".bak" })
+        {
+            try
+            {
+                if (!File.Exists(candidate)) continue;
+                string json = File.ReadAllText(candidate);
+                if (string.IsNullOrWhiteSpace(json)) continue;
+
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) continue;
+
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    if (string.Equals(prop.Name, nameof(AppConfig.Language), StringComparison.OrdinalIgnoreCase) &&
+                        prop.Value.ValueKind == JsonValueKind.String)
+                    {
+                        return AppLocalization.NormalizeLanguageCode(prop.Value.GetString());
+                    }
+                }
+
+                return AppLocalization.SystemCode;
+            }
+            catch
+            {
+                // Ignore read/parse errors and try backup or default to system language.
+            }
+        }
+
+        return AppLocalization.SystemCode;
+    }
+
     public AppConfig Load()
     {
         AppConfig config;

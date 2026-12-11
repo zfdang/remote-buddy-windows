@@ -3,6 +3,8 @@
 
 using System.Xml.Linq;
 using RemoteBuddy.App.Services;
+using RemoteBuddy.Core.Config;
+using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Platform.Windows.Services;
 using Xunit;
 
@@ -447,5 +449,234 @@ public class StartupServiceTests
         Assert.NotNull(reacquired);
         reacquired!.ReleaseMutex();
         reacquired.Dispose();
+    }
+
+    [Fact]
+    public void SingleInstanceIpc_AcquireSingleInstance_AcquiresImmediatelyWhenUncontested()
+    {
+        int exitCalls = 0;
+        int killCalls = 0;
+
+        var result = SingleInstanceIpc.AcquireSingleInstance(
+            @"Local\Test.Mutex",
+            @"Local\Test.Exit",
+            isAdministrator: true,
+            isElevationRelaunch: false,
+            tryAcquireMutex: (string _, TimeSpan _, out Mutex? mutex) =>
+            {
+                mutex = new Mutex();
+                return true;
+            },
+            trySignalExit: _ => { exitCalls++; return true; },
+            terminateExistingProcesses: () => { killCalls++; return true; },
+            elevationRelaunchTimeout: TimeSpan.FromSeconds(5),
+            gracefulExitTimeout: TimeSpan.FromSeconds(3),
+            postKillTimeout: TimeSpan.FromSeconds(5));
+
+        using var acquiredMutex = result.Mutex;
+        Assert.Equal(SingleInstanceAcquisitionOutcome.Acquired, result.Outcome);
+        Assert.NotNull(acquiredMutex);
+        Assert.False(result.ReplacedExisting);
+        Assert.Equal(0, exitCalls);
+        Assert.Equal(0, killCalls);
+    }
+
+    [Fact]
+    public void SingleInstanceIpc_AcquireSingleInstance_NonAdminReturnsAlreadyRunningWithoutTerminating()
+    {
+        int exitCalls = 0;
+        int killCalls = 0;
+
+        var result = SingleInstanceIpc.AcquireSingleInstance(
+            @"Local\Test.Mutex",
+            @"Local\Test.Exit",
+            isAdministrator: false,
+            isElevationRelaunch: false,
+            tryAcquireMutex: (string _, TimeSpan _, out Mutex? mutex) =>
+            {
+                mutex = null;
+                return false;
+            },
+            trySignalExit: _ => { exitCalls++; return true; },
+            terminateExistingProcesses: () => { killCalls++; return true; },
+            elevationRelaunchTimeout: TimeSpan.FromSeconds(5),
+            gracefulExitTimeout: TimeSpan.FromSeconds(3),
+            postKillTimeout: TimeSpan.FromSeconds(5));
+
+        Assert.Equal(SingleInstanceAcquisitionOutcome.AlreadyRunning, result.Outcome);
+        Assert.Null(result.Mutex);
+        Assert.False(result.ReplacedExisting);
+        Assert.Equal(0, exitCalls);
+        Assert.Equal(0, killCalls);
+    }
+
+    [Fact]
+    public void SingleInstanceIpc_AcquireSingleInstance_AdminReplacesExistingViaGracefulExitSignal()
+    {
+        int acquireCalls = 0;
+        int exitCalls = 0;
+        int killCalls = 0;
+        var observedTimeouts = new List<TimeSpan>();
+
+        var result = SingleInstanceIpc.AcquireSingleInstance(
+            @"Local\Test.Mutex",
+            @"Local\Test.Exit",
+            isAdministrator: true,
+            isElevationRelaunch: false,
+            tryAcquireMutex: (string _, TimeSpan timeout, out Mutex? mutex) =>
+            {
+                acquireCalls++;
+                observedTimeouts.Add(timeout);
+                if (acquireCalls == 2)
+                {
+                    mutex = new Mutex();
+                    return true;
+                }
+                mutex = null;
+                return false;
+            },
+            trySignalExit: _ => { exitCalls++; return true; },
+            terminateExistingProcesses: () => { killCalls++; return true; },
+            elevationRelaunchTimeout: TimeSpan.FromSeconds(5),
+            gracefulExitTimeout: TimeSpan.FromSeconds(3),
+            postKillTimeout: TimeSpan.FromSeconds(5));
+
+        using var acquiredMutex = result.Mutex;
+        Assert.Equal(SingleInstanceAcquisitionOutcome.Acquired, result.Outcome);
+        Assert.NotNull(acquiredMutex);
+        Assert.True(result.ReplacedExisting);
+        Assert.Equal(1, exitCalls);
+        Assert.Equal(0, killCalls);
+        Assert.Equal(new[] { TimeSpan.Zero, TimeSpan.FromSeconds(3) }, observedTimeouts);
+    }
+
+    [Fact]
+    public void SingleInstanceIpc_AcquireSingleInstance_AdminFallsBackToForcedKillWhenGracefulExitTimesOut()
+    {
+        int acquireCalls = 0;
+        int exitCalls = 0;
+        int killCalls = 0;
+
+        var result = SingleInstanceIpc.AcquireSingleInstance(
+            @"Local\Test.Mutex",
+            @"Local\Test.Exit",
+            isAdministrator: true,
+            isElevationRelaunch: false,
+            tryAcquireMutex: (string _, TimeSpan _, out Mutex? mutex) =>
+            {
+                acquireCalls++;
+                if (acquireCalls == 3)
+                {
+                    mutex = new Mutex();
+                    return true;
+                }
+                mutex = null;
+                return false;
+            },
+            trySignalExit: _ => { exitCalls++; return true; },
+            terminateExistingProcesses: () => { killCalls++; return true; },
+            elevationRelaunchTimeout: TimeSpan.FromSeconds(5),
+            gracefulExitTimeout: TimeSpan.FromSeconds(3),
+            postKillTimeout: TimeSpan.FromSeconds(5));
+
+        using var acquiredMutex = result.Mutex;
+        Assert.Equal(SingleInstanceAcquisitionOutcome.Acquired, result.Outcome);
+        Assert.NotNull(acquiredMutex);
+        Assert.True(result.ReplacedExisting);
+        Assert.Equal(1, exitCalls);
+        Assert.Equal(1, killCalls);
+    }
+
+    [Fact]
+    public void SingleInstanceIpc_AcquireSingleInstance_AdminReturnsAlreadyRunningWhenTerminationFailsToReleaseMutex()
+    {
+        int exitCalls = 0;
+        int killCalls = 0;
+
+        var result = SingleInstanceIpc.AcquireSingleInstance(
+            @"Local\Test.Mutex",
+            @"Local\Test.Exit",
+            isAdministrator: true,
+            isElevationRelaunch: false,
+            tryAcquireMutex: (string _, TimeSpan _, out Mutex? mutex) =>
+            {
+                mutex = null;
+                return false;
+            },
+            trySignalExit: _ => { exitCalls++; return false; },
+            terminateExistingProcesses: () => { killCalls++; return false; },
+            elevationRelaunchTimeout: TimeSpan.FromSeconds(5),
+            gracefulExitTimeout: TimeSpan.FromSeconds(3),
+            postKillTimeout: TimeSpan.FromSeconds(5));
+
+        Assert.Equal(SingleInstanceAcquisitionOutcome.AlreadyRunning, result.Outcome);
+        Assert.Null(result.Mutex);
+        Assert.False(result.ReplacedExisting);
+        Assert.Equal(1, exitCalls);
+        Assert.Equal(1, killCalls);
+    }
+
+    [Fact]
+    public void SingleInstanceIpc_AcquireSingleInstance_ElevationRelaunchWaitsBeforeReplacing()
+    {
+        int acquireCalls = 0;
+        int killCalls = 0;
+        var observedTimeouts = new List<TimeSpan>();
+
+        var result = SingleInstanceIpc.AcquireSingleInstance(
+            @"Local\Test.Mutex",
+            @"Local\Test.Exit",
+            isAdministrator: true,
+            isElevationRelaunch: true,
+            tryAcquireMutex: (string _, TimeSpan timeout, out Mutex? mutex) =>
+            {
+                acquireCalls++;
+                observedTimeouts.Add(timeout);
+                if (acquireCalls == 2)
+                {
+                    mutex = new Mutex();
+                    return true;
+                }
+                mutex = null;
+                return false;
+            },
+            trySignalExit: _ => false,
+            terminateExistingProcesses: () => { killCalls++; return true; },
+            elevationRelaunchTimeout: TimeSpan.FromSeconds(5),
+            gracefulExitTimeout: TimeSpan.FromSeconds(3),
+            postKillTimeout: TimeSpan.FromSeconds(4));
+
+        using var acquiredMutex = result.Mutex;
+        Assert.Equal(SingleInstanceAcquisitionOutcome.Acquired, result.Outcome);
+        Assert.True(result.ReplacedExisting);
+        Assert.Equal(1, killCalls);
+        Assert.Equal(new[] { TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(4) }, observedTimeouts);
+    }
+
+    [Fact]
+    public void ConfigService_ReadLanguageSetting_ReadsPrimaryFallsBackToBackupAndDefaultsToSystem()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"RemoteBuddyLangTest_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string configPath = Path.Combine(tempDir, "config.json");
+        string backupPath = configPath + ".bak";
+        try
+        {
+            Assert.Equal(AppLocalization.SystemCode, ConfigService.ReadLanguageSetting(configPath));
+
+            File.WriteAllText(configPath, "{\"Language\":\"zh-CN\"}");
+            Assert.Equal("zh-CN", ConfigService.ReadLanguageSetting(configPath));
+
+            File.WriteAllText(configPath, "{ not valid json");
+            File.WriteAllText(backupPath, "{\"Language\":\"en-US\"}");
+            Assert.Equal("en-US", ConfigService.ReadLanguageSetting(configPath));
+
+            File.WriteAllText(configPath, "{\"DiagnosticLoggingEnabled\":true}");
+            Assert.Equal(AppLocalization.SystemCode, ConfigService.ReadLanguageSetting(configPath));
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
     }
 }

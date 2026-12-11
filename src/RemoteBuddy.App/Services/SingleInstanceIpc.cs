@@ -1,18 +1,105 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using RemoteBuddy.Core.Diagnostics;
 
 namespace RemoteBuddy.App.Services;
 
+internal enum SingleInstanceAcquisitionOutcome
+{
+    Acquired,
+    AlreadyRunning
+}
+
+internal readonly record struct SingleInstanceAcquisitionResult(
+    SingleInstanceAcquisitionOutcome Outcome,
+    Mutex? Mutex,
+    bool ReplacedExisting = false);
+
 /// <summary>
 /// Creates and opens single-instance synchronization primitives with an explicit current-user ACL
-/// so a non-elevated second launch can cleanly detect and wake up an already-running elevated instance.
+/// so a non-elevated second launch can cleanly detect an already-running elevated instance,
+/// while an elevated launch can cleanly replace an already-running instance in the same Windows session.
 /// </summary>
 internal static class SingleInstanceIpc
 {
+    private const string DefaultProcessName = "RemoteBuddy.App";
+    private static readonly TimeSpan ElevationRelaunchWaitTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan GracefulExitWaitTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan PostKillMutexWaitTimeout = TimeSpan.FromSeconds(5);
+    private const int ProcessExitWaitMs = 3000;
+
+    internal delegate bool TryAcquireMutexDelegate(string name, TimeSpan timeout, out Mutex? mutex);
+
+    public static SingleInstanceAcquisitionResult AcquireSingleInstance(
+        string mutexName,
+        string exitRequestEventName,
+        bool isAdministrator,
+        bool isElevationRelaunch) =>
+        AcquireSingleInstance(
+            mutexName,
+            exitRequestEventName,
+            isAdministrator,
+            isElevationRelaunch,
+            tryAcquireMutex: TryAcquireInstanceMutex,
+            trySignalExit: TrySignalExitRequestEvent,
+            terminateExistingProcesses: TerminateOtherInstancesInCurrentSession,
+            elevationRelaunchTimeout: ElevationRelaunchWaitTimeout,
+            gracefulExitTimeout: GracefulExitWaitTimeout,
+            postKillTimeout: PostKillMutexWaitTimeout);
+
+    internal static SingleInstanceAcquisitionResult AcquireSingleInstance(
+        string mutexName,
+        string exitRequestEventName,
+        bool isAdministrator,
+        bool isElevationRelaunch,
+        TryAcquireMutexDelegate tryAcquireMutex,
+        Func<string, bool> trySignalExit,
+        Func<bool> terminateExistingProcesses,
+        TimeSpan elevationRelaunchTimeout,
+        TimeSpan gracefulExitTimeout,
+        TimeSpan postKillTimeout)
+    {
+        TimeSpan initialTimeout = isElevationRelaunch ? elevationRelaunchTimeout : TimeSpan.Zero;
+        if (tryAcquireMutex(mutexName, initialTimeout, out var mutex))
+        {
+            return new SingleInstanceAcquisitionResult(SingleInstanceAcquisitionOutcome.Acquired, mutex, ReplacedExisting: false);
+        }
+
+        if (!isAdministrator)
+        {
+            return new SingleInstanceAcquisitionResult(SingleInstanceAcquisitionOutcome.AlreadyRunning, null);
+        }
+
+        AppLogger.Info("Another Remote Buddy instance is running; elevated launch will replace it.", nameof(SingleInstanceIpc));
+
+        // Prefer graceful exit first so a compatible build cleanly stops its ETW trace session and releases Bluetooth.
+        if (trySignalExit(exitRequestEventName))
+        {
+            AppLogger.Info("Signaled existing Remote Buddy instance to exit gracefully; waiting for mutex release.", nameof(SingleInstanceIpc));
+            if (tryAcquireMutex(mutexName, gracefulExitTimeout, out mutex))
+            {
+                return new SingleInstanceAcquisitionResult(SingleInstanceAcquisitionOutcome.Acquired, mutex, ReplacedExisting: true);
+            }
+            AppLogger.Warn("Existing Remote Buddy instance did not release mutex after graceful exit signal; attempting forced termination.", nameof(SingleInstanceIpc));
+        }
+
+        bool terminatedAll = terminateExistingProcesses();
+        if (tryAcquireMutex(mutexName, postKillTimeout, out mutex))
+        {
+            return new SingleInstanceAcquisitionResult(SingleInstanceAcquisitionOutcome.Acquired, mutex, ReplacedExisting: true);
+        }
+
+        AppLogger.Warn(
+            $"Failed to take over single-instance mutex '{mutexName}' after elevated termination attempt (terminatedAll={terminatedAll}).",
+            nameof(SingleInstanceIpc));
+        return new SingleInstanceAcquisitionResult(SingleInstanceAcquisitionOutcome.AlreadyRunning, null);
+    }
+
     public static bool TryAcquireInstanceMutex(string name, TimeSpan timeout, out Mutex? mutex)
     {
         mutex = null;
@@ -75,15 +162,34 @@ internal static class SingleInstanceIpc
         return new EventWaitHandle(false, EventResetMode.AutoReset, name);
     }
 
-    public static bool TrySignalShowWindowEvent(string name)
+    public static EventWaitHandle CreateExitRequestEvent(string name)
     {
         try
         {
-            if (EventWaitHandleAcl.TryOpenExisting(name, EventWaitHandleRights.Modify, out var showEvent) && showEvent != null)
+            var security = BuildAdminOnlyEventSecurity();
+            return EventWaitHandleAcl.Create(false, EventResetMode.AutoReset, name, out _, security);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Debug($"Falling back to default ACL for exit request event '{name}': {ex.Message}", nameof(SingleInstanceIpc));
+        }
+
+        return new EventWaitHandle(false, EventResetMode.AutoReset, name);
+    }
+
+    public static bool TrySignalShowWindowEvent(string name) => TrySignalEvent(name);
+
+    public static bool TrySignalExitRequestEvent(string name) => TrySignalEvent(name);
+
+    private static bool TrySignalEvent(string name)
+    {
+        try
+        {
+            if (EventWaitHandleAcl.TryOpenExisting(name, EventWaitHandleRights.Modify, out var waitEvent) && waitEvent != null)
             {
-                using (showEvent)
+                using (waitEvent)
                 {
-                    showEvent.Set();
+                    waitEvent.Set();
                     return true;
                 }
             }
@@ -95,21 +201,137 @@ internal static class SingleInstanceIpc
 
         try
         {
-            if (EventWaitHandle.TryOpenExisting(name, out var showEvent))
+            if (EventWaitHandle.TryOpenExisting(name, out var waitEvent))
             {
-                using (showEvent)
+                using (waitEvent)
                 {
-                    showEvent.Set();
+                    waitEvent.Set();
                     return true;
                 }
             }
         }
         catch (Exception ex)
         {
-            AppLogger.Debug($"Could not signal activation event '{name}': {ex.Message}", nameof(SingleInstanceIpc));
+            AppLogger.Debug($"Could not signal event '{name}': {ex.Message}", nameof(SingleInstanceIpc));
         }
 
         return false;
+    }
+
+    internal static bool TerminateOtherInstancesInCurrentSession()
+    {
+        int currentPid = Environment.ProcessId;
+        int currentSessionId;
+        string currentProcessName;
+        using (var current = Process.GetCurrentProcess())
+        {
+            currentSessionId = current.SessionId;
+            currentProcessName = current.ProcessName;
+        }
+
+        var candidateNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            DefaultProcessName
+        };
+        if (!string.IsNullOrWhiteSpace(currentProcessName))
+        {
+            candidateNames.Add(currentProcessName);
+        }
+
+        var targets = new Dictionary<int, Process>();
+        try
+        {
+            foreach (string processName in candidateNames)
+            {
+                Process[] matches;
+                try
+                {
+                    matches = Process.GetProcessesByName(processName);
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Warn($"Failed to enumerate processes named '{processName}': {ex.Message}", nameof(SingleInstanceIpc));
+                    continue;
+                }
+
+                foreach (var proc in matches)
+                {
+                    int pid = -1;
+                    bool keep = false;
+                    try
+                    {
+                        pid = proc.Id;
+                        if (pid != currentPid && !targets.ContainsKey(pid) && proc.SessionId == currentSessionId)
+                        {
+                            targets[pid] = proc;
+                            keep = true;
+                        }
+                    }
+                    catch
+                    {
+                        // Process may have exited or denied session query.
+                    }
+                    finally
+                    {
+                        if (!keep)
+                        {
+                            proc.Dispose();
+                        }
+                    }
+                }
+            }
+
+            if (targets.Count == 0)
+            {
+                AppLogger.Warn("No other Remote Buddy processes found in the current Windows session to terminate.", nameof(SingleInstanceIpc));
+                return false;
+            }
+
+            bool allTerminated = true;
+            foreach (var (pid, proc) in targets)
+            {
+                string? exePath = null;
+                try { exePath = proc.MainModule?.FileName; } catch { }
+
+                try
+                {
+                    AppLogger.Info($"Terminating existing Remote Buddy process PID={pid} (exe={exePath ?? "unknown"})", nameof(SingleInstanceIpc));
+                    proc.Kill(entireProcessTree: true);
+                    if (!proc.WaitForExit(ProcessExitWaitMs))
+                    {
+                        allTerminated = false;
+                        AppLogger.Warn($"Timed out waiting for Remote Buddy process PID={pid} to exit after Kill.", nameof(SingleInstanceIpc));
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    // Process already exited.
+                }
+                catch (ArgumentException)
+                {
+                    // Process already exited.
+                }
+                catch (Win32Exception ex)
+                {
+                    allTerminated = false;
+                    AppLogger.Warn($"Failed to terminate Remote Buddy process PID={pid}: {ex.Message} (Win32Error={ex.NativeErrorCode})", nameof(SingleInstanceIpc));
+                }
+                catch (Exception ex)
+                {
+                    allTerminated = false;
+                    AppLogger.Warn($"Unexpected error terminating Remote Buddy process PID={pid}: {ex.Message}", nameof(SingleInstanceIpc));
+                }
+            }
+
+            return allTerminated;
+        }
+        finally
+        {
+            foreach (var proc in targets.Values)
+            {
+                proc.Dispose();
+            }
+        }
     }
 
     private static Mutex CreateMutexWithCurrentUserAccess(string name)
@@ -165,6 +387,30 @@ internal static class SingleInstanceIpc
             userSid,
             EventWaitHandleRights.Synchronize | EventWaitHandleRights.Modify,
             AccessControlType.Allow));
+        security.AddAccessRule(new EventWaitHandleAccessRule(
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+            EventWaitHandleRights.FullControl,
+            AccessControlType.Allow));
+        security.AddAccessRule(new EventWaitHandleAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            EventWaitHandleRights.FullControl,
+            AccessControlType.Allow));
+        return security;
+    }
+
+    internal static EventWaitHandleSecurity BuildAdminOnlyEventSecurity()
+    {
+        var security = new EventWaitHandleSecurity();
+        using var identity = WindowsIdentity.GetCurrent();
+        if (identity.User is { } userSid)
+        {
+            // Allow the creating user to wait on the event it owns, while restricting Modify (Set)
+            // to Administrators and LocalSystem so a standard launch cannot terminate an elevated instance.
+            security.AddAccessRule(new EventWaitHandleAccessRule(
+                userSid,
+                EventWaitHandleRights.Synchronize,
+                AccessControlType.Allow));
+        }
         security.AddAccessRule(new EventWaitHandleAccessRule(
             new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
             EventWaitHandleRights.FullControl,
