@@ -110,14 +110,12 @@ public partial class App : Application
                 AppLogger.Error($"AppDomain UnhandledException object: {args.ExceptionObject}", component: "App");
             }
             ReleaseKeysOnCrash();
-            AppLogger.Flush();
         };
 
         DispatcherUnhandledException += (s, args) =>
         {
             AppLogger.Error("DispatcherUnhandledException encountered", args.Exception, "App");
             ReleaseKeysOnCrash();
-            AppLogger.Flush();
         };
 
         TaskScheduler.UnobservedTaskException += (s, args) =>
@@ -611,7 +609,6 @@ public partial class App : Application
         _mainViewModel?.Dispose();
         _bluetoothManager?.Dispose();
         RemoteBuddy.Platform.Windows.Audio.VirtualAudioAuditor.Shutdown();
-        AppLogger.Flush();
         try { _instanceMutex?.ReleaseMutex(); } catch { }
         _instanceMutex?.Dispose();
         base.OnExit(e);

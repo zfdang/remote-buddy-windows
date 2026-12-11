@@ -297,10 +297,6 @@ public static class AppLogger
         }
     }
 
-    public static void Flush()
-    {
-        // File.AppendAllText immediately flushes to disk under lock
-    }
 
     private static void RecordRecentLinesLocked(string entry)
     {
@@ -369,22 +365,20 @@ public static class AppLogger
             }
         }
 
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
         try
         {
-            if (OperatingSystem.IsWindows())
+            var psi = new ProcessStartInfo
             {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = "explorer.exe",
-                    Arguments = $"\"{_logDirectory}\"",
-                    UseShellExecute = true
-                };
-                Process.Start(psi);
-            }
-            else if (OperatingSystem.IsMacOS())
-            {
-                Process.Start("open", $"\"{_logDirectory}\"");
-            }
+                FileName = "explorer.exe",
+                Arguments = $"\"{_logDirectory}\"",
+                UseShellExecute = true
+            };
+            Process.Start(psi);
             return true;
         }
         catch (Exception ex)
