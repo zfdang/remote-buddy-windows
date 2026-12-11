@@ -124,11 +124,13 @@ public class ConfigService
                     }
                 }
 
+                // Primary config is valid JSON without an explicit Language field; use system default
+                // rather than falling back to a potentially stale .bak file.
                 return AppLocalization.SystemCode;
             }
             catch
             {
-                // Ignore read/parse errors and try backup or default to system language.
+                // Ignore read/parse errors and fall back to .bak or system default.
             }
         }
 

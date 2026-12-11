@@ -35,7 +35,7 @@ public partial class App : Application
     private bool _uiThemeApplied;
     private volatile bool _isExplicitExit;
     private volatile bool _isSystemShutdown;
-    private volatile bool _isShuttingDown;
+    private int _isShuttingDown;
 
     internal MainViewModel? MainViewModel => _mainViewModel;
     internal nint BackgroundHostHwnd => _trayHost?.Handle ?? 0;
@@ -198,26 +198,6 @@ public partial class App : Application
             AppLogger.Warn($"Failed to register single-instance activation wait handle: {ex.Message}", "App");
         }
 
-        try
-        {
-            _exitRequestEvent = SingleInstanceIpc.CreateExitRequestEvent(ExitRequestEventName);
-            _exitRequestWait = ThreadPool.RegisterWaitForSingleObject(
-                _exitRequestEvent,
-                (_, timedOut) =>
-                {
-                    if (timedOut) return;
-                    AppLogger.Info("Received elevated replacement exit signal; shutting down current instance.", "App");
-                    ExitApplication();
-                },
-                null,
-                Timeout.Infinite,
-                executeOnlyOnce: true);
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Warn($"Failed to register single-instance exit wait handle: {ex.Message}", "App");
-        }
-
         _mainViewModel.RequestOpenWizard += ShowWizardWindow;
         _mainViewModel.RequestOpenNewRemoteProbe += owner => ShowNewRemoteProbeWindow(owner as Window);
         _mainViewModel.RefreshInputSources();
@@ -272,6 +252,26 @@ public partial class App : Application
             _memoryManager.ScheduleTrim(TrayMemoryManager.MinimizedStartupTrimDelay);
         }
 
+        try
+        {
+            _exitRequestEvent = SingleInstanceIpc.CreateExitRequestEvent(ExitRequestEventName);
+            _exitRequestWait = ThreadPool.RegisterWaitForSingleObject(
+                _exitRequestEvent,
+                (_, timedOut) =>
+                {
+                    if (timedOut) return;
+                    AppLogger.Info("Received elevated replacement exit signal; shutting down current instance.", "App");
+                    ExitApplication();
+                },
+                null,
+                Timeout.Infinite,
+                executeOnlyOnce: true);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"Failed to register single-instance exit wait handle: {ex.Message}", "App");
+        }
+
         _mainViewModel.ShowVoiceShortcutStartupNotice();
         _ = _mainViewModel.AboutVm.CheckForUpdateReminderAsync();
         AppLogger.Info("Application startup sequence completed successfully", "App");
@@ -284,7 +284,7 @@ public partial class App : Application
 
     internal void ShowOrRestoreMainWindow()
     {
-        if (_isShuttingDown || _mainViewModel == null) return;
+        if (Volatile.Read(ref _isShuttingDown) != 0 || _mainViewModel == null) return;
 
         if (!Dispatcher.CheckAccess())
         {
@@ -350,8 +350,7 @@ public partial class App : Application
 
     internal void ExitApplication()
     {
-        if (_isShuttingDown) return;
-        _isShuttingDown = true;
+        if (Interlocked.Exchange(ref _isShuttingDown, 1) != 0) return;
         _isExplicitExit = true;
         _memoryManager?.CancelPendingTrim();
 
@@ -385,7 +384,7 @@ public partial class App : Application
 
     private bool CanTrimBackgroundMemory() =>
         !_isExplicitExit &&
-        !_isShuttingDown &&
+        Volatile.Read(ref _isShuttingDown) == 0 &&
         !_isSystemShutdown &&
         Volatile.Read(ref _mainWindow) == null &&
         Volatile.Read(ref _activeDialogCount) == 0 &&
@@ -399,7 +398,7 @@ public partial class App : Application
 
     private void ScheduleTransientMemoryTrimIfIdle()
     {
-        if (!_isShuttingDown && Volatile.Read(ref _mainWindow) == null && Volatile.Read(ref _activeDialogCount) == 0)
+        if (Volatile.Read(ref _isShuttingDown) == 0 && Volatile.Read(ref _mainWindow) == null && Volatile.Read(ref _activeDialogCount) == 0)
         {
             _memoryManager?.ScheduleTrim(TrayMemoryManager.TransientWindowClosedTrimDelay);
         }

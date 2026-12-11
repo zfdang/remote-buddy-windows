@@ -218,65 +218,88 @@ internal static class SingleInstanceIpc
         return false;
     }
 
+    internal static bool IsRemoteBuddyExecutableIdentity(string? executablePath, FileVersionInfo? versionInfo) =>
+        IsRemoteBuddyExecutableIdentity(
+            executablePath,
+            versionInfo?.ProductName,
+            versionInfo?.InternalName,
+            versionInfo?.OriginalFilename);
+
+    internal static bool IsRemoteBuddyExecutableIdentity(
+        string? executablePath,
+        string? productName,
+        string? internalName,
+        string? originalFilename)
+    {
+        if (string.IsNullOrWhiteSpace(executablePath)) return false;
+
+        string fileName = Path.GetFileName(executablePath);
+        if (!string.Equals(fileName, DefaultProcessName + ".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return MatchesRemoteBuddyIdentityToken(originalFilename) ||
+               MatchesRemoteBuddyIdentityToken(internalName) ||
+               MatchesRemoteBuddyIdentityToken(productName);
+    }
+
+    private static bool MatchesRemoteBuddyIdentityToken(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        string trimmed = value.Trim();
+        return string.Equals(trimmed, DefaultProcessName, StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(trimmed, DefaultProcessName + ".dll", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(trimmed, DefaultProcessName + ".exe", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Contains("Remote Buddy", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Contains("RemoteBuddy", StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static bool TerminateOtherInstancesInCurrentSession()
     {
         int currentPid = Environment.ProcessId;
         int currentSessionId;
-        string currentProcessName;
         using (var current = Process.GetCurrentProcess())
         {
             currentSessionId = current.SessionId;
-            currentProcessName = current.ProcessName;
-        }
-
-        var candidateNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            DefaultProcessName
-        };
-        if (!string.IsNullOrWhiteSpace(currentProcessName))
-        {
-            candidateNames.Add(currentProcessName);
         }
 
         var targets = new Dictionary<int, Process>();
         try
         {
-            foreach (string processName in candidateNames)
+            Process[] matches;
+            try
             {
-                Process[] matches;
+                matches = Process.GetProcessesByName(DefaultProcessName);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"Failed to enumerate processes named '{DefaultProcessName}': {ex.Message}", nameof(SingleInstanceIpc));
+                return false;
+            }
+
+            foreach (var proc in matches)
+            {
+                int pid = -1;
+                bool keep = false;
                 try
                 {
-                    matches = Process.GetProcessesByName(processName);
-                }
-                catch (Exception ex)
-                {
-                    AppLogger.Warn($"Failed to enumerate processes named '{processName}': {ex.Message}", nameof(SingleInstanceIpc));
-                    continue;
-                }
-
-                foreach (var proc in matches)
-                {
-                    int pid = -1;
-                    bool keep = false;
-                    try
+                    pid = proc.Id;
+                    if (pid != currentPid && !targets.ContainsKey(pid) && proc.SessionId == currentSessionId)
                     {
-                        pid = proc.Id;
-                        if (pid != currentPid && !targets.ContainsKey(pid) && proc.SessionId == currentSessionId)
-                        {
-                            targets[pid] = proc;
-                            keep = true;
-                        }
+                        targets[pid] = proc;
+                        keep = true;
                     }
-                    catch
+                }
+                catch
+                {
+                    // Process may have exited or denied session query.
+                }
+                finally
+                {
+                    if (!keep)
                     {
-                        // Process may have exited or denied session query.
-                    }
-                    finally
-                    {
-                        if (!keep)
-                        {
-                            proc.Dispose();
-                        }
+                        proc.Dispose();
                     }
                 }
             }
@@ -290,13 +313,49 @@ internal static class SingleInstanceIpc
             bool allTerminated = true;
             foreach (var (pid, proc) in targets)
             {
-                string? exePath = null;
-                try { exePath = proc.MainModule?.FileName; } catch { }
+                if (pid == currentPid) continue;
+
+                string? exePath;
+                FileVersionInfo? versionInfo;
+                try
+                {
+                    exePath = proc.MainModule?.FileName;
+                    versionInfo = !string.IsNullOrWhiteSpace(exePath) ? FileVersionInfo.GetVersionInfo(exePath) : null;
+                }
+                catch (InvalidOperationException)
+                {
+                    // Process already exited.
+                    continue;
+                }
+                catch (Win32Exception ex)
+                {
+                    allTerminated = false;
+                    AppLogger.Warn($"Cannot inspect executable identity for PID={pid}; skipping termination: {ex.Message} (Win32Error={ex.NativeErrorCode})", nameof(SingleInstanceIpc));
+                    continue;
+                }
+                catch (Exception ex)
+                {
+                    allTerminated = false;
+                    AppLogger.Warn($"Cannot inspect executable identity for PID={pid}; skipping termination: {ex.Message}", nameof(SingleInstanceIpc));
+                    continue;
+                }
+
+                if (!IsRemoteBuddyExecutableIdentity(exePath, versionInfo))
+                {
+                    allTerminated = false;
+                    AppLogger.Warn(
+                        $"Skipping termination of PID={pid} because executable identity did not match Remote Buddy (exe={exePath ?? "unknown"}, product={versionInfo?.ProductName ?? "unknown"}).",
+                        nameof(SingleInstanceIpc));
+                    continue;
+                }
 
                 try
                 {
-                    AppLogger.Info($"Terminating existing Remote Buddy process PID={pid} (exe={exePath ?? "unknown"})", nameof(SingleInstanceIpc));
-                    proc.Kill(entireProcessTree: true);
+                    AppLogger.Info($"Terminating existing Remote Buddy process PID={pid} (exe={exePath})", nameof(SingleInstanceIpc));
+                    // Use Kill() without entireProcessTree so an elevated relaunch child can never kill itself
+                    // through an ancestor process tree; worker processes share the RemoteBuddy.App name and are
+                    // enumerated individually above.
+                    proc.Kill();
                     if (!proc.WaitForExit(ProcessExitWaitMs))
                     {
                         allTerminated = false;

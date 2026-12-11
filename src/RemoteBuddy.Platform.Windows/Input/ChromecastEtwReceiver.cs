@@ -3,6 +3,7 @@
 
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Models;
@@ -355,6 +356,162 @@ public sealed class ChromecastEtwReceiver : IDisposable
     internal static string BuildSessionName(int sessionId, int processId) =>
         SessionNamePrefix + "S" + sessionId + "_P" + processId;
 
+    internal static bool TryParseSessionOwner(string? sessionName, out int sessionId, out int? processId)
+    {
+        sessionId = -1;
+        processId = null;
+        if (string.IsNullOrEmpty(sessionName) ||
+            !sessionName.StartsWith(SessionNamePrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string suffix = sessionName[SessionNamePrefix.Length..];
+        if (suffix.StartsWith("S", StringComparison.OrdinalIgnoreCase))
+        {
+            int pIndex = suffix.IndexOf("_P", StringComparison.OrdinalIgnoreCase);
+            if (pIndex <= 1) return false;
+            if (!int.TryParse(suffix.AsSpan(1, pIndex - 1), NumberStyles.None, CultureInfo.InvariantCulture, out sessionId))
+            {
+                return false;
+            }
+            if (!int.TryParse(suffix.AsSpan(pIndex + 2), NumberStyles.None, CultureInfo.InvariantCulture, out int parsedPid))
+            {
+                return false;
+            }
+            processId = parsedPid;
+            return true;
+        }
+
+        // Legacy format: RemoteBuddy_BthEtw_{sessionId}
+        if (int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out sessionId))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    internal static bool IsOrphanedSessionForCurrentWindowsSession(
+        string? sessionName,
+        int currentSessionId,
+        int currentPid,
+        Func<int, bool> isProcessAlive)
+    {
+        if (!TryParseSessionOwner(sessionName, out int sessionId, out int? ownerPid)) return false;
+        if (sessionId != currentSessionId) return false;
+        if (ownerPid == currentPid) return false;
+        if (ownerPid is int pid && isProcessAlive(pid)) return false;
+        return true;
+    }
+
+    private static bool IsProcessAlive(int pid)
+    {
+        try
+        {
+            using var proc = Process.GetProcessById(pid);
+            return !proc.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+        catch
+        {
+            // If we cannot verify whether the process exited, assume alive to avoid stopping an active session.
+            return true;
+        }
+    }
+
+    public static int CleanupOrphanedSessionsInCurrentSession()
+    {
+        int currentPid = Environment.ProcessId;
+        int currentSessionId;
+        using (var current = Process.GetCurrentProcess())
+        {
+            currentSessionId = current.SessionId;
+        }
+
+        const int maxSessions = 64;
+        int headerSize = Marshal.SizeOf<EVENT_TRACE_PROPERTIES>();
+        int propSize = headerSize + 2048;
+        var buffers = new IntPtr[maxSessions];
+        int stoppedCount = 0;
+        IntPtr stopBuffer = IntPtr.Zero;
+        try
+        {
+            byte[] zero = new byte[propSize];
+            for (int i = 0; i < maxSessions; i++)
+            {
+                buffers[i] = Marshal.AllocHGlobal(propSize);
+                Marshal.Copy(zero, 0, buffers[i], propSize);
+                var prop = new EVENT_TRACE_PROPERTIES
+                {
+                    Wnode = new WNODE_HEADER { BufferSize = (uint)propSize },
+                    LoggerNameOffset = (uint)headerSize,
+                    LogFileNameOffset = (uint)(headerSize + 1024)
+                };
+                Marshal.StructureToPtr(prop, buffers[i], false);
+            }
+
+            uint queryResult = QueryAllTracesW(buffers, (uint)maxSessions, out uint sessionCount);
+            if (queryResult != 0 && queryResult != 234 /* ERROR_MORE_DATA */)
+            {
+                AppLogger.Debug($"QueryAllTracesW returned Win32Error={queryResult}; skipping orphaned ETW cleanup.", "ChromecastEtwReceiver");
+                return 0;
+            }
+
+            int count = (int)Math.Min(sessionCount, (uint)maxSessions);
+            stopBuffer = Marshal.AllocHGlobal(propSize);
+            for (int i = 0; i < count; i++)
+            {
+                var prop = Marshal.PtrToStructure<EVENT_TRACE_PROPERTIES>(buffers[i]);
+                if (prop.LoggerNameOffset == 0 || prop.LoggerNameOffset >= propSize) continue;
+                string? name = Marshal.PtrToStringUni(IntPtr.Add(buffers[i], (int)prop.LoggerNameOffset));
+                if (!IsOrphanedSessionForCurrentWindowsSession(name, currentSessionId, currentPid, IsProcessAlive))
+                {
+                    continue;
+                }
+
+                Marshal.Copy(zero, 0, stopBuffer, propSize);
+                var stopProp = new EVENT_TRACE_PROPERTIES
+                {
+                    Wnode = new WNODE_HEADER { BufferSize = (uint)propSize },
+                    LoggerNameOffset = (uint)headerSize
+                };
+                Marshal.StructureToPtr(stopProp, stopBuffer, false);
+                uint stopResult = ControlTraceW(0, name, stopBuffer, 1 /* EVENT_TRACE_CONTROL_STOP */);
+                if (stopResult == 0)
+                {
+                    stoppedCount++;
+                    AppLogger.Info($"Stopped orphaned BthPort ETW session '{name}'.", "ChromecastEtwReceiver");
+                }
+                else if (stopResult != 4201 /* ERROR_WMI_INSTANCE_NOT_FOUND */)
+                {
+                    AppLogger.Warn($"Failed to stop orphaned BthPort ETW session '{name}' (Win32Error={stopResult}).", "ChromecastEtwReceiver");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"Unexpected error cleaning up orphaned BthPort ETW sessions: {ex.Message}", "ChromecastEtwReceiver");
+        }
+        finally
+        {
+            if (stopBuffer != IntPtr.Zero) Marshal.FreeHGlobal(stopBuffer);
+            for (int i = 0; i < buffers.Length; i++)
+            {
+                if (buffers[i] != IntPtr.Zero) Marshal.FreeHGlobal(buffers[i]);
+            }
+        }
+
+        return stoppedCount;
+    }
+
     public bool Start(IReadOnlyList<EtwButtonSource> sources)
     {
         lock (_lock)
@@ -366,6 +523,9 @@ public sealed class ChromecastEtwReceiver : IDisposable
             // Ensure BthPort registry parameters are configured
             bool registryConfigured = BthPortRegistryHelper.TryConfigure();
             AppLogger.Info($"BthPort ETW registry check: configured={registryConfigured}, writtenInThisProcess={BthPortRegistryHelper.JustConfigured}, systemUptimeSeconds={Environment.TickCount64 / 1000}", "ChromecastEtwReceiver");
+
+            // Clean up any orphaned RemoteBuddy_BthEtw_* sessions left behind by terminated older builds.
+            CleanupOrphanedSessionsInCurrentSession();
 
             // A trace can outlive its process. Include the PID so a stale session from an earlier
             // process cannot block startup or be mistaken for a privilege failure.
@@ -1924,6 +2084,9 @@ public sealed class ChromecastEtwReceiver : IDisposable
 
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint ControlTraceW(ulong sessionHandle, string? sessionName, IntPtr properties, uint controlCode);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint QueryAllTracesW(IntPtr[] propertyArray, uint propertyArrayCount, out uint sessionCount);
 
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern uint EnableTraceEx2(
