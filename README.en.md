@@ -49,7 +49,7 @@ Remote Buddy for Windows turns a Bluetooth TV remote into a system-wide voice-in
 - **Hardware details & live battery readout**: Displays Bluetooth address, VID / PID, HID version, hardware model, firmware/hardware revisions, audio format, and standard GATT battery level (returns to Not Read when disconnected).
 - **Configurable action feedback HUD**: Disable all action toast notifications or hide only success notifications while still executing every action and recording diagnostics.
 - **8-step Setup Wizard & driver helper**: Covers VB-CABLE readiness checks and guided installation, Bluetooth scanning/pairing, button testing, microphone level testing, voice tool setup, and live transcription verification.
-- **100% local & privacy-first**: Never saves audio recordings or transcript history and contains zero telemetry or analytics SDKs (diagnostic logs stay local unless you explicitly copy and share them).
+- **Local core processing & privacy-first**: Voice decoding and button handling run locally with zero telemetry or analytics SDKs and never save audio recordings or transcript history (network requests are limited to optional HTTPS update checks and user-initiated VB-CABLE driver downloads; diagnostic logs stay local unless you explicitly copy and share them).
 
 ---
 
