@@ -69,6 +69,9 @@ public class AboutUpdateTests
         var uri = new UriBuilder(scheme, host) { Path = "/downloads/windows-latest.json" }.Uri;
         Assert.Equal(expected, WindowsRelease.IsTrustedUpdateUri(uri));
         Assert.False(WindowsRelease.IsTrustedUpdateUri(null));
+        Assert.False(WindowsRelease.IsTrustedUpdateUri(new Uri("/downloads/windows-latest.json", UriKind.Relative)));
+        Assert.False(WindowsRelease.IsTrustedUpdateUri(new UriBuilder("https", "remote.zfdang.com", 8443, "/downloads/windows-latest.json").Uri));
+        Assert.False(WindowsRelease.IsTrustedUpdateUri(new UriBuilder("https", "remote.zfdang.com") { UserName = "tester", Path = "/downloads/windows-latest.json" }.Uri));
     }
 
     [Fact]

@@ -22,7 +22,9 @@ internal sealed record WindowsRelease(string Tag, long PackageSize, Version Vers
 
     internal static bool IsTrustedUpdateUri(Uri? uri)
     {
-        if (uri == null || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        if (uri is not { IsAbsoluteUri: true, IsDefaultPort: true } ||
+            !string.IsNullOrEmpty(uri.UserInfo) ||
+            !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
             return false;
 
         string host = uri.Host;
