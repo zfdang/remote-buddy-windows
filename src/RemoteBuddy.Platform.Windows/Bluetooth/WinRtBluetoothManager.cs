@@ -745,11 +745,11 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             AppLogger.Info($"Bluetooth remote connected and ready: '{device.Name}', addr=0x{bluetoothAddress:X12}, FrameSize={_frameSize}, ContainerId={ConnectedDeviceContainerId}", "BluetoothManager");
             ConnectionStatusChanged?.Invoke(bluetoothAddress, true, device.Name);
             _ = Task.Run(() => VirtualAudioAuditor.GetCachedStatus());
-            _ = LoadRemoteHardwareDetailsAsync(device, targetConnGen, information);
+            _ = LoadRemoteHardwareDetailsAsync(device, targetConnGen, information, connToken);
             _ = LoadBatteryLevelAsync(device, targetConnGen);
             if (detectedDefinition.Capabilities.UsesGoogleEtwCapture)
             {
-                _ = SubscribeVendorTvControlButtonsAsync(device, targetConnGen);
+                _ = SubscribeVendorTvControlButtonsAsync(device, targetConnGen, connToken);
             }
             return true;
         }
@@ -980,18 +980,30 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         return formatted;
     }
 
-    private async Task LoadRemoteHardwareDetailsAsync(BluetoothLEDevice device, int generation, RemoteDeviceInformation information)
+    private async Task LoadRemoteHardwareDetailsAsync(BluetoothLEDevice device, int generation, RemoteDeviceInformation information, CancellationToken connToken)
     {
         var updated = await ReadDeviceInformationAsync(device, information, includeHardwareDetails: true).ConfigureAwait(false);
+        bool shouldSubscribeVendorTvControl = false;
         lock (_stateLock)
         {
             if (generation != _connectionGeneration) return;
             if (updated != information) ConnectedDeviceInformation = updated;
+            if (_vendorTvControlCharacteristic == null && _vendorTvControlService == null)
+            {
+                var refinedModel = RemoteDevice.RefineModelTypeFromHardware(
+                    RemoteCatalog.DetectModelTypeByName(device.Name),
+                    updated);
+                shouldSubscribeVendorTvControl = RemoteCatalog.Get(refinedModel).Capabilities.UsesGoogleEtwCapture;
+            }
         }
 
         AppLogger.Info(
             $"Bluetooth remote hardware: addr=0x{updated.BluetoothAddress:X12}, model='{updated.ModelNumber ?? "unavailable"}', firmware='{updated.FirmwareRevision ?? "unavailable"}', softwareRev='{updated.SoftwareRevision ?? "unavailable"}', hardwareRev='{updated.HardwareRevision ?? "unavailable"}', manufacturer='{updated.ManufacturerName ?? "unavailable"}', pnp='{updated.VendorProductId ?? "unavailable"}', pnpVersion='{updated.HidVersionText ?? "unavailable"}', voiceProtocol='{updated.VoiceProtocol ?? "unavailable"}'",
             "BluetoothManager");
+        if (shouldSubscribeVendorTvControl)
+        {
+            _ = SubscribeVendorTvControlButtonsAsync(device, generation, connToken);
+        }
         if (updated == information) return;
 
         ConnectedDeviceInformationChanged?.Invoke(updated.BluetoothAddress);
@@ -1123,7 +1135,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         }
     }
 
-    internal static bool IsCurrentBatterySource(int activeGeneration, object? activeCharacteristic,
+    internal static bool IsCurrentCharacteristicSource(int activeGeneration, object? activeCharacteristic,
         int sourceGeneration, object sourceCharacteristic) =>
         activeGeneration == sourceGeneration && ReferenceEquals(activeCharacteristic, sourceCharacteristic);
 
@@ -1135,7 +1147,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         ulong address;
         lock (_stateLock)
         {
-            if (!IsCurrentBatterySource(_connectionGeneration, _batteryCharacteristic, generation, characteristic)) return;
+            if (!IsCurrentCharacteristicSource(_connectionGeneration, _batteryCharacteristic, generation, characteristic)) return;
             address = _connectedDevice?.BluetoothAddress ?? 0;
             if (address == 0) return;
             changed = _batteryLevel != level;
@@ -1152,17 +1164,21 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     /// On G9N9N remotes previously configured for TV CEC/IR, Power / Volume / Mute / Input
     /// are emitted as 3-byte notifications on this characteristic instead of HID (0x1812).
     /// </summary>
-    private async Task SubscribeVendorTvControlButtonsAsync(BluetoothLEDevice device, int generation)
+    private async Task SubscribeVendorTvControlButtonsAsync(BluetoothLEDevice device, int generation, CancellationToken connToken)
     {
         GattDeviceService? unownedService = null;
         try
         {
-            var services = await device.GetGattServicesForUuidAsync(G9N9NProtocol.VendorTvControlServiceUuid).AsTask().ConfigureAwait(false);
+            var services = await AwaitWinRtOperationAsync(
+                () => device.GetGattServicesForUuidAsync(G9N9NProtocol.VendorTvControlServiceUuid),
+                connToken).ConfigureAwait(false);
             if (services.Status != GattCommunicationStatus.Success || services.Services.Count == 0)
             {
                 DisposeServices(services);
-                if (!IsCurrentConnection(device, generation)) return;
-                services = await device.GetGattServicesForUuidAsync(G9N9NProtocol.VendorTvControlServiceUuid, BluetoothCacheMode.Uncached).AsTask().ConfigureAwait(false);
+                if (!IsCurrentConnection(device, generation) || connToken.IsCancellationRequested) return;
+                services = await AwaitWinRtOperationAsync(
+                    () => device.GetGattServicesForUuidAsync(G9N9NProtocol.VendorTvControlServiceUuid, BluetoothCacheMode.Uncached),
+                    connToken).ConfigureAwait(false);
             }
 
             if (services.Status != GattCommunicationStatus.Success || services.Services.Count == 0)
@@ -1178,10 +1194,15 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 try { services.Services[i].Dispose(); } catch { }
             }
 
-            var chars = await service.GetCharacteristicsForUuidAsync(G9N9NProtocol.VendorTvControlNotifyUuid).AsTask().ConfigureAwait(false);
+            var chars = await AwaitWinRtOperationAsync(
+                () => service.GetCharacteristicsForUuidAsync(G9N9NProtocol.VendorTvControlNotifyUuid),
+                connToken).ConfigureAwait(false);
             if (chars.Status != GattCommunicationStatus.Success || chars.Characteristics.Count == 0)
             {
-                chars = await service.GetCharacteristicsForUuidAsync(G9N9NProtocol.VendorTvControlNotifyUuid, BluetoothCacheMode.Uncached).AsTask().ConfigureAwait(false);
+                if (!IsCurrentConnection(device, generation) || connToken.IsCancellationRequested) return;
+                chars = await AwaitWinRtOperationAsync(
+                    () => service.GetCharacteristicsForUuidAsync(G9N9NProtocol.VendorTvControlNotifyUuid, BluetoothCacheMode.Uncached),
+                    connToken).ConfigureAwait(false);
             }
 
             GattCharacteristic? characteristic = null;
@@ -1196,11 +1217,27 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 return;
             }
 
+            var props = characteristic.CharacteristicProperties;
+            GattClientCharacteristicConfigurationDescriptorValue cccdValue;
+            if (props.HasFlag(GattCharacteristicProperties.Notify))
+            {
+                cccdValue = GattClientCharacteristicConfigurationDescriptorValue.Notify;
+            }
+            else if (props.HasFlag(GattCharacteristicProperties.Indicate))
+            {
+                cccdValue = GattClientCharacteristicConfigurationDescriptorValue.Indicate;
+            }
+            else
+            {
+                AppLogger.Info($"Vendor TV-control characteristic on '{device.Name}' does not support Notify or Indicate (Properties={props})", "BluetoothManager");
+                return;
+            }
+
             TypedEventHandler<GattCharacteristic, GattValueChangedEventArgs> receivePacket =
                 (sender, args) => OnVendorTvControlValueChanged(generation, sender, args);
             lock (_stateLock)
             {
-                if (generation != _connectionGeneration || !ReferenceEquals(_connectedDevice, device)) return;
+                if (generation != _connectionGeneration || !ReferenceEquals(_connectedDevice, device) || _vendorTvControlCharacteristic != null) return;
 
                 characteristic.ValueChanged += receivePacket;
                 _vendorTvControlService = service;
@@ -1209,15 +1246,30 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 unownedService = null;
             }
 
-            var notifyStatus = await characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(
-                GattClientCharacteristicConfigurationDescriptorValue.Notify).AsTask().ConfigureAwait(false);
+            var notifyStatus = await AwaitWinRtOperationAsync(
+                () => characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(cccdValue),
+                connToken).ConfigureAwait(false);
             if (notifyStatus == GattCommunicationStatus.Success)
             {
-                AppLogger.Info($"Subscribed to vendor TV-control GATT notifications on '{device.Name}' (addr=0x{device.BluetoothAddress:X12}, handle=0x{characteristic.AttributeHandle:X4})", "BluetoothManager");
+                AppLogger.Info($"Subscribed to vendor TV-control GATT notifications on '{device.Name}' (addr=0x{device.BluetoothAddress:X12}, handle=0x{characteristic.AttributeHandle:X4}, mode={cccdValue})", "BluetoothManager");
             }
             else
             {
                 AppLogger.Info($"Vendor TV-control GATT notifications unavailable on '{device.Name}': Status={notifyStatus}", "BluetoothManager");
+                lock (_stateLock)
+                {
+                    if (ReferenceEquals(_vendorTvControlCharacteristic, characteristic))
+                    {
+                        try { characteristic.ValueChanged -= receivePacket; } catch { }
+                        _vendorTvControlCharacteristic = null;
+                        _vendorTvControlChangedHandler = null;
+                        if (ReferenceEquals(_vendorTvControlService, service))
+                        {
+                            _vendorTvControlService = null;
+                            unownedService = service;
+                        }
+                    }
+                }
             }
         }
         catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException)
@@ -1262,7 +1314,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         ulong address;
         lock (_stateLock)
         {
-            if (characteristic != null && !IsCurrentBatterySource(_connectionGeneration, _vendorTvControlCharacteristic, generation, characteristic))
+            if (characteristic != null && !IsCurrentCharacteristicSource(_connectionGeneration, _vendorTvControlCharacteristic, generation, characteristic))
                 return false;
             address = addressOverride ?? (_connectedDevice?.BluetoothAddress ?? (ulong)Volatile.Read(ref _deviceAddress));
             if (address == 0) return false;
