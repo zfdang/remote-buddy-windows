@@ -26,6 +26,9 @@
   "Tray_Menu_ResetVoiceState": "Reset Voice State",
   "Tray_Menu_Exit": "Quit",
 
+  "Startup_AlreadyRunning_Title": "Remote Buddy",
+  "Startup_AlreadyRunning_Message": "Another instance of Remote Buddy is already running. Please exit it and try again.",
+
   "Banner_SaveFailed": "Failed to save settings. Changes only apply to this session.",
   "Banner_RetrySave": "Retry Save",
 

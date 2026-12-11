@@ -26,6 +26,9 @@
   "Tray_Menu_ResetVoiceState": "复位语音状态",
   "Tray_Menu_Exit": "退出",
 
+  "Startup_AlreadyRunning_Title": "Remote Buddy",
+  "Startup_AlreadyRunning_Message": "已有程序在运行，请退出之后再运行。",
+
   "Banner_SaveFailed": "设置保存失败。更改目前只在本次运行中生效。",
   "Banner_RetrySave": "重试保存",
 

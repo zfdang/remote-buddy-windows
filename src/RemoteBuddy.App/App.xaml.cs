@@ -16,7 +16,9 @@ namespace RemoteBuddy.App;
 
 public partial class App : Application
 {
+    private const string MainInstanceMutexName = @"Local\RemoteBuddy.Windows.Main";
     private const string ShowWindowEventName = @"Local\RemoteBuddy.Windows.ShowWindow";
+    private const string ExitRequestEventName = @"Local\RemoteBuddy.Windows.ExitRequest";
 
     private ConfigService? _configService;
     private MultiRemoteBluetoothManager? _bluetoothManager;
@@ -27,11 +29,13 @@ public partial class App : Application
     private Mutex? _instanceMutex;
     private EventWaitHandle? _showWindowEvent;
     private RegisteredWaitHandle? _showWindowWait;
+    private EventWaitHandle? _exitRequestEvent;
+    private RegisteredWaitHandle? _exitRequestWait;
     private int _activeDialogCount;
     private bool _uiThemeApplied;
     private volatile bool _isExplicitExit;
     private volatile bool _isSystemShutdown;
-    private volatile bool _isShuttingDown;
+    private int _isShuttingDown;
 
     internal MainViewModel? MainViewModel => _mainViewModel;
     internal nint BackgroundHostHwnd => _trayHost?.Handle ?? 0;
@@ -52,8 +56,11 @@ public partial class App : Application
         bool noLogArg = e.Args.Any(a => string.Equals(a, "--no-log", StringComparison.OrdinalIgnoreCase));
         // Persist capture diagnostics only in the main process, which applies the live setting.
         bool loggingEnabled = !isCaptureWorker && !noLogArg && ConfigService.ReadDiagnosticLoggingEnabled();
+        bool isAdministrator = BluetoothAdapterHelper.IsAdministrator();
         AppLogger.Initialize(isEnabled: loggingEnabled);
-        AppLogger.Info($"=== Application Starting (PID: {Environment.ProcessId}, app_version={AboutViewModel.ResolveAppVersion()}) ===", "App");
+        AppLogger.Info(
+            $"=== Application Starting (PID: {Environment.ProcessId}, app_version={AboutViewModel.ResolveAppVersion()}, isAdmin={isAdministrator}, exe={Environment.ProcessPath ?? "unknown"}) ===",
+            "App");
         AppLogger.Info($"OS: {Environment.OSVersion}, SystemUptimeSeconds: {Environment.TickCount64 / 1000}, .NET Runtime: {Environment.Version}", "App");
 
         if (TryRunChromecastWorker(e.Args))
@@ -64,17 +71,32 @@ public partial class App : Application
 
         bool elevationRelaunch = Array.Exists(e.Args, arg =>
             string.Equals(arg, BluetoothAdapterHelper.ElevationRelaunchArgument, StringComparison.OrdinalIgnoreCase));
-        if (!SingleInstanceIpc.TryAcquireInstanceMutex(
-                @"Local\RemoteBuddy.Windows.Main",
-                elevationRelaunch ? TimeSpan.FromSeconds(15) : TimeSpan.Zero,
-                out var mutex))
+        var instanceResult = SingleInstanceIpc.AcquireSingleInstance(
+            MainInstanceMutexName,
+            ExitRequestEventName,
+            isAdministrator,
+            elevationRelaunch);
+        if (instanceResult.Outcome == SingleInstanceAcquisitionOutcome.AlreadyRunning)
         {
-            SingleInstanceIpc.TrySignalShowWindowEvent(ShowWindowEventName);
-            AppLogger.Info("Remote Buddy is already running in this Windows session; signaled window restore.", "App");
-            Shutdown(0);
+            AppLogger.Warn(
+                isAdministrator
+                    ? "Remote Buddy is already running in this Windows session and could not be replaced by elevated launch. Showing warning dialog."
+                    : "Remote Buddy is already running in this Windows session; standard launch showing warning dialog.",
+                "App");
+            AppLocalization.SetLanguage(ConfigService.ReadLanguageSetting());
+            MessageBox.Show(
+                AppLocalization.Get("Startup_AlreadyRunning_Message"),
+                AppLocalization.Get("Startup_AlreadyRunning_Title"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            Shutdown(1);
             return;
         }
-        _instanceMutex = mutex;
+        _instanceMutex = instanceResult.Mutex;
+        if (instanceResult.ReplacedExisting)
+        {
+            AppLogger.Info("Elevated launch replaced an existing Remote Buddy instance in this Windows session.", "App");
+        }
 
         // Global unhandled exception handlers for diagnostic logging
         AppDomain.CurrentDomain.UnhandledException += (s, args) =>
@@ -181,7 +203,7 @@ public partial class App : Application
         _mainViewModel.RefreshInputSources();
 
         OnboardingElevationDraft? draft = null;
-        if (elevationRelaunch && BluetoothAdapterHelper.IsAdministrator())
+        if (elevationRelaunch && isAdministrator)
         {
             string prefix = BluetoothAdapterHelper.OnboardingResumeArgumentPrefix;
             string? resume = e.Args.FirstOrDefault(arg => arg.StartsWith(prefix, StringComparison.Ordinal));
@@ -230,6 +252,26 @@ public partial class App : Application
             _memoryManager.ScheduleTrim(TrayMemoryManager.MinimizedStartupTrimDelay);
         }
 
+        try
+        {
+            _exitRequestEvent = SingleInstanceIpc.CreateExitRequestEvent(ExitRequestEventName);
+            _exitRequestWait = ThreadPool.RegisterWaitForSingleObject(
+                _exitRequestEvent,
+                (_, timedOut) =>
+                {
+                    if (timedOut) return;
+                    AppLogger.Info("Received elevated replacement exit signal; shutting down current instance.", "App");
+                    ExitApplication();
+                },
+                null,
+                Timeout.Infinite,
+                executeOnlyOnce: true);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"Failed to register single-instance exit wait handle: {ex.Message}", "App");
+        }
+
         _mainViewModel.ShowVoiceShortcutStartupNotice();
         _ = _mainViewModel.AboutVm.CheckForUpdateReminderAsync();
         AppLogger.Info("Application startup sequence completed successfully", "App");
@@ -242,7 +284,7 @@ public partial class App : Application
 
     internal void ShowOrRestoreMainWindow()
     {
-        if (_isShuttingDown || _mainViewModel == null) return;
+        if (Volatile.Read(ref _isShuttingDown) != 0 || _mainViewModel == null) return;
 
         if (!Dispatcher.CheckAccess())
         {
@@ -308,8 +350,7 @@ public partial class App : Application
 
     internal void ExitApplication()
     {
-        if (_isShuttingDown) return;
-        _isShuttingDown = true;
+        if (Interlocked.Exchange(ref _isShuttingDown, 1) != 0) return;
         _isExplicitExit = true;
         _memoryManager?.CancelPendingTrim();
 
@@ -343,7 +384,7 @@ public partial class App : Application
 
     private bool CanTrimBackgroundMemory() =>
         !_isExplicitExit &&
-        !_isShuttingDown &&
+        Volatile.Read(ref _isShuttingDown) == 0 &&
         !_isSystemShutdown &&
         Volatile.Read(ref _mainWindow) == null &&
         Volatile.Read(ref _activeDialogCount) == 0 &&
@@ -357,7 +398,7 @@ public partial class App : Application
 
     private void ScheduleTransientMemoryTrimIfIdle()
     {
-        if (!_isShuttingDown && Volatile.Read(ref _mainWindow) == null && Volatile.Read(ref _activeDialogCount) == 0)
+        if (Volatile.Read(ref _isShuttingDown) == 0 && Volatile.Read(ref _mainWindow) == null && Volatile.Read(ref _activeDialogCount) == 0)
         {
             _memoryManager?.ScheduleTrim(TrayMemoryManager.TransientWindowClosedTrimDelay);
         }
@@ -560,6 +601,10 @@ public partial class App : Application
         _showWindowWait = null;
         _showWindowEvent?.Dispose();
         _showWindowEvent = null;
+        _exitRequestWait?.Unregister(null);
+        _exitRequestWait = null;
+        _exitRequestEvent?.Dispose();
+        _exitRequestEvent = null;
         if (_mainViewModel != null) _mainViewModel.GeneralVm.ColorModeChanged -= RefreshColorModeIfApplied;
         _trayHost?.Dispose();
         _trayHost = null;

@@ -82,7 +82,7 @@ $profileDirectory = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 
 if (Test-Path -LiteralPath $profileDirectory) {
     throw 'Normal startup testing requires an unused Remote Buddy profile.'
 }
-$firstRun = $background = $activation = $null
+$firstRun = $background = $null
 try {
     $uiCulture = [Globalization.CultureInfo]::CurrentUICulture
     $expectedWizardTitle = if ($uiCulture.TwoLetterISOLanguageName -eq 'zh' -or $uiCulture.Name -like 'zh*') {
@@ -114,16 +114,9 @@ try {
     $background.Refresh()
     if ($background.MainWindowHandle -ne 0) { throw 'Minimized startup unexpectedly showed its main window.' }
 
-    $activation = Start-Process -FilePath $exe -WorkingDirectory $ExtractTo -PassThru
-    if (!$activation.WaitForExit(15000) -or $activation.ExitCode -ne 0) {
-        throw 'The second Remote Buddy process did not hand off to the running instance.'
-    }
-    Wait-MainWindow $background 'Remote Buddy (Windows)'
-    Close-Application $background
-    Write-Host 'Published Windows executable passed first-run and minimized single-instance startup checks.'
+    Write-Host 'Published Windows executable passed first-run and minimized startup checks.'
 }
 finally {
-    Stop-TestProcess $activation
     Stop-TestProcess $background
     Stop-TestProcess $firstRun
     if (Test-Path -LiteralPath $profileDirectory) {
