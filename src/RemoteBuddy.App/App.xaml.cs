@@ -235,6 +235,7 @@ public partial class App : Application
         {
             AppLogger.Info("First-time setup detected: opening Onboarding wizard", "App");
             ShowWizardWindow(WizardMode.Full, draft is { Mode: WizardMode.Full } ? draft : null);
+            if (Volatile.Read(ref _isShuttingDown) != 0) return;
             if (_configService.Current.NeedsInitialOnboarding)
             {
                 AppLogger.Info("First-time setup was not completed, shutting down application.", "App");
@@ -242,6 +243,8 @@ public partial class App : Application
                 return;
             }
         }
+
+        if (Volatile.Read(ref _isShuttingDown) != 0) return;
 
         var savedDevices = _configService.Current.Devices
             .Where(d => d.BluetoothAddress != 0)
@@ -258,7 +261,10 @@ public partial class App : Application
         }
 
         if (!showedInitialSetup && startupWizardMode is { } resumedMode)
+        {
             ShowWizardWindow(resumedMode, draft);
+            if (Volatile.Read(ref _isShuttingDown) != 0) return;
+        }
 
         bool shouldShowMainWindow = !startMinimized || (showedInitialSetup && _configService.Current.HasSkippedOnboarding);
         if (shouldShowMainWindow)
@@ -417,7 +423,7 @@ public partial class App : Application
 
     private void ShowWizardWindow(WizardMode mode, OnboardingElevationDraft? draft)
     {
-        if (_configService == null || _bluetoothManager == null || _mainViewModel == null) return;
+        if (Volatile.Read(ref _isShuttingDown) != 0 || _configService == null || _bluetoothManager == null || _mainViewModel == null) return;
 
         AppLogger.Info($"Showing wizard dialog window: Mode={mode}", "App");
         _memoryManager?.CancelPendingTrim();
