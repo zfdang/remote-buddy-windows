@@ -141,10 +141,14 @@ public sealed class ChromecastEtwReceiver : IDisposable
         G9N9NReportFormat Format);
 
     private const long ProbeGraceWindowMs = 300;
+    private const int MaxTrackedNon402EventIds = 16;
     private readonly object _lock = new();
     private readonly object _stateLock = new();
     private SourceState[] _sources = [];
     private volatile bool _sawPacketEvent;
+    private long _bthPortTotalEvents;
+    private long _bthPortNon402Events;
+    private readonly Dictionary<ushort, int> _non402EventIdCounts = [];
     private ulong _activeProbeAddress;
     private ulong _activeProbeRound;
     private bool _activeProbeEnded;
@@ -170,6 +174,9 @@ public sealed class ChromecastEtwReceiver : IDisposable
         {
             Volatile.Write(ref _sources, next);
             _sawPacketEvent = false;
+            _bthPortTotalEvents = 0;
+            _bthPortNon402Events = 0;
+            _non402EventIdCounts.Clear();
             _activeProbeAddress = 0;
             _activeProbeRound = 0;
             _activeProbeEnded = false;
@@ -782,7 +789,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
             }
             if (cancellationToken.IsCancellationRequested) return;
             if (unboundSources.Length == 0) continue;
-            AppLogger.Warn($"ETW GATT probe unbound at the {(seconds == 4 ? 4 : 12)}s check: event402Seen={_sawPacketEvent}; {string.Join(", ", unboundSources)}",
+            AppLogger.Warn($"ETW GATT probe unbound at the {(seconds == 4 ? 4 : 12)}s check: event402Seen={_sawPacketEvent}, {FormatBthPortEventSummary()}; {string.Join(", ", unboundSources)}",
                 "ChromecastEtwReceiver");
         }
     }
@@ -825,6 +832,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
             var header = Marshal.PtrToStructure<EVENT_HEADER>(pEventRecord);
             if (header.ProviderId != BthPortProviderGuid) return;
 
+            RecordBthPortEventId(header.EventDescriptor.Id);
             if (header.EventDescriptor.Id != 402) return;
             MarkPacketEventSeen(header.EventDescriptor.Version);
 
@@ -878,6 +886,40 @@ public sealed class ChromecastEtwReceiver : IDisposable
         catch (Exception ex)
         {
             AppLogger.Warn($"Exception processing ETW event record: {ex.Message}", "ChromecastEtwReceiver");
+        }
+    }
+
+    internal void RecordBthPortEventId(ushort eventId)
+    {
+        lock (_stateLock)
+        {
+            _bthPortTotalEvents++;
+            if (eventId == 402) return;
+            _bthPortNon402Events++;
+            if (_non402EventIdCounts.TryGetValue(eventId, out int count))
+            {
+                _non402EventIdCounts[eventId] = count + 1;
+            }
+            else if (_non402EventIdCounts.Count < MaxTrackedNon402EventIds)
+            {
+                _non402EventIdCounts[eventId] = 1;
+            }
+        }
+    }
+
+    internal string FormatBthPortEventSummary()
+    {
+        lock (_stateLock)
+        {
+            if (_non402EventIdCounts.Count == 0)
+            {
+                return $"bthPortEvents={_bthPortTotalEvents}, non402={_bthPortNon402Events}";
+            }
+            string ids = string.Join(", ", _non402EventIdCounts
+                .OrderByDescending(kv => kv.Value)
+                .ThenBy(kv => kv.Key)
+                .Select(kv => $"{kv.Key}:{kv.Value}"));
+            return $"bthPortEvents={_bthPortTotalEvents}, non402={_bthPortNon402Events}, non402Ids=[{ids}]";
         }
     }
 
@@ -1890,6 +1932,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
         IntPtr logfileToFree;
         IntPtr propertiesToFree;
         EventRecordCallback? callbackToKeepAlive;
+        string eventSummary;
 
         lock (_lock)
         {
@@ -1912,6 +1955,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
                 _sessionHandle = 0;
             }
 
+            eventSummary = FormatBthPortEventSummary();
             SetSources([]);
 
             threadToJoin = _processThread;
@@ -1940,7 +1984,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
         }
         GC.KeepAlive(callbackToKeepAlive);
 
-        AppLogger.Info("Chromecast ETW receiver stopped", "ChromecastEtwReceiver");
+        AppLogger.Info($"Chromecast ETW receiver stopped ({eventSummary})", "ChromecastEtwReceiver");
     }
 
     private void CleanupUnmanaged()

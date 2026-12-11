@@ -1669,4 +1669,21 @@ public class ChromecastEtwTests
         await ChromecastWorkerHost.ReadControlMessagesAsync(controlStream, receiver, CancellationToken.None);
         Assert.False(receiver.IsRunning);
     }
+
+    [Fact]
+    public void BthPortEventSummary_TracksNon402EventIdsAndResetsOnSetSources()
+    {
+        using var receiver = new ChromecastEtwReceiver();
+        Assert.Equal("bthPortEvents=0, non402=0", receiver.FormatBthPortEventSummary());
+
+        receiver.RecordBthPortEventId(402);
+        receiver.RecordBthPortEventId(105);
+        receiver.RecordBthPortEventId(105);
+        receiver.RecordBthPortEventId(201);
+
+        Assert.Equal("bthPortEvents=4, non402=3, non402Ids=[105:2, 201:1]", receiver.FormatBthPortEventSummary());
+
+        receiver.SetSources([]);
+        Assert.Equal("bthPortEvents=0, non402=0", receiver.FormatBthPortEventSummary());
+    }
 }
