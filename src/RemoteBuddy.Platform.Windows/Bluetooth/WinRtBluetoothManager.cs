@@ -3559,12 +3559,31 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         _watcher.Received -= OnAdvertisementReceived;
         Disconnect();
         _audioChannel.Writer.TryComplete();
-        try { _audioWorkerTask.Wait(2000); } catch { }
+
+        bool workerExited = false;
+        try { workerExited = _audioWorkerTask.Wait(100); } catch { workerExited = true; }
+
+        if (workerExited)
+        {
+            DisposeAudioPlayer();
+            return;
+        }
+
+        AppLogger.Warn("Audio worker task did not complete within 100ms during Dispose(); deferring audio player disposal until worker exits", "BluetoothManager");
+        _ = _audioWorkerTask.ContinueWith(
+            _ => DisposeAudioPlayer(),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    private void DisposeAudioPlayer()
+    {
         lock (_audioLock)
         {
             lock (_audioPlayerGate)
             {
-                _audioPlayer.Dispose();
+                try { _audioPlayer.Dispose(); } catch { }
             }
         }
     }
