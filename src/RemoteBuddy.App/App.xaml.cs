@@ -198,6 +198,26 @@ public partial class App : Application
             AppLogger.Warn($"Failed to register single-instance activation wait handle: {ex.Message}", "App");
         }
 
+        try
+        {
+            _exitRequestEvent = SingleInstanceIpc.CreateExitRequestEvent(ExitRequestEventName);
+            _exitRequestWait = ThreadPool.RegisterWaitForSingleObject(
+                _exitRequestEvent,
+                (_, timedOut) =>
+                {
+                    if (timedOut) return;
+                    AppLogger.Info("Received elevated replacement exit signal; shutting down current instance.", "App");
+                    ExitApplication();
+                },
+                null,
+                Timeout.Infinite,
+                executeOnlyOnce: true);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"Failed to register single-instance exit wait handle: {ex.Message}", "App");
+        }
+
         _mainViewModel.RequestOpenWizard += ShowWizardWindow;
         _mainViewModel.RequestOpenNewRemoteProbe += owner => ShowNewRemoteProbeWindow(owner as Window);
         _mainViewModel.RefreshInputSources();
@@ -250,26 +270,6 @@ public partial class App : Application
         else
         {
             _memoryManager.ScheduleTrim(TrayMemoryManager.MinimizedStartupTrimDelay);
-        }
-
-        try
-        {
-            _exitRequestEvent = SingleInstanceIpc.CreateExitRequestEvent(ExitRequestEventName);
-            _exitRequestWait = ThreadPool.RegisterWaitForSingleObject(
-                _exitRequestEvent,
-                (_, timedOut) =>
-                {
-                    if (timedOut) return;
-                    AppLogger.Info("Received elevated replacement exit signal; shutting down current instance.", "App");
-                    ExitApplication();
-                },
-                null,
-                Timeout.Infinite,
-                executeOnlyOnce: true);
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Warn($"Failed to register single-instance exit wait handle: {ex.Message}", "App");
         }
 
         _mainViewModel.ShowVoiceShortcutStartupNotice();
