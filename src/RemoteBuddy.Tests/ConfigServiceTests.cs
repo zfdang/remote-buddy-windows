@@ -464,4 +464,37 @@ public class ConfigServiceTests : IDisposable
         Assert.Contains(service.Current.Devices, d => d.Id == "bt_4754514C6FCC");
         Assert.Contains(service.Current.Devices, d => d.Id == "C05D39F86E0C");
     }
+
+    [Fact]
+    public void GetSnapshotAndRead_ReturnIsolatedSnapshotAndSynchronizedValues()
+    {
+        string path = Path.Combine(_tempDir, "snapshot-config.json");
+        var service = new ConfigService(path);
+        service.Update(cfg =>
+        {
+            cfg.VoiceAutoStopMinutes = 15;
+            cfg.InputTool.Shortcut = "Ctrl+Alt+V";
+            cfg.Devices.Add(new RemoteDevice
+            {
+                Id = "DEV_SNAP",
+                Name = "Living Room",
+                BluetoothAddress = 0x112233445566,
+                ModelType = RemoteModelType.GoogleG9N9N
+            });
+        }, save: false);
+
+        var snapshot = service.GetSnapshot();
+        Assert.NotSame(service.Current, snapshot);
+        Assert.Equal(15, snapshot.VoiceAutoStopMinutes);
+        Assert.Equal("Ctrl+Alt+V", snapshot.InputTool.Shortcut);
+        Assert.Single(snapshot.Devices);
+
+        snapshot.VoiceAutoStopMinutes = 30;
+        snapshot.InputTool.Shortcut = "F1";
+        snapshot.Devices[0].Name = "Mutated";
+
+        Assert.Equal(15, service.Read(c => c.VoiceAutoStopMinutes));
+        Assert.Equal("Ctrl+Alt+V", service.Read(c => c.InputTool.Shortcut));
+        Assert.Equal("Living Room", service.Read(c => c.Devices[0].Name));
+    }
 }

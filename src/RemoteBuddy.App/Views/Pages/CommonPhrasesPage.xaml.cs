@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
 using RemoteBuddy.App.ViewModels;
+using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 
@@ -52,6 +53,15 @@ public partial class CommonPhrasesPage : UserControl
         {
             await vm.ImportFileAsync(dialog.FileName);
         }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Failed to import common phrases file", ex, nameof(CommonPhrasesPage));
+            vm.StatusMessage = AppLocalization.Get("CommonPhrases_ImportReadFailed");
+            vm.IsStatusError = true;
+        }
         finally
         {
             ((Button)sender).IsEnabled = true;
@@ -75,6 +85,15 @@ public partial class CommonPhrasesPage : UserControl
         try
         {
             await vm.ExportFileAsync(dialog.FileName);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Failed to export common phrases file", ex, nameof(CommonPhrasesPage));
+            vm.StatusMessage = AppLocalization.Get("CommonPhrases_ExportWriteFailed");
+            vm.IsStatusError = true;
         }
         finally
         {

@@ -110,14 +110,12 @@ public partial class App : Application
                 AppLogger.Error($"AppDomain UnhandledException object: {args.ExceptionObject}", component: "App");
             }
             ReleaseKeysOnCrash();
-            AppLogger.Flush();
         };
 
         DispatcherUnhandledException += (s, args) =>
         {
             AppLogger.Error("DispatcherUnhandledException encountered", args.Exception, "App");
             ReleaseKeysOnCrash();
-            AppLogger.Flush();
         };
 
         TaskScheduler.UnobservedTaskException += (s, args) =>
@@ -137,7 +135,7 @@ public partial class App : Application
         _configService = new ConfigService();
         AppLocalization.SetLanguage(_configService.Current.Language);
         StartupService.TryUpgradeStartupToElevatedIfNeeded();
-        _bluetoothManager = new MultiRemoteBluetoothManager(() => _configService.Current.VoiceAutoStopMinutes);
+        _bluetoothManager = new MultiRemoteBluetoothManager(() => _configService.Read(c => c.VoiceAutoStopMinutes));
         _mainViewModel = new MainViewModel(_configService, _bluetoothManager);
         _mainViewModel.GeneralVm.ColorModeChanged += RefreshColorModeIfApplied;
 
@@ -198,6 +196,26 @@ public partial class App : Application
             AppLogger.Warn($"Failed to register single-instance activation wait handle: {ex.Message}", "App");
         }
 
+        try
+        {
+            _exitRequestEvent = SingleInstanceIpc.CreateExitRequestEvent(ExitRequestEventName);
+            _exitRequestWait = ThreadPool.RegisterWaitForSingleObject(
+                _exitRequestEvent,
+                (_, timedOut) =>
+                {
+                    if (timedOut) return;
+                    AppLogger.Info("Received elevated replacement exit signal; shutting down current instance.", "App");
+                    ExitApplication();
+                },
+                null,
+                Timeout.Infinite,
+                executeOnlyOnce: true);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"Failed to register single-instance exit wait handle: {ex.Message}", "App");
+        }
+
         _mainViewModel.RequestOpenWizard += ShowWizardWindow;
         _mainViewModel.RequestOpenNewRemoteProbe += owner => ShowNewRemoteProbeWindow(owner as Window);
         _mainViewModel.RefreshInputSources();
@@ -217,6 +235,7 @@ public partial class App : Application
         {
             AppLogger.Info("First-time setup detected: opening Onboarding wizard", "App");
             ShowWizardWindow(WizardMode.Full, draft is { Mode: WizardMode.Full } ? draft : null);
+            if (Volatile.Read(ref _isShuttingDown) != 0) return;
             if (_configService.Current.NeedsInitialOnboarding)
             {
                 AppLogger.Info("First-time setup was not completed, shutting down application.", "App");
@@ -224,6 +243,8 @@ public partial class App : Application
                 return;
             }
         }
+
+        if (Volatile.Read(ref _isShuttingDown) != 0) return;
 
         var savedDevices = _configService.Current.Devices
             .Where(d => d.BluetoothAddress != 0)
@@ -240,7 +261,10 @@ public partial class App : Application
         }
 
         if (!showedInitialSetup && startupWizardMode is { } resumedMode)
+        {
             ShowWizardWindow(resumedMode, draft);
+            if (Volatile.Read(ref _isShuttingDown) != 0) return;
+        }
 
         bool shouldShowMainWindow = !startMinimized || (showedInitialSetup && _configService.Current.HasSkippedOnboarding);
         if (shouldShowMainWindow)
@@ -250,26 +274,6 @@ public partial class App : Application
         else
         {
             _memoryManager.ScheduleTrim(TrayMemoryManager.MinimizedStartupTrimDelay);
-        }
-
-        try
-        {
-            _exitRequestEvent = SingleInstanceIpc.CreateExitRequestEvent(ExitRequestEventName);
-            _exitRequestWait = ThreadPool.RegisterWaitForSingleObject(
-                _exitRequestEvent,
-                (_, timedOut) =>
-                {
-                    if (timedOut) return;
-                    AppLogger.Info("Received elevated replacement exit signal; shutting down current instance.", "App");
-                    ExitApplication();
-                },
-                null,
-                Timeout.Infinite,
-                executeOnlyOnce: true);
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Warn($"Failed to register single-instance exit wait handle: {ex.Message}", "App");
         }
 
         _mainViewModel.ShowVoiceShortcutStartupNotice();
@@ -419,7 +423,7 @@ public partial class App : Application
 
     private void ShowWizardWindow(WizardMode mode, OnboardingElevationDraft? draft)
     {
-        if (_configService == null || _bluetoothManager == null || _mainViewModel == null) return;
+        if (Volatile.Read(ref _isShuttingDown) != 0 || _configService == null || _bluetoothManager == null || _mainViewModel == null) return;
 
         AppLogger.Info($"Showing wizard dialog window: Mode={mode}", "App");
         _memoryManager?.CancelPendingTrim();
@@ -611,7 +615,6 @@ public partial class App : Application
         _mainViewModel?.Dispose();
         _bluetoothManager?.Dispose();
         RemoteBuddy.Platform.Windows.Audio.VirtualAudioAuditor.Shutdown();
-        AppLogger.Flush();
         try { _instanceMutex?.ReleaseMutex(); } catch { }
         _instanceMutex?.Dispose();
         base.OnExit(e);

@@ -1404,4 +1404,45 @@ public class ConvertersAndViewModelTests
             if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }
     }
+
+    [Fact]
+    public void TranscriptionVerify_RejectsAudioLessTrialAndResetsStateOnDisconnect()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"vib-trans-guard-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new DummyBluetoothManager();
+            using var vm = new OnboardingViewModel(config, bt, WizardMode.Integration);
+            vm.ApplyPreset("WeChatInput");
+            vm.NextStep();
+            Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
+
+            // 1. Shortcut dispatched without any audio signal must not accept manual text
+            bt.RaiseVoiceSessionStarted();
+            vm.RecordVoiceShortcutDispatch(true);
+            vm.TranscriptionTestText = "手动输入";
+            bt.RaiseVoiceSessionEnded();
+            vm.IsTranscriptionVerified = true;
+            vm.NextStep();
+            Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
+            Assert.Contains("确认快捷键已发送且收到遥控器音频", vm.ValidationError);
+
+            // 2. Completing a valid voice trial and then disconnecting must invalidate prior trial state
+            bt.RaiseVoiceSessionStarted();
+            vm.RecordVoiceShortcutDispatch(true);
+            bt.RaiseAudioLevel(0.5f);
+            bt.RaiseVoiceSessionEnded();
+            bt.RaiseConnectionStatusChanged(false, "Test Remote");
+            vm.TranscriptionTestText = "断连后手动输入";
+            vm.IsTranscriptionVerified = true;
+            vm.NextStep();
+            Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
+            Assert.Contains("完成一次实际语音转写", vm.ValidationError);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
 }

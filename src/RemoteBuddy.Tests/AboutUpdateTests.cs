@@ -57,6 +57,23 @@ public class AboutUpdateTests
         Assert.Equal("https://github.com/zfdang/remote-buddy-windows/releases/tag/v26-11-25.118", github.DownloadPage);
     }
 
+    [Theory]
+    [InlineData("https", "remote.zfdang.com", true)]
+    [InlineData("https", "api.github.com", true)]
+    [InlineData("https", "github.com", true)]
+    [InlineData("http", "remote.zfdang.com", false)]
+    [InlineData("https", "example.org", false)]
+    [InlineData("https", "remote.zfdang.com.example.org", false)]
+    public void UpdateUriValidation_AllowsOnlyTrustedHttpsHosts(string scheme, string host, bool expected)
+    {
+        var uri = new UriBuilder(scheme, host) { Path = "/downloads/windows-latest.json" }.Uri;
+        Assert.Equal(expected, WindowsRelease.IsTrustedUpdateUri(uri));
+        Assert.False(WindowsRelease.IsTrustedUpdateUri(null));
+        Assert.False(WindowsRelease.IsTrustedUpdateUri(new Uri("/downloads/windows-latest.json", UriKind.Relative)));
+        Assert.False(WindowsRelease.IsTrustedUpdateUri(new UriBuilder("https", "remote.zfdang.com", 8443, "/downloads/windows-latest.json").Uri));
+        Assert.False(WindowsRelease.IsTrustedUpdateUri(new UriBuilder("https", "remote.zfdang.com") { UserName = "tester", Path = "/downloads/windows-latest.json" }.Uri));
+    }
+
     [Fact]
     public async Task DisablingRemindersDiscardsAnInflightResultAndPersistsWhileManualChecksStillWork()
     {

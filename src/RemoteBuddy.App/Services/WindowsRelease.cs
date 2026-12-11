@@ -15,7 +15,23 @@ internal sealed record WindowsRelease(string Tag, long PackageSize, Version Vers
     private const string ManifestUrl = "https://remote.zfdang.com/downloads/windows-latest.json";
     private const string GitHubReleaseUrl = "https://api.github.com/repos/zfdang/remote-buddy-windows/releases/latest";
     private const int MaxManifestBytes = 64 * 1024;
-    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(8) };
+    private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        Timeout = TimeSpan.FromSeconds(8)
+    };
+
+    internal static bool IsTrustedUpdateUri(Uri? uri)
+    {
+        if (uri is not { IsAbsoluteUri: true, IsDefaultPort: true } ||
+            !string.IsNullOrEmpty(uri.UserInfo) ||
+            !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        string host = uri.Host;
+        return string.Equals(host, "remote.zfdang.com", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(host, "api.github.com", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(host, "github.com", StringComparison.OrdinalIgnoreCase);
+    }
 
     public string DownloadPage => FromGitHub
         ? $"https://github.com/zfdang/remote-buddy-windows/releases/tag/{Tag}"
@@ -46,15 +62,46 @@ internal sealed record WindowsRelease(string Tag, long PackageSize, Version Vers
         deadline.CancelAfter(TimeSpan.FromSeconds(5));
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.UserAgent.ParseAdd("RemoteBuddy-Windows/1.0");
-            using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
-                .ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            await response.Content.LoadIntoBufferAsync(MaxManifestBytes, deadline.Token).ConfigureAwait(false);
-            using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
-            using var json = await JsonDocument.ParseAsync(stream, cancellationToken: deadline.Token).ConfigureAwait(false);
-            return parse(json.RootElement);
+            var currentUri = new Uri(url);
+            if (!IsTrustedUpdateUri(currentUri))
+                throw new HttpRequestException($"Blocked untrusted update source host: {currentUri.Host}");
+
+            HttpResponseMessage? response = null;
+            try
+            {
+                for (int hop = 0; hop <= 3; hop++)
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
+                    request.Headers.UserAgent.ParseAdd("RemoteBuddy-Windows/1.0");
+                    response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+                        .ConfigureAwait(false);
+                    int code = (int)response.StatusCode;
+                    if (code is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is { } location)
+                    {
+                        var nextUri = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
+                        response.Dispose();
+                        response = null;
+                        if (!IsTrustedUpdateUri(nextUri))
+                            throw new HttpRequestException($"Blocked untrusted update redirect host: {nextUri.Host}");
+                        currentUri = nextUri;
+                        continue;
+                    }
+                    break;
+                }
+
+                if (response == null)
+                    throw new HttpRequestException("Exceeded maximum update redirects.");
+
+                response.EnsureSuccessStatusCode();
+                await response.Content.LoadIntoBufferAsync(MaxManifestBytes, deadline.Token).ConfigureAwait(false);
+                using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+                using var json = await JsonDocument.ParseAsync(stream, cancellationToken: deadline.Token).ConfigureAwait(false);
+                return parse(json.RootElement);
+            }
+            finally
+            {
+                response?.Dispose();
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or JsonException or
             OperationCanceledException or InvalidOperationException or KeyNotFoundException or FormatException)

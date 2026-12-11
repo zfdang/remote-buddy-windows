@@ -473,11 +473,31 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         }
         else
         {
+            _hasTranscriptionTextChangedThisRound = false;
+            IsTranscriptionVerified = false;
             _lastShortcutDispatchError = string.IsNullOrWhiteSpace(failureReason)
                 ? AppLocalization.Get("Onboarding_Err_ShortcutSendFailed")
                 : failureReason;
             ValidationError = _lastShortcutDispatchError;
         }
+    }
+
+    private void ResetTranscriptionVerificationState(bool clearText)
+    {
+        if (clearText)
+        {
+            TranscriptionTestText = string.Empty;
+        }
+        _hasVoiceTranscriptionSessionOccurred = false;
+        _hasTranscriptionTextChangedThisRound = false;
+        _loggedVerificationAudio = false;
+        _verificationAudioReceived = false;
+        _verificationTrialActive = false;
+        _verificationSessionHadAudio = false;
+        _verificationShortcutSent = false;
+        _verificationSessionHadShortcut = false;
+        _lastShortcutDispatchError = null;
+        IsTranscriptionVerified = false;
     }
 
     internal InputToolConfig? ActiveVerificationInputTool =>
@@ -493,7 +513,10 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     partial void OnTranscriptionTestTextChanged(string value)
     {
         if (CurrentWizardStep != WizardStep.TranscriptionVerify) return;
-        bool hasText = (_verificationShortcutSent || _verificationSessionHadShortcut) && !string.IsNullOrWhiteSpace(value);
+        bool hasActiveOrCompletedVoiceInput =
+            (_verificationShortcutSent && _verificationAudioReceived) ||
+            (_verificationSessionHadShortcut && _verificationSessionHadAudio);
+        bool hasText = hasActiveOrCompletedVoiceInput && !string.IsNullOrWhiteSpace(value);
         IsTranscriptionVerified = false;
         if (_hasTranscriptionTextChangedThisRound != hasText)
             AppLogger.Info($"Transcription verification field: hasText={hasText}", "OnboardingViewModel");
@@ -584,7 +607,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     HasButtonTested = false;
                     HasAudioTested = false;
                     LiveAudioLevel = 0f;
-                    _hasVoiceTranscriptionSessionOccurred = false;
+                    ResetTranscriptionVerificationState(clearText: false);
                 }
             }
 
@@ -981,18 +1004,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         if (CurrentWizardStep == WizardStep.TranscriptionVerify)
         {
             AppLogger.Info($"Transcription verification entered: mode={Mode}, addr=0x{SelectedDevice?.BluetoothAddress ?? 0:X12}, tool={SelectedTool}, trigger={TriggerMode}", "OnboardingViewModel");
-            TranscriptionTestText = string.Empty;
-            _hasVoiceTranscriptionSessionOccurred = false;
-            _hasTranscriptionTextChangedThisRound = false;
-            _loggedVerificationAudio = false;
-            _verificationAudioReceived = false;
-            _verificationTrialActive = false;
-            _verificationSessionHadAudio = false;
-            _verificationShortcutSent = false;
-            _verificationSessionHadShortcut = false;
-            _lastShortcutDispatchError = null;
+            ResetTranscriptionVerificationState(clearText: true);
             ConfirmExternalTranscription = false;
-            IsTranscriptionVerified = false;
         }
         UpdateStepMetadata();
     }

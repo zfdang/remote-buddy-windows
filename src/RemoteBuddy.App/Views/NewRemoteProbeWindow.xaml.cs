@@ -6,6 +6,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using RemoteBuddy.App.ViewModels;
+using RemoteBuddy.Core.Diagnostics;
 
 namespace RemoteBuddy.App.Views;
 
@@ -47,7 +48,17 @@ public partial class NewRemoteProbeWindow : Window
     {
         if (DataContext is NewRemoteProbeViewModel vm)
         {
-            await vm.StartSessionAsync();
+            try
+            {
+                await vm.StartSessionAsync();
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Failed to start new remote probe session", ex, nameof(NewRemoteProbeWindow));
+            }
         }
     }
 
