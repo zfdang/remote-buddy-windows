@@ -276,6 +276,22 @@ public class G9N9NSmartToggleTests
         Assert.Equal(expected, manager.SmartTogglePhaseForTest);
     }
 
+    [Fact]
+    public void AudioStop_OneByteWithoutReason_DoesNotTriggerSmartToggleReopen()
+    {
+        using var manager = new WinRtBluetoothManager();
+        manager.ConnectedDeviceNameOverride = "Chromecast Remote";
+        manager.VoiceButtonMode = G9N9NVoiceButtonMode.SmartToggle;
+
+        manager.SetSessionStateForTest(
+            BluetoothSessionState.Streaming,
+            sessionId: 103,
+            smartTogglePhase: G9N9NSmartToggleSession.Phase.PhysicalPressed);
+
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStop]);
+        Assert.Equal(G9N9NSmartToggleSession.Phase.Idle, manager.SmartTogglePhaseForTest);
+    }
+
     [Theory]
     [InlineData(0x00, G9N9NSmartToggleSession.Phase.HandsFreeActive)]
     [InlineData(0x03, G9N9NSmartToggleSession.Phase.Closing)]

@@ -3220,9 +3220,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 break;
 
             case ATVVProtocol.OpcodeAudioStop: // 0x00
-                byte stopReason = data.Length > 1 ? data[1] : (byte)0xFF;
                 string stopReasonText = data.Length > 1 ? $"0x{data[1]:X2}" : "missing";
-                bool isRemotePhysicalStop = stopReason != 0x00;
+                bool isRemotePhysicalStop = data.Length > 1 && data[1] != 0x00;
                 BluetoothSessionState stopObservedState;
                 byte? stopObservedSessionId;
                 int stopObservedSessionGeneration;
