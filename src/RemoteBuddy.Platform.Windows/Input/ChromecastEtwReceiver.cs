@@ -174,8 +174,8 @@ public sealed class ChromecastEtwReceiver : IDisposable
         {
             Volatile.Write(ref _sources, next);
             _sawPacketEvent = false;
-            _bthPortTotalEvents = 0;
-            _bthPortNon402Events = 0;
+            Interlocked.Exchange(ref _bthPortTotalEvents, 0);
+            Interlocked.Exchange(ref _bthPortNon402Events, 0);
             _non402EventIdCounts.Clear();
             _activeProbeAddress = 0;
             _activeProbeRound = 0;
@@ -891,11 +891,11 @@ public sealed class ChromecastEtwReceiver : IDisposable
 
     internal void RecordBthPortEventId(ushort eventId)
     {
+        Interlocked.Increment(ref _bthPortTotalEvents);
+        if (eventId == 402) return;
         lock (_stateLock)
         {
-            _bthPortTotalEvents++;
-            if (eventId == 402) return;
-            _bthPortNon402Events++;
+            Interlocked.Increment(ref _bthPortNon402Events);
             if (_non402EventIdCounts.TryGetValue(eventId, out int count))
             {
                 _non402EventIdCounts[eventId] = count + 1;
@@ -911,15 +911,17 @@ public sealed class ChromecastEtwReceiver : IDisposable
     {
         lock (_stateLock)
         {
+            long total = Volatile.Read(ref _bthPortTotalEvents);
+            long non402 = Volatile.Read(ref _bthPortNon402Events);
             if (_non402EventIdCounts.Count == 0)
             {
-                return $"bthPortEvents={_bthPortTotalEvents}, non402={_bthPortNon402Events}";
+                return $"bthPortEvents={total}, non402={non402}";
             }
             string ids = string.Join(", ", _non402EventIdCounts
                 .OrderByDescending(kv => kv.Value)
                 .ThenBy(kv => kv.Key)
                 .Select(kv => $"{kv.Key}:{kv.Value}"));
-            return $"bthPortEvents={_bthPortTotalEvents}, non402={_bthPortNon402Events}, non402Ids=[{ids}]";
+            return $"bthPortEvents={total}, non402={non402}, non402Ids=[{ids}]";
         }
     }
 
