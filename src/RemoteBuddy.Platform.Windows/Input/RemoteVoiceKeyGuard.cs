@@ -209,7 +209,7 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
     }
 
     // Ends the active voice session while keeping a short trailing suppression window
-    // for any physical F5 emitted right after voice release when the Xiaomi RC003 guard is active.
+    // for any physical F5 emitted right after voice release when the Xiaomi RC001/RC003 guard is active.
     public void EndVoiceSession()
     {
         long now = GetTickCount64ForTest();
@@ -491,7 +491,7 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
                                 pendingGeneration = ++_pendingF5Generation;
                                 schedulePending = true;
                                 suppress = true;
-                                logMessage = $"Physical F5 held for {PendingF5DelayMs}ms (Xiaomi RC003 guard active), tick={now}";
+                                logMessage = $"Physical F5 held for {PendingF5DelayMs}ms (Xiaomi RC001/RC003 guard active), tick={now}";
                             }
                         }
 

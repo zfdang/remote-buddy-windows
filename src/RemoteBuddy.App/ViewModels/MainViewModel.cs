@@ -872,7 +872,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_voiceKeyGuard.IsPhysicalF5SuppressionEnabled != physicalF5SuppressionEnabled)
         {
             _voiceKeyGuard.IsPhysicalF5SuppressionEnabled = physicalF5SuppressionEnabled;
-            AppLogger.Info($"Xiaomi RC003 physical F5 guard enabled={physicalF5SuppressionEnabled}, hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}", "MainViewModel");
+            AppLogger.Info($"Xiaomi RC001/RC003 physical F5 guard enabled={physicalF5SuppressionEnabled}, hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}", "MainViewModel");
         }
         bool hadReadyAddresses = _readyAddresses.Count > 0;
         var addresses = ready.Select(device => device.BluetoothAddress).ToHashSet();
@@ -1783,8 +1783,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
 
             UpdateVoiceKeyGuard();
-            // RC003 can emit a native F5 without a source-bearing Raw Input
-            // event. Scope the fallback to the verified affected model.
+            // RC001/RC003 can emit a native F5 without a source-bearing Raw Input
+            // event. Scope the fallback to the verified affected models.
             if (NeedsPhysicalF5Guard(owner))
             {
                 Volatile.Write(ref _voiceKeyGuardOwnerAddress, owner);
@@ -1832,7 +1832,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         // Start the 100ms post-voice F5 suppression window synchronously before UI dispatch
-        // for Xiaomi RC003 so there is no gap after SessionState transitions to Idle.
+        // for Xiaomi RC001/RC003 so there is no gap after SessionState transitions to Idle.
         bool endedVoiceKeyGuardEarly = false;
         ulong guardOwner = Volatile.Read(ref _voiceKeyGuardOwnerAddress);
         bool matchesGuardOwner = guardOwner != 0 && (endedOwner == 0 || guardOwner == endedOwner);
@@ -2157,7 +2157,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal bool NeedsPhysicalF5Guard(ulong address) => address != 0 &&
         KnownRemotes().Any(device => device.BluetoothAddress == address &&
-            device.ModelType == RemoteModelType.XiaomiRC003);
+            device.ModelType is RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003);
 
     private void OnRawButtonEvent(IntPtr handle, RemoteButton button, bool isDown)
     {
