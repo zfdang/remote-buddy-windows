@@ -676,6 +676,13 @@ public class RemoteVoiceKeyGuardTests
             Assert.True(IsBlocked(up, volumeMute));
             Assert.False(IsBlocked(down, volumeMute));
             Assert.False(IsBlocked(up, volumeMute));
+
+            // Clear() resets sticky state so a subsequent physical key-up is not swallowed.
+            guard.SetSuppressedVirtualKeys([volumeMute]);
+            Assert.True(IsBlocked(down, volumeMute));
+            guard.SetSuppressedVirtualKeys([]);
+            guard.Clear();
+            Assert.False(IsBlocked(up, volumeMute));
         }
         finally
         {

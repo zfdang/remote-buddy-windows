@@ -44,8 +44,10 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
     private int _allowedUsbF5Ups;
     private readonly object _suppressedVkLock = new();
     private HashSet<int> _suppressedVirtualKeys = [];
-    private readonly Dictionary<int, bool> _stickySuppressedVirtualKeys = [];
-    private int _stickySuppressedCount;
+    private int[] _suppressedVirtualKeysSorted = [];
+    // Owned exclusively by the WH_KEYBOARD_LL hook thread (never locked in OnKeyboard).
+    private readonly HashSet<int> _stickySuppressedVirtualKeys = [];
+    private int _clearStickyRequested;
     private volatile bool _isPhysicalF5SuppressionEnabled;
     private readonly object _f5StateLock = new();
     private bool _pendingF5Active;
@@ -57,7 +59,7 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
     private bool _suppressedPhysicalF5Down;
 
     public IReadOnlyCollection<int> SuppressedVirtualKeys =>
-        Volatile.Read(ref _suppressedVirtualKeys).OrderBy(static vk => vk).ToArray();
+        Volatile.Read(ref _suppressedVirtualKeysSorted);
 
     public void SetSuppressedVirtualKeys(IEnumerable<int> virtualKeys)
     {
@@ -70,9 +72,11 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
                     next.Add(vk);
             }
         }
+        var sorted = next.OrderBy(static vk => vk).ToArray();
         lock (_suppressedVkLock)
         {
             Volatile.Write(ref _suppressedVirtualKeys, next);
+            Volatile.Write(ref _suppressedVirtualKeysSorted, sorted);
         }
     }
 
@@ -85,7 +89,9 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
             var next = new HashSet<int>(current);
             if (enabled) next.Add(vk);
             else next.Remove(vk);
+            var sorted = next.OrderBy(static k => k).ToArray();
             Volatile.Write(ref _suppressedVirtualKeys, next);
+            Volatile.Write(ref _suppressedVirtualKeysSorted, sorted);
         }
     }
 
@@ -287,6 +293,7 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
             cancelPending = _cancelPendingF5Timer;
             _cancelPendingF5Timer = null;
         }
+        Volatile.Write(ref _clearStickyRequested, 1);
         cancelPending?.Invoke();
         EndShortcutHold();
     }
@@ -374,8 +381,10 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
                 uint flags = (uint)Marshal.ReadInt32(data, 8);
                 if (vkCode != F5Key)
                 {
+                    if (Interlocked.Exchange(ref _clearStickyRequested, 0) != 0)
+                        _stickySuppressedVirtualKeys.Clear();
                     bool keyConfigured = Volatile.Read(ref _suppressedVirtualKeys).Contains(vkCode);
-                    if (keyConfigured || Volatile.Read(ref _stickySuppressedCount) > 0)
+                    if (keyConfigured || _stickySuppressedVirtualKeys.Count > 0)
                     {
                         bool injected = (flags & InjectedKeyFlag) != 0;
                         bool suppress = !injected && SuppressStickyVirtualKey(vkCode, message.ToInt64(), keyConfigured);
@@ -559,34 +568,22 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
 
     private bool SuppressStickyVirtualKey(int vkCode, long message, bool enabled)
     {
-        lock (_suppressedVkLock)
+        if (message is 0x101 or 0x105) // WM_KEYUP / WM_SYSKEYUP
         {
-            if (message is 0x101 or 0x105) // WM_KEYUP / WM_SYSKEYUP
-            {
-                if (_stickySuppressedVirtualKeys.Remove(vkCode, out bool wasSuppressed))
-                {
-                    Volatile.Write(ref _stickySuppressedCount, _stickySuppressedVirtualKeys.Count);
-                    return wasSuppressed;
-                }
-                return false;
-            }
-
-            // This hook has no device handle and can run before Raw Input or ATVV.
-            // Only enable suppression while a configured target remote is ready.
-            if (message is not (0x100 or 0x104)) return false; // WM_KEYDOWN / WM_SYSKEYDOWN
-            if (enabled)
-            {
-                _stickySuppressedVirtualKeys[vkCode] = true;
-                Volatile.Write(ref _stickySuppressedCount, _stickySuppressedVirtualKeys.Count);
-                return true;
-            }
-
-            if (_stickySuppressedVirtualKeys.Remove(vkCode))
-            {
-                Volatile.Write(ref _stickySuppressedCount, _stickySuppressedVirtualKeys.Count);
-            }
-            return false;
+            return _stickySuppressedVirtualKeys.Remove(vkCode);
         }
+
+        // This hook has no device handle and can run before Raw Input or ATVV.
+        // Only enable suppression while a configured target remote is ready.
+        if (message is not (0x100 or 0x104)) return false; // WM_KEYDOWN / WM_SYSKEYDOWN
+        if (enabled)
+        {
+            _stickySuppressedVirtualKeys.Add(vkCode);
+            return true;
+        }
+
+        _stickySuppressedVirtualKeys.Remove(vkCode);
+        return false;
     }
 
     ~RemoteVoiceKeyGuard()
@@ -603,11 +600,6 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
     private void Dispose(bool disposing)
     {
         Clear();
-        lock (_suppressedVkLock)
-        {
-            _stickySuppressedVirtualKeys.Clear();
-            Volatile.Write(ref _stickySuppressedCount, 0);
-        }
         if (_hook != IntPtr.Zero)
         {
             UnhookWindowsHookEx(_hook);
