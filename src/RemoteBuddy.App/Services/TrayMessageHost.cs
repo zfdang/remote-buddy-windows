@@ -190,7 +190,7 @@ internal sealed class TrayMessageHost : IDisposable
     private ActionFeedbackWindow? _actionFeedbackWindow;
     private long _commonPhraseOverlayRequest;
     private int _showMainWindowPending;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public nint Handle => _hwnd;
     public bool HasTransientWindowsOpen => _actionFeedbackWindow != null || _commonPhraseOverlayWindow != null;
@@ -558,12 +558,26 @@ internal sealed class TrayMessageHost : IDisposable
         if (_disposed || _dispatcher.HasShutdownStarted) return;
         if (Interlocked.CompareExchange(ref _showMainWindowPending, 1, 0) != 0) return;
 
-        _dispatcher.BeginInvoke(() =>
+        // Keep _showMainWindowPending set until _onShowMainWindow() finishes so any
+        // WM_LBUTTONUP delivered while Window.Show() pumps Win32 messages is coalesced
+        // instead of queuing a redundant second restore.
+        var op = _dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                if (_disposed || _dispatcher.HasShutdownStarted) return;
+                _onShowMainWindow();
+            }
+            finally
+            {
+                Volatile.Write(ref _showMainWindowPending, 0);
+            }
+        });
+
+        if (op.Status == DispatcherOperationStatus.Aborted)
         {
             Volatile.Write(ref _showMainWindowPending, 0);
-            if (_disposed || _dispatcher.HasShutdownStarted) return;
-            _onShowMainWindow();
-        });
+        }
     }
 
     private void ShowTrayContextMenu()

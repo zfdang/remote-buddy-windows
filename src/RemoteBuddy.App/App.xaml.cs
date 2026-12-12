@@ -310,6 +310,8 @@ public partial class App : Application
             return;
         }
 
+        // Intentionally drop (rather than queue) re-entrant restore requests while a restore is
+        // already in flight: the active call will finish showing and activating MainWindow.
         if (_isRestoringMainWindow) return;
         _isRestoringMainWindow = true;
         try
