@@ -115,6 +115,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<ulong, Dictionary<(RemoteButton Button, bool Down), (long Time, InputSource Source)>> _dedup = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), bool> _buttonLogicalDown = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), InputSource> _activePressSource = new();
+    private readonly object _buttonChannelLock = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), byte> _observedButtonSourceMasks = new();
     internal Func<long> GetTickCount64ForTest { get; set; } = static () => Environment.TickCount64;
     private readonly Dictionary<(ulong Address, RemoteButton Button), HeldDirectPassthrough> _heldDirectPassthrough = new();
@@ -174,34 +175,56 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _ => 0
     };
 
-    private InputSource? GetActiveButtonSource(ulong address, RemoteButton button)
+    // Production callbacks marshal through RunOnUi, but _buttonChannelLock keeps
+    // read-modify-write updates atomic even if HandleDeviceButton is invoked off-UI.
+    private InputSource? ObserveAndResolveActiveButtonSource(ulong address, RemoteButton button, byte channelBit, bool isDown)
     {
-        if (!_observedButtonSourceMasks.TryGetValue((address, button), out byte mask) || mask == 0)
+        lock (_buttonChannelLock)
+        {
+            byte mask = _observedButtonSourceMasks.GetValueOrDefault((address, button));
+            if (isDown)
+            {
+                mask = (byte)(mask | channelBit);
+                _observedButtonSourceMasks[(address, button)] = mask;
+            }
+            if (mask == 0) return null;
+            if ((mask & (1 << 3)) != 0) return InputSource.HidReader;
+            if ((mask & (1 << 2)) != 0) return InputSource.RawInput;
+            if ((mask & (1 << 1)) != 0) return InputSource.Gatt;
+            if ((mask & (1 << 0)) != 0) return InputSource.Etw;
             return null;
-        if ((mask & (1 << 3)) != 0) return InputSource.HidReader;
-        if ((mask & (1 << 2)) != 0) return InputSource.RawInput;
-        if ((mask & (1 << 1)) != 0) return InputSource.Gatt;
-        if ((mask & (1 << 0)) != 0) return InputSource.Etw;
-        return null;
+        }
     }
 
-    private void ClearObservedButtonSources() => _observedButtonSourceMasks.Clear();
+    private void ClearObservedButtonSources()
+    {
+        lock (_buttonChannelLock) _observedButtonSourceMasks.Clear();
+    }
 
+    // Clears all channels for a device on BLE disconnect. Note that Gatt notifications
+    // are tied to the BLE connection lifetime (subscribed once per connection and torn
+    // down on disconnect), so disconnect/probe reset is the exit path for Gatt.
     private void ClearObservedButtonSources(ulong address)
     {
-        foreach (var key in _observedButtonSourceMasks.Keys.Where(k => k.Address == address).ToArray())
-            _observedButtonSourceMasks.Remove(key);
+        lock (_buttonChannelLock)
+        {
+            foreach (var key in _observedButtonSourceMasks.Keys.Where(k => k.Address == address).ToArray())
+                _observedButtonSourceMasks.Remove(key);
+        }
     }
 
     private void ClearObservedButtonSources(ulong address, InputSource source)
     {
         byte bit = GetChannelBit(source);
         if (bit == 0) return;
-        foreach (var key in _observedButtonSourceMasks.Keys.Where(k => k.Address == address).ToArray())
+        lock (_buttonChannelLock)
         {
-            byte next = (byte)(_observedButtonSourceMasks[key] & ~bit);
-            if (next == 0) _observedButtonSourceMasks.Remove(key);
-            else _observedButtonSourceMasks[key] = next;
+            foreach (var key in _observedButtonSourceMasks.Keys.Where(k => k.Address == address).ToArray())
+            {
+                byte next = (byte)(_observedButtonSourceMasks[key] & ~bit);
+                if (next == 0) _observedButtonSourceMasks.Remove(key);
+                else _observedButtonSourceMasks[key] = next;
+            }
         }
     }
 
@@ -2332,12 +2355,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         byte channelBit = GetChannelBit(source);
         if (channelBit != 0)
         {
-            if (isDown)
-            {
-                _observedButtonSourceMasks[(address, button)] =
-                    (byte)(_observedButtonSourceMasks.GetValueOrDefault((address, button)) | channelBit);
-            }
-            if (GetActiveButtonSource(address, button) is { } winner && winner != source)
+            if (ObserveAndResolveActiveButtonSource(address, button, channelBit, isDown) is { } winner && winner != source)
             {
                 bool releaseOfActivePress = !isDown && wasDown &&
                     _activePressSource.TryGetValue((address, button), out var activeSource) &&
