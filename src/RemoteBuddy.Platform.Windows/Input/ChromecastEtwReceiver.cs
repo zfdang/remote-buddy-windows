@@ -789,8 +789,13 @@ public sealed class ChromecastEtwReceiver : IDisposable
             }
             if (cancellationToken.IsCancellationRequested) return;
             if (unboundSources.Length == 0) continue;
-            AppLogger.Warn($"ETW GATT probe unbound at the {(seconds == 4 ? 4 : 12)}s check: event402Seen={_sawPacketEvent}, {FormatBthPortEventSummary()}; {string.Join(", ", unboundSources)}",
-                "ChromecastEtwReceiver");
+            string message = $"ETW GATT probe unbound at the {(seconds == 4 ? 4 : 12)}s check: event402Seen={_sawPacketEvent}, {FormatBthPortEventSummary()}; {string.Join(", ", unboundSources)}";
+            // These checkpoints fire while a remote is pairing or idle; _sawPacketEvent is
+            // already true for connection-time HCI/ACL events with no button traffic, and
+            // non402 counts any other BthPort event id rather than proven button traffic.
+            // Keep the diagnostics at INFO; the genuine "silent stream after confirmed BLE
+            // traffic" case is escalated with WARN and recovery by MainViewModel's watchdog.
+            AppLogger.Info(message, "ChromecastEtwReceiver");
         }
     }
 
