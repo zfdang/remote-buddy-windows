@@ -536,7 +536,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _commonPhraseStore = new CommonPhraseStore(
             CommonPhraseStore.ResolveDefaultPathForConfigDirectory(_configService.ConfigFilePath));
         _voiceKeyGuard = new RemoteVoiceKeyGuard(
-            () => _voiceKeyGuardOwnerAddress != 0 &&
+            () => Volatile.Read(ref _voiceKeyGuardOwnerAddress) != 0 &&
                 _bluetoothManager.SessionState is BluetoothSessionState.Opening or BluetoothSessionState.Streaming or BluetoothSessionState.Draining,
             DescribeVoiceSession);
         _rawInputReceiver.PhysicalVoiceKeyPressed += OnRawVoiceKey;
@@ -867,6 +867,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             _voiceKeyGuard.IsBrowserHomeSuppressionEnabled = browserHomeSuppressionEnabled;
             AppLogger.Info($"Native Browser Home guard enabled={browserHomeSuppressionEnabled}, hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}", "MainViewModel");
+        }
+        bool physicalF5SuppressionEnabled = ready.Any(device => NeedsPhysicalF5Guard(device.BluetoothAddress));
+        if (_voiceKeyGuard.IsPhysicalF5SuppressionEnabled != physicalF5SuppressionEnabled)
+        {
+            _voiceKeyGuard.IsPhysicalF5SuppressionEnabled = physicalF5SuppressionEnabled;
+            AppLogger.Info($"Xiaomi RC003 physical F5 guard enabled={physicalF5SuppressionEnabled}, hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}", "MainViewModel");
         }
         bool hadReadyAddresses = _readyAddresses.Count > 0;
         var addresses = ready.Select(device => device.BluetoothAddress).ToHashSet();
@@ -1634,10 +1640,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 ApplyPendingTemporaryVoiceShortcut();
             }
 
-            if (address == 0 || !anyConnected || _voiceKeyGuardOwnerAddress == address)
+            if (address == 0 || !anyConnected || Volatile.Read(ref _voiceKeyGuardOwnerAddress) == address)
             {
                 _voiceKeyGuard.Clear();
-                _voiceKeyGuardOwnerAddress = 0;
+                Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
             }
 
             if (!anyConnected || address == 0)
@@ -1719,6 +1725,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _liveVoiceToken = token;
         }
 
+        // Arm synchronously before UI dispatch so any pending 50ms physical F5 hold
+        // is discarded before its replay timer can fire.
+        bool armedEarly = false;
+        if (NeedsPhysicalF5Guard(owner))
+        {
+            Volatile.Write(ref _voiceKeyGuardOwnerAddress, owner);
+            _voiceKeyGuard.Arm();
+            armedEarly = true;
+        }
+
         void Update()
         {
             lock (_voiceLifecycleLock)
@@ -1771,8 +1787,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             // event. Scope the fallback to the verified affected model.
             if (NeedsPhysicalF5Guard(owner))
             {
-                _voiceKeyGuardOwnerAddress = owner;
-                _voiceKeyGuard.Arm();
+                Volatile.Write(ref _voiceKeyGuardOwnerAddress, owner);
+                if (!armedEarly)
+                {
+                    _voiceKeyGuard.Arm();
+                }
             }
             var currentConfig = GetEffectiveInputToolConfig();
             var session = new ActiveVoiceSession(owner, token, currentConfig.TriggerMode, currentConfig.Shortcut,
@@ -1823,8 +1842,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 }
 
                 CancelPendingAppFocus();
-                _voiceKeyGuard.Clear();
-                _voiceKeyGuardOwnerAddress = 0;
+                _voiceKeyGuard.EndVoiceSession();
+                Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
                 IsVoiceActive = false;
                 MappingVm.IsVoiceActive = false;
                 CurrentAudioLevel = 0f;
@@ -1834,8 +1853,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             else if (_liveVoiceToken == 0)
             {
-                _voiceKeyGuard.Clear();
-                _voiceKeyGuardOwnerAddress = 0;
+                _voiceKeyGuard.EndVoiceSession();
+                Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
                 IsVoiceActive = false;
                 MappingVm.IsVoiceActive = false;
                 CurrentAudioLevel = 0f;
@@ -1940,8 +1959,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _readyAddresses.Clear();
         ClearRealtimeHidButtons();
         ResetGestures();
+        _voiceKeyGuard.IsPhysicalF5SuppressionEnabled = false;
         _voiceKeyGuard.Clear();
-        _voiceKeyGuardOwnerAddress = 0;
+        Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
         UpdateVoiceKeyGuard();
     }
 
@@ -2019,7 +2039,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _voiceKeyGuardInstalled = installed;
             AppLogger.Info($"Remote voice keyboard hook installed={installed}, win32Error={win32Error}, " +
                 $"t1SearchGuardEnabled={_voiceKeyGuard.IsT1SearchSuppressionEnabled}, " +
-                $"browserHomeGuardEnabled={_voiceKeyGuard.IsBrowserHomeSuppressionEnabled}, tick={Environment.TickCount64}", "MainViewModel");
+                $"browserHomeGuardEnabled={_voiceKeyGuard.IsBrowserHomeSuppressionEnabled}, " +
+                $"physicalF5GuardEnabled={_voiceKeyGuard.IsPhysicalF5SuppressionEnabled}, tick={Environment.TickCount64}", "MainViewModel");
         }
         _rawInputReceiver.Register(hwnd);
     }
@@ -2092,10 +2113,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ulong owner = _bluetoothManager.VoiceDeviceAddress;
         if (NeedsPhysicalF5Guard(source) && (owner == 0 || source == owner))
         {
-            _voiceKeyGuardOwnerAddress = source;
+            Volatile.Write(ref _voiceKeyGuardOwnerAddress, source);
             _voiceKeyGuard.Arm();
         }
     }
+
+    internal bool IsPhysicalF5GuardEnabledForTest => _voiceKeyGuard.IsPhysicalF5SuppressionEnabled;
 
     internal bool NeedsPhysicalF5Guard(ulong address) => address != 0 &&
         KnownRemotes().Any(device => device.BluetoothAddress == address &&
