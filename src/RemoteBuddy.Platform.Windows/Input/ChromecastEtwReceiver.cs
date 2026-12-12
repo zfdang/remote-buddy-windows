@@ -789,8 +789,18 @@ public sealed class ChromecastEtwReceiver : IDisposable
             }
             if (cancellationToken.IsCancellationRequested) return;
             if (unboundSources.Length == 0) continue;
-            AppLogger.Warn($"ETW GATT probe unbound at the {(seconds == 4 ? 4 : 12)}s check: event402Seen={_sawPacketEvent}, {FormatBthPortEventSummary()}; {string.Join(", ", unboundSources)}",
-                "ChromecastEtwReceiver");
+            string message = $"ETW GATT probe unbound at the {(seconds == 4 ? 4 : 12)}s check: event402Seen={_sawPacketEvent}, {FormatBthPortEventSummary()}; {string.Join(", ", unboundSources)}";
+            // Most unbound checkpoints happen while a remote is pairing or idle: the 402 packet
+            // event is a connection/HCI event, not button traffic. Escalate to WARN only when
+            // there is real BthPort activity (non402 > 0) that still failed to bind.
+            if (EtwProbeLogPolicy.ShouldEscalateUnboundProbe(Volatile.Read(ref _bthPortNon402Events)))
+            {
+                AppLogger.Warn(message, "ChromecastEtwReceiver");
+            }
+            else
+            {
+                AppLogger.Info(message, "ChromecastEtwReceiver");
+            }
         }
     }
 
