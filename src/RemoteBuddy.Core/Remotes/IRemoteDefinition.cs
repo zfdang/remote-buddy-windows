@@ -30,8 +30,12 @@ public interface IRemoteDefinition
     /// <summary>
     /// Native Windows virtual-key codes (VK_*) that Windows translates from this remote's
     /// physical buttons (for example Consumer Control Mute/Volume/Back/Home/Search).
-    /// Hooked and suppressed while the remote is connected so remapped buttons do not also
-    /// trigger native OS behavior; synthetic keys injected by Remote Buddy itself still pass through.
+    /// When declared here and the remote is ready:
+    /// - <see cref="RemoteButton.Voice"/> and <see cref="RemoteButton.Home"/> are always suppressed
+    ///   to prevent Windows from launching a browser or search bar.
+    /// - Other buttons (such as Back/Mute/Volume) are suppressed only when their base mapping or
+    ///   any application profile remaps them away from their native OS action.
+    /// Synthetic keys injected by Remote Buddy itself always pass through the hook.
     /// </summary>
     IReadOnlyDictionary<RemoteButton, int> NativeWindowsVirtualKeys { get; }
 
