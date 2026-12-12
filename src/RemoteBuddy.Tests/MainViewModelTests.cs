@@ -4856,12 +4856,12 @@ public class MainViewModelTests
             vm.HandleDeviceButton(addr, RemoteButton.Back, false, MainViewModel.InputSource.HidReader);
             vm.HandleDeviceButton(addr, RemoteButton.Home, true, MainViewModel.InputSource.HidReader);
             vm.HandleDeviceButton(addr, RemoteButton.Home, false, MainViewModel.InputSource.HidReader);
-            Assert.Equal("已按下: 主页键", onboarding.LastPressedButtonName);
+            Assert.Equal("已按下: 主页键 (Home)", onboarding.LastPressedButtonName);
 
             // Delayed ETW echo for Back must be suppressed and must not overwrite Home in the wizard.
             vm.HandleDeviceButton(addr, RemoteButton.Back, true, MainViewModel.InputSource.Etw);
             vm.HandleDeviceButton(addr, RemoteButton.Back, false, MainViewModel.InputSource.Etw);
-            Assert.Equal("已按下: 主页键", onboarding.LastPressedButtonName);
+            Assert.Equal("已按下: 主页键 (Home)", onboarding.LastPressedButtonName);
         }
         finally
         {
