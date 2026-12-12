@@ -13,35 +13,17 @@ namespace RemoteBuddy.Core.Bluetooth;
 /// </summary>
 /// <remarks>
 /// The policy is deliberately transport-agnostic: the caller supplies the subscribe
-/// operation, the success/transient predicates, and an optional "wait until the link is
-/// ready" callback. This keeps the scheduling logic unit-testable without WinRT types.
+/// operation and the success/transient predicates. This keeps the scheduling logic
+/// unit-testable without WinRT types.
 /// </remarks>
 public static class GattNotificationSubscribePolicy
 {
     /// <summary>
-    /// Relative delays (milliseconds) before each in-place retry (+250 ms, +650 ms).
+    /// Delays (milliseconds) before each in-place retry (+250 ms, +400 ms).
     /// </summary>
     public static readonly int[] RetryDelaysMilliseconds = [250, 400];
 
-    /// <summary>
-    /// Default upper bound for the "wait until link is Connected" step before a retry.
-    /// </summary>
-    public const int ConnectionReadyWaitMilliseconds = 1500;
-
-    public static int? GetNextRetryDelayMilliseconds(int retryIndex)
-    {
-        if (retryIndex < 0 || retryIndex >= RetryDelaysMilliseconds.Length)
-        {
-            return null;
-        }
-
-        return RetryDelaysMilliseconds[retryIndex];
-    }
-
-    public readonly record struct SubscribeResult<TStatus>(
-        TStatus Status,
-        int RetriesSent,
-        bool LinkBecameReady);
+    public readonly record struct SubscribeResult<TStatus>(TStatus Status, int RetriesSent);
 
     /// <summary>
     /// Runs a CCCD subscribe with bounded in-place retries for transient failures.
@@ -51,7 +33,6 @@ public static class GattNotificationSubscribePolicy
         Func<CancellationToken, Task<TStatus>> subscribeAsync,
         Func<TStatus, bool> isSuccess,
         Func<TStatus, bool> isTransientFailure,
-        Func<CancellationToken, Task<bool>>? waitForLinkReadyAsync = null,
         int[]? retryDelaysMs = null,
         Action<int, TStatus>? onRetryAttempt = null,
         CancellationToken cancellationToken = default)
@@ -66,36 +47,20 @@ public static class GattNotificationSubscribePolicy
         var status = await subscribeAsync(cancellationToken).ConfigureAwait(false);
         if (isSuccess(status))
         {
-            return new SubscribeResult<TStatus>(status, 0, LinkBecameReady: false);
+            return new SubscribeResult<TStatus>(status, 0);
         }
 
-        bool linkBecameReady = false;
         int retriesSent = 0;
-        for (int i = 0; i < delays.Length; i++)
+        foreach (int delay in delays)
         {
             if (!isTransientFailure(status))
             {
                 break;
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (waitForLinkReadyAsync is not null)
-            {
-                try
-                {
-                    linkBecameReady |= await waitForLinkReadyAsync(cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                {
-                    // Wait helper's own deadline elapsed (not a caller cancellation):
-                    // fall through to the retry anyway, the subscribe itself decides.
-                }
-            }
-
             try
             {
-                await Task.Delay(delays[i], cancellationToken).ConfigureAwait(false);
+                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -113,6 +78,6 @@ public static class GattNotificationSubscribePolicy
             }
         }
 
-        return new SubscribeResult<TStatus>(status, retriesSent, linkBecameReady);
+        return new SubscribeResult<TStatus>(status, retriesSent);
     }
 }

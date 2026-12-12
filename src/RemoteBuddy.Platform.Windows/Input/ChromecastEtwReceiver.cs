@@ -790,17 +790,12 @@ public sealed class ChromecastEtwReceiver : IDisposable
             if (cancellationToken.IsCancellationRequested) return;
             if (unboundSources.Length == 0) continue;
             string message = $"ETW GATT probe unbound at the {(seconds == 4 ? 4 : 12)}s check: event402Seen={_sawPacketEvent}, {FormatBthPortEventSummary()}; {string.Join(", ", unboundSources)}";
-            // Most unbound checkpoints happen while a remote is pairing or idle: the 402 packet
-            // event is a connection/HCI event, not button traffic. Escalate to WARN only when
-            // there is real BthPort activity (non402 > 0) that still failed to bind.
-            if (EtwProbeLogPolicy.ShouldEscalateUnboundProbe(Volatile.Read(ref _bthPortNon402Events)))
-            {
-                AppLogger.Warn(message, "ChromecastEtwReceiver");
-            }
-            else
-            {
-                AppLogger.Info(message, "ChromecastEtwReceiver");
-            }
+            // These checkpoints fire while a remote is pairing or idle; _sawPacketEvent is
+            // already true for connection-time HCI/ACL events with no button traffic, and
+            // non402 counts any other BthPort event id rather than proven button traffic.
+            // Keep the diagnostics at INFO; the genuine "silent stream after confirmed BLE
+            // traffic" case is escalated with WARN and recovery by MainViewModel's watchdog.
+            AppLogger.Info(message, "ChromecastEtwReceiver");
         }
     }
 

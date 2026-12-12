@@ -44,7 +44,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private static readonly TimeSpan DeviceLookupTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan EtwLayoutTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan MicOpenWriteTimeout = TimeSpan.FromSeconds(3);
-    private static readonly TimeSpan ConnectionReadyPollInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan AudioStartWaitTimeout = TimeSpan.FromMilliseconds(2500);
     private static readonly TimeSpan MicCloseWriteTimeout = TimeSpan.FromMilliseconds(1500);
     private const long NoAudioPacketTimeoutMs = 4000;
@@ -599,17 +598,16 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             }
 
             // Subscribe notifications. A freshly acquired device may still be bringing the
-            // link up (ConnectionStatus == Disconnected), so a transient Unreachable CCCD
-            // write is retried in place after waiting for the link instead of tearing down
-            // the whole connection and forcing an AutoReconnect cycle.
-            Func<CancellationToken, Task<bool>> waitForLinkReadyAsync = ct => WaitForConnectionReadyAsync(device, ct);
+            // link up, so a transient Unreachable CCCD write is retried in place instead of
+            // tearing down the whole connection and forcing an AutoReconnect cycle. Waiting
+            // on ConnectionStatus is not useful here: the failing sessions stayed
+            // Disconnected for the whole handshake while GATT discovery still succeeded.
             var audioSubscribe = await GattNotificationSubscribePolicy.SubscribeAsync(
                 subscribeAsync: ct => AwaitWinRtOperationAsync(
                     () => audio.WriteClientCharacteristicConfigurationDescriptorAsync(
                         GattClientCharacteristicConfigurationDescriptorValue.Notify), ct),
                 isSuccess: status => status == GattCommunicationStatus.Success,
                 isTransientFailure: status => status == GattCommunicationStatus.Unreachable,
-                waitForLinkReadyAsync: waitForLinkReadyAsync,
                 onRetryAttempt: (attempt, status) => AppLogger.Info(
                     $"Audio notification subscribe retry attempt={attempt}, status={status}", "BluetoothManager"),
                 cancellationToken: handshakeToken).ConfigureAwait(false);
@@ -636,7 +634,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                         GattClientCharacteristicConfigurationDescriptorValue.Notify), ct),
                 isSuccess: status => status == GattCommunicationStatus.Success,
                 isTransientFailure: status => status == GattCommunicationStatus.Unreachable,
-                waitForLinkReadyAsync: waitForLinkReadyAsync,
                 onRetryAttempt: (attempt, status) => AppLogger.Info(
                     $"Control notification subscribe retry attempt={attempt}, status={status}", "BluetoothManager"),
                 cancellationToken: handshakeToken).ConfigureAwait(false);
@@ -1476,40 +1473,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         }
 
         return GattWriteOption.WriteWithoutResponse;
-    }
-
-    /// <summary>
-    /// Waits a bounded amount of time for a freshly acquired device to actually enter the
-    /// Connected state. Returns true if the link is Connected on return; a timeout is not
-    /// an error — the caller still performs its bounded CCCD retry and decides the outcome.
-    /// </summary>
-    private async Task<bool> WaitForConnectionReadyAsync(BluetoothLEDevice device, CancellationToken cancellationToken)
-    {
-        if (device.ConnectionStatus == BluetoothConnectionStatus.Connected)
-        {
-            return true;
-        }
-
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromMilliseconds(GattNotificationSubscribePolicy.ConnectionReadyWaitMilliseconds));
-        try
-        {
-            while (!deadline.IsCancellationRequested)
-            {
-                await Task.Delay(ConnectionReadyPollInterval, deadline.Token).ConfigureAwait(false);
-                if (device.ConnectionStatus == BluetoothConnectionStatus.Connected)
-                {
-                    AppLogger.Info("Link became Connected while waiting before CCCD retry", "BluetoothManager");
-                    return true;
-                }
-            }
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            // Own deadline elapsed — report current state below.
-        }
-
-        return device.ConnectionStatus == BluetoothConnectionStatus.Connected;
     }
 
     private static async Task<T> AwaitWinRtOperationAsync<T>(
