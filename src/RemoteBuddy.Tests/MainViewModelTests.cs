@@ -278,6 +278,7 @@ public class MainViewModelTests
         // No Xiaomi RC003 added at all -> disabled.
         vm.RefreshInputSources();
         Assert.False(vm.IsPhysicalF5GuardEnabledForTest);
+        Assert.False(vm.BuildDiagnosticSnapshot().PhysicalF5GuardEnabled);
 
         // Other remotes added and connected -> still disabled.
         config.Current.Devices.Add(new RemoteDevice { Id = "g9", BluetoothAddress = g9Address, ModelType = RemoteModelType.GoogleG9N9N });
@@ -286,21 +287,25 @@ public class MainViewModelTests
         bluetooth.ReadyAddresses.Add(rc001Address);
         vm.RefreshInputSources();
         Assert.False(vm.IsPhysicalF5GuardEnabledForTest);
+        Assert.False(vm.BuildDiagnosticSnapshot().PhysicalF5GuardEnabled);
 
         // Xiaomi RC003 added but disconnected -> still disabled.
         config.Current.Devices.Add(new RemoteDevice { Id = "rc003", BluetoothAddress = rc003Address, ModelType = RemoteModelType.XiaomiRC003 });
         vm.RefreshInputSources();
         Assert.False(vm.IsPhysicalF5GuardEnabledForTest);
+        Assert.False(vm.BuildDiagnosticSnapshot().PhysicalF5GuardEnabled);
 
         // Xiaomi RC003 connected and ready -> enabled.
         bluetooth.ReadyAddresses.Add(rc003Address);
         vm.RefreshInputSources();
         Assert.True(vm.IsPhysicalF5GuardEnabledForTest);
+        Assert.True(vm.BuildDiagnosticSnapshot().PhysicalF5GuardEnabled);
 
         // Xiaomi RC003 disconnected -> disabled immediately.
         bluetooth.ReadyAddresses.Remove(rc003Address);
         bluetooth.RaiseConnectionStatusChanged(false, "Xiaomi 2 Pro", rc003Address);
         Assert.False(vm.IsPhysicalF5GuardEnabledForTest);
+        Assert.False(vm.BuildDiagnosticSnapshot().PhysicalF5GuardEnabled);
     }
 
     [Fact]

@@ -541,4 +541,76 @@ public class RemoteVoiceKeyGuardTests
         }
         finally { Marshal.FreeHGlobal(packet); }
     }
+
+    [Fact]
+    public void EndVoiceSession_WhenXiaomiGuardDisabled_DoesNotBlockPhysicalF5()
+    {
+        long now = 3000;
+        var scheduler = new FakeF5TimerScheduler();
+        using var guard = new RemoteVoiceKeyGuard(() => false)
+        {
+            IsPhysicalF5SuppressionEnabled = false,
+            IsKeyDownForTest = _ => false,
+            GetTickCount64ForTest = () => now,
+            SchedulePendingF5TimerForTest = scheduler.Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+            Marshal.WriteInt32(packet, 0, 0x74);
+
+            guard.EndVoiceSession();
+            now += 10;
+
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x100, packet])!);
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x101, packet])!);
+            Assert.Equal(0, scheduler.ScheduledCount);
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
+
+    [Theory]
+    [InlineData(NativeInputSender.VK_LCONTROL)]
+    [InlineData(NativeInputSender.VK_LSHIFT)]
+    [InlineData(NativeInputSender.VK_LMENU)]
+    [InlineData(NativeInputSender.VK_LWIN)]
+    public void PhysicalF5_WithModifierHeld_PassesThroughDuringActiveVoiceAndPostVoiceWindow(ushort modifierVk)
+    {
+        long now = 4000;
+        bool sessionActive = true;
+        var scheduler = new FakeF5TimerScheduler();
+        using var guard = new RemoteVoiceKeyGuard(() => sessionActive)
+        {
+            IsPhysicalF5SuppressionEnabled = true,
+            IsKeyDownForTest = vk => vk == modifierVk,
+            GetTickCount64ForTest = () => now,
+            SendKeyForTest = (_, _) => true,
+            SchedulePendingF5TimerForTest = scheduler.Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+            Marshal.WriteInt32(packet, 0, 0x74);
+
+            // During active voice session (and armed)
+            guard.Arm();
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x100, packet])!);
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x101, packet])!);
+
+            // During 100ms post-voice suppression window
+            sessionActive = false;
+            guard.EndVoiceSession();
+            now += 20;
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x100, packet])!);
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x101, packet])!);
+            Assert.Equal(0, scheduler.ScheduledCount);
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
 }

@@ -209,13 +209,14 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
     }
 
     // Ends the active voice session while keeping a short trailing suppression window
-    // for any physical F5 emitted right after voice release.
+    // for any physical F5 emitted right after voice release when the Xiaomi RC003 guard is active.
     public void EndVoiceSession()
     {
         long now = GetTickCount64ForTest();
         Action? cancelPending = null;
         lock (_f5StateLock)
         {
+            bool shouldExtendPostVoiceWindow = IsPhysicalF5SuppressionEnabled || _armed || _pendingF5Active;
             if (_pendingF5Active)
             {
                 _pendingF5Active = false;
@@ -229,7 +230,10 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
                 _cancelPendingF5Timer = null;
             }
             _armed = false;
-            _postVoiceSuppressUntil = Math.Max(_postVoiceSuppressUntil, now + PostVoiceSuppressionWindowMs);
+            if (shouldExtendPostVoiceWindow)
+            {
+                _postVoiceSuppressUntil = Math.Max(_postVoiceSuppressUntil, now + PostVoiceSuppressionWindowMs);
+            }
         }
 
         cancelPending?.Invoke();
@@ -418,7 +422,8 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
 
                         long now = GetTickCount64ForTest();
                         bool sessionActive = voiceSessionActive();
-                        bool modifierDown = isKeyDown && IsAnyModifierDown();
+                        bool anyModifierDown = IsAnyModifierDown();
+                        bool modifierDown = isKeyDown && anyModifierDown;
                         bool suppress = false;
                         bool schedulePending = false;
                         long pendingGeneration = 0;
@@ -435,22 +440,24 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
 
                             if (inVoiceSuppression)
                             {
-                                if (_pendingF5Active)
-                                {
-                                    _pendingF5Active = false;
-                                    _pendingF5KeyUpReceived = false;
-                                    _pendingF5Generation++;
-                                    cancelPending = _cancelPendingF5Timer;
-                                    _cancelPendingF5Timer = null;
-                                }
-
                                 if (isKeyDown)
                                 {
-                                    _suppressedPhysicalF5Down = true;
-                                    suppress = true;
-                                    logMessage = $"Physical F5 blocked (voice window): msg=0x{msg:X4}, sessionActive={sessionActive}, armed={_armed}, postVoiceRemainingMs={Math.Max(0, _postVoiceSuppressUntil - now)}, tick={now}";
+                                    if (!modifierDown)
+                                    {
+                                        if (_pendingF5Active)
+                                        {
+                                            _pendingF5Active = false;
+                                            _pendingF5KeyUpReceived = false;
+                                            _pendingF5Generation++;
+                                            cancelPending = _cancelPendingF5Timer;
+                                            _cancelPendingF5Timer = null;
+                                        }
+                                        _suppressedPhysicalF5Down = true;
+                                        suppress = true;
+                                        logMessage = $"Physical F5 blocked (voice window): msg=0x{msg:X4}, sessionActive={sessionActive}, armed={_armed}, postVoiceRemainingMs={Math.Max(0, _postVoiceSuppressUntil - now)}, tick={now}";
+                                    }
                                 }
-                                else if (isKeyUp)
+                                else if (isKeyUp && (_suppressedPhysicalF5Down || (_armed && !anyModifierDown)))
                                 {
                                     _armed = false;
                                     _suppressedPhysicalF5Down = false;
