@@ -4696,6 +4696,123 @@ public class MainViewModelTests
         }
     }
 
+    [Fact]
+    public void HandleDeviceButton_MidPressChannelPromotion_AllowsOriginatingSourceReleaseWithoutStuckKey()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"mid-press-promo-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            const ulong addr = 0x704F08221449;
+            bt.ReadyAddresses.Add(addr);
+            var edges = new List<bool>();
+            var device = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Left,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+
+            using var vm = new MainViewModel(config, bt)
+            {
+                SendDirectPassthroughKeyForTest = (_, up, _) => { edges.Add(up); return true; },
+                DirectPassthroughRepeatTimingForTest = () => null,
+                CaptureForegroundApplicationForTest = () => new ForegroundApplication(99999, @"C:\Apps\player.exe", null, (nint)1)
+            };
+
+            // ETW initiates press, then HidReader arrives mid-press (promoting active channel to HidReader).
+            vm.HandleDeviceButton(addr, RemoteButton.Left, true, MainViewModel.InputSource.Etw);
+            vm.HandleDeviceButton(addr, RemoteButton.Left, true, MainViewModel.InputSource.HidReader);
+            // Originating ETW release must still end the held press cleanly instead of leaving the key stuck.
+            vm.HandleDeviceButton(addr, RemoteButton.Left, false, MainViewModel.InputSource.Etw);
+            Assert.Equal([false, true], edges);
+
+            // Subsequent presses from ETW are suppressed because HidReader now owns the button.
+            vm.HandleDeviceButton(addr, RemoteButton.Left, true, MainViewModel.InputSource.Etw);
+            vm.HandleDeviceButton(addr, RemoteButton.Left, false, MainViewModel.InputSource.Etw);
+            Assert.Equal([false, true], edges);
+
+            // HidReader continues to work normally.
+            vm.HandleDeviceButton(addr, RemoteButton.Left, true, MainViewModel.InputSource.HidReader);
+            vm.HandleDeviceButton(addr, RemoteButton.Left, false, MainViewModel.InputSource.HidReader);
+            Assert.Equal([false, true, false, true], edges);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void HandleDeviceButton_StrayKeyUpFromHigherPrioritySource_DoesNotHijackActiveChannel()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"stray-up-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            const ulong addr = 0x704F08221449;
+            bt.ReadyAddresses.Add(addr);
+            var executed = new List<ButtonAction>();
+            var device = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Mute,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Space }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+
+            long tick = 1000;
+            using var vm = new MainViewModel(config, bt, a => executed.Add(a.Action))
+            {
+                GetTickCount64ForTest = () => tick
+            };
+
+            // ETW works normally.
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, true, MainViewModel.InputSource.Etw);
+            tick += 60;
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.Etw);
+            Assert.Equal([ButtonAction.Space], executed);
+
+            // Stray key-up from HidReader must not claim ownership of Mute.
+            tick += 200;
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.HidReader);
+
+            // Subsequent ETW press still succeeds.
+            tick += 200;
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, true, MainViewModel.InputSource.Etw);
+            tick += 60;
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.Etw);
+            Assert.Equal([ButtonAction.Space, ButtonAction.Space], executed);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
     private sealed class FakeExplicitFocus : IAppComposerFocus
     {
         public AppFocusTarget? Target { get; set; }

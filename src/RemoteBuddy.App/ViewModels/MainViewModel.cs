@@ -114,7 +114,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<ulong, RemoteButtonGestures> _gestures = new();
     private readonly Dictionary<ulong, Dictionary<(RemoteButton Button, bool Down), (long Time, InputSource Source)>> _dedup = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), bool> _buttonLogicalDown = new();
-    private readonly HashSet<(ulong Address, RemoteButton Button, InputSource Source)> _observedButtonSources = [];
+    private readonly Dictionary<(ulong Address, RemoteButton Button), InputSource> _activePressSource = new();
+    private readonly Dictionary<(ulong Address, RemoteButton Button), byte> _observedButtonSourceMasks = new();
     internal Func<long> GetTickCount64ForTest { get; set; } = static () => Environment.TickCount64;
     private readonly Dictionary<(ulong Address, RemoteButton Button), HeldDirectPassthrough> _heldDirectPassthrough = new();
     private readonly CommonPhraseStore _commonPhraseStore;
@@ -164,41 +165,45 @@ public partial class MainViewModel : ObservableObject, IDisposable
         NativeInputSender.GetSystemDirectPassthroughRepeatTiming;
     internal Func<ForegroundApplication?> CaptureForegroundApplicationForTest { get; set; } = ForegroundApplication.Capture;
 
-    private static int GetChannelPriority(InputSource source) => source switch
+    private static byte GetChannelBit(InputSource source) => source switch
     {
-        InputSource.HidReader => 4,
-        InputSource.RawInput => 3,
-        InputSource.Gatt => 2,
-        InputSource.Etw => 1,
+        InputSource.HidReader => 1 << 3,
+        InputSource.RawInput => 1 << 2,
+        InputSource.Gatt => 1 << 1,
+        InputSource.Etw => 1 << 0,
         _ => 0
     };
 
     private InputSource? GetActiveButtonSource(ulong address, RemoteButton button)
     {
-        InputSource? winner = null;
-        int bestPriority = 0;
-        foreach (var entry in _observedButtonSources)
-        {
-            if (entry.Address == address && entry.Button == button)
-            {
-                int priority = GetChannelPriority(entry.Source);
-                if (priority > bestPriority)
-                {
-                    bestPriority = priority;
-                    winner = entry.Source;
-                }
-            }
-        }
-        return winner;
+        if (!_observedButtonSourceMasks.TryGetValue((address, button), out byte mask) || mask == 0)
+            return null;
+        if ((mask & (1 << 3)) != 0) return InputSource.HidReader;
+        if ((mask & (1 << 2)) != 0) return InputSource.RawInput;
+        if ((mask & (1 << 1)) != 0) return InputSource.Gatt;
+        if ((mask & (1 << 0)) != 0) return InputSource.Etw;
+        return null;
     }
 
-    private void ClearObservedButtonSources() => _observedButtonSources.Clear();
+    private void ClearObservedButtonSources() => _observedButtonSourceMasks.Clear();
 
-    private void ClearObservedButtonSources(ulong address) =>
-        _observedButtonSources.RemoveWhere(key => key.Address == address);
+    private void ClearObservedButtonSources(ulong address)
+    {
+        foreach (var key in _observedButtonSourceMasks.Keys.Where(k => k.Address == address).ToArray())
+            _observedButtonSourceMasks.Remove(key);
+    }
 
-    private void ClearObservedButtonSources(ulong address, InputSource source) =>
-        _observedButtonSources.RemoveWhere(key => key.Address == address && key.Source == source);
+    private void ClearObservedButtonSources(ulong address, InputSource source)
+    {
+        byte bit = GetChannelBit(source);
+        if (bit == 0) return;
+        foreach (var key in _observedButtonSourceMasks.Keys.Where(k => k.Address == address).ToArray())
+        {
+            byte next = (byte)(_observedButtonSourceMasks[key] & ~bit);
+            if (next == 0) _observedButtonSourceMasks.Remove(key);
+            else _observedButtonSourceMasks[key] = next;
+        }
+    }
 
     internal void SimulateRealtimeHidSourceExitForTest(ulong address, InputSource source)
     {
@@ -212,6 +217,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _gestures.Clear();
         _dedup.Clear();
         _buttonLogicalDown.Clear();
+        _activePressSource.Clear();
         ReleaseHeldDirectPassthrough(null);
     }
 
@@ -221,6 +227,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _dedup.Remove(address);
         foreach (var key in _buttonLogicalDown.Keys.Where(k => k.Address == address).ToArray())
             _buttonLogicalDown.Remove(key);
+        foreach (var key in _activePressSource.Keys.Where(k => k.Address == address).ToArray())
+            _activePressSource.Remove(key);
         ReleaseHeldDirectPassthrough(address);
         _voiceOverlayDismissHeld.Remove(address);
         string phraseSource = GetPhraseRoutingSource(address);
@@ -252,6 +260,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (clearLogicalDown)
         {
             _buttonLogicalDown[(address, button)] = false;
+            _activePressSource.Remove((address, button));
         }
 
         var remaining = _heldDirectPassthrough.Values.FirstOrDefault(e => e.VirtualKey == entry.VirtualKey);
@@ -2297,19 +2306,32 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 (WizardStep.AudioTest or WizardStep.TranscriptionVerify)) return;
         }
 
+        bool wasDown = _buttonLogicalDown.GetValueOrDefault((address, button), false);
+
         // Strictly one physical input channel may be active per (device, button).
         // Priority order: HidReader (4) > RawInput (3) > Gatt (2) > Etw (1).
-        // Once a higher-priority channel is observed for (device, button) on this
-        // connection, lower-priority channels (e.g. RawInput behind HidReader, or
-        // delayed kernel-buffered ETW echoes) are suppressed until that higher-priority
-        // source exits or the device disconnects.
-        if (GetChannelPriority(source) > 0)
+        // Only key-down observations promote ownership (so a stray key-up cannot hijack
+        // a button). Once a higher-priority channel is observed, lower-priority channels
+        // are suppressed—except a key-up matching the source that opened the currently
+        // held press, preventing stuck keys on mid-press channel promotion.
+        byte channelBit = GetChannelBit(source);
+        if (channelBit != 0)
         {
-            _observedButtonSources.Add((address, button, source));
+            if (isDown)
+            {
+                _observedButtonSourceMasks[(address, button)] =
+                    (byte)(_observedButtonSourceMasks.GetValueOrDefault((address, button)) | channelBit);
+            }
             if (GetActiveButtonSource(address, button) is { } winner && winner != source)
             {
-                LogButtonRoute($"suppressed lower-priority source (active={winner})");
-                return;
+                bool releaseOfActivePress = !isDown && wasDown &&
+                    _activePressSource.TryGetValue((address, button), out var activeSource) &&
+                    activeSource == source;
+                if (!releaseOfActivePress)
+                {
+                    LogButtonRoute($"suppressed lower-priority source (active={winner})");
+                    return;
+                }
             }
         }
 
@@ -2319,7 +2341,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             deviceDedup = new Dictionary<(RemoteButton, bool), (long, InputSource)>();
             _dedup[address] = deviceDedup;
         }
-        bool wasDown = _buttonLogicalDown.GetValueOrDefault((address, button), false);
         if (wasDown == isDown)
         {
             LogButtonRoute("duplicate edge");
@@ -2337,6 +2358,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         deviceDedup[(button, isDown)] = (now, source);
         _buttonLogicalDown[(address, button)] = isDown;
+        if (isDown) _activePressSource[(address, button)] = source;
+        else _activePressSource.Remove((address, button));
         if (ActiveOnboardingVm == null) ShowMappingPress(button, isDown, sourceDevice);
 
         if (button == RemoteButton.Menu && RemoteDevice.IsNativeKeyboardPassthroughButton(sourceDevice.ModelType, button))
