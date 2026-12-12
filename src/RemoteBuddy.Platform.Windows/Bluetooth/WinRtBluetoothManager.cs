@@ -602,14 +602,30 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             // tearing down the whole connection and forcing an AutoReconnect cycle. Waiting
             // on ConnectionStatus is not useful here: the failing sessions stayed
             // Disconnected for the whole handshake while GATT discovery still succeeded.
+            bool IsCurrentGeneration()
+            {
+                lock (_stateLock)
+                {
+                    return targetConnGen == _connectionGeneration;
+                }
+            }
+
             var audioSubscribe = await GattNotificationSubscribePolicy.SubscribeAsync(
-                subscribeAsync: ct => AwaitWinRtOperationAsync(
-                    () => audio.WriteClientCharacteristicConfigurationDescriptorAsync(
-                        GattClientCharacteristicConfigurationDescriptorValue.Notify), ct),
+                subscribeAsync: ct =>
+                {
+                    if (!IsCurrentGeneration())
+                        return Task.FromResult(GattCommunicationStatus.Unreachable);
+                    return AwaitWinRtOperationAsync(
+                        () => audio.WriteClientCharacteristicConfigurationDescriptorAsync(
+                            GattClientCharacteristicConfigurationDescriptorValue.Notify), ct);
+                },
                 isSuccess: status => status == GattCommunicationStatus.Success,
-                isTransientFailure: status => status == GattCommunicationStatus.Unreachable,
-                onRetryAttempt: (attempt, status) => AppLogger.Info(
-                    $"Audio notification subscribe retry attempt={attempt}, status={status}", "BluetoothManager"),
+                isTransientFailure: status => status == GattCommunicationStatus.Unreachable && IsCurrentGeneration(),
+                onRetryAttempt: (attempt, status) =>
+                {
+                    if (IsCurrentGeneration())
+                        AppLogger.Info($"Audio notification subscribe retry attempt={attempt}, status={status}", "BluetoothManager");
+                },
                 cancellationToken: handshakeToken).ConfigureAwait(false);
             var audioStatus = audioSubscribe.Status;
             lock (_stateLock)
@@ -629,13 +645,21 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             }
 
             var controlSubscribe = await GattNotificationSubscribePolicy.SubscribeAsync(
-                subscribeAsync: ct => AwaitWinRtOperationAsync(
-                    () => control.WriteClientCharacteristicConfigurationDescriptorAsync(
-                        GattClientCharacteristicConfigurationDescriptorValue.Notify), ct),
+                subscribeAsync: ct =>
+                {
+                    if (!IsCurrentGeneration())
+                        return Task.FromResult(GattCommunicationStatus.Unreachable);
+                    return AwaitWinRtOperationAsync(
+                        () => control.WriteClientCharacteristicConfigurationDescriptorAsync(
+                            GattClientCharacteristicConfigurationDescriptorValue.Notify), ct);
+                },
                 isSuccess: status => status == GattCommunicationStatus.Success,
-                isTransientFailure: status => status == GattCommunicationStatus.Unreachable,
-                onRetryAttempt: (attempt, status) => AppLogger.Info(
-                    $"Control notification subscribe retry attempt={attempt}, status={status}", "BluetoothManager"),
+                isTransientFailure: status => status == GattCommunicationStatus.Unreachable && IsCurrentGeneration(),
+                onRetryAttempt: (attempt, status) =>
+                {
+                    if (IsCurrentGeneration())
+                        AppLogger.Info($"Control notification subscribe retry attempt={attempt}, status={status}", "BluetoothManager");
+                },
                 cancellationToken: handshakeToken).ConfigureAwait(false);
             var controlStatus = controlSubscribe.Status;
             lock (_stateLock)

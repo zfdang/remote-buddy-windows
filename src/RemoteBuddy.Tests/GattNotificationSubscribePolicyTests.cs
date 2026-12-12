@@ -106,6 +106,29 @@ public class GattNotificationSubscribePolicyTests
     }
 
     [Fact]
+    public async Task TransientThenNonTransientFailure_StopsRetryingEarly()
+    {
+        int attempts = 0;
+        var retryLog = new List<(int Attempt, Status Status)>();
+
+        var result = await GattNotificationSubscribePolicy.SubscribeAsync(
+            subscribeAsync: _ =>
+            {
+                attempts++;
+                return Task.FromResult(attempts == 1 ? Status.Unreachable : Status.AccessDenied);
+            },
+            isSuccess: IsSuccess,
+            isTransientFailure: IsTransient,
+            retryDelaysMs: [1, 1],
+            onRetryAttempt: (attempt, status) => retryLog.Add((attempt, status)));
+
+        Assert.Equal(Status.AccessDenied, result.Status);
+        Assert.Equal(1, result.RetriesSent);
+        Assert.Equal(2, attempts);
+        Assert.Equal([(1, Status.AccessDenied)], retryLog);
+    }
+
+    [Fact]
     public async Task CallerCancellation_Propagates()
     {
         using var cts = new CancellationTokenSource();

@@ -58,16 +58,7 @@ public static class GattNotificationSubscribePolicy
                 break;
             }
 
-            try
-            {
-                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                break;
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
+            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
             status = await subscribeAsync(cancellationToken).ConfigureAwait(false);
             retriesSent++;
             onRetryAttempt?.Invoke(retriesSent, status);
