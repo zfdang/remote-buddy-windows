@@ -2198,8 +2198,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal void ObserveAppCommand(IntPtr lParam)
     {
+        const int browserBackwardCommand = 1;
         const int browserSearchCommand = 5;
         const int browserHomeCommand = 7;
+        const int volumeMuteCommand = 8;
+        const int volumeDownCommand = 9;
+        const int volumeUpCommand = 10;
         int commandAndDevice = (int)(lParam.ToInt64() >> 16) & 0xFFFF;
         int command = commandAndDevice & 0x0FFF;
 
@@ -2214,6 +2218,23 @@ public partial class MainViewModel : ObservableObject, IDisposable
             AppLogger.Info($"Browser Home WM_APPCOMMAND received by Remote Buddy: command={browserHomeCommand}, " +
                 $"deviceFlags=0x{commandAndDevice & 0xF000:X4}, hookInstalled={_voiceKeyGuardInstalled}, " +
                 $"tick={Environment.TickCount64}", "MainViewModel");
+        }
+        else
+        {
+            int suppressedVk = command switch
+            {
+                browserBackwardCommand => 0xA6,
+                volumeMuteCommand => 0xAD,
+                volumeDownCommand => 0xAE,
+                volumeUpCommand => 0xAF,
+                _ => 0
+            };
+            if (suppressedVk != 0 && _voiceKeyGuard.SuppressedVirtualKeys.Contains(suppressedVk))
+            {
+                AppLogger.Info($"Native remote key WM_APPCOMMAND received by Remote Buddy: command={command}, " +
+                    $"vk=0x{suppressedVk:X2}, deviceFlags=0x{commandAndDevice & 0xF000:X4}, " +
+                    $"hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}", "MainViewModel");
+            }
         }
     }
 

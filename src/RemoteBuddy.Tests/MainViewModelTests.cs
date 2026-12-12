@@ -4869,6 +4869,58 @@ public class MainViewModelTests
         }
     }
 
+    [Fact]
+    public void ObserveAppCommand_LogsSuppressedBackMuteAndVolumeLeaksOnlyWhenGuardActive()
+    {
+        const ulong g9Addr = 0x1111;
+        string path = Path.Combine(Path.GetTempPath(), $"rb-appcmd-native-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var g9 = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = g9Addr,
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping { Button = RemoteButton.Back, SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Escape } },
+                    new ButtonMapping { Button = RemoteButton.Mute, SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Space } },
+                    new ButtonMapping { Button = RemoteButton.VolumeDown, SingleClick = new ConfiguredButtonAction { Action = ButtonAction.VolumeDown } },
+                    new ButtonMapping { Button = RemoteButton.VolumeUp, SingleClick = new ConfiguredButtonAction { Action = ButtonAction.ArrowUp } }
+                ]
+            };
+            config.Current.Devices.Add(g9);
+            var bluetooth = new TestBluetoothManager();
+            bluetooth.ReadyAddresses.Add(g9Addr);
+            using var vm = new MainViewModel(config, bluetooth);
+            vm.RefreshInputSources();
+
+            static IEnumerable<string> NativeEntries() => AppLogger.GetRecentLogLines()
+                .Where(line => line.Contains("Native remote key WM_APPCOMMAND received by Remote Buddy", StringComparison.Ordinal));
+
+            int existing = NativeEntries().Count();
+
+            // VolumeDown (command=9, 0xAE) is NOT remapped -> not logged.
+            vm.ObserveAppCommand(new IntPtr(0x1009_0000));
+            Assert.Equal(existing, NativeEntries().Count());
+
+            // Back (command=1, 0xA6), Mute (command=8, 0xAD), VolumeUp (command=10, 0xAF) are suppressed -> logged.
+            vm.ObserveAppCommand(new IntPtr(0x1001_0000));
+            vm.ObserveAppCommand(new IntPtr(0x1008_0000));
+            vm.ObserveAppCommand(new IntPtr(0x100A_0000));
+            var added = NativeEntries().Skip(existing).ToArray();
+            Assert.Equal(3, added.Length);
+            Assert.Contains("command=1, vk=0xA6", added[0]);
+            Assert.Contains("command=8, vk=0xAD", added[1]);
+            Assert.Contains("command=10, vk=0xAF", added[2]);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
     private sealed class FakeExplicitFocus : IAppComposerFocus
     {
         public AppFocusTarget? Target { get; set; }
