@@ -325,6 +325,38 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void StaleVoiceSessionEnded_FromSiblingXiaomiRemote_DoesNotDisarmActiveVoiceKeyGuard()
+    {
+        const ulong rc001Address = 0x1111;
+        const ulong rc003Address = 0x2222;
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-f5-stale-end-{Guid.NewGuid():N}.json"));
+        config.Current.Devices.Add(new RemoteDevice { Id = "rc001", BluetoothAddress = rc001Address, ModelType = RemoteModelType.XiaomiRC001 });
+        config.Current.Devices.Add(new RemoteDevice { Id = "rc003", BluetoothAddress = rc003Address, ModelType = RemoteModelType.XiaomiRC003 });
+        var bluetooth = new TestBluetoothManager { IsConnected = true, IsReady = true };
+        bluetooth.ReadyAddresses.Add(rc001Address);
+        bluetooth.ReadyAddresses.Add(rc003Address);
+        using var vm = new MainViewModel(config, bluetooth)
+        {
+            SendVoiceShortcutDownForTest = _ => true,
+            SendVoiceShortcutUpForTest = _ => true
+        };
+        vm.RefreshInputSources();
+
+        bluetooth.RaiseVoiceSessionStarted(rc001Address);
+        Assert.Equal(rc001Address, vm.VoiceKeyGuardOwnerAddressForTest);
+
+        // Stale end notification from sibling Xiaomi RC003 must not disarm active RC001 guard.
+        bluetooth.RaiseVoiceSessionEnded(rc003Address);
+        Assert.True(vm.IsVoiceActive);
+        Assert.Equal(rc001Address, vm.VoiceKeyGuardOwnerAddressForTest);
+
+        // Matching end notification for RC001 disarms cleanly.
+        bluetooth.RaiseVoiceSessionEnded(rc001Address);
+        Assert.False(vm.IsVoiceActive);
+        Assert.Equal(0UL, vm.VoiceKeyGuardOwnerAddressForTest);
+    }
+
+    [Fact]
     public void T1SearchAppCommand_LogsOnlyBrowserSearchWhileT1Ready()
     {
         const ulong t1Address = 0x1234;

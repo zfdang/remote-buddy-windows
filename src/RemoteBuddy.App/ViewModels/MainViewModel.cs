@@ -1820,10 +1820,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         long endedToken = 0;
         ulong endedOwner = address;
+        bool matchedLiveSession = false;
         lock (_voiceLifecycleLock)
         {
             if (address == 0 || _liveVoiceAddress == address || _liveVoiceAddress == 0)
             {
+                matchedLiveSession = true;
                 endedToken = _liveVoiceToken;
                 if (endedOwner == 0) endedOwner = _liveVoiceAddress;
                 _liveVoiceAddress = 0;
@@ -1836,7 +1838,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         bool endedVoiceKeyGuardEarly = false;
         ulong guardOwner = Volatile.Read(ref _voiceKeyGuardOwnerAddress);
         bool matchesGuardOwner = guardOwner != 0 && (endedOwner == 0 || guardOwner == endedOwner);
-        if (matchesGuardOwner || NeedsPhysicalF5Guard(endedOwner))
+        if (matchedLiveSession && (matchesGuardOwner || NeedsPhysicalF5Guard(endedOwner)))
         {
             _voiceKeyGuard.EndVoiceSession();
             Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
@@ -2154,6 +2156,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     internal bool IsPhysicalF5GuardEnabledForTest => _voiceKeyGuard.IsPhysicalF5SuppressionEnabled;
+    internal ulong VoiceKeyGuardOwnerAddressForTest => Volatile.Read(ref _voiceKeyGuardOwnerAddress);
 
     internal bool NeedsPhysicalF5Guard(ulong address) => address != 0 &&
         KnownRemotes().Any(device => device.BluetoothAddress == address &&
