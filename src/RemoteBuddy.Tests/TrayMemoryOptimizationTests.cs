@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -273,6 +274,174 @@ public class TrayMemoryOptimizationTests
                 Assert.False(host.HasTransientWindowsOpen);
                 host.Dispose();
                 Assert.Equal((nint)0, host.Handle);
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+            finally
+            {
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        string? dir = Path.GetDirectoryName(configPath);
+        if (dir != null && Directory.Exists(dir)) Directory.Delete(dir, true);
+
+        if (threadEx != null) throw threadEx;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [Fact]
+    public void TrayMessageHost_DoubleClickTrayIcon_DefersAndCoalescesShowMainWindow()
+    {
+        const uint wmTrayIcon = 0x0400 + 101;
+        const int wmLButtonUp = 0x0202;
+        const int wmLButtonDblClk = 0x0203;
+
+        Exception? threadEx = null;
+        string configPath = CreateTempConfigPath();
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                static void PumpDispatcher()
+                {
+                    var frame = new DispatcherFrame();
+                    Dispatcher.CurrentDispatcher.BeginInvoke(
+                        DispatcherPriority.Background,
+                        new Action(() => frame.Continue = false));
+                    Dispatcher.PushFrame(frame);
+                }
+
+                var config = new ConfigService(configPath);
+                var bt = new AudioLevelStubBluetoothManager();
+                using var vm = new MainViewModel(config, bt);
+                int showCalls = 0;
+                using var host = new TrayMessageHost(
+                    vm,
+                    Dispatcher.CurrentDispatcher,
+                    onShowMainWindow: () => showCalls++,
+                    onExitRequested: () => { },
+                    onSystemSettingsChanged: () => { },
+                    onSystemShutdownDetected: () => { },
+                    onSystemShutdownConfirmed: () => { },
+                    ensureUiThemeApplied: () => { },
+                    onTransientWindowClosed: () => { },
+                    createTrayIcon: false);
+
+                // Simulate rapid double-click sequence: WM_LBUTTONUP -> WM_LBUTTONDBLCLK -> WM_LBUTTONUP.
+                SendMessageW(host.Handle, wmTrayIcon, IntPtr.Zero, (IntPtr)wmLButtonUp);
+                SendMessageW(host.Handle, wmTrayIcon, IntPtr.Zero, (IntPtr)wmLButtonDblClk);
+                SendMessageW(host.Handle, wmTrayIcon, IntPtr.Zero, (IntPtr)wmLButtonUp);
+
+                // Must never invoke ShowOrRestoreMainWindow synchronously inside WndProc.
+                Assert.Equal(0, showCalls);
+
+                // Queued calls must coalesce into a single deferred restore.
+                PumpDispatcher();
+                Assert.Equal(1, showCalls);
+
+                // A subsequent click after the first restore completes schedules cleanly.
+                SendMessageW(host.Handle, wmTrayIcon, IntPtr.Zero, (IntPtr)wmLButtonUp);
+                Assert.Equal(1, showCalls);
+                PumpDispatcher();
+                Assert.Equal(2, showCalls);
+
+                // Standalone WM_LBUTTONDBLCLK does not trigger a duplicate restore.
+                SendMessageW(host.Handle, wmTrayIcon, IntPtr.Zero, (IntPtr)wmLButtonDblClk);
+                PumpDispatcher();
+                Assert.Equal(2, showCalls);
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+            finally
+            {
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        string? dir = Path.GetDirectoryName(configPath);
+        if (dir != null && Directory.Exists(dir)) Directory.Delete(dir, true);
+
+        if (threadEx != null) throw threadEx;
+    }
+
+    [Fact]
+    public void TrayMessageHost_ClickDuringRestoreMessagePump_IsCoalescedWithoutRedundantRestore()
+    {
+        const uint wmTrayIcon = 0x0400 + 101;
+        const int wmLButtonUp = 0x0202;
+        const int wmLButtonDblClk = 0x0203;
+
+        Exception? threadEx = null;
+        string configPath = CreateTempConfigPath();
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                static void PumpDispatcher()
+                {
+                    var frame = new DispatcherFrame();
+                    Dispatcher.CurrentDispatcher.BeginInvoke(
+                        DispatcherPriority.Background,
+                        new Action(() => frame.Continue = false));
+                    Dispatcher.PushFrame(frame);
+                }
+
+                var config = new ConfigService(configPath);
+                var bt = new AudioLevelStubBluetoothManager();
+                using var vm = new MainViewModel(config, bt);
+                int showCalls = 0;
+                TrayMessageHost? host = null;
+                host = new TrayMessageHost(
+                    vm,
+                    Dispatcher.CurrentDispatcher,
+                    onShowMainWindow: () =>
+                    {
+                        showCalls++;
+                        if (showCalls == 1 && host != null)
+                        {
+                            // Simulate the second half of a double-click arriving while
+                            // Window.Show() -> CreateSourceWindow() is pumping Win32 messages.
+                            SendMessageW(host.Handle, wmTrayIcon, IntPtr.Zero, (IntPtr)wmLButtonDblClk);
+                            SendMessageW(host.Handle, wmTrayIcon, IntPtr.Zero, (IntPtr)wmLButtonUp);
+                            PumpDispatcher();
+                        }
+                    },
+                    onExitRequested: () => { },
+                    onSystemSettingsChanged: () => { },
+                    onSystemShutdownDetected: () => { },
+                    onSystemShutdownConfirmed: () => { },
+                    ensureUiThemeApplied: () => { },
+                    onTransientWindowClosed: () => { },
+                    createTrayIcon: false);
+
+                using (host)
+                {
+                    SendMessageW(host.Handle, wmTrayIcon, IntPtr.Zero, (IntPtr)wmLButtonUp);
+                    Assert.Equal(0, showCalls);
+
+                    // Even after pumping inside and outside the restore callback, the mid-restore
+                    // double-click messages must be coalesced with no redundant second restore.
+                    PumpDispatcher();
+                    Assert.Equal(1, showCalls);
+
+                    // Once the first restore finishes, a subsequent click schedules normally.
+                    SendMessageW(host.Handle, wmTrayIcon, IntPtr.Zero, (IntPtr)wmLButtonUp);
+                    PumpDispatcher();
+                    Assert.Equal(2, showCalls);
+                }
             }
             catch (Exception ex)
             {

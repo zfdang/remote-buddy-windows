@@ -33,6 +33,7 @@ public partial class App : Application
     private RegisteredWaitHandle? _exitRequestWait;
     private int _activeDialogCount;
     private bool _uiThemeApplied;
+    private bool _isRestoringMainWindow;
     private volatile bool _isExplicitExit;
     private volatile bool _isSystemShutdown;
     private int _isShuttingDown;
@@ -309,19 +310,30 @@ public partial class App : Application
             return;
         }
 
-        _memoryManager?.CancelPendingTrim();
-        EnsureUiThemeApplied();
-
-        if (_mainWindow == null)
+        // Intentionally drop (rather than queue) re-entrant restore requests while a restore is
+        // already in flight: the active call will finish showing and activating MainWindow.
+        if (_isRestoringMainWindow) return;
+        _isRestoringMainWindow = true;
+        try
         {
-            var window = new MainWindow { DataContext = _mainViewModel };
-            Volatile.Write(ref _mainWindow, window);
-            MainWindow = window;
-            _mainViewModel.IsMainWindowOpen = true;
-            window.Closed += OnMainWindowClosed;
-        }
+            _memoryManager?.CancelPendingTrim();
+            EnsureUiThemeApplied();
 
-        _mainWindow.RestoreWindow();
+            if (_mainWindow == null)
+            {
+                var window = new MainWindow { DataContext = _mainViewModel };
+                Volatile.Write(ref _mainWindow, window);
+                MainWindow = window;
+                _mainViewModel.IsMainWindowOpen = true;
+                window.Closed += OnMainWindowClosed;
+            }
+
+            _mainWindow.RestoreWindow();
+        }
+        finally
+        {
+            _isRestoringMainWindow = false;
+        }
     }
 
     private void OnMainWindowClosed(object? sender, EventArgs e)

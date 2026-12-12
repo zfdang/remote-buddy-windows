@@ -162,7 +162,6 @@ internal sealed class TrayMessageHost : IDisposable
     private const int GIDC_ARRIVAL = 1;
     private const int GIDC_REMOVAL = 2;
     private const int WM_LBUTTONUP = 0x0202;
-    private const int WM_LBUTTONDBLCLK = 0x0203;
     private const int WM_RBUTTONUP = 0x0205;
 
     private static int _classSequence;
@@ -190,7 +189,8 @@ internal sealed class TrayMessageHost : IDisposable
     private CommonPhraseOverlayWindow? _commonPhraseOverlayWindow;
     private ActionFeedbackWindow? _actionFeedbackWindow;
     private long _commonPhraseOverlayRequest;
-    private bool _disposed;
+    private int _showMainWindowPending;
+    private volatile bool _disposed;
 
     public nint Handle => _hwnd;
     public bool HasTransientWindowsOpen => _actionFeedbackWindow != null || _commonPhraseOverlayWindow != null;
@@ -535,9 +535,12 @@ internal sealed class TrayMessageHost : IDisposable
         else if (msg == WM_TRAYICON)
         {
             int eventId = lParam.ToInt32();
-            if (eventId == WM_LBUTTONUP || eventId == WM_LBUTTONDBLCLK)
+            // Only react to WM_LBUTTONUP (ignoring WM_LBUTTONDBLCLK, which is always preceded
+            // by WM_LBUTTONUP) and post via Dispatcher so Window.Show() never runs synchronously
+            // inside WndProc or re-enters during CreateSourceWindow().
+            if (eventId == WM_LBUTTONUP)
             {
-                _onShowMainWindow();
+                ScheduleShowMainWindow();
                 return IntPtr.Zero;
             }
             if (eventId == WM_RBUTTONUP)
@@ -548,6 +551,33 @@ internal sealed class TrayMessageHost : IDisposable
         }
 
         return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    private void ScheduleShowMainWindow()
+    {
+        if (_disposed || _dispatcher.HasShutdownStarted) return;
+        if (Interlocked.CompareExchange(ref _showMainWindowPending, 1, 0) != 0) return;
+
+        // Keep _showMainWindowPending set until _onShowMainWindow() finishes so any
+        // WM_LBUTTONUP delivered while Window.Show() pumps Win32 messages is coalesced
+        // instead of queuing a redundant second restore.
+        var op = _dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                if (_disposed || _dispatcher.HasShutdownStarted) return;
+                _onShowMainWindow();
+            }
+            finally
+            {
+                Volatile.Write(ref _showMainWindowPending, 0);
+            }
+        });
+
+        if (op.Status == DispatcherOperationStatus.Aborted)
+        {
+            Volatile.Write(ref _showMainWindowPending, 0);
+        }
     }
 
     private void ShowTrayContextMenu()
@@ -573,7 +603,7 @@ internal sealed class TrayMessageHost : IDisposable
 
             if (cmd == (int)cmdShow)
             {
-                _onShowMainWindow();
+                ScheduleShowMainWindow();
             }
             else if (cmd == (int)cmdResetVoice)
             {
@@ -594,6 +624,7 @@ internal sealed class TrayMessageHost : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        Volatile.Write(ref _showMainWindowPending, 0);
 
         AppLocalization.LanguageChanged -= OnLanguageChanged;
         ActionFeedback.Reported -= OnStaticActionFeedbackReported;
