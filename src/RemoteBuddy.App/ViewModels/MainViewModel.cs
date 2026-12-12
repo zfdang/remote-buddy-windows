@@ -865,6 +865,25 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 yield return device;
     }
 
+    private (RemoteModelType ModelType, IRemoteDefinition Definition) ResolveEffectiveRemote(RemoteDevice device)
+    {
+        var effectiveModel = device.ModelType != RemoteModelType.Unknown
+            ? device.ModelType
+            : RemoteCatalog.DetectModelTypeByName(device.Name);
+        // Refine by DIS model number (2A24): ZTKA-IR57 shares VID/PID 18D1:9451
+        // with GY3LE but uses a compact key protocol and 8 kHz in-band-header audio.
+        // MultiRemoteBluetoothManager.ConnectedDeviceInformation only describes
+        // the current device; DIS refinement must use this device's own info.
+        var readyInfo = _bluetoothManager.IsDeviceReady(device.BluetoothAddress)
+            ? _bluetoothManager.GetDeviceInformation(device.BluetoothAddress)
+            : null;
+        if (RemoteCatalog.RefineModelTypeFromHardware(effectiveModel, readyInfo) is { } refinedModel)
+        {
+            effectiveModel = refinedModel;
+        }
+        return (effectiveModel, RemoteCatalog.Get(effectiveModel));
+    }
+
     internal void RefreshInputSources() => RefreshInputSources(forceRetry: false);
 
     internal void RefreshInputSources(bool forceRetry)
@@ -881,9 +900,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var devices = KnownRemotes().DistinctBy(device => device.BluetoothAddress).ToArray();
         var ready = devices.Where(device => _bluetoothManager.IsDeviceReady(device.BluetoothAddress)).ToArray();
         var suppressedNativeVks = ready
-            .SelectMany(device => device.Definition.NativeWindowsVirtualKeys
-                .Where(pair => !RemoteDevice.IsNativeKeyboardPassthroughButton(device.ModelType, pair.Key))
-                .Select(pair => pair.Value))
+            .SelectMany(device =>
+            {
+                var (effectiveModel, definition) = ResolveEffectiveRemote(device);
+                return definition.NativeWindowsVirtualKeys
+                    .Where(pair => !RemoteDevice.IsNativeKeyboardPassthroughButton(effectiveModel, pair.Key))
+                    .Select(pair => pair.Value);
+            })
             .Distinct()
             .OrderBy(static vk => vk)
             .ToArray();
@@ -938,21 +961,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             .ToDictionary(group => group.Key, group => group.First());
         var wanted = devices.Select(device =>
         {
-            var effectiveModel = device.ModelType != RemoteModelType.Unknown
-                ? device.ModelType
-                : RemoteCatalog.DetectModelTypeByName(device.Name);
-            // Refine by DIS model number (2A24): ZTKA-IR57 shares VID/PID 18D1:9451
-            // with GY3LE but uses a compact key protocol and 8 kHz in-band-header audio.
-            // MultiRemoteBluetoothManager.ConnectedDeviceInformation only describes
-            // the current device; DIS refinement must use this device's own info.
-            var readyInfo = _bluetoothManager.IsDeviceReady(device.BluetoothAddress)
-                ? _bluetoothManager.GetDeviceInformation(device.BluetoothAddress)
-                : null;
-            if (RemoteCatalog.RefineModelTypeFromHardware(effectiveModel, readyInfo) is { } refinedModel)
-            {
-                effectiveModel = refinedModel;
-            }
-            var definition = RemoteCatalog.Get(effectiveModel);
+            var (_, definition) = ResolveEffectiveRemote(device);
             var protocol = ChromecastEtwReceiver.FromStrategy(definition.EtwStrategy);
             EtwAttributeFilter filter = default;
             if (definition.Capabilities.UsesGoogleEtwCapture)

@@ -4633,6 +4633,14 @@ public class MainViewModelTests
             bluetooth.ReadyAddresses.Add(unknownAddr);
             vm.RefreshInputSources();
             Assert.Empty(vm.SuppressedNativeVirtualKeysForTest);
+
+            // Unknown-typed device whose Bluetooth name identifies a supported model resolves before computing native VKs.
+            const ulong namedG9Addr = 0x5555;
+            config.Current.Devices.Add(new RemoteDevice { Id = "named-g9", Name = "Chromecast Remote", BluetoothAddress = namedG9Addr, ModelType = RemoteModelType.Unknown });
+            bluetooth.ReadyAddresses.Clear();
+            bluetooth.ReadyAddresses.Add(namedG9Addr);
+            vm.RefreshInputSources();
+            Assert.Contains(0xAC, vm.SuppressedNativeVirtualKeysForTest);
         }
         finally
         {
