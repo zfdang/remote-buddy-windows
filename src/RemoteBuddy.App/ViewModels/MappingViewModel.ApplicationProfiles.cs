@@ -233,6 +233,7 @@ public partial class MappingViewModel
         CloseEditor();
         RefreshApplicationScopes();
         LoadMappings();
+        MappingsChanged?.Invoke();
     }
 
     private void SaveApplicationMapping(RemoteDevice device, ApplicationButtonProfile profile, ButtonMapping edited)
@@ -240,6 +241,7 @@ public partial class MappingViewModel
         if (!_config.Current.Devices.Contains(device) || !device.ApplicationButtonProfiles.Contains(profile)) return;
         var inherited = device.ResolveButtonMapping(edited.Button, null) ?? new ButtonMapping { Button = edited.Button };
         _config.Update(_ => profile.SaveButton(inherited, edited));
+        MappingsChanged?.Invoke();
         if (!ReferenceEquals(SelectedDevice, device) || !ReferenceEquals(ActiveApplicationProfile, profile)) return;
         MappingRevision++;
         OnPropertyChanged(nameof(MappingRevision));

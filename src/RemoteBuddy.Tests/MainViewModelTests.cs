@@ -4580,9 +4580,30 @@ public class MainViewModelTests
         try
         {
             var config = new ConfigService(path);
-            config.Current.Devices.Add(new RemoteDevice { Id = "g9", BluetoothAddress = g9Addr, ModelType = RemoteModelType.GoogleG9N9N });
-            config.Current.Devices.Add(new RemoteDevice { Id = "mi", BluetoothAddress = xiaomiAddr, ModelType = RemoteModelType.XiaomiRC003 });
-            config.Current.Devices.Add(new RemoteDevice { Id = "t1", BluetoothAddress = t1Addr, ModelType = RemoteModelType.T1Remote });
+            var g9 = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = g9Addr,
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            var xiaomi = new RemoteDevice
+            {
+                Id = "mi",
+                BluetoothAddress = xiaomiAddr,
+                ModelType = RemoteModelType.XiaomiRC003,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.XiaomiRC003)
+            };
+            var t1 = new RemoteDevice
+            {
+                Id = "t1",
+                BluetoothAddress = t1Addr,
+                ModelType = RemoteModelType.T1Remote,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.T1Remote)
+            };
+            config.Current.Devices.Add(g9);
+            config.Current.Devices.Add(xiaomi);
+            config.Current.Devices.Add(t1);
             var bluetooth = new TestBluetoothManager();
             using var vm = new MainViewModel(config, bluetooth);
 
@@ -4590,31 +4611,58 @@ public class MainViewModelTests
             vm.RefreshInputSources();
             Assert.Empty(vm.SuppressedNativeVirtualKeysForTest);
 
-            // Google G9N9N ready -> Back, BrowserHome, Mute, VolumeDown, VolumeUp.
+            // Default Google G9N9N -> Back (remapped to Escape) and BrowserHome; native Mute/Volume keys stay unsuppressed.
             bluetooth.ReadyAddresses.Add(g9Addr);
             vm.RefreshInputSources();
-            Assert.Equal([0xA6, 0xAC, 0xAD, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
+            Assert.Equal([0xA6, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
             var g9Snapshot = vm.BuildDiagnosticSnapshot();
             Assert.NotNull(g9Snapshot.SuppressedNativeKeys);
-            Assert.Equal(["0xA6", "0xAC", "0xAD", "0xAE", "0xAF"], g9Snapshot.SuppressedNativeKeys);
+            Assert.Equal(["0xA6", "0xAC"], g9Snapshot.SuppressedNativeKeys);
 
-            // Xiaomi RC003 only -> Back, VolumeDown, VolumeUp (no BrowserHome 0xAC, no Mute 0xAD, no F5 0x74).
+            // Live base mapping edit via MappingVm: remapping Mute -> Space suppresses 0xAD immediately.
+            vm.MappingVm.SelectedDevice = g9;
+            vm.MappingVm.BeginEdit(RemoteButton.Mute, ButtonTrigger.SingleClick);
+            vm.MappingVm.SelectAction(ButtonAction.Space);
+            Assert.Equal([0xA6, 0xAC, 0xAD], vm.SuppressedNativeVirtualKeysForTest);
+
+            // Live app-profile override: remapping VolumeUp -> ArrowUp suppresses 0xAF immediately.
+            vm.MappingVm.AddApplicationMapping(@"C:\Apps\player.exe");
+            vm.MappingVm.BeginEdit(RemoteButton.VolumeUp, ButtonTrigger.SingleClick);
+            vm.MappingVm.SelectAction(ButtonAction.ArrowUp);
+            Assert.Equal([0xA6, 0xAC, 0xAD, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
+
+            // Removing the app profile removes 0xAF immediately.
+            vm.MappingVm.RemoveApplicationMapping();
+            Assert.Equal([0xA6, 0xAC, 0xAD], vm.SuppressedNativeVirtualKeysForTest);
+
+            // Resetting to defaults restores native Mute -> removes 0xAD.
+            vm.MappingVm.ResetToDefaults();
+            Assert.Equal([0xA6, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
+
+            // Clearing Back to Disabled removes 0xA6; only BrowserHome remains.
+            vm.MappingVm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
+            vm.MappingVm.ClearEditingAction();
+            Assert.Equal([0xAC], vm.SuppressedNativeVirtualKeysForTest);
+            vm.MappingVm.ResetToDefaults();
+            Assert.Equal([0xA6, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
+
+            // Default Xiaomi RC003 only -> Back (remapped to Escape); native Volume keys stay unsuppressed.
             bluetooth.ReadyAddresses.Clear();
             bluetooth.ReadyAddresses.Add(xiaomiAddr);
             vm.RefreshInputSources();
-            Assert.Equal([0xA6, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
+            Assert.Equal([0xA6], vm.SuppressedNativeVirtualKeysForTest);
 
-            // T1 Remote only -> Back, BrowserSearch, BrowserHome, Mute, VolumeDown, VolumeUp.
+            // Default T1 Remote only -> Back, BrowserSearch, BrowserHome.
             bluetooth.ReadyAddresses.Clear();
             bluetooth.ReadyAddresses.Add(t1Addr);
             vm.RefreshInputSources();
-            Assert.Equal([0xA6, 0xAA, 0xAC, 0xAD, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
+            Assert.Equal([0xA6, 0xAA, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
 
             // Multiple ready remotes -> sorted distinct union.
             bluetooth.ReadyAddresses.Add(g9Addr);
             bluetooth.ReadyAddresses.Add(xiaomiAddr);
             vm.RefreshInputSources();
-            Assert.Equal([0xA6, 0xAA, 0xAC, 0xAD, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
+            Assert.Equal([0xA6, 0xAA, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
 
             // SuspendForNewRemoteProbe clears suppressed keys.
             vm.SuspendForNewRemoteProbe();

@@ -568,6 +568,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         GeneralVm = new GeneralViewModel(_configService, _bluetoothManager, mode => RequestOpenWizard?.Invoke(mode), Navigate);
         DevicesVm = new DevicesViewModel(_configService, _bluetoothManager, mode => RequestOpenWizard?.Invoke(mode));
         MappingVm = new MappingViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode), Navigate);
+        MappingVm.MappingsChanged += OnMappingsChanged;
         CommonPhrasesVm = new CommonPhrasesViewModel(_commonPhraseStore, () => MappingVm.SelectedDevice?.ModelType, () => Navigate("Mapping"));
         DevicesVm.DevicesChanged += OnDevicesChanged;
         IntegrationsVm = new IntegrationsViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode));
@@ -884,6 +885,81 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return (effectiveModel, RemoteCatalog.Get(effectiveModel));
     }
 
+    private void OnMappingsChanged()
+    {
+        if (_isNewRemoteProbeActive) return;
+        var ready = KnownRemotes()
+            .DistinctBy(device => device.BluetoothAddress)
+            .Where(device => _bluetoothManager.IsDeviceReady(device.BluetoothAddress))
+            .ToArray();
+        UpdateNativeKeyGuard(ready);
+    }
+
+    private void UpdateNativeKeyGuard(IReadOnlyList<RemoteDevice> ready)
+    {
+        var suppressedNativeVks = ready
+            .SelectMany(device =>
+            {
+                var (effectiveModel, definition) = ResolveEffectiveRemote(device);
+                return definition.NativeWindowsVirtualKeys
+                    .Where(pair => ShouldSuppressNativeVirtualKey(device, effectiveModel, pair.Key))
+                    .Select(pair => pair.Value);
+            })
+            .Distinct()
+            .OrderBy(static vk => vk)
+            .ToArray();
+        if (!_voiceKeyGuard.SuppressedVirtualKeys.SequenceEqual(suppressedNativeVks))
+        {
+            _voiceKeyGuard.SetSuppressedVirtualKeys(suppressedNativeVks);
+            string keyList = string.Join(", ", suppressedNativeVks.Select(vk => $"0x{vk:X2}"));
+            AppLogger.Info(
+                $"Native remote key guard updated: suppressedKeys=[{keyList}], t1SearchGuard={_voiceKeyGuard.IsT1SearchSuppressionEnabled}, browserHomeGuard={_voiceKeyGuard.IsBrowserHomeSuppressionEnabled}, hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}",
+                "MainViewModel");
+        }
+    }
+
+    private static bool ShouldSuppressNativeVirtualKey(RemoteDevice device, RemoteModelType effectiveModel, RemoteButton button)
+    {
+        if (RemoteDevice.IsNativeKeyboardPassthroughButton(effectiveModel, button)) return false;
+        // Always suppress BrowserSearch (T1 Voice) and BrowserHome (G9N9N/GY3LE/T1 Home)
+        // so Windows never launches a browser or search bar when the remote is connected.
+        if (button is RemoteButton.Voice or RemoteButton.Home) return true;
+        return IsButtonRemappedFromNative(device, button);
+    }
+
+    private static bool IsButtonRemappedFromNative(RemoteDevice device, RemoteButton button)
+    {
+        var baseMapping = device.Mappings?.FirstOrDefault(mapping => mapping.Button == button);
+        if (IsMappingRemappedFromNative(button, baseMapping)) return true;
+
+        foreach (var profile in device.ApplicationButtonProfiles)
+        {
+            var resolved = profile.Resolve(baseMapping ?? new ButtonMapping { Button = button });
+            if (IsMappingRemappedFromNative(button, resolved)) return true;
+        }
+        return false;
+    }
+
+    private static bool IsMappingRemappedFromNative(RemoteButton button, ButtonMapping? mapping)
+    {
+        if (mapping == null) return false;
+        ButtonAction? nativeAction = button switch
+        {
+            RemoteButton.Mute => ButtonAction.VolumeMute,
+            RemoteButton.VolumeUp => ButtonAction.VolumeUp,
+            RemoteButton.VolumeDown => ButtonAction.VolumeDown,
+            _ => null
+        };
+        var single = mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action;
+        var dbl = mapping.GetEffectiveAction(ButtonTrigger.DoubleClick).Action;
+        var lng = mapping.GetEffectiveAction(ButtonTrigger.LongPress).Action;
+
+        if (single != ButtonAction.Disabled && single != nativeAction) return true;
+        if (dbl != ButtonAction.Disabled && dbl != nativeAction) return true;
+        if (lng != ButtonAction.Disabled && lng != ButtonAction.RepeatSingleClick && lng != nativeAction) return true;
+        return false;
+    }
+
     internal void RefreshInputSources() => RefreshInputSources(forceRetry: false);
 
     internal void RefreshInputSources(bool forceRetry)
@@ -899,25 +975,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         var devices = KnownRemotes().DistinctBy(device => device.BluetoothAddress).ToArray();
         var ready = devices.Where(device => _bluetoothManager.IsDeviceReady(device.BluetoothAddress)).ToArray();
-        var suppressedNativeVks = ready
-            .SelectMany(device =>
-            {
-                var (effectiveModel, definition) = ResolveEffectiveRemote(device);
-                return definition.NativeWindowsVirtualKeys
-                    .Where(pair => !RemoteDevice.IsNativeKeyboardPassthroughButton(effectiveModel, pair.Key))
-                    .Select(pair => pair.Value);
-            })
-            .Distinct()
-            .OrderBy(static vk => vk)
-            .ToArray();
-        if (!_voiceKeyGuard.SuppressedVirtualKeys.SequenceEqual(suppressedNativeVks))
-        {
-            _voiceKeyGuard.SetSuppressedVirtualKeys(suppressedNativeVks);
-            string keyList = string.Join(", ", suppressedNativeVks.Select(vk => $"0x{vk:X2}"));
-            AppLogger.Info(
-                $"Native remote key guard updated: suppressedKeys=[{keyList}], t1SearchGuard={_voiceKeyGuard.IsT1SearchSuppressionEnabled}, browserHomeGuard={_voiceKeyGuard.IsBrowserHomeSuppressionEnabled}, hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}",
-                "MainViewModel");
-        }
+        UpdateNativeKeyGuard(ready);
         bool physicalF5SuppressionEnabled = ready.Any(device => NeedsPhysicalF5Guard(device.BluetoothAddress));
         if (_voiceKeyGuard.IsPhysicalF5SuppressionEnabled != physicalF5SuppressionEnabled)
         {
@@ -3306,6 +3364,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _voiceKeyGuard.Dispose();
         ClearObservedButtonSources();
         ResetGestures();
+        MappingVm.MappingsChanged -= OnMappingsChanged;
         GeneralVm.PreferencesChanged -= OnGeneralPreferencesChanged;
         AppIntegrationVm.SettingsChanged -= CancelPendingAppFocus;
         SettingsVm.PreferencesChanged -= OnSettingsPreferencesChanged;

@@ -346,6 +346,7 @@ public partial class MappingViewModel : ObservableObject
 
     internal event Action<RemoteButton>? HardwareButtonPressed;
     internal event Action? CanvasStateChanged;
+    internal event Action? MappingsChanged;
     internal event Action<ButtonAction, string?>? RequestOpenShortcutPicker;
     internal event Action? RequestScrollEditorIntoView;
 
@@ -985,6 +986,7 @@ public partial class MappingViewModel : ObservableObject
             EditingTrigger = null;
             LoadMappings();
             NotifyEditorProperties();
+            MappingsChanged?.Invoke();
         }
     }
 
@@ -1216,6 +1218,7 @@ public partial class MappingViewModel : ObservableObject
                 ownerDevice.Mappings = merged;
             }
         });
+        MappingsChanged?.Invoke();
     }
 
     [RelayCommand]
@@ -1236,6 +1239,7 @@ public partial class MappingViewModel : ObservableObject
                     selectedDev.Mappings = merged;
                 }
             });
+            MappingsChanged?.Invoke();
         }
     }
 
