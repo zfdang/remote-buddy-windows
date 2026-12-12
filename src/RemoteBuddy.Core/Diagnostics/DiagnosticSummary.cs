@@ -48,7 +48,8 @@ public sealed record WindowsDiagnosticSnapshot(
     IReadOnlyList<string>? EnabledAppIntegrations = null,
     int ApplicationButtonProfileCount = 0,
     bool SettingsSaveFailed = false,
-    bool BrowserHomeGuardEnabled = false)
+    bool BrowserHomeGuardEnabled = false,
+    bool PhysicalF5GuardEnabled = false)
 {
     public DateTimeOffset EffectiveGeneratedAt => GeneratedAt ?? DateTimeOffset.UtcNow;
 
@@ -88,7 +89,7 @@ public sealed record WindowsDiagnosticSnapshot(
             $"- ETW 按键捕获 / ETW Button Capture: {EtwCaptureStatus}",
             $"- BthPort 注册表 / BthPort Registry: {BthPortRegistryStatus}",
             $"- USB/IP 虚拟键盘 / USB/IP Virtual Keyboard: {UsbKeyboardStatus}",
-            $"- 语音键盘钩子 / Voice Key Hook: installed={VoiceKeyHookInstalled}, t1SearchGuard={T1SearchGuardEnabled}, browserHomeGuard={BrowserHomeGuardEnabled}",
+            $"- 语音键盘钩子 / Voice Key Hook: installed={VoiceKeyHookInstalled}, t1SearchGuard={T1SearchGuardEnabled}, browserHomeGuard={BrowserHomeGuardEnabled}, physicalF5Guard={PhysicalF5GuardEnabled}",
             string.Empty,
             "#### 配置与集成 / Configuration",
             $"- 语音工具 / Voice Tool: {VoiceTool} ({VoiceTriggerMode})",

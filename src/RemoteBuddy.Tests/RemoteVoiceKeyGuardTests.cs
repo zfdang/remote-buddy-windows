@@ -301,4 +301,316 @@ public class RemoteVoiceKeyGuardTests
         }
         finally { Marshal.FreeHGlobal(packet); }
     }
+
+    private sealed class FakeF5TimerScheduler
+    {
+        public int ScheduledCount { get; private set; }
+        public int CancelledCount { get; private set; }
+        public int? LastDelayMs { get; private set; }
+        private Action? _pendingCallback;
+        public bool HasPending => _pendingCallback != null;
+
+        public Action Schedule(int delayMs, Action callback)
+        {
+            ScheduledCount++;
+            LastDelayMs = delayMs;
+            _pendingCallback = callback;
+            return () =>
+            {
+                if (ReferenceEquals(_pendingCallback, callback))
+                {
+                    _pendingCallback = null;
+                    CancelledCount++;
+                }
+            };
+        }
+
+        public void Fire()
+        {
+            var cb = _pendingCallback;
+            _pendingCallback = null;
+            cb?.Invoke();
+        }
+    }
+
+    [Fact]
+    public void PhysicalF5_BeforeVoiceTriggerWithin50ms_IsDiscardedAlongWithRelease()
+    {
+        long now = 1000;
+        var scheduler = new FakeF5TimerScheduler();
+        var replayed = new List<(ushort Vk, bool IsKeyUp)>();
+        using var guard = new RemoteVoiceKeyGuard(() => false)
+        {
+            IsPhysicalF5SuppressionEnabled = true,
+            IsKeyDownForTest = _ => false,
+            GetTickCount64ForTest = () => now,
+            SendKeyForTest = (vk, up) => { replayed.Add((vk, up)); return true; },
+            SchedulePendingF5TimerForTest = scheduler.Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+            Marshal.WriteInt32(packet, 0, 0x74);
+
+            // Bare physical F5 arrives before voice trigger: held for 50ms.
+            Assert.Equal((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x100, packet])!);
+            Assert.Equal(RemoteVoiceKeyGuard.PendingF5DelayMs, scheduler.LastDelayMs);
+            Assert.True(scheduler.HasPending);
+
+            // Voice trigger arrives 20ms later: cancels timer, discards pending F5, no replay.
+            now += 20;
+            guard.Arm();
+            Assert.False(scheduler.HasPending);
+            Assert.Equal(1, scheduler.CancelledCount);
+            Assert.Empty(replayed);
+
+            // Matching physical F5 key-up is also suppressed.
+            now += 15;
+            Assert.Equal((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x101, packet])!);
+            Assert.Empty(replayed);
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
+
+    [Fact]
+    public void PhysicalF5_ShortTapWithoutVoice_ReplaysDownAndUpAfter50ms()
+    {
+        long now = 1000;
+        var scheduler = new FakeF5TimerScheduler();
+        var replayed = new List<(ushort Vk, bool IsKeyUp)>();
+        using var guard = new RemoteVoiceKeyGuard(() => false)
+        {
+            IsPhysicalF5SuppressionEnabled = true,
+            IsKeyDownForTest = _ => false,
+            GetTickCount64ForTest = () => now,
+            SendKeyForTest = (vk, up) => { replayed.Add((vk, up)); return true; },
+            SchedulePendingF5TimerForTest = scheduler.Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+            Marshal.WriteInt32(packet, 0, 0x74);
+
+            Assert.Equal((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x100, packet])!);
+            now += 25;
+            Assert.Equal((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x101, packet])!);
+            Assert.Empty(replayed);
+
+            now += 25;
+            scheduler.Fire();
+            Assert.Equal([(0x74, false), (0x74, true)], replayed);
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
+
+    [Fact]
+    public void PhysicalF5_LongHoldWithoutVoice_ReplaysDownAt50msAndPassesPhysicalUp()
+    {
+        long now = 1000;
+        var scheduler = new FakeF5TimerScheduler();
+        var replayed = new List<(ushort Vk, bool IsKeyUp)>();
+        using var guard = new RemoteVoiceKeyGuard(() => false)
+        {
+            IsPhysicalF5SuppressionEnabled = true,
+            IsKeyDownForTest = _ => false,
+            GetTickCount64ForTest = () => now,
+            SendKeyForTest = (vk, up) => { replayed.Add((vk, up)); return true; },
+            SchedulePendingF5TimerForTest = scheduler.Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+            Marshal.WriteInt32(packet, 0, 0x74);
+
+            Assert.Equal((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x100, packet])!);
+            now += 50;
+            scheduler.Fire();
+            Assert.Equal([(0x74, false)], replayed);
+
+            // Physical release after replay passes through untouched.
+            now += 100;
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x101, packet])!);
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
+
+    [Fact]
+    public void PhysicalF5_AfterVoiceSessionEnds_BlockedWithin100msAndAllowedAfter()
+    {
+        long now = 2000;
+        var scheduler = new FakeF5TimerScheduler();
+        var replayed = new List<(ushort Vk, bool IsKeyUp)>();
+        using var guard = new RemoteVoiceKeyGuard(() => false)
+        {
+            IsPhysicalF5SuppressionEnabled = true,
+            IsKeyDownForTest = _ => false,
+            GetTickCount64ForTest = () => now,
+            SendKeyForTest = (vk, up) => { replayed.Add((vk, up)); return true; },
+            SchedulePendingF5TimerForTest = scheduler.Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+            Marshal.WriteInt32(packet, 0, 0x74);
+
+            guard.EndVoiceSession();
+
+            // 90ms after voice ended: inside 100ms post-voice window -> blocked without scheduling replay.
+            now += 90;
+            Assert.Equal((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x100, packet])!);
+            Assert.Equal(0, scheduler.ScheduledCount);
+
+            // Key-up arrives at 120ms (after window expired): orphaned up for suppressed down is still blocked.
+            now += 30;
+            Assert.Equal((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x101, packet])!);
+            Assert.Empty(replayed);
+
+            // Fresh press after the 100ms window enters normal 50ms hold-and-replay.
+            now += 20;
+            Assert.Equal((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x100, packet])!);
+            Assert.Equal(1, scheduler.ScheduledCount);
+            now += 50;
+            scheduler.Fire();
+            Assert.Equal([(0x74, false)], replayed);
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
+
+    [Theory]
+    [InlineData(NativeInputSender.VK_LCONTROL)]
+    [InlineData(NativeInputSender.VK_LSHIFT)]
+    [InlineData(NativeInputSender.VK_LMENU)]
+    [InlineData(NativeInputSender.VK_LWIN)]
+    public void PhysicalF5_WithModifierHeld_PassesThroughImmediately(ushort modifierVk)
+    {
+        var scheduler = new FakeF5TimerScheduler();
+        using var guard = new RemoteVoiceKeyGuard(() => false)
+        {
+            IsPhysicalF5SuppressionEnabled = true,
+            IsKeyDownForTest = vk => vk == modifierVk,
+            SchedulePendingF5TimerForTest = scheduler.Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+            Marshal.WriteInt32(packet, 0, 0x74);
+
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x100, packet])!);
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x101, packet])!);
+            Assert.Equal(0, scheduler.ScheduledCount);
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
+
+    [Fact]
+    public void PhysicalF5_WhenXiaomiGuardDisabled_PassesThroughImmediately()
+    {
+        var scheduler = new FakeF5TimerScheduler();
+        using var guard = new RemoteVoiceKeyGuard(() => false)
+        {
+            IsPhysicalF5SuppressionEnabled = false,
+            IsKeyDownForTest = _ => false,
+            SchedulePendingF5TimerForTest = scheduler.Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+            Marshal.WriteInt32(packet, 0, 0x74);
+
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x100, packet])!);
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x101, packet])!);
+            Assert.Equal(0, scheduler.ScheduledCount);
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
+
+    [Fact]
+    public void EndVoiceSession_WhenXiaomiGuardDisabled_DoesNotBlockPhysicalF5()
+    {
+        long now = 3000;
+        var scheduler = new FakeF5TimerScheduler();
+        using var guard = new RemoteVoiceKeyGuard(() => false)
+        {
+            IsPhysicalF5SuppressionEnabled = false,
+            IsKeyDownForTest = _ => false,
+            GetTickCount64ForTest = () => now,
+            SchedulePendingF5TimerForTest = scheduler.Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+            Marshal.WriteInt32(packet, 0, 0x74);
+
+            guard.EndVoiceSession();
+            now += 10;
+
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x100, packet])!);
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x101, packet])!);
+            Assert.Equal(0, scheduler.ScheduledCount);
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
+
+    [Theory]
+    [InlineData(NativeInputSender.VK_LCONTROL)]
+    [InlineData(NativeInputSender.VK_LSHIFT)]
+    [InlineData(NativeInputSender.VK_LMENU)]
+    [InlineData(NativeInputSender.VK_LWIN)]
+    public void PhysicalF5_WithModifierHeld_PassesThroughDuringActiveVoiceAndPostVoiceWindow(ushort modifierVk)
+    {
+        long now = 4000;
+        bool sessionActive = true;
+        var scheduler = new FakeF5TimerScheduler();
+        using var guard = new RemoteVoiceKeyGuard(() => sessionActive)
+        {
+            IsPhysicalF5SuppressionEnabled = true,
+            IsKeyDownForTest = vk => vk == modifierVk,
+            GetTickCount64ForTest = () => now,
+            SendKeyForTest = (_, _) => true,
+            SchedulePendingF5TimerForTest = scheduler.Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+            Marshal.WriteInt32(packet, 0, 0x74);
+
+            // During active voice session (and armed)
+            guard.Arm();
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x100, packet])!);
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x101, packet])!);
+
+            // During 100ms post-voice suppression window
+            sessionActive = false;
+            guard.EndVoiceSession();
+            now += 20;
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x100, packet])!);
+            Assert.NotEqual((IntPtr)1, (IntPtr)callback.Invoke(guard, [0, (IntPtr)0x101, packet])!);
+            Assert.Equal(0, scheduler.ScheduledCount);
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
 }
