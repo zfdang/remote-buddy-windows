@@ -4813,6 +4813,62 @@ public class MainViewModelTests
         }
     }
 
+    [Fact]
+    public void MainViewModel_Onboarding_SuppressesLowerPriorityChannelEchoes()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"onb-dedup-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            const ulong addr = 0x704F08221449;
+            var g9 = new RemoteDevice
+            {
+                Id = "g9",
+                Name = "Chromecast Remote",
+                BluetoothAddress = addr,
+                ModelType = RemoteModelType.GoogleG9N9N
+            };
+            config.Current.Devices.Add(g9);
+
+            var bt = new TestBluetoothManager
+            {
+                IsConnected = true,
+                IsReady = true,
+                ConnectedDeviceAddress = addr
+            };
+            bt.ReadyAddresses.Add(addr);
+
+            using var vm = new MainViewModel(config, bt)
+            {
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = new FakeUsbKeyboardSender()
+            };
+            using var onboarding = new OnboardingViewModel(config, bt, WizardMode.DeviceOnly)
+            {
+                SelectedDevice = g9,
+                IsDeviceConnected = true,
+                CurrentStep = 2
+            };
+            vm.ActiveOnboardingVm = onboarding;
+
+            // Press Back then Home via HidReader.
+            vm.HandleDeviceButton(addr, RemoteButton.Back, true, MainViewModel.InputSource.HidReader);
+            vm.HandleDeviceButton(addr, RemoteButton.Back, false, MainViewModel.InputSource.HidReader);
+            vm.HandleDeviceButton(addr, RemoteButton.Home, true, MainViewModel.InputSource.HidReader);
+            vm.HandleDeviceButton(addr, RemoteButton.Home, false, MainViewModel.InputSource.HidReader);
+            Assert.Equal("已按下: 主页键", onboarding.LastPressedButtonName);
+
+            // Delayed ETW echo for Back must be suppressed and must not overwrite Home in the wizard.
+            vm.HandleDeviceButton(addr, RemoteButton.Back, true, MainViewModel.InputSource.Etw);
+            vm.HandleDeviceButton(addr, RemoteButton.Back, false, MainViewModel.InputSource.Etw);
+            Assert.Equal("已按下: 主页键", onboarding.LastPressedButtonName);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
     private sealed class FakeExplicitFocus : IAppComposerFocus
     {
         public AppFocusTarget? Target { get; set; }

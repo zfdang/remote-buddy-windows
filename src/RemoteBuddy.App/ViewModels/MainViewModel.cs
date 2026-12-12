@@ -2293,17 +2293,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (isDown && button is not (RemoteButton.Voice or RemoteButton.None))
             RecordOrdinaryButton(sourceDevice, button, source);
 
-        if (ActiveOnboardingVm is { } onboarding)
+        if (ActiveOnboardingVm is { } activeOnboarding &&
+            activeOnboarding.SelectedDevice?.BluetoothAddress != address)
         {
-            if (onboarding.SelectedDevice?.BluetoothAddress != address)
-            {
-                LogButtonRoute("different remote selected in wizard");
-                return;
-            }
-            LogButtonRoute("routed to wizard");
-            if (isDown) onboarding.NotifyButtonPressed(button, address);
-            if (button != RemoteButton.Voice || onboarding.CurrentWizardStep is not
-                (WizardStep.AudioTest or WizardStep.TranscriptionVerify)) return;
+            LogButtonRoute("different remote selected in wizard");
+            return;
         }
 
         bool wasDown = _buttonLogicalDown.GetValueOrDefault((address, button), false);
@@ -2333,6 +2327,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     return;
                 }
             }
+        }
+
+        if (ActiveOnboardingVm is { } onboarding)
+        {
+            LogButtonRoute("routed to wizard");
+            if (isDown) onboarding.NotifyButtonPressed(button, address);
+            if (button != RemoteButton.Voice || onboarding.CurrentWizardStep is not
+                (WizardStep.AudioTest or WizardStep.TranscriptionVerify)) return;
         }
 
         long now = GetTickCount64ForTest();
