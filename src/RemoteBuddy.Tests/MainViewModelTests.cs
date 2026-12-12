@@ -4576,53 +4576,61 @@ public class MainViewModelTests
         const ulong g9Addr = 0x1111;
         const ulong xiaomiAddr = 0x2222;
         const ulong t1Addr = 0x3333;
-        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-native-vks-{Guid.NewGuid():N}.json"));
-        config.Current.Devices.Add(new RemoteDevice { Id = "g9", BluetoothAddress = g9Addr, ModelType = RemoteModelType.GoogleG9N9N });
-        config.Current.Devices.Add(new RemoteDevice { Id = "mi", BluetoothAddress = xiaomiAddr, ModelType = RemoteModelType.XiaomiRC003 });
-        config.Current.Devices.Add(new RemoteDevice { Id = "t1", BluetoothAddress = t1Addr, ModelType = RemoteModelType.T1Remote });
-        var bluetooth = new TestBluetoothManager();
-        using var vm = new MainViewModel(config, bluetooth);
+        string path = Path.Combine(Path.GetTempPath(), $"rb-native-vks-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            config.Current.Devices.Add(new RemoteDevice { Id = "g9", BluetoothAddress = g9Addr, ModelType = RemoteModelType.GoogleG9N9N });
+            config.Current.Devices.Add(new RemoteDevice { Id = "mi", BluetoothAddress = xiaomiAddr, ModelType = RemoteModelType.XiaomiRC003 });
+            config.Current.Devices.Add(new RemoteDevice { Id = "t1", BluetoothAddress = t1Addr, ModelType = RemoteModelType.T1Remote });
+            var bluetooth = new TestBluetoothManager();
+            using var vm = new MainViewModel(config, bluetooth);
 
-        // No ready remotes -> no suppressed native keys.
-        vm.RefreshInputSources();
-        Assert.Empty(vm.SuppressedNativeVirtualKeysForTest);
+            // No ready remotes -> no suppressed native keys.
+            vm.RefreshInputSources();
+            Assert.Empty(vm.SuppressedNativeVirtualKeysForTest);
 
-        // Google G9N9N ready -> Back, BrowserHome, Mute, VolumeDown, VolumeUp.
-        bluetooth.ReadyAddresses.Add(g9Addr);
-        vm.RefreshInputSources();
-        Assert.Equal([0xA6, 0xAC, 0xAD, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
-        var g9Snapshot = vm.BuildDiagnosticSnapshot();
-        Assert.NotNull(g9Snapshot.SuppressedNativeKeys);
-        Assert.Equal(["0xA6", "0xAC", "0xAD", "0xAE", "0xAF"], g9Snapshot.SuppressedNativeKeys);
+            // Google G9N9N ready -> Back, BrowserHome, Mute, VolumeDown, VolumeUp.
+            bluetooth.ReadyAddresses.Add(g9Addr);
+            vm.RefreshInputSources();
+            Assert.Equal([0xA6, 0xAC, 0xAD, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
+            var g9Snapshot = vm.BuildDiagnosticSnapshot();
+            Assert.NotNull(g9Snapshot.SuppressedNativeKeys);
+            Assert.Equal(["0xA6", "0xAC", "0xAD", "0xAE", "0xAF"], g9Snapshot.SuppressedNativeKeys);
 
-        // Xiaomi RC003 only -> Back, VolumeDown, VolumeUp (no BrowserHome 0xAC, no Mute 0xAD, no F5 0x74).
-        bluetooth.ReadyAddresses.Clear();
-        bluetooth.ReadyAddresses.Add(xiaomiAddr);
-        vm.RefreshInputSources();
-        Assert.Equal([0xA6, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
+            // Xiaomi RC003 only -> Back, VolumeDown, VolumeUp (no BrowserHome 0xAC, no Mute 0xAD, no F5 0x74).
+            bluetooth.ReadyAddresses.Clear();
+            bluetooth.ReadyAddresses.Add(xiaomiAddr);
+            vm.RefreshInputSources();
+            Assert.Equal([0xA6, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
 
-        // T1 Remote only -> Back, BrowserSearch, BrowserHome, Mute, VolumeDown, VolumeUp.
-        bluetooth.ReadyAddresses.Clear();
-        bluetooth.ReadyAddresses.Add(t1Addr);
-        vm.RefreshInputSources();
-        Assert.Equal([0xA6, 0xAA, 0xAC, 0xAD, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
+            // T1 Remote only -> Back, BrowserSearch, BrowserHome, Mute, VolumeDown, VolumeUp.
+            bluetooth.ReadyAddresses.Clear();
+            bluetooth.ReadyAddresses.Add(t1Addr);
+            vm.RefreshInputSources();
+            Assert.Equal([0xA6, 0xAA, 0xAC, 0xAD, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
 
-        // Multiple ready remotes -> sorted distinct union.
-        bluetooth.ReadyAddresses.Add(g9Addr);
-        bluetooth.ReadyAddresses.Add(xiaomiAddr);
-        vm.RefreshInputSources();
-        Assert.Equal([0xA6, 0xAA, 0xAC, 0xAD, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
+            // Multiple ready remotes -> sorted distinct union.
+            bluetooth.ReadyAddresses.Add(g9Addr);
+            bluetooth.ReadyAddresses.Add(xiaomiAddr);
+            vm.RefreshInputSources();
+            Assert.Equal([0xA6, 0xAA, 0xAC, 0xAD, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
 
-        // SuspendForNewRemoteProbe clears suppressed keys.
-        vm.SuspendForNewRemoteProbe();
-        Assert.Empty(vm.SuppressedNativeVirtualKeysForTest);
+            // SuspendForNewRemoteProbe clears suppressed keys.
+            vm.SuspendForNewRemoteProbe();
+            Assert.Empty(vm.SuppressedNativeVirtualKeysForTest);
 
-        // Restore and then disconnect all -> cleared.
-        vm.RefreshInputSources();
-        Assert.NotEmpty(vm.SuppressedNativeVirtualKeysForTest);
-        bluetooth.ReadyAddresses.Clear();
-        vm.RefreshInputSources();
-        Assert.Empty(vm.SuppressedNativeVirtualKeysForTest);
+            // Resume probe and then disconnect all -> restored then cleared.
+            vm.ResumeAfterNewRemoteProbe(IntPtr.Zero);
+            Assert.NotEmpty(vm.SuppressedNativeVirtualKeysForTest);
+            bluetooth.ReadyAddresses.Clear();
+            vm.RefreshInputSources();
+            Assert.Empty(vm.SuppressedNativeVirtualKeysForTest);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
     }
 
     private sealed class FakeExplicitFocus : IAppComposerFocus
