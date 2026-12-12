@@ -42,11 +42,13 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
     private ushort[] _requiredModifierVks = [];
     private int _allowedUsbF5Downs;
     private int _allowedUsbF5Ups;
-    private volatile bool _isT1SearchSuppressionEnabled;
-    private volatile bool _isBrowserHomeSuppressionEnabled;
+    private readonly object _suppressedVkLock = new();
+    private HashSet<int> _suppressedVirtualKeys = [];
+    private int[] _suppressedVirtualKeysSorted = [];
+    // Owned exclusively by the WH_KEYBOARD_LL hook thread (never locked in OnKeyboard).
+    private readonly HashSet<int> _stickySuppressedVirtualKeys = [];
+    private int _clearStickyRequested;
     private volatile bool _isPhysicalF5SuppressionEnabled;
-    private bool _t1SearchKeySuppressed;
-    private bool _browserHomeKeySuppressed;
     private readonly object _f5StateLock = new();
     private bool _pendingF5Active;
     private bool _pendingF5KeyUpReceived;
@@ -56,16 +58,53 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
     private long _postVoiceSuppressUntil;
     private bool _suppressedPhysicalF5Down;
 
+    public IReadOnlyCollection<int> SuppressedVirtualKeys =>
+        Volatile.Read(ref _suppressedVirtualKeysSorted);
+
+    public void SetSuppressedVirtualKeys(IEnumerable<int> virtualKeys)
+    {
+        var next = new HashSet<int>();
+        if (virtualKeys != null)
+        {
+            foreach (int vk in virtualKeys)
+            {
+                if (vk > 0 && vk != F5Key)
+                    next.Add(vk);
+            }
+        }
+        var sorted = next.OrderBy(static vk => vk).ToArray();
+        lock (_suppressedVkLock)
+        {
+            Volatile.Write(ref _suppressedVirtualKeys, next);
+            Volatile.Write(ref _suppressedVirtualKeysSorted, sorted);
+        }
+    }
+
+    private void SetSingleSuppressedVirtualKey(int vk, bool enabled)
+    {
+        lock (_suppressedVkLock)
+        {
+            var current = Volatile.Read(ref _suppressedVirtualKeys);
+            if (current.Contains(vk) == enabled) return;
+            var next = new HashSet<int>(current);
+            if (enabled) next.Add(vk);
+            else next.Remove(vk);
+            var sorted = next.OrderBy(static k => k).ToArray();
+            Volatile.Write(ref _suppressedVirtualKeys, next);
+            Volatile.Write(ref _suppressedVirtualKeysSorted, sorted);
+        }
+    }
+
     public bool IsT1SearchSuppressionEnabled
     {
-        get => _isT1SearchSuppressionEnabled;
-        set => _isT1SearchSuppressionEnabled = value;
+        get => Volatile.Read(ref _suppressedVirtualKeys).Contains(BrowserSearchKey);
+        set => SetSingleSuppressedVirtualKey(BrowserSearchKey, value);
     }
 
     public bool IsBrowserHomeSuppressionEnabled
     {
-        get => _isBrowserHomeSuppressionEnabled;
-        set => _isBrowserHomeSuppressionEnabled = value;
+        get => Volatile.Read(ref _suppressedVirtualKeys).Contains(BrowserHomeKey);
+        set => SetSingleSuppressedVirtualKey(BrowserHomeKey, value);
     }
 
     public bool IsPhysicalF5SuppressionEnabled
@@ -254,6 +293,7 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
             cancelPending = _cancelPendingF5Timer;
             _cancelPendingF5Timer = null;
         }
+        Volatile.Write(ref _clearStickyRequested, 1);
         cancelPending?.Invoke();
         EndShortcutHold();
     }
@@ -339,39 +379,31 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
             {
                 int vkCode = Marshal.ReadInt32(data);
                 uint flags = (uint)Marshal.ReadInt32(data, 8);
-                if (vkCode == BrowserSearchKey)
+                if (vkCode != F5Key)
                 {
-                    bool t1Ready = IsT1SearchSuppressionEnabled;
-                    bool injected = (flags & InjectedKeyFlag) != 0;
-                    bool suppress = !injected && SuppressStickyVirtualKey(message.ToInt64(), t1Ready, ref _t1SearchKeySuppressed);
-                    if (t1Ready || suppress)
+                    if (Interlocked.Exchange(ref _clearStickyRequested, 0) != 0)
+                        _stickySuppressedVirtualKeys.Clear();
+                    bool keyConfigured = Volatile.Read(ref _suppressedVirtualKeys).Contains(vkCode);
+                    if (keyConfigured || _stickySuppressedVirtualKeys.Count > 0)
                     {
-                        long tick = GetTickCount64ForTest();
-                        int scanCode = Marshal.ReadInt32(data, 4);
-                        string voice = describeVoiceSession?.Invoke() ?? $"voiceActive={voiceSessionActive()}";
-                        string action = suppress ? "Blocked" : "Passed";
-                        // Capture state at callback time and keep file I/O off the hook.
-                        string detail = $"T1 search keyboard hook: action={action}, vk=0x{vkCode:X2}, message=0x{message.ToInt64():X4}, scan=0x{scanCode:X2}, flags=0x{flags:X2}, injected={injected}, t1Ready={t1Ready}, {voice}, tick={tick}";
-                        LogOffThread(detail);
+                        bool injected = (flags & InjectedKeyFlag) != 0;
+                        bool suppress = !injected && SuppressStickyVirtualKey(vkCode, message.ToInt64(), keyConfigured);
+                        if (keyConfigured || suppress)
+                        {
+                            long tick = GetTickCount64ForTest();
+                            int scanCode = Marshal.ReadInt32(data, 4);
+                            string action = suppress ? "Blocked" : "Passed";
+                            // Capture state at callback time and keep file I/O off the hook.
+                            string detail = vkCode switch
+                            {
+                                BrowserSearchKey => $"T1 search keyboard hook: action={action}, vk=0x{vkCode:X2}, message=0x{message.ToInt64():X4}, scan=0x{scanCode:X2}, flags=0x{flags:X2}, injected={injected}, t1Ready={keyConfigured}, {describeVoiceSession?.Invoke() ?? $"voiceActive={voiceSessionActive()}"}, tick={tick}",
+                                BrowserHomeKey => $"Browser Home keyboard hook: action={action}, vk=0x{vkCode:X2}, message=0x{message.ToInt64():X4}, scan=0x{scanCode:X2}, flags=0x{flags:X2}, injected={injected}, homeGuardEnabled={keyConfigured}, tick={tick}",
+                                _ => $"Native remote key hook: action={action}, vk=0x{vkCode:X2}, message=0x{message.ToInt64():X4}, scan=0x{scanCode:X2}, flags=0x{flags:X2}, injected={injected}, configured={keyConfigured}, tick={tick}"
+                            };
+                            LogOffThread(detail);
+                        }
+                        if (suppress) return (IntPtr)1;
                     }
-                    if (suppress) return (IntPtr)1;
-                }
-
-                if (vkCode == BrowserHomeKey)
-                {
-                    bool homeGuardEnabled = IsBrowserHomeSuppressionEnabled;
-                    bool injected = (flags & InjectedKeyFlag) != 0;
-                    bool suppress = !injected && SuppressStickyVirtualKey(message.ToInt64(), homeGuardEnabled, ref _browserHomeKeySuppressed);
-                    if (homeGuardEnabled || suppress)
-                    {
-                        long tick = GetTickCount64ForTest();
-                        int scanCode = Marshal.ReadInt32(data, 4);
-                        string action = suppress ? "Blocked" : "Passed";
-                        // Capture state at callback time and keep file I/O off the hook.
-                        string detail = $"Browser Home keyboard hook: action={action}, vk=0x{vkCode:X2}, message=0x{message.ToInt64():X4}, scan=0x{scanCode:X2}, flags=0x{flags:X2}, injected={injected}, homeGuardEnabled={homeGuardEnabled}, tick={tick}";
-                        LogOffThread(detail);
-                    }
-                    if (suppress) return (IntPtr)1;
                 }
 
                 if (vkCode == F5Key)
@@ -534,20 +566,24 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
         return CallNextHookEx(_hook, code, message, data);
     }
 
-    private static bool SuppressStickyVirtualKey(long message, bool enabled, ref bool suppressed)
+    private bool SuppressStickyVirtualKey(int vkCode, long message, bool enabled)
     {
         if (message is 0x101 or 0x105) // WM_KEYUP / WM_SYSKEYUP
         {
-            bool suppress = suppressed;
-            suppressed = false;
-            return suppress;
+            return _stickySuppressedVirtualKeys.Remove(vkCode);
         }
 
         // This hook has no device handle and can run before Raw Input or ATVV.
         // Only enable suppression while a configured target remote is ready.
         if (message is not (0x100 or 0x104)) return false; // WM_KEYDOWN / WM_SYSKEYDOWN
-        suppressed = enabled;
-        return suppressed;
+        if (enabled)
+        {
+            _stickySuppressedVirtualKeys.Add(vkCode);
+            return true;
+        }
+
+        _stickySuppressedVirtualKeys.Remove(vkCode);
+        return false;
     }
 
     ~RemoteVoiceKeyGuard()
@@ -564,8 +600,6 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
     private void Dispose(bool disposing)
     {
         Clear();
-        _t1SearchKeySuppressed = false;
-        _browserHomeKeySuppressed = false;
         if (_hook != IntPtr.Zero)
         {
             UnhookWindowsHookEx(_hook);

@@ -4471,6 +4471,456 @@ public class MainViewModelTests
         Assert.Equal(expected, received);
     }
 
+    [Fact]
+    public void HandleDeviceButton_EnforcesSingleActiveChannelPriorityOrder_HidRawGattEtw()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"channel-priority-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            const ulong addr = 0x704F08221449;
+            bt.ReadyAddresses.Add(addr);
+            var executed = new List<ButtonAction>();
+            var device = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Mute,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Space }
+                    },
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.VolumeUp,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.VolumeUp }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+
+            long tick = 1000;
+            using var vm = new MainViewModel(config, bt, a => executed.Add(a.Action))
+            {
+                GetTickCount64ForTest = () => tick
+            };
+
+            void Tap(RemoteButton btn, MainViewModel.InputSource src)
+            {
+                tick += 300;
+                vm.HandleDeviceButton(addr, btn, true, src);
+                tick += 60;
+                vm.HandleDeviceButton(addr, btn, false, src);
+            }
+
+            // 1. Only ETW observed -> ETW works.
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.Etw);
+            Assert.Equal([ButtonAction.Space], executed);
+
+            // 2. GATT observed -> GATT wins over ETW; ETW is suppressed.
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.Gatt);
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.Etw);
+            Assert.Equal(2, executed.Count);
+
+            // 3. RawInput observed -> RawInput wins over GATT and ETW.
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.RawInput);
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.Gatt);
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.Etw);
+            Assert.Equal(3, executed.Count);
+
+            // 4. HidReader observed -> HidReader wins over RawInput, GATT, and ETW.
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.HidReader);
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.RawInput);
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.Gatt);
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.Etw);
+            Assert.Equal(4, executed.Count);
+
+            // 5. Different button on same device has independent channel ownership.
+            Tap(RemoteButton.VolumeUp, MainViewModel.InputSource.Etw);
+            Assert.Equal(5, executed.Count);
+            Assert.Equal(ButtonAction.VolumeUp, executed[^1]);
+
+            // 6. HidReader exits -> RawInput becomes active; GATT and ETW stay suppressed.
+            vm.SimulateRealtimeHidSourceExitForTest(addr, MainViewModel.InputSource.HidReader);
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.RawInput);
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.Gatt);
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.Etw);
+            Assert.Equal(6, executed.Count);
+
+            // 7. RawInput exits -> GATT becomes active; ETW stays suppressed.
+            vm.SimulateRealtimeHidSourceExitForTest(addr, MainViewModel.InputSource.RawInput);
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.Gatt);
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.Etw);
+            Assert.Equal(7, executed.Count);
+
+            // 8. GATT exits -> ETW resumes.
+            vm.SimulateRealtimeHidSourceExitForTest(addr, MainViewModel.InputSource.Gatt);
+            Tap(RemoteButton.Mute, MainViewModel.InputSource.Etw);
+            Assert.Equal(8, executed.Count);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void RefreshInputSources_ConfiguresPerRemoteNativeSuppressedVirtualKeys_AndClearsOnDisconnectOrProbe()
+    {
+        const ulong g9Addr = 0x1111;
+        const ulong xiaomiAddr = 0x2222;
+        const ulong t1Addr = 0x3333;
+        string path = Path.Combine(Path.GetTempPath(), $"rb-native-vks-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var g9 = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = g9Addr,
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            var xiaomi = new RemoteDevice
+            {
+                Id = "mi",
+                BluetoothAddress = xiaomiAddr,
+                ModelType = RemoteModelType.XiaomiRC003,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.XiaomiRC003)
+            };
+            var t1 = new RemoteDevice
+            {
+                Id = "t1",
+                BluetoothAddress = t1Addr,
+                ModelType = RemoteModelType.T1Remote,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.T1Remote)
+            };
+            config.Current.Devices.Add(g9);
+            config.Current.Devices.Add(xiaomi);
+            config.Current.Devices.Add(t1);
+            var bluetooth = new TestBluetoothManager();
+            using var vm = new MainViewModel(config, bluetooth);
+
+            // No ready remotes -> no suppressed native keys.
+            vm.RefreshInputSources();
+            Assert.Empty(vm.SuppressedNativeVirtualKeysForTest);
+
+            // Default Google G9N9N -> Back (remapped to Escape) and BrowserHome; native Mute/Volume keys stay unsuppressed.
+            bluetooth.ReadyAddresses.Add(g9Addr);
+            vm.RefreshInputSources();
+            Assert.Equal([0xA6, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
+            var g9Snapshot = vm.BuildDiagnosticSnapshot();
+            Assert.NotNull(g9Snapshot.SuppressedNativeKeys);
+            Assert.Equal(["0xA6", "0xAC"], g9Snapshot.SuppressedNativeKeys);
+
+            // Live base mapping edit via MappingVm: remapping Mute -> Space suppresses 0xAD immediately.
+            vm.MappingVm.SelectedDevice = g9;
+            vm.MappingVm.BeginEdit(RemoteButton.Mute, ButtonTrigger.SingleClick);
+            vm.MappingVm.SelectAction(ButtonAction.Space);
+            Assert.Equal([0xA6, 0xAC, 0xAD], vm.SuppressedNativeVirtualKeysForTest);
+
+            // Live app-profile override: remapping VolumeUp -> ArrowUp suppresses 0xAF immediately.
+            vm.MappingVm.AddApplicationMapping(@"C:\Apps\player.exe");
+            vm.MappingVm.BeginEdit(RemoteButton.VolumeUp, ButtonTrigger.SingleClick);
+            vm.MappingVm.SelectAction(ButtonAction.ArrowUp);
+            Assert.Equal([0xA6, 0xAC, 0xAD, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
+
+            // Removing the app profile removes 0xAF immediately.
+            vm.MappingVm.RemoveApplicationMapping();
+            Assert.Equal([0xA6, 0xAC, 0xAD], vm.SuppressedNativeVirtualKeysForTest);
+
+            // Resetting to defaults restores native Mute -> removes 0xAD.
+            vm.MappingVm.ResetToDefaults();
+            Assert.Equal([0xA6, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
+
+            // Clearing Back to Disabled removes 0xA6; only BrowserHome remains.
+            vm.MappingVm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
+            vm.MappingVm.ClearEditingAction();
+            Assert.Equal([0xAC], vm.SuppressedNativeVirtualKeysForTest);
+            vm.MappingVm.ResetToDefaults();
+            Assert.Equal([0xA6, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
+
+            // Default Xiaomi RC003 only -> Back (remapped to Escape); native Volume keys stay unsuppressed.
+            bluetooth.ReadyAddresses.Clear();
+            bluetooth.ReadyAddresses.Add(xiaomiAddr);
+            vm.RefreshInputSources();
+            Assert.Equal([0xA6], vm.SuppressedNativeVirtualKeysForTest);
+
+            // Default T1 Remote only -> Back, BrowserSearch, BrowserHome.
+            bluetooth.ReadyAddresses.Clear();
+            bluetooth.ReadyAddresses.Add(t1Addr);
+            vm.RefreshInputSources();
+            Assert.Equal([0xA6, 0xAA, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
+
+            // Multiple ready remotes -> sorted distinct union.
+            bluetooth.ReadyAddresses.Add(g9Addr);
+            bluetooth.ReadyAddresses.Add(xiaomiAddr);
+            vm.RefreshInputSources();
+            Assert.Equal([0xA6, 0xAA, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
+
+            // SuspendForNewRemoteProbe clears suppressed keys.
+            vm.SuspendForNewRemoteProbe();
+            Assert.Empty(vm.SuppressedNativeVirtualKeysForTest);
+
+            // Resume probe and then disconnect all -> restored then cleared.
+            vm.ResumeAfterNewRemoteProbe(IntPtr.Zero);
+            Assert.NotEmpty(vm.SuppressedNativeVirtualKeysForTest);
+            bluetooth.ReadyAddresses.Clear();
+            vm.RefreshInputSources();
+            Assert.Empty(vm.SuppressedNativeVirtualKeysForTest);
+
+            // Unknown remote with unrecognized name must not inherit Xiaomi native VKs.
+            const ulong unknownAddr = 0x4444;
+            config.Current.Devices.Add(new RemoteDevice { Id = "unk", Name = "Generic Remote", BluetoothAddress = unknownAddr, ModelType = RemoteModelType.Unknown });
+            bluetooth.ReadyAddresses.Add(unknownAddr);
+            vm.RefreshInputSources();
+            Assert.Empty(vm.SuppressedNativeVirtualKeysForTest);
+
+            // Unknown-typed device whose Bluetooth name identifies a supported model resolves before computing native VKs.
+            const ulong namedG9Addr = 0x5555;
+            config.Current.Devices.Add(new RemoteDevice { Id = "named-g9", Name = "Chromecast Remote", BluetoothAddress = namedG9Addr, ModelType = RemoteModelType.Unknown });
+            bluetooth.ReadyAddresses.Clear();
+            bluetooth.ReadyAddresses.Add(namedG9Addr);
+            vm.RefreshInputSources();
+            Assert.Contains(0xAC, vm.SuppressedNativeVirtualKeysForTest);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void HandleDeviceButton_MidPressChannelPromotion_AllowsOriginatingSourceReleaseWithoutStuckKey()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"mid-press-promo-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            const ulong addr = 0x704F08221449;
+            bt.ReadyAddresses.Add(addr);
+            var edges = new List<bool>();
+            var device = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Left,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+
+            using var vm = new MainViewModel(config, bt)
+            {
+                SendDirectPassthroughKeyForTest = (_, up, _) => { edges.Add(up); return true; },
+                DirectPassthroughRepeatTimingForTest = () => null,
+                CaptureForegroundApplicationForTest = () => new ForegroundApplication(99999, @"C:\Apps\player.exe", null, (nint)1)
+            };
+
+            // ETW initiates press, then HidReader arrives mid-press (promoting active channel to HidReader).
+            vm.HandleDeviceButton(addr, RemoteButton.Left, true, MainViewModel.InputSource.Etw);
+            vm.HandleDeviceButton(addr, RemoteButton.Left, true, MainViewModel.InputSource.HidReader);
+            // Originating ETW release must still end the held press cleanly instead of leaving the key stuck.
+            vm.HandleDeviceButton(addr, RemoteButton.Left, false, MainViewModel.InputSource.Etw);
+            Assert.Equal([false, true], edges);
+
+            // Subsequent presses from ETW are suppressed because HidReader now owns the button.
+            vm.HandleDeviceButton(addr, RemoteButton.Left, true, MainViewModel.InputSource.Etw);
+            vm.HandleDeviceButton(addr, RemoteButton.Left, false, MainViewModel.InputSource.Etw);
+            Assert.Equal([false, true], edges);
+
+            // HidReader continues to work normally.
+            vm.HandleDeviceButton(addr, RemoteButton.Left, true, MainViewModel.InputSource.HidReader);
+            vm.HandleDeviceButton(addr, RemoteButton.Left, false, MainViewModel.InputSource.HidReader);
+            Assert.Equal([false, true, false, true], edges);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void HandleDeviceButton_StrayKeyUpFromHigherPrioritySource_DoesNotHijackActiveChannel()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"stray-up-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            const ulong addr = 0x704F08221449;
+            bt.ReadyAddresses.Add(addr);
+            var executed = new List<ButtonAction>();
+            var device = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Mute,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Space }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+
+            long tick = 1000;
+            using var vm = new MainViewModel(config, bt, a => executed.Add(a.Action))
+            {
+                GetTickCount64ForTest = () => tick
+            };
+
+            // ETW works normally.
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, true, MainViewModel.InputSource.Etw);
+            tick += 60;
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.Etw);
+            Assert.Equal([ButtonAction.Space], executed);
+
+            // Stray key-up from HidReader must not claim ownership of Mute.
+            tick += 200;
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.HidReader);
+
+            // Subsequent ETW press still succeeds.
+            tick += 200;
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, true, MainViewModel.InputSource.Etw);
+            tick += 60;
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.Etw);
+            Assert.Equal([ButtonAction.Space, ButtonAction.Space], executed);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void MainViewModel_Onboarding_SuppressesLowerPriorityChannelEchoes()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"onb-dedup-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            const ulong addr = 0x704F08221449;
+            var g9 = new RemoteDevice
+            {
+                Id = "g9",
+                Name = "Chromecast Remote",
+                BluetoothAddress = addr,
+                ModelType = RemoteModelType.GoogleG9N9N
+            };
+            config.Current.Devices.Add(g9);
+
+            var bt = new TestBluetoothManager
+            {
+                IsConnected = true,
+                IsReady = true,
+                ConnectedDeviceAddress = addr
+            };
+            bt.ReadyAddresses.Add(addr);
+
+            using var vm = new MainViewModel(config, bt)
+            {
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = new FakeUsbKeyboardSender()
+            };
+            using var onboarding = new OnboardingViewModel(config, bt, WizardMode.DeviceOnly)
+            {
+                SelectedDevice = g9,
+                IsDeviceConnected = true,
+                CurrentStep = 2
+            };
+            vm.ActiveOnboardingVm = onboarding;
+
+            // Press Back then Home via HidReader.
+            vm.HandleDeviceButton(addr, RemoteButton.Back, true, MainViewModel.InputSource.HidReader);
+            vm.HandleDeviceButton(addr, RemoteButton.Back, false, MainViewModel.InputSource.HidReader);
+            vm.HandleDeviceButton(addr, RemoteButton.Home, true, MainViewModel.InputSource.HidReader);
+            vm.HandleDeviceButton(addr, RemoteButton.Home, false, MainViewModel.InputSource.HidReader);
+            Assert.Equal("已按下: 主页键 (Home)", onboarding.LastPressedButtonName);
+
+            // Delayed ETW echo for Back must be suppressed and must not overwrite Home in the wizard.
+            vm.HandleDeviceButton(addr, RemoteButton.Back, true, MainViewModel.InputSource.Etw);
+            vm.HandleDeviceButton(addr, RemoteButton.Back, false, MainViewModel.InputSource.Etw);
+            Assert.Equal("已按下: 主页键 (Home)", onboarding.LastPressedButtonName);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void ObserveAppCommand_LogsSuppressedBackMuteAndVolumeLeaksOnlyWhenGuardActive()
+    {
+        const ulong g9Addr = 0x1111;
+        string path = Path.Combine(Path.GetTempPath(), $"rb-appcmd-native-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var g9 = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = g9Addr,
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping { Button = RemoteButton.Back, SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Escape } },
+                    new ButtonMapping { Button = RemoteButton.Mute, SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Space } },
+                    new ButtonMapping { Button = RemoteButton.VolumeDown, SingleClick = new ConfiguredButtonAction { Action = ButtonAction.VolumeDown } },
+                    new ButtonMapping { Button = RemoteButton.VolumeUp, SingleClick = new ConfiguredButtonAction { Action = ButtonAction.ArrowUp } }
+                ]
+            };
+            config.Current.Devices.Add(g9);
+            var bluetooth = new TestBluetoothManager();
+            bluetooth.ReadyAddresses.Add(g9Addr);
+            using var vm = new MainViewModel(config, bluetooth);
+            vm.RefreshInputSources();
+
+            static IEnumerable<string> NativeEntries() => AppLogger.GetRecentLogLines()
+                .Where(line => line.Contains("Native remote key WM_APPCOMMAND received by Remote Buddy", StringComparison.Ordinal));
+
+            int existing = NativeEntries().Count();
+
+            // VolumeDown (command=9, 0xAE) is NOT remapped -> not logged.
+            vm.ObserveAppCommand(new IntPtr(0x1009_0000));
+            Assert.Equal(existing, NativeEntries().Count());
+
+            // Back (command=1, 0xA6), Mute (command=8, 0xAD), VolumeUp (command=10, 0xAF) are suppressed -> logged.
+            vm.ObserveAppCommand(new IntPtr(0x1001_0000));
+            vm.ObserveAppCommand(new IntPtr(0x1008_0000));
+            vm.ObserveAppCommand(new IntPtr(0x100A_0000));
+            var added = NativeEntries().Skip(existing).ToArray();
+            Assert.Equal(3, added.Length);
+            Assert.Contains("command=1, vk=0xA6", added[0]);
+            Assert.Contains("command=8, vk=0xAD", added[1]);
+            Assert.Contains("command=10, vk=0xAF", added[2]);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
     private sealed class FakeExplicitFocus : IAppComposerFocus
     {
         public AppFocusTarget? Target { get; set; }

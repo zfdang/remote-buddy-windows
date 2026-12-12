@@ -14,9 +14,13 @@ public sealed class UnknownRemoteDefinition : XiaomiRemoteDefinitionBase
         HasNativeKeyboardNavigation: true,
         DropsMultiKeyReleaseFrames: true);
 
+    private static readonly IReadOnlyDictionary<RemoteButton, int> EmptyNativeVirtualKeys =
+        new Dictionary<RemoteButton, int>();
+
     public override RemoteModelType ModelType => RemoteModelType.Unknown;
     public override IReadOnlyList<ushort> VendorIds => [];
     public override RemoteCapabilities Capabilities => SharedCapabilities;
+    public override IReadOnlyDictionary<RemoteButton, int> NativeWindowsVirtualKeys => EmptyNativeVirtualKeys;
     public override string GetDisplayName() => AppLocalization.Get("Device_Model_Unknown");
 
     public override RemoteHidDecodeResult DecodeHidReport(ReadOnlySpan<byte> report)

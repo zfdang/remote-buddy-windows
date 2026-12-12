@@ -27,6 +27,18 @@ public interface IRemoteDefinition
     RemoteMappingCanvasSpec MappingCanvas { get; }
     RemoteCommonPhraseLayout CommonPhraseLayout { get; }
 
+    /// <summary>
+    /// Native Windows virtual-key codes (VK_*) that Windows translates from this remote's
+    /// physical buttons (for example Consumer Control Mute/Volume/Back/Home/Search).
+    /// When declared here and the remote is ready:
+    /// - <see cref="RemoteButton.Voice"/> and <see cref="RemoteButton.Home"/> are always suppressed
+    ///   to prevent Windows from launching a browser or search bar.
+    /// - Other buttons (such as Back/Mute/Volume) are suppressed only when their base mapping or
+    ///   any application profile remaps them away from their native OS action.
+    /// Synthetic keys injected by Remote Buddy itself always pass through the hook.
+    /// </summary>
+    IReadOnlyDictionary<RemoteButton, int> NativeWindowsVirtualKeys { get; }
+
     string GetDisplayName();
     RemoteUsageGuide GetUsageGuide();
     string GetMappingDeviceNote();
@@ -69,9 +81,13 @@ public abstract class RemoteDefinitionBase : IRemoteDefinition
     protected abstract string UsageGuideTitleKey { get; }
     protected abstract IReadOnlyList<string> UsageGuideStepKeys { get; }
 
+    private static readonly IReadOnlyDictionary<RemoteButton, int> EmptyNativeVirtualKeys =
+        new Dictionary<RemoteButton, int>();
+
     public abstract RemoteCapabilities Capabilities { get; }
     public abstract RemoteMappingCanvasSpec MappingCanvas { get; }
     public abstract RemoteCommonPhraseLayout CommonPhraseLayout { get; }
+    public virtual IReadOnlyDictionary<RemoteButton, int> NativeWindowsVirtualKeys => EmptyNativeVirtualKeys;
 
     public abstract string GetDisplayName();
 

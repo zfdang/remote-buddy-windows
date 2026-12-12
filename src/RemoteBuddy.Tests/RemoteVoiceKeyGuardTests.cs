@@ -613,4 +613,80 @@ public class RemoteVoiceKeyGuardTests
         }
         finally { Marshal.FreeHGlobal(packet); }
     }
+
+    [Theory]
+    [InlineData(0x100, 0x101)]
+    [InlineData(0x104, 0x105)]
+    public void SetSuppressedVirtualKeys_BlocksPhysicalMediaAndNavKeys_PassesInjectedAndUnconfigured_AndConsumesStickyUp(int down, int up)
+    {
+        using var guard = new RemoteVoiceKeyGuard(() => false);
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+
+            bool IsBlocked(int message, int key, int flags = 0)
+            {
+                Marshal.WriteInt32(packet, 0, key);
+                Marshal.WriteInt32(packet, 8, flags);
+                return (IntPtr)callback.Invoke(guard, [0, (IntPtr)message, packet])! == (IntPtr)1;
+            }
+
+            const int browserBack = 0xA6;
+            const int volumeMute = 0xAD;
+            const int volumeDown = 0xAE;
+            const int volumeUp = 0xAF;
+            const int browserHome = 0xAC;
+            const int f5 = 0x74;
+            const int space = 0x20;
+
+            // F5 (0x74) is handled by dedicated Xiaomi voice guard and ignored by SetSuppressedVirtualKeys.
+            guard.SetSuppressedVirtualKeys([volumeMute, volumeDown, volumeUp, browserBack, f5]);
+            Assert.Equal([browserBack, volumeMute, volumeDown, volumeUp], guard.SuppressedVirtualKeys);
+
+            // Orphan key-up before any blocked key-down passes through.
+            Assert.False(IsBlocked(up, volumeMute));
+
+            // Physical configured keys are blocked on down and up.
+            foreach (int vk in new[] { browserBack, volumeMute, volumeDown, volumeUp })
+            {
+                Assert.True(IsBlocked(down, vk));
+                Assert.True(IsBlocked(down, vk)); // auto-repeat
+                Assert.True(IsBlocked(up, vk));
+            }
+
+            // Injected (SendInput) events always pass through even for configured VKs.
+            Assert.False(IsBlocked(down, volumeMute, 0x10));
+            Assert.False(IsBlocked(up, volumeMute, 0x10));
+            Assert.False(IsBlocked(down, volumeUp, 0x10));
+            Assert.False(IsBlocked(up, volumeUp, 0x10));
+
+            // Unconfigured keys (including Space, BrowserHome when not in set, and F5) pass through.
+            Assert.False(IsBlocked(down, space));
+            Assert.False(IsBlocked(up, space));
+            Assert.False(IsBlocked(down, browserHome));
+            Assert.False(IsBlocked(down, f5));
+
+            // Sticky key-up: if a key is pressed while suppressed and then removed from the set,
+            // its matching release is still consumed once, after which presses pass through.
+            Assert.True(IsBlocked(down, volumeMute));
+            guard.SetSuppressedVirtualKeys([]);
+            Assert.Empty(guard.SuppressedVirtualKeys);
+            Assert.True(IsBlocked(up, volumeMute));
+            Assert.False(IsBlocked(down, volumeMute));
+            Assert.False(IsBlocked(up, volumeMute));
+
+            // Clear() resets sticky state so a subsequent physical key-up is not swallowed.
+            guard.SetSuppressedVirtualKeys([volumeMute]);
+            Assert.True(IsBlocked(down, volumeMute));
+            guard.SetSuppressedVirtualKeys([]);
+            guard.Clear();
+            Assert.False(IsBlocked(up, volumeMute));
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(packet);
+        }
+    }
 }
