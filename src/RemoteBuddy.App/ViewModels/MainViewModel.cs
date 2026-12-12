@@ -114,7 +114,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<ulong, RemoteButtonGestures> _gestures = new();
     private readonly Dictionary<ulong, Dictionary<(RemoteButton Button, bool Down), (long Time, InputSource Source)>> _dedup = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), bool> _buttonLogicalDown = new();
-    private readonly HashSet<(ulong Address, RemoteButton Button, InputSource Source)> _realtimeHidButtons = [];
+    private readonly HashSet<(ulong Address, RemoteButton Button, InputSource Source)> _observedButtonSources = [];
     internal Func<long> GetTickCount64ForTest { get; set; } = static () => Environment.TickCount64;
     private readonly Dictionary<(ulong Address, RemoteButton Button), HeldDirectPassthrough> _heldDirectPassthrough = new();
     private readonly CommonPhraseStore _commonPhraseStore;
@@ -164,21 +164,45 @@ public partial class MainViewModel : ObservableObject, IDisposable
         NativeInputSender.GetSystemDirectPassthroughRepeatTiming;
     internal Func<ForegroundApplication?> CaptureForegroundApplicationForTest { get; set; } = ForegroundApplication.Capture;
 
-    private bool HasRealtimeHidButton(ulong address, RemoteButton button) =>
-        _realtimeHidButtons.Contains((address, button, InputSource.HidReader)) ||
-        _realtimeHidButtons.Contains((address, button, InputSource.RawInput));
+    private static int GetChannelPriority(InputSource source) => source switch
+    {
+        InputSource.HidReader => 4,
+        InputSource.RawInput => 3,
+        InputSource.Gatt => 2,
+        InputSource.Etw => 1,
+        _ => 0
+    };
 
-    private void ClearRealtimeHidButtons() => _realtimeHidButtons.Clear();
+    private InputSource? GetActiveButtonSource(ulong address, RemoteButton button)
+    {
+        InputSource? winner = null;
+        int bestPriority = 0;
+        foreach (var entry in _observedButtonSources)
+        {
+            if (entry.Address == address && entry.Button == button)
+            {
+                int priority = GetChannelPriority(entry.Source);
+                if (priority > bestPriority)
+                {
+                    bestPriority = priority;
+                    winner = entry.Source;
+                }
+            }
+        }
+        return winner;
+    }
 
-    private void ClearRealtimeHidButtons(ulong address) =>
-        _realtimeHidButtons.RemoveWhere(key => key.Address == address);
+    private void ClearObservedButtonSources() => _observedButtonSources.Clear();
 
-    private void ClearRealtimeHidButtons(ulong address, InputSource source) =>
-        _realtimeHidButtons.RemoveWhere(key => key.Address == address && key.Source == source);
+    private void ClearObservedButtonSources(ulong address) =>
+        _observedButtonSources.RemoveWhere(key => key.Address == address);
+
+    private void ClearObservedButtonSources(ulong address, InputSource source) =>
+        _observedButtonSources.RemoveWhere(key => key.Address == address && key.Source == source);
 
     internal void SimulateRealtimeHidSourceExitForTest(ulong address, InputSource source)
     {
-        ClearRealtimeHidButtons(address, source);
+        ClearObservedButtonSources(address, source);
         ResetDeviceGestures(address);
     }
 
@@ -856,17 +880,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         var devices = KnownRemotes().DistinctBy(device => device.BluetoothAddress).ToArray();
         var ready = devices.Where(device => _bluetoothManager.IsDeviceReady(device.BluetoothAddress)).ToArray();
-        bool t1SearchSuppressionEnabled = ready.Any(device => device.Definition.Capabilities.SuppressesAcSearchKey);
-        if (_voiceKeyGuard.IsT1SearchSuppressionEnabled != t1SearchSuppressionEnabled)
+        var suppressedNativeVks = ready
+            .SelectMany(device => device.Definition.NativeWindowsVirtualKeys
+                .Where(pair => !RemoteDevice.IsNativeKeyboardPassthroughButton(device.ModelType, pair.Key))
+                .Select(pair => pair.Value))
+            .Distinct()
+            .OrderBy(static vk => vk)
+            .ToArray();
+        if (!_voiceKeyGuard.SuppressedVirtualKeys.SequenceEqual(suppressedNativeVks))
         {
-            _voiceKeyGuard.IsT1SearchSuppressionEnabled = t1SearchSuppressionEnabled;
-            AppLogger.Info($"T1 native AC Search guard enabled={t1SearchSuppressionEnabled}, hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}", "MainViewModel");
-        }
-        bool browserHomeSuppressionEnabled = ready.Any(device => device.Definition.Capabilities.SuppressesBrowserHomeKey);
-        if (_voiceKeyGuard.IsBrowserHomeSuppressionEnabled != browserHomeSuppressionEnabled)
-        {
-            _voiceKeyGuard.IsBrowserHomeSuppressionEnabled = browserHomeSuppressionEnabled;
-            AppLogger.Info($"Native Browser Home guard enabled={browserHomeSuppressionEnabled}, hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}", "MainViewModel");
+            _voiceKeyGuard.SetSuppressedVirtualKeys(suppressedNativeVks);
+            string keyList = string.Join(", ", suppressedNativeVks.Select(vk => $"0x{vk:X2}"));
+            AppLogger.Info(
+                $"Native remote key guard updated: suppressedKeys=[{keyList}], t1SearchGuard={_voiceKeyGuard.IsT1SearchSuppressionEnabled}, browserHomeGuard={_voiceKeyGuard.IsBrowserHomeSuppressionEnabled}, hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}",
+                "MainViewModel");
         }
         bool physicalF5SuppressionEnabled = ready.Any(device => NeedsPhysicalF5Guard(device.BluetoothAddress));
         if (_voiceKeyGuard.IsPhysicalF5SuppressionEnabled != physicalF5SuppressionEnabled)
@@ -890,7 +917,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             _loggedButtonRoutes.RemoveWhere(entry => entry.Address == address);
             _loggedMappingResolutions.RemoveWhere(entry => entry.Address == address);
-            ClearRealtimeHidButtons(address);
+            ClearObservedButtonSources(address);
             ResetDeviceGestures(address);
             lock (_etwProbeLock)
             {
@@ -1067,7 +1094,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_hidReaders.GetValueOrDefault(address) != reader) return;
         _hidReaders.Remove(address);
         reader.Dispose();
-        ClearRealtimeHidButtons(address, InputSource.HidReader);
+        ClearObservedButtonSources(address, InputSource.HidReader);
         ResetDeviceGestures(address);
     }
 
@@ -1648,7 +1675,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             if (!anyConnected || address == 0)
             {
-                ClearRealtimeHidButtons();
+                ClearObservedButtonSources();
                 ResetGestures();
                 _rawInputReceiver.ResetDeviceState();
                 lock (_etwProbeLock)
@@ -1659,7 +1686,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             else
             {
-                ClearRealtimeHidButtons(address);
+                ClearObservedButtonSources(address);
                 ResetDeviceGestures(address);
                 lock (_etwProbeLock)
                 {
@@ -1994,8 +2021,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         CancelEtwTasks();
         _chromecastButtonReceiver.Stop();
         _readyAddresses.Clear();
-        ClearRealtimeHidButtons();
+        ClearObservedButtonSources();
         ResetGestures();
+        _voiceKeyGuard.SetSuppressedVirtualKeys([]);
         _voiceKeyGuard.IsPhysicalF5SuppressionEnabled = false;
         _voiceKeyGuard.Clear();
         Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
@@ -2074,7 +2102,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             bool installed = _voiceKeyGuard.Install();
             int win32Error = installed ? 0 : Marshal.GetLastPInvokeError();
             _voiceKeyGuardInstalled = installed;
+            string suppressedKeys = string.Join(", ", _voiceKeyGuard.SuppressedVirtualKeys.Select(vk => $"0x{vk:X2}"));
             AppLogger.Info($"Remote voice keyboard hook installed={installed}, win32Error={win32Error}, " +
+                $"suppressedNativeKeys=[{suppressedKeys}], " +
                 $"t1SearchGuardEnabled={_voiceKeyGuard.IsT1SearchSuppressionEnabled}, " +
                 $"browserHomeGuardEnabled={_voiceKeyGuard.IsBrowserHomeSuppressionEnabled}, " +
                 $"physicalF5GuardEnabled={_voiceKeyGuard.IsPhysicalF5SuppressionEnabled}, tick={Environment.TickCount64}", "MainViewModel");
@@ -2156,6 +2186,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     internal bool IsPhysicalF5GuardEnabledForTest => _voiceKeyGuard.IsPhysicalF5SuppressionEnabled;
+    internal IReadOnlyCollection<int> SuppressedNativeVirtualKeysForTest => _voiceKeyGuard.SuppressedVirtualKeys;
     internal ulong VoiceKeyGuardOwnerAddressForTest => Volatile.Read(ref _voiceKeyGuardOwnerAddress);
 
     internal bool NeedsPhysicalF5Guard(ulong address) => address != 0 &&
@@ -2199,22 +2230,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 (WizardStep.AudioTest or WizardStep.TranscriptionVerify)) return;
         }
 
-        // Once a real-time HID source (DirectHid/RawInput) delivers a button on this
-        // connection, ETW reports for the same (device, button) are delayed kernel-buffered
-        // echoes (often >150ms later after the HID release) and must not re-trigger or
-        // prematurely release a subsequent press.
-        // Assumption: for a connected device, the set of buttons deliverable by an active
-        // real-time HID source stays consistent while that source remains attached.
-        // Ownership is tracked per real-time source and cleared only when that source
-        // exits or the device disconnects, not on ETW rebuilds or UI gesture resets.
-        if (source is InputSource.HidReader or InputSource.RawInput)
+        // Strictly one physical input channel may be active per (device, button).
+        // Priority order: HidReader (4) > RawInput (3) > Gatt (2) > Etw (1).
+        // Once a higher-priority channel is observed for (device, button) on this
+        // connection, lower-priority channels (e.g. RawInput behind HidReader, or
+        // delayed kernel-buffered ETW echoes) are suppressed until that higher-priority
+        // source exits or the device disconnects.
+        if (GetChannelPriority(source) > 0)
         {
-            _realtimeHidButtons.Add((address, button, source));
-        }
-        else if (source == InputSource.Etw && HasRealtimeHidButton(address, button))
-        {
-            LogButtonRoute("suppressed ETW echo (real-time HID active)");
-            return;
+            _observedButtonSources.Add((address, button, source));
+            if (GetActiveButtonSource(address, button) is { } winner && winner != source)
+            {
+                LogButtonRoute($"suppressed lower-priority source (active={winner})");
+                return;
+            }
         }
 
         long now = GetTickCount64ForTest();
@@ -2931,7 +2960,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ApplicationButtonProfileCount: appProfileCount,
             SettingsSaveFailed: _configService.HasSaveFailure,
             BrowserHomeGuardEnabled: _voiceKeyGuard.IsBrowserHomeSuppressionEnabled,
-            PhysicalF5GuardEnabled: _voiceKeyGuard.IsPhysicalF5SuppressionEnabled);
+            PhysicalF5GuardEnabled: _voiceKeyGuard.IsPhysicalF5SuppressionEnabled,
+            SuppressedNativeKeys: _voiceKeyGuard.SuppressedVirtualKeys.Select(vk => $"0x{vk:X2}").ToArray());
     }
 
     public void HandleDeviceRemoval(IntPtr hDevice)
@@ -2941,7 +2971,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _rawInputReceiver.ResetDeviceState(hDevice);
         if (_rawAddresses.Remove(hDevice, out ulong address))
         {
-            ClearRealtimeHidButtons(address, InputSource.RawInput);
+            ClearObservedButtonSources(address, InputSource.RawInput);
             ResetDeviceGestures(address);
         }
     }
@@ -3265,7 +3295,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         CloseCommonPhraseOverlay();
         _usbKeyboardDriver.Dispose();
         _voiceKeyGuard.Dispose();
-        ClearRealtimeHidButtons();
+        ClearObservedButtonSources();
         ResetGestures();
         GeneralVm.PreferencesChanged -= OnGeneralPreferencesChanged;
         AppIntegrationVm.SettingsChanged -= CancelPendingAppFocus;

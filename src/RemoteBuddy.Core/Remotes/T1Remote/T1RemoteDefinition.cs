@@ -62,9 +62,21 @@ public sealed class T1RemoteDefinition : RemoteDefinitionBase
     public override RemoteEtwStrategy EtwStrategy => RemoteEtwStrategy.T1Remote;
     protected override string UsageGuideTitleKey => "Devices_Guide_T1_Title";
     protected override IReadOnlyList<string> UsageGuideStepKeys => GuideSteps;
+    private static readonly IReadOnlyDictionary<RemoteButton, int> NativeVirtualKeys =
+        new Dictionary<RemoteButton, int>
+        {
+            [RemoteButton.Voice] = 0xAA,      // VK_BROWSER_SEARCH (Consumer 0x0221)
+            [RemoteButton.Home] = 0xAC,       // VK_BROWSER_HOME (Consumer 0x0223)
+            [RemoteButton.Back] = 0xA6,       // VK_BROWSER_BACK (Consumer 0x0224)
+            [RemoteButton.Mute] = 0xAD,       // VK_VOLUME_MUTE (Consumer 0x00E2)
+            [RemoteButton.VolumeUp] = 0xAF,   // VK_VOLUME_UP (Consumer 0x00E9)
+            [RemoteButton.VolumeDown] = 0xAE, // VK_VOLUME_DOWN (Consumer 0x00EA)
+        };
+
     public override RemoteCapabilities Capabilities => SharedCapabilities;
     public override RemoteMappingCanvasSpec MappingCanvas => CanvasSpec;
     public override RemoteCommonPhraseLayout CommonPhraseLayout => SharedLayout;
+    public override IReadOnlyDictionary<RemoteButton, int> NativeWindowsVirtualKeys => NativeVirtualKeys;
 
     public override string GetDisplayName() => AppLocalization.Get("Device_Model_T1");
 

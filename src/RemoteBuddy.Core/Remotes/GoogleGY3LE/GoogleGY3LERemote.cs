@@ -68,9 +68,20 @@ public sealed class GoogleGY3LERemote : RemoteDefinitionBase
     public override RemoteEtwStrategy EtwStrategy => RemoteEtwStrategy.GoogleGY3LE;
     protected override string UsageGuideTitleKey => "Devices_Guide_GY3LE_Title";
     protected override IReadOnlyList<string> UsageGuideStepKeys => GuideSteps;
+    private static readonly IReadOnlyDictionary<RemoteButton, int> NativeVirtualKeys =
+        new Dictionary<RemoteButton, int>
+        {
+            [RemoteButton.Home] = 0xAC,       // VK_BROWSER_HOME (Consumer 0x0223)
+            [RemoteButton.Back] = 0xA6,       // VK_BROWSER_BACK (Consumer 0x0224)
+            [RemoteButton.Mute] = 0xAD,       // VK_VOLUME_MUTE (Consumer 0x00E2)
+            [RemoteButton.VolumeUp] = 0xAF,   // VK_VOLUME_UP (Consumer 0x00E9)
+            [RemoteButton.VolumeDown] = 0xAE, // VK_VOLUME_DOWN (Consumer 0x00EA)
+        };
+
     public override RemoteCapabilities Capabilities => SharedGoogleCapabilities;
     public override RemoteMappingCanvasSpec MappingCanvas => CanvasSpec;
     public override RemoteCommonPhraseLayout CommonPhraseLayout => SharedLayout;
+    public override IReadOnlyDictionary<RemoteButton, int> NativeWindowsVirtualKeys => NativeVirtualKeys;
 
     public override string GetDisplayName() => "Google TV Streamer Remote (GY3LE)";
 
