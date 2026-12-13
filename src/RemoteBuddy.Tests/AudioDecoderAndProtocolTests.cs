@@ -367,7 +367,6 @@ public class AudioDecoderAndProtocolTests
         Assert.True(XiaomiProtocol.IsCandidate("小米蓝牙语音遥控器"));
         Assert.True(XiaomiProtocol.IsCandidate("小米蓝牙遥控器2"));
         Assert.True(XiaomiProtocol.IsCandidate("小米蓝牙遥控器2 pro"));
-        Assert.True(XiaomiProtocol.IsCandidate("arn9"));
         Assert.True(XiaomiProtocol.IsCandidate("MI RC"));
         Assert.True(XiaomiProtocol.IsCandidate("xiaomi remote"));
         Assert.False(XiaomiProtocol.IsCandidate("Logitech Keyboard"));
@@ -761,10 +760,8 @@ public class AudioDecoderAndProtocolTests
     }
 
     [Fact]
-    public void RemoteCatalog_DetectModelTypeByName_DetectsARN9AndGY3LE()
+    public void RemoteCatalog_DetectModelTypeByName_DetectsGY3LE()
     {
-        Assert.Equal(RemoteModelType.XiaomiARN9, RemoteCatalog.DetectModelTypeByName("arn9"));
-        Assert.Equal(RemoteModelType.XiaomiARN9, RemoteCatalog.DetectModelTypeByName("Xiaomi Remote ARN9"));
         Assert.Equal(RemoteModelType.GoogleGY3LE, RemoteCatalog.DetectModelTypeByName("GY3LE"));
         Assert.Equal(RemoteModelType.GoogleGY3LE, RemoteCatalog.DetectModelTypeByName("Google TV Remote"));
         Assert.Equal(RemoteModelType.GoogleGY3LE, RemoteCatalog.DetectModelTypeByName("Google TV Streamer Remote"));
@@ -875,15 +872,17 @@ public class AudioDecoderAndProtocolTests
     }
 
     [Fact]
-    public void ImaAdpcmDecoder_Reset_PreservesLowNibbleFirstForArn9()
+    public void ImaAdpcmDecoder_Reset_DecodesHighNibbleFirst()
     {
-        var decoder = new ImaAdpcmDecoder { LowNibbleFirst = true };
+        var decoder = new ImaAdpcmDecoder();
         decoder.Synchronize(1234, 25);
         decoder.Reset();
 
         Assert.Equal(0, decoder.Predictor);
         Assert.Equal(0, decoder.StepIndex);
-        Assert.True(decoder.LowNibbleFirst);
+        short[] samples = new short[2];
+        Assert.Equal(2, decoder.Decode([0x17], samples));
+        Assert.Equal<short>([1, 12], samples);
     }
 
     [Fact]

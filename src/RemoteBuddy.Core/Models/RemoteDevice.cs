@@ -15,8 +15,7 @@ public enum RemoteModelType
     Unknown = 0,
     XiaomiRC001,
     XiaomiRC003,
-    XiaomiARN9,
-    GoogleG9N9N,
+    GoogleG9N9N = 4,
     GoogleGY3LE,
     GoogleZTKAIR57,
     T1Remote

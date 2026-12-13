@@ -47,7 +47,6 @@ public sealed record RemoteCapabilities(
     bool DropsMultiKeyReleaseFrames = false,
     bool UsesPreparsedConsumerHid = false,
     bool UsesGoogleEtwCapture = false,
-    bool UsesLowNibbleFirstAdpcm = false,
     bool RequiresPnpVersionReadBeforeVoice = false,
     bool SupportsAtvvMicExtendKeepalive = false,
     bool SuppressesBrowserHomeKey = false);

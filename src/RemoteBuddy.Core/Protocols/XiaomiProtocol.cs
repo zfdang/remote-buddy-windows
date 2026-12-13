@@ -65,8 +65,7 @@ public static class XiaomiProtocol
         "xiaomi bluetooth remote 2 pro",
         "小米蓝牙语音遥控器",
         "小米蓝牙遥控器2",
-        "小米蓝牙遥控器2 pro",
-        "arn9"
+        "小米蓝牙遥控器2 pro"
     ];
 
     public static bool IsCandidate(string? name)

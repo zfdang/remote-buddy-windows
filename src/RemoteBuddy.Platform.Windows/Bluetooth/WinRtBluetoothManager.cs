@@ -108,7 +108,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private int _sessionGeneration = 0;
     private int _audioGeneration = 0;
     private int _decoderAudioGeneration = -1;
-    private volatile bool _lowNibbleFirst;
     private int _activeOpeningOperationId = 0;
     private long _deviceAddress = 0;
     private long _lastAudioPacketTimeMs = 0;
@@ -540,7 +539,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 _audioCharacteristic = audio;
                 _controlCharacteristic = control;
                 _capabilitiesTcs = capabilitiesTcs;
-                _lowNibbleFirst = detectedDefinition.Capabilities.UsesLowNibbleFirstAdpcm;
 
                 // Listen before enabling notifications and publish the handlers
                 // under the same lock used by disconnect to unregister them.
@@ -548,32 +546,14 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 control.ValueChanged += OnControlValueChanged;
             }
 
-            // Keep the DIS model check before audio setup for low-nibble ADPCM remotes (e.g. Xiaomi ARN9).
             var information = new RemoteDeviceInformation(bluetoothAddress);
-            if (!requiresPnpVersion)
-            {
-                using var modelDeadline = CancellationTokenSource.CreateLinkedTokenSource(handshakeToken);
-                modelDeadline.CancelAfter(TimeSpan.FromMilliseconds(750));
-                information = await ReadDeviceInformationAsync(device, information, includeHardwareDetails: false,
-                    cancellationToken: modelDeadline.Token).ConfigureAwait(false);
-                lock (_stateLock)
-                {
-                    if (targetConnGen != _connectionGeneration) return false;
-                    if (RemoteCatalog.RequiresLowNibbleFirstForDisModel(information.ModelNumber))
-                    {
-                        _lowNibbleFirst = true;
-                        AppLogger.Info($"Detected {information.ModelNumber} hardware model via DIS (LowNibbleFirst=true)", "BluetoothManager");
-                    }
-                }
-            }
-
             if (requiresPnpVersion)
             {
                 // Read the protocol-critical version before accepting voice events. Other
                 // device details remain asynchronous so they don't delay connection readiness.
                 using var versionDeadline = CancellationTokenSource.CreateLinkedTokenSource(handshakeToken);
                 versionDeadline.CancelAfter(TimeSpan.FromMilliseconds(750));
-                information = await ReadDeviceInformationAsync(device, information, includeHardwareDetails: false,
+                information = await ReadDeviceInformationAsync(device, information,
                     pnpOnly: true, cancellationToken: versionDeadline.Token).ConfigureAwait(false);
                 if ((information.PnpId == null || information.ProductVersion == null) &&
                     Input.HidDeviceReader.FindBestDevice(bluetoothAddress) is
@@ -1027,7 +1007,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
     private async Task LoadRemoteHardwareDetailsAsync(BluetoothLEDevice device, int generation, RemoteDeviceInformation information, CancellationToken connToken)
     {
-        var updated = await ReadDeviceInformationAsync(device, information, includeHardwareDetails: true).ConfigureAwait(false);
+        var updated = await ReadDeviceInformationAsync(device, information, pnpOnly: false).ConfigureAwait(false);
         bool shouldSubscribeVendorTvControl = false;
         lock (_stateLock)
         {
@@ -1397,8 +1377,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     }
 
     private static async Task<RemoteDeviceInformation> ReadDeviceInformationAsync(
-        BluetoothLEDevice device, RemoteDeviceInformation information, bool includeHardwareDetails,
-        bool pnpOnly = false, CancellationToken cancellationToken = default)
+        BluetoothLEDevice device, RemoteDeviceInformation information,
+        bool pnpOnly, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -1422,7 +1402,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
                 var model = await ReadDeviceInformationValueAsync(service, ModelNumberUuid, cancellationToken).ConfigureAwait(false);
                 information = information with { ModelNumber = RemoteDeviceInformation.DecodeDeviceString(model) ?? information.ModelNumber };
-                if (!includeHardwareDetails) return information;
 
                 var firmware = await ReadDeviceInformationValueAsync(service, FirmwareRevisionUuid, cancellationToken).ConfigureAwait(false);
                 var hardware = await ReadDeviceInformationValueAsync(service, HardwareRevisionUuid, cancellationToken).ConfigureAwait(false);
@@ -2663,7 +2642,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         {
             _frameAccumulator.Reset();
             _decoder.Reset();
-            _decoder.LowNibbleFirst = _lowNibbleFirst;
             _postprocessor.Reset();
             _lastUpsampleInput = 0;
             _decoderAudioGeneration = generation;

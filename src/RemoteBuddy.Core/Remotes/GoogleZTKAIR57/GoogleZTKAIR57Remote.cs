@@ -27,7 +27,6 @@ public sealed class GoogleZTKAIR57Remote : RemoteDefinitionBase
         DropsMultiKeyReleaseFrames: true,
         UsesPreparsedConsumerHid: false,
         UsesGoogleEtwCapture: true,
-        UsesLowNibbleFirstAdpcm: false,
         RequiresPnpVersionReadBeforeVoice: true,
         SupportsAtvvMicExtendKeepalive: false,
         SuppressesBrowserHomeKey: true);

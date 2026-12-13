@@ -257,7 +257,6 @@ public class MainViewModelTests
         config.Current.Devices.Add(new RemoteDevice { Id = "rc003", BluetoothAddress = 1, ModelType = RemoteModelType.XiaomiRC003 });
         config.Current.Devices.Add(new RemoteDevice { Id = "g9n9n", BluetoothAddress = 2, ModelType = RemoteModelType.GoogleG9N9N });
         config.Current.Devices.Add(new RemoteDevice { Id = "rc001", BluetoothAddress = 4, ModelType = RemoteModelType.XiaomiRC001 });
-        config.Current.Devices.Add(new RemoteDevice { Id = "arn9", BluetoothAddress = 5, ModelType = RemoteModelType.XiaomiARN9 });
         using var vm = new MainViewModel(config, new TestBluetoothManager());
 
         Assert.True(vm.NeedsPhysicalF5Guard(1));
@@ -265,7 +264,6 @@ public class MainViewModelTests
         Assert.False(vm.NeedsPhysicalF5Guard(0));
         Assert.False(vm.NeedsPhysicalF5Guard(3));
         Assert.True(vm.NeedsPhysicalF5Guard(4));
-        Assert.False(vm.NeedsPhysicalF5Guard(5));
     }
 
     [Fact]
@@ -274,7 +272,6 @@ public class MainViewModelTests
         const ulong rc003Address = 0x1111;
         const ulong g9Address = 0x2222;
         const ulong rc001Address = 0x3333;
-        const ulong arn9Address = 0x4444;
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-f5-ready-{Guid.NewGuid():N}.json"));
         var bluetooth = new TestBluetoothManager();
         using var vm = new MainViewModel(config, bluetooth);
@@ -286,9 +283,7 @@ public class MainViewModelTests
 
         // Other remotes added and connected -> still disabled.
         config.Current.Devices.Add(new RemoteDevice { Id = "g9", BluetoothAddress = g9Address, ModelType = RemoteModelType.GoogleG9N9N });
-        config.Current.Devices.Add(new RemoteDevice { Id = "arn9", BluetoothAddress = arn9Address, ModelType = RemoteModelType.XiaomiARN9 });
         bluetooth.ReadyAddresses.Add(g9Address);
-        bluetooth.ReadyAddresses.Add(arn9Address);
         vm.RefreshInputSources();
         Assert.False(vm.IsPhysicalF5GuardEnabledForTest);
         Assert.False(vm.BuildDiagnosticSnapshot().PhysicalF5GuardEnabled);
@@ -4714,7 +4709,6 @@ public class MainViewModelTests
     [InlineData(RemoteModelType.T1Remote, true, true, false)]
     [InlineData(RemoteModelType.XiaomiRC001, false, false, true)]
     [InlineData(RemoteModelType.XiaomiRC003, false, false, true)]
-    [InlineData(RemoteModelType.XiaomiARN9, false, false, false)]
     public void NativePolicies_DeclareDeviceSpecificBehavior(RemoteModelType model, bool homeMute, bool search, bool f5)
     {
         var keys = RemoteCatalog.Get(model).NativeKeys;

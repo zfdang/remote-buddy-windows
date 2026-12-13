@@ -1162,7 +1162,7 @@ public partial class MappingViewModel : ObservableObject
     {
         return modelType switch
         {
-            RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003 or RemoteModelType.XiaomiARN9 or RemoteModelType.Unknown =>
+            RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003 or RemoteModelType.Unknown =>
                 [
                     RemoteButton.Power, RemoteButton.Up, RemoteButton.Left, RemoteButton.Ok, RemoteButton.Right, RemoteButton.Down,
                     RemoteButton.Back, RemoteButton.Home, RemoteButton.Menu, RemoteButton.VolumeUp, RemoteButton.VolumeDown, RemoteButton.LiveTv

@@ -71,7 +71,6 @@ public class MappingDeviceTests
     [InlineData(RemoteModelType.Unknown)]
     [InlineData(RemoteModelType.XiaomiRC001)]
     [InlineData(RemoteModelType.XiaomiRC003)]
-    [InlineData(RemoteModelType.XiaomiARN9)]
     public void XiaomiDefaults_RepeatOnlyPowerAndVolume_WhileOkAndArrowsStayDisabled(RemoteModelType model)
     {
         var mappings = RemoteDevice.CreateDefaultMappings(model);

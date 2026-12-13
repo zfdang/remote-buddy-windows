@@ -19,12 +19,11 @@ public static class RemoteCatalog
     private static readonly UnknownRemoteDefinition UnknownDefinition = new();
 
     // Registration order defines first-match precedence for DetectModelTypeByName and HID PID/keyword inference:
-    // specific models (T1, XiaomiARN9, XiaomiRC003, GoogleGY3LE) must precede broader siblings (XiaomiRC001, GoogleG9N9N).
+    // specific models (T1, XiaomiRC003, GoogleGY3LE) must precede broader siblings (XiaomiRC001, GoogleG9N9N).
     // ZTKA-IR57 shares 18D1:9451 with GY3LE and is BLE/DIS-only, so it follows GY3LE and declares no ProductIds.
     public static IReadOnlyList<IRemoteDefinition> All { get; } =
     [
         new T1RemoteDefinition(),
-        new XiaomiARN9Remote(),
         new XiaomiRC003Remote(),
         new XiaomiRC001Remote(),
         new GoogleGY3LERemote(),
@@ -104,11 +103,6 @@ public static class RemoteCatalog
 
         return null;
     }
-
-    public static bool RequiresLowNibbleFirstForDisModel(string? modelNumber) =>
-        !string.IsNullOrWhiteSpace(modelNumber) &&
-        All.Any(definition => definition.Capabilities.UsesLowNibbleFirstAdpcm &&
-                              definition.MatchesDisModelNumber(modelNumber));
 
     public static bool RequiresPnpVersionReadForHidIdentity(ushort vendorId, ushort productId)
     {

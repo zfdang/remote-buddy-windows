@@ -22,7 +22,6 @@ public sealed class GoogleGY3LERemote : RemoteDefinitionBase
         DropsMultiKeyReleaseFrames: true,
         UsesPreparsedConsumerHid: true,
         UsesGoogleEtwCapture: true,
-        UsesLowNibbleFirstAdpcm: false,
         RequiresPnpVersionReadBeforeVoice: true,
         SupportsAtvvMicExtendKeepalive: true,
         SuppressesBrowserHomeKey: true);

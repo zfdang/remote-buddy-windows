@@ -98,13 +98,14 @@ public static class ImaAdpcmTables
 ```
 
 ### 2. 状态同步与解码器实现 (C#)
+
+每个 ADPCM 字节先解码高 4 位，再解码低 4 位。
+
 ```csharp
 public sealed class ImaAdpcmDecoder
 {
     private int _predictor;
     private int _stepIndex;
-
-    public bool LowNibbleFirst { get; set; } = false; // 小米默认 false (高位优先)
 
     /// <summary>
     /// 响应 ATVV 0x0A (AUDIO_SYNC) 报文，无缝校准解码器内部状态
@@ -127,11 +128,8 @@ public sealed class ImaAdpcmDecoder
         for (int i = 0; i < input.Length; i++)
         {
             byte b = input[i];
-            byte nibble1 = (byte)(LowNibbleFirst ? (b & 0x0F) : ((b >> 4) & 0x0F));
-            byte nibble2 = (byte)(LowNibbleFirst ? ((b >> 4) & 0x0F) : (b & 0x0F));
-
-            output[outIdx++] = DecodeSample(nibble1);
-            output[outIdx++] = DecodeSample(nibble2);
+            output[outIdx++] = DecodeSample((byte)(b >> 4));
+            output[outIdx++] = DecodeSample((byte)(b & 0x0F));
         }
     }
 

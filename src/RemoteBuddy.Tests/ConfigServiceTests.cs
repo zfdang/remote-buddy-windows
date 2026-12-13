@@ -192,7 +192,7 @@ public class ConfigServiceTests : IDisposable
             Id = "DEV_001",
             Name = "Living Room Remote",
             BluetoothAddress = 0xAABBCCDDEEFF,
-            ModelType = RemoteModelType.XiaomiARN9
+            ModelType = RemoteModelType.XiaomiRC001
         });
         service.Current.InputTool.Tool = TargetInputTool.WeChatInput;
         service.Current.InputTool.Shortcut = "Ctrl + Win";
@@ -203,7 +203,7 @@ public class ConfigServiceTests : IDisposable
         Assert.True(reloaded.Current.HasCompletedOnboarding);
         Assert.Equal("DEV_001", reloaded.Current.SelectedDeviceId);
         Assert.Single(reloaded.Current.Devices);
-        Assert.Equal(RemoteModelType.XiaomiARN9, reloaded.Current.Devices[0].ModelType);
+        Assert.Equal(RemoteModelType.XiaomiRC001, reloaded.Current.Devices[0].ModelType);
         Assert.Equal(TargetInputTool.WeChatInput, reloaded.Current.InputTool.Tool);
         Assert.Equal("Ctrl + Win", reloaded.Current.InputTool.Shortcut);
     }

@@ -22,7 +22,6 @@ public sealed class GoogleG9N9NRemote : RemoteDefinitionBase
         DropsMultiKeyReleaseFrames: true,
         UsesPreparsedConsumerHid: true,
         UsesGoogleEtwCapture: true,
-        UsesLowNibbleFirstAdpcm: false,
         RequiresPnpVersionReadBeforeVoice: true,
         SupportsAtvvMicExtendKeepalive: true,
         SuppressesBrowserHomeKey: true);

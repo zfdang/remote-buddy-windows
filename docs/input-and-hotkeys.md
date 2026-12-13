@@ -178,7 +178,7 @@ public static class NativeInputSender
 * **非原生键盘遥控器（如 Google Chromecast G9N9N / GY3LE）**：
   * 仅限 `SingleClick` 配置「按键直通」，支持 **方向上 / 下 / 左 / 右**（`VK_UP` `0x26`、`VK_DOWN` `0x28`、`VK_LEFT` `0x25`、`VK_RIGHT` `0x27`）以及 **OK（确定）**（映射为**空格键 `VK_SPACE` `0x20`**）。
   * 启用「按键直通」后，同一按键的 `DoubleClick` 与 `LongPress` 手势会被抑制并锁定，其余功能键不提供该选项。
-* **原生键盘导航遥控器（小米 RC001 / RC003 / ARN9、T1-Remote）**：
+* **原生键盘导航遥控器（小米 RC001 / RC003、T1-Remote）**：
   * 方向键、OK（原生 `Enter`）与菜单键在 Windows 上直接由系统原生键盘通道传递，映射界面会将其锁定为原生直通，不使用软件 `SendInput` 直通分支。
 
 ### 2. 长按自动连发与安全释放

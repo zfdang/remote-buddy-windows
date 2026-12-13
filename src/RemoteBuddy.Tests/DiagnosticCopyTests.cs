@@ -268,7 +268,7 @@ public class DiagnosticCopyTests : IDisposable
             IsAdministrator: false,
             RemoteConnected: true,
             ConnectedRemoteCount: 1,
-            RemoteModel: "XiaomiRC003/ARN9",
+            RemoteModel: "XiaomiRC003/RC003",
             VirtualMicrophoneStatus: "Ready",
             CableOutputStatus: "Ready",
             EtwCaptureStatus: "RunningInProcess",
@@ -294,7 +294,7 @@ public class DiagnosticCopyTests : IDisposable
         Assert.NotNull(copiedPayload);
         Assert.Contains("### Remote Buddy 运行环境与诊断信息 / Runtime Diagnostics", copiedPayload);
         Assert.Contains("v26.11.25.100", copiedPayload);
-        Assert.Contains("XiaomiRC003/ARN9", copiedPayload);
+        Assert.Contains("XiaomiRC003/RC003", copiedPayload);
         Assert.Contains("2 KB", copiedPayload);
         Assert.Contains("### 最近运行日志 / Recent Runtime Log", copiedPayload);
         Assert.Contains("Initialized path", copiedPayload);
@@ -346,7 +346,7 @@ public class DiagnosticCopyTests : IDisposable
                 ConnectedDeviceName = "Living Room Personal Secret Name",
                 ConnectedDeviceInformation = new RemoteDeviceInformation(addr)
                 {
-                    ModelNumber = "ARN9",
+                    ModelNumber = "RC003",
                     FirmwareRevision = "1.2.3"
                 }
             };
@@ -356,7 +356,7 @@ public class DiagnosticCopyTests : IDisposable
             string text = snapshot.BuildSummary();
 
             Assert.True(snapshot.RemoteConnected);
-            Assert.Contains("XiaomiRC003/ARN9 fw=1.2.3", snapshot.RemoteModel);
+            Assert.Contains("XiaomiRC003/RC003 fw=1.2.3", snapshot.RemoteModel);
             Assert.Contains("name='Living Room Personal Secret Name'", text);
             Assert.Contains("addr=0xC05D39F86E0C", text);
             Assert.Contains("manufacturer=", text);

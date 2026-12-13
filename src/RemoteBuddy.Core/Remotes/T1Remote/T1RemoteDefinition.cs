@@ -24,7 +24,6 @@ public sealed class T1RemoteDefinition : RemoteDefinitionBase
         DropsMultiKeyReleaseFrames: false,
         UsesPreparsedConsumerHid: false,
         UsesGoogleEtwCapture: false,
-        UsesLowNibbleFirstAdpcm: false,
         RequiresPnpVersionReadBeforeVoice: false,
         SupportsAtvvMicExtendKeepalive: true,
         SuppressesBrowserHomeKey: true);

@@ -79,7 +79,6 @@ public class RemoteCatalogTests
 
     [Theory]
     [InlineData("T1-Remote", RemoteModelType.T1Remote)]
-    [InlineData("Xiaomi Remote ARN9", RemoteModelType.XiaomiARN9)]
     [InlineData("Xiaomi Bluetooth Remote 2 Pro", RemoteModelType.XiaomiRC003)]
     [InlineData("小米蓝牙遥控器2", RemoteModelType.XiaomiRC001)]
     [InlineData("Mi RC", RemoteModelType.XiaomiRC003)]
@@ -128,9 +127,6 @@ public class RemoteCatalogTests
         Assert.True(RemoteCatalog.Get(RemoteModelType.T1Remote).Capabilities.SupportsAtvvMicExtendKeepalive);
         Assert.False(RemoteCatalog.Get(RemoteModelType.XiaomiRC003).Capabilities.SupportsAtvvMicExtendKeepalive);
         Assert.False(RemoteCatalog.Get(RemoteModelType.Unknown).Capabilities.SupportsAtvvMicExtendKeepalive);
-
-        Assert.True(RemoteCatalog.RequiresLowNibbleFirstForDisModel("ARN9"));
-        Assert.False(RemoteCatalog.RequiresLowNibbleFirstForDisModel("GY3LE"));
 
         // T1 rear QWERTY typing report must never be logged as raw diagnostic bytes.
         var t1Def = RemoteCatalog.Get(RemoteModelType.T1Remote);

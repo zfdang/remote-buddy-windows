@@ -27,7 +27,6 @@ public sealed class ImaAdpcmDecoder
 
     public int Predictor => _predictor;
     public int StepIndex => _stepIndex;
-    public bool LowNibbleFirst { get; set; } = false;
 
     public void Synchronize(short syncPredictor, byte syncStepIndex)
     {
@@ -37,7 +36,6 @@ public sealed class ImaAdpcmDecoder
 
     /// <summary>
     /// Resets ADPCM predictor and step index for a new utterance.
-    /// Preserves <see cref="LowNibbleFirst"/> because it is a per-device hardware format setting.
     /// </summary>
     public void Reset(int predictor = 0, int stepIndex = 0)
     {
@@ -57,11 +55,8 @@ public sealed class ImaAdpcmDecoder
         for (int i = 0; i < input.Length; i++)
         {
             byte b = input[i];
-            byte nibble1 = (byte)(LowNibbleFirst ? (b & 0x0F) : ((b >> 4) & 0x0F));
-            byte nibble2 = (byte)(LowNibbleFirst ? ((b >> 4) & 0x0F) : (b & 0x0F));
-
-            output[outIdx++] = DecodeSample(nibble1);
-            output[outIdx++] = DecodeSample(nibble2);
+            output[outIdx++] = DecodeSample((byte)(b >> 4));
+            output[outIdx++] = DecodeSample((byte)(b & 0x0F));
         }
 
         return outIdx;

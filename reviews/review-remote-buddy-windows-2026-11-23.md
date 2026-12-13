@@ -251,8 +251,7 @@
 8. USB/IP 长按模式在豆包「持续模式」下能否稳定产生无 `LLKHF_INJECTED` 的事件。
 9. ETW GATT 探针字节序（`ChromecastEtwReceiver.cs:120-121` 的 bigEndian+Reverse）与 WinRT `GetGattServicesForUuidAsync` 实际报文是否逐字节一致，需抓包或核对 `ETW bound` 日志。
 10. T1 / RC001 / GY3LE 全型号键位：`T1RemoteProtocol.DecodeReport`（`:65-190`）中 `VoiceHoldUsage=0x00AA`、`Menu=0x65` 等为推断值。
-11. ADPCM nibble 顺序：`device.Name.Contains("arn9")`（`WinRtBluetoothManager.cs:423`）与 DIS 判定（`:428-437`）是否覆盖所有出货固件（含本地化名称、DIS 读取失败）。
-12. AUDIO_SYNC 帧号基准与一帧偏移（15ms）、真实采集数据回放、WASAPI 中途恢复、CABLE Output 存在性、端到端防吞字/尾音、多遥控器竞争、跨会话采样连续性。
+11. AUDIO_SYNC 帧号基准与一帧偏移（15ms）、真实采集数据回放、WASAPI 中途恢复、CABLE Output 存在性、端到端防吞字/尾音、多遥控器竞争、跨会话采样连续性。
 
 ---
 

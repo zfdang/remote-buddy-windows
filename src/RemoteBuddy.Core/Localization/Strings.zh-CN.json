@@ -313,7 +313,6 @@
   "Device_Model_T1": "T1 智能飞鼠遥控器",
   "Device_Model_XiaomiRC001": "小米蓝牙语音遥控器 (RC001)",
   "Device_Model_XiaomiRC003": "小米蓝牙语音遥控器 (RC003)",
-  "Device_Model_XiaomiARN9": "小米电视语音遥控器 (ARN9)",
   "Device_Model_Unknown": "未知型号",
   "Device_VoiceHelp_SmartToggle": "短按并松开后保持免提收音，再按一次停止；若长按超过 0.7 秒则松手即停。即使遥控器启用了智能切换，输入工具仍建议优先选择「长按快捷键」（若输入工具支持），以避免与第三方工具状态不同步。",
   "Device_VoiceHelp_HoldToTalk": "按住 Google Assistant 语音键说话，松开后立即停止收音。",

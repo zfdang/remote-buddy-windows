@@ -313,7 +313,6 @@
   "Device_Model_T1": "T1 Air-Mouse Voice Remote",
   "Device_Model_XiaomiRC001": "Xiaomi Bluetooth Voice Remote (RC001)",
   "Device_Model_XiaomiRC003": "Xiaomi Bluetooth Voice Remote (RC003)",
-  "Device_Model_XiaomiARN9": "Xiaomi TV Voice Remote (ARN9)",
   "Device_Model_Unknown": "Unknown Model",
   "Device_VoiceHelp_SmartToggle": "Tap and release for hands-free listening and press again to stop, or hold for over 0.7s to stop on release. Even with Smart Toggle enabled, prefer \"Hold Shortcut\" in Integration whenever your voice tool supports it to avoid getting out of sync.",
   "Device_VoiceHelp_HoldToTalk": "Hold the Google Assistant voice button to speak, and release to stop immediately.",
