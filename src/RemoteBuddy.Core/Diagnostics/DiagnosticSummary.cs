@@ -50,7 +50,8 @@ public sealed record WindowsDiagnosticSnapshot(
     bool SettingsSaveFailed = false,
     bool BrowserHomeGuardEnabled = false,
     bool PhysicalF5GuardEnabled = false,
-    IReadOnlyList<string>? SuppressedNativeKeys = null)
+    IReadOnlyList<string>? SuppressedNativeKeys = null,
+    bool CustomShortcutUsesUsbIp = false)
 {
     public DateTimeOffset EffectiveGeneratedAt => GeneratedAt ?? DateTimeOffset.UtcNow;
 
@@ -89,7 +90,7 @@ public sealed record WindowsDiagnosticSnapshot(
             $"- 虚拟麦克风驱动 / Virtual Mic Driver: {VirtualMicrophoneStatus} (CABLE Output: {CableOutputStatus})",
             $"- ETW 按键捕获 / ETW Button Capture: {EtwCaptureStatus}",
             $"- BthPort 注册表 / BthPort Registry: {BthPortRegistryStatus}",
-            $"- USB/IP 虚拟键盘 / USB/IP Virtual Keyboard: {UsbKeyboardStatus}",
+            $"- USB/IP 虚拟键盘 / USB/IP Virtual Keyboard: {UsbKeyboardStatus} (voice={VoiceUsesUsbIp}, customShortcut={CustomShortcutUsesUsbIp})",
             $"- 语音键盘钩子 / Voice Key Hook: installed={VoiceKeyHookInstalled}, t1SearchGuard={T1SearchGuardEnabled}, browserHomeGuard={BrowserHomeGuardEnabled}, physicalF5Guard={PhysicalF5GuardEnabled}" + (SuppressedNativeKeys is { Count: > 0 } ? $", suppressedKeys=[{string.Join(", ", SuppressedNativeKeys)}]" : string.Empty),
             string.Empty,
             "#### 配置与集成 / Configuration",
@@ -139,7 +140,7 @@ public sealed record WindowsDiagnosticSnapshot(
         $"remote_count={ConnectedRemoteCount} remote_model={RemoteModel} " +
         $"driver={VirtualMicrophoneStatus} etw={EtwCaptureStatus} " +
         $"voice_tool={VoiceTool} voice_key={VoiceShortcutName} " +
-        $"bthport='{BthPortRegistryStatus}' usb_keyboard='{UsbKeyboardStatus}' save_failed={SettingsSaveFailed}";
+        $"bthport='{BthPortRegistryStatus}' usb_keyboard='{UsbKeyboardStatus}' custom_shortcut_usbip={CustomShortcutUsesUsbIp} save_failed={SettingsSaveFailed}";
 
     internal static string FormatByteSize(long? bytes)
     {

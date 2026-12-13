@@ -87,7 +87,8 @@ public partial class MappingPage : UserControl
             var dialog = new ShortcutPickerWindow(
                 currentShortcut,
                 showUsbIpOption: action == ButtonAction.CustomShortcut,
-                initialDeliveryMode: initialMode)
+                initialDeliveryMode: initialMode,
+                isAdministrator: mainVm != null ? () => mainVm.IsAdministratorForTest() : null)
             {
                 Owner = owner
             };

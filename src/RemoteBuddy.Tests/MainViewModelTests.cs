@@ -5311,6 +5311,8 @@ public class MainViewModelTests
         public TaskCompletionSource ClickEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public ManualResetEventSlim AllowClickFinish { get; } = new(false);
         public string? BlockShortcut { get; set; }
+        public bool NextClickResult { get; set; } = true;
+        public Func<string, Exception?>? ThrowOnClick { get; set; }
         public bool IsReady => true;
 
         public bool SendDown(string shortcut)
@@ -5327,6 +5329,7 @@ public class MainViewModelTests
 
         public bool SendClick(string shortcut)
         {
+            if (ThrowOnClick?.Invoke(shortcut) is { } ex) throw ex;
             lock (_sync) _events.Add($"click-start:{shortcut}");
             if (BlockShortcut == null || string.Equals(BlockShortcut, shortcut, StringComparison.Ordinal))
             {
@@ -5334,7 +5337,7 @@ public class MainViewModelTests
                 AllowClickFinish.Wait(TimeSpan.FromSeconds(10));
             }
             lock (_sync) _events.Add($"click-end:{shortcut}");
-            return true;
+            return NextClickResult;
         }
 
         public string[] SnapshotEvents()
@@ -5658,6 +5661,122 @@ public class MainViewModelTests
             Assert.Equal(
                 ["click-start:RAlt", "click-end:RAlt", "click-start:Ctrl+Alt+O", "click-end:Ctrl+Alt+O", "click-start:RAlt", "click-end:RAlt"],
                 blockingUsb.SnapshotEvents());
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task UsbIpCustomShortcut_DroppingRequirementDuringInFlightFailure_DoesNotResurrectWarningBanner()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-usbip-stale-banner-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            config.Current.InputTool.Tool = TargetInputTool.WeChatInput;
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                Name = "Chromecast Remote",
+                BluetoothAddress = 0x112233445566,
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.YouTube,
+                        SingleClick = new ConfiguredButtonAction
+                        {
+                            Action = ButtonAction.CustomShortcut,
+                            Shortcut = "Ctrl+Alt+O",
+                            DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+                        }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(dev);
+
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = dev.BluetoothAddress };
+            bt.ReadyAddresses.Add(dev.BluetoothAddress);
+
+            using var blockingUsb = new BlockingUsbKeyboardSender { NextClickResult = false };
+            using var vm = new MainViewModel(config, bt, executeMapping: null,
+                loadUsbKeyboard: () => blockingUsb,
+                isAdministrator: () => true,
+                activateUsbKeyboard: _ => true);
+            var driver = Assert.IsType<UsbKeyboardDriverViewModel>(vm.EnvironmentVm.UsbKeyboardDriver);
+            await driver.ActivateAsync();
+
+            vm.ExecuteButtonAction(dev.BluetoothAddress, RemoteButton.YouTube,
+                dev.Mappings[0].GetConfiguredAction(ButtonTrigger.SingleClick));
+            await blockingUsb.ClickEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Remove the only device using USB/IP while SendClick is in flight.
+            vm.DevicesVm.RemoveDevice(dev);
+            Assert.False(driver.IsRequired);
+            Assert.False(vm.HasWarningBanner);
+
+            blockingUsb.AllowClickFinish.Set();
+            await vm.PendingUsbIpShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
+            await driver.PendingOperation;
+
+            Assert.False(vm.HasWarningBanner);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task UsbIpVoiceEnd_AsyncException_IsCaughtWithoutFaultingAndReportsFailure()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-usbip-end-ex-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            config.Update(cfg =>
+            {
+                cfg.InputTool.Tool = TargetInputTool.DoubaoInput;
+                cfg.InputTool.TriggerMode = VoiceTriggerMode.ClickToToggle;
+                cfg.InputTool.Shortcut = "RAlt";
+            });
+
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 0x112233445566 };
+            bt.ReadyAddresses.Add(bt.ConnectedDeviceAddress);
+
+            using var blockingUsb = new BlockingUsbKeyboardSender { BlockShortcut = "Ctrl+Alt+O" };
+            using var vm = new MainViewModel(config, bt, executeMapping: null,
+                loadUsbKeyboard: () => blockingUsb,
+                isAdministrator: () => true,
+                activateUsbKeyboard: _ => true);
+            var driver = Assert.IsType<UsbKeyboardDriverViewModel>(vm.EnvironmentVm.UsbKeyboardDriver);
+            await driver.ActivateForVoiceAsync();
+
+            var usbShortcut = new ConfiguredButtonAction
+            {
+                Action = ButtonAction.CustomShortcut,
+                Shortcut = "Ctrl+Alt+O",
+                DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+            };
+
+            bt.RaiseVoiceSessionStarted(bt.ConnectedDeviceAddress);
+            await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
+
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.YouTube, usbShortcut);
+            await blockingUsb.ClickEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            blockingUsb.ThrowOnClick = key => key == "RAlt" ? new InvalidOperationException("driver IO error") : null;
+            bt.RaiseVoiceSessionEnded(bt.ConnectedDeviceAddress);
+
+            blockingUsb.AllowClickFinish.Set();
+            await vm.PendingUsbIpShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
+            await vm.PendingVoiceEndTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            Assert.Contains("USB/IP", vm.ActionFeedbackCenter.CurrentPresentation?.Message);
         }
         finally
         {

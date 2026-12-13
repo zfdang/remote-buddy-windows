@@ -767,4 +767,48 @@ public class DiagnosticAudioSnapshotTests
             if (File.Exists(configPath)) File.Delete(configPath);
         }
     }
+
+    [Fact]
+    public void BuildDiagnosticSnapshot_ReportsCustomShortcutUsesUsbIpIndependentlyOfVoiceTool()
+    {
+        string configPath = Path.Combine(Path.GetTempPath(), $"diag-usbip-custom-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(configPath);
+            config.Current.InputTool.Tool = TargetInputTool.WeChatInput;
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "g9",
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.YouTube,
+                        SingleClick = new ConfiguredButtonAction
+                        {
+                            Action = ButtonAction.CustomShortcut,
+                            Shortcut = "Ctrl+Alt+O",
+                            DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+                        }
+                    }
+                ]
+            });
+
+            using var mvm = new MainViewModel(config, new MinimalBluetoothManager());
+            var snapshot = mvm.BuildDiagnosticSnapshot();
+            string summary = snapshot.BuildSummary();
+            string audit = snapshot.BuildAuditLog();
+
+            Assert.False(snapshot.VoiceUsesUsbIp);
+            Assert.True(snapshot.CustomShortcutUsesUsbIp);
+            Assert.Contains("voice=False, customShortcut=True", summary);
+            Assert.Contains("custom_shortcut_usbip=True", audit);
+        }
+        finally
+        {
+            if (File.Exists(configPath)) File.Delete(configPath);
+        }
+    }
 }

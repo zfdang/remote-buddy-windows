@@ -2910,6 +2910,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         bool acquired = _usbIpKeyboardIoGate.Wait(TimeSpan.FromMilliseconds(250));
+        if (!acquired)
+        {
+            AppLogger.Warn(
+                $"USB/IP voice shortcut end timed out waiting 250ms for I/O gate; proceeding synchronously: Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}', addr=0x{session.DeviceAddress:X12}",
+                "MainViewModel");
+        }
         try { EndVoiceShortcutCore(session); }
         finally
         {
@@ -2920,16 +2926,32 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task EndUsbIpVoiceShortcutAsync(ActiveVoiceSession session)
     {
-        await _usbIpKeyboardIoGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_disposed) return;
-            EndVoiceShortcutCore(session);
+            await _usbIpKeyboardIoGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_disposed) return;
+                EndVoiceShortcutCore(session);
+            }
+            finally
+            {
+                RefreshUsbIpHoldVoiceActive();
+                _usbIpKeyboardIoGate.Release();
+            }
         }
-        finally
+        catch (Exception ex)
         {
-            RefreshUsbIpHoldVoiceActive();
-            _usbIpKeyboardIoGate.Release();
+            AppLogger.Error("USB/IP voice shortcut end failed", ex, "MainViewModel");
+            RunOnUi(() =>
+            {
+                if (_disposed) return;
+                ActionFeedbackCenter.RecordFailure(
+                    actionId: "voice_shortcut_end",
+                    actionName: AppLocalization.Get("Feedback_VoiceInputEnd"),
+                    reason: AppLocalization.Format("Feedback_Voice_EndFailed", "USB/IP"));
+                _usbKeyboardDriver.RefreshReadiness();
+            });
         }
     }
 
@@ -3137,7 +3159,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             SettingsSaveFailed: _configService.HasSaveFailure,
             BrowserHomeGuardEnabled: _voiceKeyGuard.IsBrowserHomeSuppressionEnabled,
             PhysicalF5GuardEnabled: _voiceKeyGuard.IsPhysicalF5SuppressionEnabled,
-            SuppressedNativeKeys: _voiceKeyGuard.SuppressedVirtualKeys.Select(vk => $"0x{vk:X2}").ToArray());
+            SuppressedNativeKeys: _voiceKeyGuard.SuppressedVirtualKeys.Select(vk => $"0x{vk:X2}").ToArray(),
+            CustomShortcutUsesUsbIp: cfg.UsesUsbIpCustomShortcut());
     }
 
     public void HandleDeviceRemoval(IntPtr hDevice)
@@ -3484,6 +3507,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         bool refreshReadiness)
     {
         if (refreshReadiness) _usbKeyboardDriver.RefreshReadiness();
+        if (!_usbKeyboardDriver.IsRequired) return;
         _activeWarningKind = WarningKind.UsbKeyboard;
         _activeWarningUsbMessageKey = messageKey;
         _activeWarningUsbRecoveryKey = recoveryKey;

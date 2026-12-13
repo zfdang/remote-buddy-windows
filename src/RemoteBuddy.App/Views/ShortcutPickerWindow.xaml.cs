@@ -72,6 +72,7 @@ public partial class ShortcutPickerWindow : Window
     private string? _selectedMainKey;
     private readonly List<(KeyDef Def, Button Button)> _keyButtons = [];
     private readonly bool _showUsbIpOption;
+    private readonly Func<bool> _isAdministrator;
     private bool _useUsbIp;
     private bool _updatingUsbIpCheckBox;
 
@@ -81,10 +82,12 @@ public partial class ShortcutPickerWindow : Window
     public ShortcutPickerWindow(
         string? initialShortcut,
         bool showUsbIpOption = false,
-        ShortcutDeliveryMode initialDeliveryMode = ShortcutDeliveryMode.Standard)
+        ShortcutDeliveryMode initialDeliveryMode = ShortcutDeliveryMode.Standard,
+        Func<bool>? isAdministrator = null)
     {
         InitializeComponent();
         _showUsbIpOption = showUsbIpOption;
+        _isAdministrator = isAdministrator ?? RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.IsAdministrator;
         _useUsbIp = showUsbIpOption && initialDeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard;
         SelectedDeliveryMode = _useUsbIp ? ShortcutDeliveryMode.UsbIpKeyboard : ShortcutDeliveryMode.Standard;
         UsbIpOptionPanel.Visibility = _showUsbIpOption ? Visibility.Visible : Visibility.Collapsed;
@@ -260,7 +263,6 @@ public partial class ShortcutPickerWindow : Window
         if (_showUsbIpOption)
         {
             bool usbSupported = valid && !string.IsNullOrWhiteSpace(candidate) && UsbIpKeyboard.TryEncodeShortcut(candidate, out _, out _);
-            if (!usbSupported) _useUsbIp = false;
             _updatingUsbIpCheckBox = true;
             UsbIpModeCheckBox.IsEnabled = usbSupported;
             UsbIpModeCheckBox.IsChecked = usbSupported && _useUsbIp;
@@ -269,6 +271,9 @@ public partial class ShortcutPickerWindow : Window
                 usbSupported || string.IsNullOrWhiteSpace(candidate)
                     ? "Mapping_ShortcutDelivery_UsbIpHelp"
                     : "Mapping_ShortcutDelivery_UsbIpUnsupported");
+            UsbIpAdminHintText.Visibility = usbSupported && _useUsbIp && !_isAdministrator()
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
     }
 
@@ -276,6 +281,9 @@ public partial class ShortcutPickerWindow : Window
     {
         if (_updatingUsbIpCheckBox) return;
         _useUsbIp = UsbIpModeCheckBox.IsChecked == true;
+        UsbIpAdminHintText.Visibility = UsbIpModeCheckBox.IsEnabled && _useUsbIp && !_isAdministrator()
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private void OnRecordChecked(object sender, RoutedEventArgs e)

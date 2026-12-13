@@ -70,6 +70,11 @@
                            Text="{resources:Loc Mapping_ShortcutDelivery_UsbIpHelp}"
                            Foreground="{DynamicResource SecondaryTextBrush}"
                            FontSize="11.5" Margin="22,3,0,0" TextWrapping="Wrap"/>
+                <TextBlock x:Name="UsbIpAdminHintText"
+                           Text="{resources:Loc Mapping_ShortcutDelivery_UsbIpAdminHint}"
+                           Foreground="{DynamicResource Palette_FFD480}"
+                           FontSize="11.5" Margin="22,3,0,0" TextWrapping="Wrap"
+                           Visibility="Collapsed"/>
             </StackPanel>
             <TextBlock x:Name="ValidationHintText" Foreground="{DynamicResource Palette_FFB347}" FontSize="12" Margin="0,0,0,8" Visibility="Collapsed"/>
             <DockPanel LastChildFill="False">
