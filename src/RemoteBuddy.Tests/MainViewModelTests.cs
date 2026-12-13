@@ -5310,6 +5310,7 @@ public class MainViewModelTests
         private readonly List<string> _events = [];
         public TaskCompletionSource ClickEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public ManualResetEventSlim AllowClickFinish { get; } = new(false);
+        public string? BlockShortcut { get; set; }
         public bool IsReady => true;
 
         public bool SendDown(string shortcut)
@@ -5327,8 +5328,11 @@ public class MainViewModelTests
         public bool SendClick(string shortcut)
         {
             lock (_sync) _events.Add($"click-start:{shortcut}");
-            ClickEntered.TrySetResult();
-            AllowClickFinish.Wait(TimeSpan.FromSeconds(10));
+            if (BlockShortcut == null || string.Equals(BlockShortcut, shortcut, StringComparison.Ordinal))
+            {
+                ClickEntered.TrySetResult();
+                AllowClickFinish.Wait(TimeSpan.FromSeconds(10));
+            }
             lock (_sync) _events.Add($"click-end:{shortcut}");
             return true;
         }
@@ -5597,6 +5601,63 @@ public class MainViewModelTests
 
             bt.RaiseVoiceSessionEnded(bt.ConnectedDeviceAddress);
             Assert.Equal(["click-start:Ctrl+Alt+O", "click-end:Ctrl+Alt+O", "down:RAlt", "release"], blockingUsb.SnapshotEvents());
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task UsbIpCustomShortcut_SerializesWithUsbIpClickToToggleVoiceEnd()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-usbip-toggle-end-serial-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            config.Update(cfg =>
+            {
+                cfg.InputTool.Tool = TargetInputTool.DoubaoInput;
+                cfg.InputTool.TriggerMode = VoiceTriggerMode.ClickToToggle;
+                cfg.InputTool.Shortcut = "RAlt";
+            });
+
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 0x112233445566 };
+            bt.ReadyAddresses.Add(bt.ConnectedDeviceAddress);
+
+            using var blockingUsb = new BlockingUsbKeyboardSender { BlockShortcut = "Ctrl+Alt+O" };
+            using var vm = new MainViewModel(config, bt, executeMapping: null,
+                loadUsbKeyboard: () => blockingUsb,
+                isAdministrator: () => true,
+                activateUsbKeyboard: _ => true);
+            var driver = Assert.IsType<UsbKeyboardDriverViewModel>(vm.EnvironmentVm.UsbKeyboardDriver);
+            await driver.ActivateForVoiceAsync();
+
+            var usbShortcut = new ConfiguredButtonAction
+            {
+                Action = ButtonAction.CustomShortcut,
+                Shortcut = "Ctrl+Alt+O",
+                DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+            };
+
+            bt.RaiseVoiceSessionStarted(bt.ConnectedDeviceAddress);
+            await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(["click-start:RAlt", "click-end:RAlt"], blockingUsb.SnapshotEvents());
+
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.YouTube, usbShortcut);
+            await blockingUsb.ClickEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Ending ClickToToggle voice while custom shortcut SendClick is in flight must defer without overlapping SendClick calls.
+            bt.RaiseVoiceSessionEnded(bt.ConnectedDeviceAddress);
+            Assert.Equal(["click-start:RAlt", "click-end:RAlt", "click-start:Ctrl+Alt+O"], blockingUsb.SnapshotEvents());
+
+            blockingUsb.AllowClickFinish.Set();
+            await vm.PendingUsbIpShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
+            await vm.PendingVoiceEndTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(
+                ["click-start:RAlt", "click-end:RAlt", "click-start:Ctrl+Alt+O", "click-end:Ctrl+Alt+O", "click-start:RAlt", "click-end:RAlt"],
+                blockingUsb.SnapshotEvents());
         }
         finally
         {

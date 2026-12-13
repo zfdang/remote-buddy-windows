@@ -35,6 +35,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly SemaphoreSlim _usbIpKeyboardIoGate = new(1, 1);
     private Task _pendingUsbIpShortcutTask = Task.CompletedTask;
     private Task _pendingVoiceShortcutTask = Task.CompletedTask;
+    private Task _pendingVoiceEndTask = Task.CompletedTask;
     private volatile bool _disposed;
     private readonly object _voiceLifecycleLock = new();
     private ActiveVoiceSession? _activeVoiceSession;
@@ -46,11 +47,23 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal Task PendingUsbIpShortcutTaskForTest => _pendingUsbIpShortcutTask;
     internal Task PendingVoiceShortcutTaskForTest => _pendingVoiceShortcutTask;
+    internal Task PendingVoiceEndTaskForTest => _pendingVoiceEndTask;
 
     private void SetActiveVoiceSession(ActiveVoiceSession? session)
     {
-        _activeVoiceSession = session;
-        _usbIpHoldVoiceActive = session is { UsesUsbIp: true, TriggerMode: VoiceTriggerMode.HoldToTalk };
+        lock (_voiceLifecycleLock)
+        {
+            _activeVoiceSession = session;
+            _usbIpHoldVoiceActive = session is { UsesUsbIp: true, TriggerMode: VoiceTriggerMode.HoldToTalk };
+        }
+    }
+
+    private void RefreshUsbIpHoldVoiceActive()
+    {
+        lock (_voiceLifecycleLock)
+        {
+            _usbIpHoldVoiceActive = _activeVoiceSession is { UsesUsbIp: true, TriggerMode: VoiceTriggerMode.HoldToTalk };
+        }
     }
 
     internal Func<bool> IsAdministratorForTest { get; set; } = BluetoothAdapterHelper.IsAdministrator;
@@ -1935,10 +1948,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 IsVoiceActive = false;
                 MappingVm.IsVoiceActive = false;
                 CurrentAudioLevel = 0f;
-                _activeVoiceSession = null;
+                lock (_voiceLifecycleLock)
+                {
+                    _activeVoiceSession = null;
+                }
                 AppLogger.Info($"Voice session ended: Device=0x{session.DeviceAddress:X12}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}'", "MainViewModel");
-                try { EndVoiceShortcut(session); }
-                finally { _usbIpHoldVoiceActive = false; }
+                EndVoiceShortcut(session, allowAsync: true);
             }
             else if (_liveVoiceToken == 0)
             {
@@ -2626,15 +2641,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void ReleaseHeldVoiceShortcut()
     {
         CancelPendingAppFocus();
-        if (_activeVoiceSession is { } session)
+        ActiveVoiceSession? session;
+        lock (_voiceLifecycleLock)
         {
+            session = _activeVoiceSession;
             _activeVoiceSession = null;
-            try { EndVoiceShortcut(session); }
-            finally { _usbIpHoldVoiceActive = false; }
+        }
+        if (session is { } activeSession)
+        {
+            EndVoiceShortcut(activeSession, allowAsync: false);
         }
         else
         {
-            _usbIpHoldVoiceActive = false;
+            RefreshUsbIpHoldVoiceActive();
         }
         _voiceKeyGuard.EndShortcutHold();
         Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
@@ -2645,14 +2664,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         AppLogger.Info("Manual voice state reset requested", "MainViewModel");
         CancelPendingAppFocus();
+        ActiveVoiceSession? session;
         lock (_voiceLifecycleLock)
         {
             _liveVoiceAddress = 0;
             _liveVoiceToken = 0;
+            session = _activeVoiceSession;
+            _activeVoiceSession = null;
         }
 
-        var session = _activeVoiceSession;
-        _activeVoiceSession = null;
         IsVoiceActive = false;
         MappingVm.IsVoiceActive = false;
         CurrentAudioLevel = 0f;
@@ -2668,14 +2688,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 if (activeSession.ShortcutSent)
                 {
-                    EndVoiceShortcut(activeSession);
+                    EndVoiceShortcut(activeSession, allowAsync: false);
                 }
                 NativeInputSender.ReleaseAllHeldSyntheticKeys();
             }
         }
         finally
         {
-            _usbIpHoldVoiceActive = false;
+            RefreshUsbIpHoldVoiceActive();
         }
 
         _bluetoothManager.ResetVoiceState();
@@ -2857,9 +2877,64 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return (false, message);
     }
 
-    private void EndVoiceShortcut(ActiveVoiceSession session)
+    private void EndVoiceShortcut(ActiveVoiceSession session, bool allowAsync = false)
     {
-        if (!session.ShortcutSent) return;
+        if (!session.ShortcutSent)
+        {
+            RefreshUsbIpHoldVoiceActive();
+            return;
+        }
+
+        if (!session.UsesUsbIp)
+        {
+            try { EndVoiceShortcutCore(session); }
+            finally { RefreshUsbIpHoldVoiceActive(); }
+            return;
+        }
+
+        if (_usbIpKeyboardIoGate.Wait(0))
+        {
+            try { EndVoiceShortcutCore(session); }
+            finally
+            {
+                RefreshUsbIpHoldVoiceActive();
+                _usbIpKeyboardIoGate.Release();
+            }
+            return;
+        }
+
+        if (allowAsync)
+        {
+            _pendingVoiceEndTask = EndUsbIpVoiceShortcutAsync(session);
+            return;
+        }
+
+        bool acquired = _usbIpKeyboardIoGate.Wait(TimeSpan.FromMilliseconds(250));
+        try { EndVoiceShortcutCore(session); }
+        finally
+        {
+            RefreshUsbIpHoldVoiceActive();
+            if (acquired) _usbIpKeyboardIoGate.Release();
+        }
+    }
+
+    private async Task EndUsbIpVoiceShortcutAsync(ActiveVoiceSession session)
+    {
+        await _usbIpKeyboardIoGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_disposed) return;
+            EndVoiceShortcutCore(session);
+        }
+        finally
+        {
+            RefreshUsbIpHoldVoiceActive();
+            _usbIpKeyboardIoGate.Release();
+        }
+    }
+
+    private void EndVoiceShortcutCore(ActiveVoiceSession session)
+    {
         bool hold = session.TriggerMode == VoiceTriggerMode.HoldToTalk;
         var usbKeyboard = session.UsesUsbIp ? _usbKeyboardDriver.ReadyKeyboard : null;
         bool sent = session.UsesUsbIp
@@ -2869,11 +2944,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AppLogger.Info($"{backend} voice shortcut end: Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}', Success={sent}, addr=0x{session.DeviceAddress:X12}", "MainViewModel");
         if (!sent)
         {
-            ActionFeedbackCenter.RecordFailure(
-                actionId: "voice_shortcut_end",
-                actionName: AppLocalization.Get("Feedback_VoiceInputEnd"),
-                reason: AppLocalization.Format("Feedback_Voice_EndFailed", backend));
-            if (session.UsesUsbIp) _usbKeyboardDriver.RefreshReadiness();
+            RunOnUi(() =>
+            {
+                if (_disposed) return;
+                ActionFeedbackCenter.RecordFailure(
+                    actionId: "voice_shortcut_end",
+                    actionName: AppLocalization.Get("Feedback_VoiceInputEnd"),
+                    reason: AppLocalization.Format("Feedback_Voice_EndFailed", backend));
+                if (session.UsesUsbIp) _usbKeyboardDriver.RefreshReadiness();
+            });
         }
     }
 
