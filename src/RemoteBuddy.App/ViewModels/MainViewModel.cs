@@ -536,7 +536,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         GeneralVm = new GeneralViewModel(_configService, _bluetoothManager, mode => RequestOpenWizard?.Invoke(mode), Navigate);
         DevicesVm = new DevicesViewModel(_configService, _bluetoothManager, mode => RequestOpenWizard?.Invoke(mode));
         MappingVm = new MappingViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode), Navigate);
-        MappingVm.MappingsChanged += OnMappingsChanged;
         CommonPhrasesVm = new CommonPhrasesViewModel(_commonPhraseStore, () => MappingVm.SelectedDevice?.ModelType, () => Navigate("Mapping"));
         DevicesVm.DevicesChanged += OnDevicesChanged;
         IntegrationsVm = new IntegrationsViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode));
@@ -851,16 +850,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             effectiveModel = refinedModel;
         }
         return (effectiveModel, RemoteCatalog.Get(effectiveModel));
-    }
-
-    private void OnMappingsChanged()
-    {
-        if (_isNewRemoteProbeActive) return;
-        var ready = KnownRemotes()
-            .DistinctBy(device => device.BluetoothAddress)
-            .Where(device => _bluetoothManager.IsDeviceReady(device.BluetoothAddress))
-            .ToArray();
-        UpdateNativeKeyGuard(ready);
     }
 
     private void UpdateNativeKeyGuard(IReadOnlyList<RemoteDevice> ready)
@@ -3336,7 +3325,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _voiceKeyGuard.Dispose();
         ClearObservedButtonSources();
         ResetGestures();
-        MappingVm.MappingsChanged -= OnMappingsChanged;
         GeneralVm.PreferencesChanged -= OnGeneralPreferencesChanged;
         AppIntegrationVm.SettingsChanged -= CancelPendingAppFocus;
         SettingsVm.PreferencesChanged -= OnSettingsPreferencesChanged;
