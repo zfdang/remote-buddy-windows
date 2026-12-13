@@ -59,6 +59,18 @@
 
         <!-- Footer Buttons -->
         <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+            <StackPanel x:Name="UsbIpOptionPanel" Margin="0,0,0,8" Visibility="Collapsed">
+                <CheckBox x:Name="UsbIpModeCheckBox"
+                          Content="{resources:Loc Mapping_ShortcutDelivery_UsbIpToggle}"
+                          Foreground="{DynamicResource PrimaryTextBrush}"
+                          FontSize="12.5"
+                          Checked="OnUsbIpModeChanged"
+                          Unchecked="OnUsbIpModeChanged"/>
+                <TextBlock x:Name="UsbIpModeHelpText"
+                           Text="{resources:Loc Mapping_ShortcutDelivery_UsbIpHelp}"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           FontSize="11.5" Margin="22,3,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
             <TextBlock x:Name="ValidationHintText" Foreground="{DynamicResource Palette_FFB347}" FontSize="12" Margin="0,0,0,8" Visibility="Collapsed"/>
             <DockPanel LastChildFill="False">
                 <Button DockPanel.Dock="Left" Content="{resources:Loc ShortcutPicker_Clear}" Padding="12,6" Click="OnClearClick"/>

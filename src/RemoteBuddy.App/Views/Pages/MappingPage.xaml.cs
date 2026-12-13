@@ -81,10 +81,19 @@ public partial class MappingPage : UserControl
         if (mainVm != null) mainVm.IsModalConfirmationOpen = true;
         try
         {
-            var dialog = new ShortcutPickerWindow(currentShortcut) { Owner = owner };
+            var initialMode = action == ButtonAction.CustomShortcut
+                ? _mappingViewModel.EditingConfiguredAction.DeliveryMode
+                : ShortcutDeliveryMode.Standard;
+            var dialog = new ShortcutPickerWindow(
+                currentShortcut,
+                showUsbIpOption: action == ButtonAction.CustomShortcut,
+                initialDeliveryMode: initialMode)
+            {
+                Owner = owner
+            };
             if (dialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(dialog.SelectedShortcut))
             {
-                _mappingViewModel.ApplyCustomShortcut(dialog.SelectedShortcut, action);
+                _mappingViewModel.ApplyCustomShortcut(dialog.SelectedShortcut, action, dialog.SelectedDeliveryMode);
             }
         }
         finally

@@ -1,9 +1,16 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Text.Json.Serialization;
 using RemoteBuddy.Core.Localization;
 
 namespace RemoteBuddy.Core.Models;
+
+public enum ShortcutDeliveryMode
+{
+    Standard = 0,
+    UsbIpKeyboard = 1
+}
 
 public enum ButtonActionCategory
 {
@@ -128,16 +135,35 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
 {
     public ButtonAction Action { get; set; } = ButtonAction.Disabled;
     public string? Shortcut { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ShortcutDeliveryMode DeliveryMode { get; set; } = ShortcutDeliveryMode.Standard;
     public string? Text { get; set; }
     public string? Url { get; set; }
     public string? ApplicationProfileId { get; set; }
 
+    [JsonIgnore]
+    public bool UsesUsbIpKeyboard =>
+        Action == ButtonAction.CustomShortcut &&
+        DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard &&
+        !string.IsNullOrWhiteSpace(Shortcut);
+
     public static ConfiguredButtonAction Disabled => new() { Action = ButtonAction.Disabled };
+
+    public void Normalize()
+    {
+        if (Action != ButtonAction.CustomShortcut || !Enum.IsDefined(DeliveryMode))
+        {
+            DeliveryMode = ShortcutDeliveryMode.Standard;
+        }
+    }
 
     public ConfiguredButtonAction Clone() => new()
     {
         Action = Action,
         Shortcut = Shortcut,
+        DeliveryMode = Action == ButtonAction.CustomShortcut && Enum.IsDefined(DeliveryMode)
+            ? DeliveryMode
+            : ShortcutDeliveryMode.Standard,
         Text = Text,
         Url = Url,
         ApplicationProfileId = ApplicationProfileId
@@ -147,6 +173,7 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         other is not null &&
         Action == other.Action &&
         Shortcut == other.Shortcut &&
+        DeliveryMode == other.DeliveryMode &&
         Text == other.Text &&
         Url == other.Url &&
         ApplicationProfileId == other.ApplicationProfileId;
@@ -154,7 +181,7 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
     public override bool Equals(object? obj) => Equals(obj as ConfiguredButtonAction);
 
     public override int GetHashCode() =>
-        HashCode.Combine(Action, Shortcut, Text, Url, ApplicationProfileId);
+        HashCode.Combine(Action, Shortcut, DeliveryMode, Text, Url, ApplicationProfileId);
 }
 
 public static class CustomActionUrlPolicy
@@ -769,9 +796,12 @@ public static class ButtonActionCatalog
 
         if (configured.Action == ButtonAction.CustomShortcut)
         {
-            return string.IsNullOrWhiteSpace(configured.Shortcut)
-                ? AppLocalization.Get("Action_Shortcut_Unset")
-                : configured.Shortcut.Trim();
+            if (string.IsNullOrWhiteSpace(configured.Shortcut))
+                return AppLocalization.Get("Action_Shortcut_Unset");
+            string trimmedShortcut = configured.Shortcut.Trim();
+            return configured.DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard
+                ? $"{trimmedShortcut} · {AppLocalization.Get("Mapping_ShortcutDelivery_UsbIpBadge")}"
+                : trimmedShortcut;
         }
 
         if (configured.Action == ButtonAction.TemporaryVoiceShortcut)

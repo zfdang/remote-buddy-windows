@@ -370,6 +370,18 @@
                                         </DockPanel>
                                         <TextBox Text="{Binding CustomShortcutInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                  Padding="8,5" ToolTip="{resources:Loc Mapping_ShortcutBoxTip}"/>
+                                        <StackPanel Margin="0,8,0,0"
+                                                    Visibility="{Binding ShowCustomShortcutDeliveryMode, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <CheckBox Content="{resources:Loc Mapping_ShortcutDelivery_UsbIpToggle}"
+                                                      IsChecked="{Binding UseUsbIpForCustomShortcut, Mode=TwoWay}"
+                                                      IsEnabled="{Binding IsCustomShortcutUsbIpSupported}"
+                                                      Foreground="{DynamicResource PrimaryTextBrush}" FontSize="12.5"/>
+                                            <TextBlock Text="{Binding CustomShortcutUsbIpHelpText}"
+                                                       Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" Margin="22,3,0,0" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{resources:Loc Mapping_ShortcutDelivery_UsbIpAdminHint}"
+                                                       Visibility="{Binding ShowCustomShortcutUsbIpAdminHint, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                       Foreground="{DynamicResource Palette_FFD480}" FontSize="11.5" Margin="22,3,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
                                         <TextBlock Text="{resources:Loc Mapping_TempVoiceHelp}"
                                                    Visibility="{Binding ShowTemporaryVoiceShortcutHelp, Converter={StaticResource BoolToVisibilityConverter}}"
                                                    Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"/>

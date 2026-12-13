@@ -497,4 +497,92 @@ public class ConfigServiceTests : IDisposable
         Assert.Equal("Ctrl+Alt+V", service.Read(c => c.InputTool.Shortcut));
         Assert.Equal("Living Room", service.Read(c => c.Devices[0].Name));
     }
+
+    [Fact]
+    public void CustomShortcutDeliveryMode_PersistsUsbIpOmitsStandardAndNormalizesNonCustomActions()
+    {
+        string path = Path.Combine(_tempDir, "usbip-delivery.json");
+        var service = new ConfigService(path);
+        var device = new RemoteDevice
+        {
+            Id = "g9",
+            Name = "Chromecast Remote",
+            BluetoothAddress = 0x112233445566,
+            ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings =
+            [
+                new ButtonMapping
+                {
+                    Button = RemoteButton.YouTube,
+                    SingleClick = new ConfiguredButtonAction
+                    {
+                        Action = ButtonAction.CustomShortcut,
+                        Shortcut = "Ctrl+Alt+O",
+                        DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+                    },
+                    DoubleClick = new ConfiguredButtonAction
+                    {
+                        Action = ButtonAction.CustomShortcut,
+                        Shortcut = "Ctrl+K",
+                        DeliveryMode = ShortcutDeliveryMode.Standard
+                    }
+                }
+            ]
+        };
+        service.Current.Devices.Add(device);
+        service.Save();
+
+        string json = File.ReadAllText(path);
+        Assert.Contains("\"DeliveryMode\": \"UsbIpKeyboard\"", json);
+        Assert.DoesNotContain("\"DeliveryMode\": \"Standard\"", json);
+
+        var reloaded = new ConfigService(path).Current;
+        var mapping = reloaded.Devices.Single().Mappings.Single(m => m.Button == RemoteButton.YouTube);
+        Assert.Equal(ShortcutDeliveryMode.UsbIpKeyboard, mapping.GetConfiguredAction(ButtonTrigger.SingleClick).DeliveryMode);
+        Assert.Equal(ShortcutDeliveryMode.Standard, mapping.GetConfiguredAction(ButtonTrigger.DoubleClick).DeliveryMode);
+        Assert.True(reloaded.UsesUsbIpCustomShortcut());
+
+        // Non-CustomShortcut actions carrying DeliveryMode in JSON are normalized back to Standard on load.
+        string dirtyPath = Path.Combine(_tempDir, "usbip-dirty.json");
+        File.WriteAllText(dirtyPath, """
+        {
+          "Version": 1,
+          "Devices": [
+            {
+              "Id": "g9",
+              "BluetoothAddress": 123456,
+              "Name": "Chromecast Remote",
+              "ModelType": "GoogleG9N9N",
+              "Mappings": [
+                {
+                  "Button": "Home",
+                  "SingleClick": { "Action": "Copy", "DeliveryMode": "UsbIpKeyboard" },
+                  "DoubleClick": { "Action": "TemporaryVoiceShortcut", "Shortcut": "Ctrl+Win", "DeliveryMode": "UsbIpKeyboard" }
+                }
+              ],
+              "ApplicationButtonProfiles": [
+                {
+                  "ExecutablePath": "C:\\Apps\\demo.exe",
+                  "Overrides": [
+                    {
+                      "Button": "Back",
+                      "SingleClick": { "Action": "Escape", "DeliveryMode": "UsbIpKeyboard" }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+        """);
+
+        var normalized = new ConfigService(dirtyPath).Current;
+        var dev = Assert.Single(normalized.Devices);
+        var home = dev.Mappings.Single(m => m.Button == RemoteButton.Home);
+        Assert.Equal(ShortcutDeliveryMode.Standard, home.GetConfiguredAction(ButtonTrigger.SingleClick).DeliveryMode);
+        Assert.Equal(ShortcutDeliveryMode.Standard, home.GetConfiguredAction(ButtonTrigger.DoubleClick).DeliveryMode);
+        Assert.Equal(ShortcutDeliveryMode.Standard,
+            dev.ApplicationButtonProfiles.Single().Overrides.Single().SingleClick!.DeliveryMode);
+        Assert.False(normalized.UsesUsbIpCustomShortcut());
+    }
 }

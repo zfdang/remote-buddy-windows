@@ -836,4 +836,61 @@ public class MappingDeviceTests
         var custom = Assert.Single(device.Mappings, m => m.Button == RemoteButton.Custom);
         Assert.Equal(ButtonAction.OpenCommonPhrases, custom.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
     }
+
+    [Fact]
+    public void CustomShortcutDeliveryMode_TogglesPersistsDisplaysBadgeAndResetsWhenUnsupported()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-usbip-mapping-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                Name = "G9N9N",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+
+            int requirementChanges = 0;
+            var vm = new MappingViewModel(config, openWizard: null, isAdministrator: () => false);
+            vm.UsbKeyboardRequirementChanged += () => requirementChanges++;
+
+            vm.BeginEdit(RemoteButton.YouTube, ButtonTrigger.SingleClick);
+            vm.ApplyCustomShortcut("Ctrl+Alt+O", ButtonAction.CustomShortcut, ShortcutDeliveryMode.UsbIpKeyboard);
+
+            Assert.True(vm.ShowCustomShortcutDeliveryMode);
+            Assert.True(vm.IsCustomShortcutUsbIpSupported);
+            Assert.True(vm.UseUsbIpForCustomShortcut);
+            Assert.True(vm.ShowCustomShortcutUsbIpAdminHint);
+            Assert.Contains("USB/IP", vm.GetActionSummary(RemoteButton.YouTube, ButtonTrigger.SingleClick));
+            Assert.True(requirementChanges >= 1);
+
+            var reloaded = new ConfigService(path).Current.Devices.Single().Mappings
+                .Single(m => m.Button == RemoteButton.YouTube).GetConfiguredAction(ButtonTrigger.SingleClick);
+            Assert.Equal(ButtonAction.CustomShortcut, reloaded.Action);
+            Assert.Equal("Ctrl+Alt+O", reloaded.Shortcut);
+            Assert.Equal(ShortcutDeliveryMode.UsbIpKeyboard, reloaded.DeliveryMode);
+
+            int changesBeforeToggle = requirementChanges;
+            vm.UseUsbIpForCustomShortcut = false;
+            Assert.False(vm.ShowCustomShortcutUsbIpAdminHint);
+            Assert.DoesNotContain("USB/IP", vm.GetActionSummary(RemoteButton.YouTube, ButtonTrigger.SingleClick));
+            Assert.True(requirementChanges > changesBeforeToggle);
+
+            // Re-enable USB/IP, then switch to TemporaryVoiceShortcut: delivery mode must not leak.
+            vm.UseUsbIpForCustomShortcut = true;
+            vm.ApplyCustomShortcut("Ctrl+Win", ButtonAction.TemporaryVoiceShortcut);
+            Assert.False(vm.ShowCustomShortcutDeliveryMode);
+            Assert.False(vm.UseUsbIpForCustomShortcut);
+            Assert.Equal(ShortcutDeliveryMode.Standard,
+                vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).DeliveryMode);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
 }

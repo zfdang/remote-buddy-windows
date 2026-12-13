@@ -31,12 +31,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal IAppComposerFocus AppComposerFocusForTest { get; set; } = new AppComposerFocus();
     private CancellationTokenSource? _pendingAppFocus;
     private readonly UsbKeyboardDriverViewModel _usbKeyboardDriver;
+    private readonly SemaphoreSlim _usbIpCustomShortcutGate = new(1, 1);
+    private Task _pendingUsbIpShortcutTask = Task.CompletedTask;
+    private volatile bool _disposed;
     private readonly object _voiceLifecycleLock = new();
     private ActiveVoiceSession? _activeVoiceSession;
+    private volatile bool _usbIpHoldVoiceActive;
     private long _voiceEventSeq;
     private ulong _liveVoiceAddress;
     private long _liveVoiceToken;
     private ulong _voiceKeyGuardOwnerAddress;
+
+    internal Task PendingUsbIpShortcutTaskForTest => _pendingUsbIpShortcutTask;
+
+    private void SetActiveVoiceSession(ActiveVoiceSession? session)
+    {
+        _activeVoiceSession = session;
+        _usbIpHoldVoiceActive = session is { UsesUsbIp: true, TriggerMode: VoiceTriggerMode.HoldToTalk };
+    }
 
     internal Func<bool> IsAdministratorForTest { get; set; } = BluetoothAdapterHelper.IsAdministrator;
     internal Func<string, bool> SendShortcutClickForTest { get; set; } = NativeInputSender.SendShortcutClick;
@@ -468,16 +480,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var tool = ActiveOnboardingVm is { Mode: WizardMode.Full or WizardMode.Integration } onboarding
             ? onboarding.SelectedTool
             : _configService.Current.InputTool.Tool;
-        _usbKeyboardDriver.IsRequired = InputToolConfig.UsesUsbIp(tool);
+        _usbKeyboardDriver.IsRequired = InputToolConfig.UsesUsbIp(tool) ||
+            _configService.Current.UsesUsbIpCustomShortcut();
     }
 
     internal void ShowVoiceShortcutStartupNotice()
     {
-        if (!_configService.Current.InputTool.UsesUsbIpShortcut || IsAdministratorForTest() || HasWarningBanner)
+        bool voiceUsesUsbIp = _configService.Current.InputTool.UsesUsbIpShortcut;
+        bool customShortcutUsesUsbIp = _configService.Current.UsesUsbIpCustomShortcut();
+        if ((!voiceUsesUsbIp && !customShortcutUsesUsbIp) || IsAdministratorForTest() || HasWarningBanner)
             return;
 
         _activeWarningKind = WarningKind.UsbKeyboard;
-        _activeWarningUsbMessageKey = "Warning_UsbKeyboardAdmin";
+        _activeWarningUsbMessageKey = voiceUsesUsbIp
+            ? "Warning_UsbKeyboardAdmin"
+            : "Warning_UsbKeyboardAdmin_CustomShortcut";
         _activeWarningUsbRecoveryKey = "Warning_Action_RestartAdmin";
         ApplyActiveWarningLocalization();
     }
@@ -535,9 +552,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         GeneralVm = new GeneralViewModel(_configService, _bluetoothManager, mode => RequestOpenWizard?.Invoke(mode), Navigate);
         DevicesVm = new DevicesViewModel(_configService, _bluetoothManager, mode => RequestOpenWizard?.Invoke(mode));
-        MappingVm = new MappingViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode), Navigate);
+        MappingVm = new MappingViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode), Navigate, () => IsAdministratorForTest());
         CommonPhrasesVm = new CommonPhrasesViewModel(_commonPhraseStore, () => MappingVm.SelectedDevice?.ModelType, () => Navigate("Mapping"));
         DevicesVm.DevicesChanged += OnDevicesChanged;
+        MappingVm.UsbKeyboardRequirementChanged += UpdateUsbKeyboardRequirement;
         IntegrationsVm = new IntegrationsViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode));
         _usbKeyboardDriver = new UsbKeyboardDriverViewModel(
             () => IsAdministratorForTest(), FinishUsbKeyboardVoiceSession, loadUsbKeyboard,
@@ -676,6 +694,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         _bluetoothManager.SetAutoReconnectTargets(_configService.Current.Devices.Select(d => d.BluetoothAddress));
         MappingVm.SyncWithDevices();
+        UpdateUsbKeyboardRequirement();
         RefreshInputSources();
     }
 
@@ -1117,7 +1136,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 var assignment = mapping.GetEffectiveAction(trigger);
                 if (assignment.Action == ButtonAction.CustomShortcut && !string.IsNullOrWhiteSpace(assignment.Shortcut))
                 {
-                    shortcuts.Add($"{mapping.Button}/{trigger}={assignment.Shortcut}");
+                    string deliverySuffix = assignment.DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard ? " [USB/IP]" : string.Empty;
+                    shortcuts.Add($"{mapping.Button}/{trigger}={assignment.Shortcut}{deliverySuffix}");
                 }
                 else if (ButtonActionCatalog.GetExecutionShortcut(assignment.Action) is { } presetShortcut)
                 {
@@ -1831,7 +1851,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var currentConfig = GetEffectiveInputToolConfig();
             var session = new ActiveVoiceSession(owner, token, currentConfig.TriggerMode, currentConfig.Shortcut,
                 currentConfig.Tool, currentConfig.UsesUsbIpShortcut, releaseAudio);
-            _activeVoiceSession = session;
+            SetActiveVoiceSession(session);
             ActiveOnboardingVm?.BeginTranscriptionTrial();
             AppLogger.Info($"Voice session started: Device=0x{owner:X12}, Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}'", "MainViewModel");
             if (ActiveOnboardingVm == null &&
@@ -1908,7 +1928,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 IsVoiceActive = false;
                 MappingVm.IsVoiceActive = false;
                 CurrentAudioLevel = 0f;
-                _activeVoiceSession = null;
+                SetActiveVoiceSession(null);
                 AppLogger.Info($"Voice session ended: Device=0x{session.DeviceAddress:X12}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}'", "MainViewModel");
                 EndVoiceShortcut(session);
             }
@@ -2600,7 +2620,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         CancelPendingAppFocus();
         if (_activeVoiceSession is { } session)
         {
-            _activeVoiceSession = null;
+            SetActiveVoiceSession(null);
             EndVoiceShortcut(session);
         }
         _voiceKeyGuard.EndShortcutHold();
@@ -2619,7 +2639,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         var session = _activeVoiceSession;
-        _activeVoiceSession = null;
+        SetActiveVoiceSession(null);
         IsVoiceActive = false;
         MappingVm.IsVoiceActive = false;
         CurrentAudioLevel = 0f;
@@ -2731,7 +2751,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var (shortcutSent, failureReason) = SendVoiceShortcut(session);
         if (shortcutSent) session.ReleaseAudio?.Invoke();
         else _voiceKeyGuard.EndShortcutHold();
-        _activeVoiceSession = session with { ShortcutSent = shortcutSent };
+        SetActiveVoiceSession(session with { ShortcutSent = shortcutSent });
         if (ActiveOnboardingVm is { CurrentWizardStep: WizardStep.TranscriptionVerify } activeOnboarding)
             activeOnboarding.RecordVoiceShortcutDispatch(shortcutSent, failureReason);
         if (!shortcutSent) StopUndispatchedVoiceSession(session);
@@ -3064,6 +3084,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 {
                     ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName, AppLocalization.Get("Feedback_Shortcut_Unconfigured"));
                 }
+                else if (assignment.DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard)
+                {
+                    DispatchUsbIpCustomShortcut(address, button, assignment, feedbackActionId, feedbackActionName);
+                }
                 else
                 {
                     LogDispatch("custom shortcut", SendShortcutClickForTest(assignment.Shortcut), $", shortcut='{assignment.Shortcut}'");
@@ -3189,6 +3213,154 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void DispatchUsbIpCustomShortcut(
+        ulong address,
+        RemoteButton button,
+        ConfiguredButtonAction assignment,
+        string feedbackActionId,
+        string feedbackActionName)
+    {
+        string shortcut = assignment.Shortcut!;
+        string lastDownSource = _dedup.TryGetValue(address, out var deviceDedup) &&
+            deviceDedup.TryGetValue((button, true), out var lastDown)
+            ? lastDown.Source.ToString()
+            : "unknown";
+
+        if (!UsbIpKeyboard.TryEncodeShortcut(shortcut, out _, out _))
+        {
+            AppLogger.Info(
+                $"Mapped USB/IP custom shortcut skipped: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}, shortcut='{shortcut}', reason=UnsupportedShortcut",
+                "MainViewModel");
+            ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName, AppLocalization.Get("Feedback_Shortcut_UsbUnsupported"));
+            return;
+        }
+
+        if (!IsAdministratorForTest())
+        {
+            AppLogger.Info(
+                $"Mapped USB/IP custom shortcut skipped: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}, shortcut='{shortcut}', reason=NotAdministrator",
+                "MainViewModel");
+            ReportUsbIpCustomShortcutFailure(feedbackActionId, feedbackActionName, "Feedback_Shortcut_UsbNeedAdmin", "Warning_Action_RestartAdmin", refreshReadiness: false);
+            return;
+        }
+
+        if (_usbIpHoldVoiceActive)
+        {
+            AppLogger.Info(
+                $"Mapped USB/IP custom shortcut skipped: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}, shortcut='{shortcut}', reason=VoiceHoldActive",
+                "MainViewModel");
+            ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName, AppLocalization.Get("Feedback_Shortcut_UsbBusyVoice"));
+            return;
+        }
+
+        _pendingUsbIpShortcutTask = SendUsbIpCustomShortcutAsync(address, button, shortcut, lastDownSource, feedbackActionId, feedbackActionName);
+    }
+
+    private async Task SendUsbIpCustomShortcutAsync(
+        ulong address,
+        RemoteButton button,
+        string shortcut,
+        string lastDownSource,
+        string feedbackActionId,
+        string feedbackActionName)
+    {
+        await _usbIpCustomShortcutGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_disposed) return;
+
+            if (!IsAdministratorForTest())
+            {
+                RunOnUi(() => ReportUsbIpCustomShortcutFailure(feedbackActionId, feedbackActionName, "Feedback_Shortcut_UsbNeedAdmin", "Warning_Action_RestartAdmin", refreshReadiness: false));
+                return;
+            }
+
+            if (_usbIpHoldVoiceActive)
+            {
+                RunOnUi(() => ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName, AppLocalization.Get("Feedback_Shortcut_UsbBusyVoice")));
+                return;
+            }
+
+            if (_usbKeyboardDriver.ReadyKeyboard == null)
+            {
+                await _usbKeyboardDriver.ActivateAsync().ConfigureAwait(false);
+                if (_disposed) return;
+                if (_usbIpHoldVoiceActive)
+                {
+                    RunOnUi(() => ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName, AppLocalization.Get("Feedback_Shortcut_UsbBusyVoice")));
+                    return;
+                }
+            }
+
+            var keyboard = _usbKeyboardDriver.ReadyKeyboard;
+            if (keyboard == null)
+            {
+                AppLogger.Info(
+                    $"Mapped USB/IP custom shortcut: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}, shortcut='{shortcut}', sent=False, reason=KeyboardNotReady",
+                    "MainViewModel");
+                RunOnUi(() => ReportUsbIpCustomShortcutFailure(feedbackActionId, feedbackActionName, "Feedback_Shortcut_UsbNotReady", "Warning_Action_OpenPermissions", refreshReadiness: true));
+                return;
+            }
+
+            bool sent = await Task.Run(() => keyboard.SendClick(shortcut)).ConfigureAwait(false);
+            AppLogger.Info(
+                $"Mapped USB/IP custom shortcut: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}, shortcut='{shortcut}', sent={sent}",
+                "MainViewModel");
+
+            RunOnUi(() =>
+            {
+                if (_disposed) return;
+                if (sent)
+                {
+                    if (_activeWarningKind == WarningKind.UsbKeyboard) DismissWarningBanner();
+                    if (ButtonActionCatalog.ShowsSuccessFeedback(ButtonAction.CustomShortcut))
+                    {
+                        ActionFeedbackCenter.RecordSuccess(feedbackActionId, feedbackActionName);
+                    }
+                }
+                else
+                {
+                    ReportUsbIpCustomShortcutFailure(feedbackActionId, feedbackActionName, "Feedback_Shortcut_UsbSendFailed", "Warning_Action_OpenPermissions", refreshReadiness: true);
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("USB/IP custom shortcut dispatch failed", ex, "MainViewModel");
+            RunOnUi(() =>
+            {
+                if (!_disposed)
+                {
+                    ReportUsbIpCustomShortcutFailure(feedbackActionId, feedbackActionName, "Feedback_Shortcut_UsbSendFailed", "Warning_Action_OpenPermissions", refreshReadiness: true);
+                }
+            });
+        }
+        finally
+        {
+            _usbIpCustomShortcutGate.Release();
+        }
+    }
+
+    private void ReportUsbIpCustomShortcutFailure(
+        string feedbackActionId,
+        string feedbackActionName,
+        string messageKey,
+        string recoveryKey,
+        bool refreshReadiness)
+    {
+        if (refreshReadiness) _usbKeyboardDriver.RefreshReadiness();
+        _activeWarningKind = WarningKind.UsbKeyboard;
+        _activeWarningUsbMessageKey = messageKey;
+        _activeWarningUsbRecoveryKey = recoveryKey;
+        ApplyActiveWarningLocalization();
+        ActionFeedbackCenter.RecordFailure(
+            actionId: feedbackActionId,
+            actionName: feedbackActionName,
+            reason: AppLocalization.Get(messageKey),
+            recoveryActionText: AppLocalization.Get(recoveryKey),
+            recoveryAction: ExecuteWarningBannerAction);
+    }
+
     private async Task TriggerExplicitInputFocusAsync(string actionName)
     {
         var target = AppComposerFocusForTest.CaptureForegroundForExplicitFocus();
@@ -3310,6 +3482,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         AppLocalization.LanguageChanged -= OnAppLocalizationChanged;
         _configService.SaveFailureChanged -= OnSettingsSaveFailureChanged;
         _bluetoothManager.ConnectionStatusChanged -= OnConnectionStatusChanged;
@@ -3351,6 +3524,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _activeOnboardingVm = null;
         }
         GeneralVm.Dispose();
+        MappingVm.UsbKeyboardRequirementChanged -= UpdateUsbKeyboardRequirement;
         DevicesVm.DevicesChanged -= OnDevicesChanged;
         DevicesVm.Dispose();
         _rawInputReceiver.Dispose();

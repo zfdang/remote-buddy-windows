@@ -236,6 +236,12 @@ public class ConfigService
                     foreach (var profile in dev.ApplicationButtonProfiles)
                     {
                         profile.Overrides ??= [];
+                        foreach (var ov in profile.Overrides)
+                        {
+                            ov.SingleClick?.Normalize();
+                            ov.DoubleClick?.Normalize();
+                            ov.LongPress?.Normalize();
+                        }
                         string? derivedPfn = ApplicationButtonProfile.GetPackageFamilyNameFromPath(profile.ExecutablePath);
                         if (string.IsNullOrEmpty(profile.PackageFamilyName))
                         {

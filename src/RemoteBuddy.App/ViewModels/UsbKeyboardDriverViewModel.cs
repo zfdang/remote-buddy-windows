@@ -112,7 +112,9 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         if (NeedsElevation) _restartAsAdministrator?.Invoke();
     }
 
-    internal Task ActivateForVoiceAsync()
+    internal Task ActivateForVoiceAsync() => ActivateAsync();
+
+    internal Task ActivateAsync()
     {
         if (_disposed || !IsRequired || NeedsElevation || ReadyKeyboard != null) return Task.CompletedTask;
         int version = Volatile.Read(ref _version);

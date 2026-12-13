@@ -396,6 +396,28 @@ public partial class RemoteDevice : ObservableObject
 
     public static List<ButtonMapping> CreateDefaultMappings(RemoteModelType type) =>
         RemoteCatalog.Get(type).CreateDefaultMappings();
+
+    public bool UsesUsbIpCustomShortcut()
+    {
+        foreach (var mapping in Mappings ?? [])
+        {
+            if (mapping.SingleClick?.UsesUsbIpKeyboard == true ||
+                mapping.DoubleClick?.UsesUsbIpKeyboard == true ||
+                mapping.LongPress?.UsesUsbIpKeyboard == true)
+                return true;
+        }
+        foreach (var profile in ApplicationButtonProfiles ?? [])
+        {
+            foreach (var ov in profile.Overrides ?? [])
+            {
+                if (ov.SingleClick?.UsesUsbIpKeyboard == true ||
+                    ov.DoubleClick?.UsesUsbIpKeyboard == true ||
+                    ov.LongPress?.UsesUsbIpKeyboard == true)
+                    return true;
+            }
+        }
+        return false;
+    }
 }
 
 public enum ColorMode
@@ -437,4 +459,7 @@ public class AppConfig
     public string? SelectedDeviceId { get; set; }
     public Dictionary<string, bool> AppIntegrations { get; set; } = new();
     public List<CustomApplicationProfile> CustomApplications { get; set; } = new();
+
+    public bool UsesUsbIpCustomShortcut() =>
+        Devices.Any(device => device.UsesUsbIpCustomShortcut());
 }

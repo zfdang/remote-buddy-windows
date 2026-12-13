@@ -164,6 +164,10 @@ public class ButtonMapping
         DoubleClick ??= ConfiguredButtonAction.Disabled;
         LongPress ??= ConfiguredButtonAction.Disabled;
 
+        SingleClick.Normalize();
+        DoubleClick.Normalize();
+        LongPress.Normalize();
+
         ClearLegacyFields();
     }
 
