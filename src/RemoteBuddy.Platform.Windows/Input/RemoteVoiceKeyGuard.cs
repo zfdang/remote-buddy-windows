@@ -48,7 +48,9 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
     private int[] _suppressedVirtualKeysSorted = [];
     // Owned exclusively by the WH_KEYBOARD_LL hook thread (never locked in OnKeyboard).
     private readonly Dictionary<(int Vk, bool Consumer), NativePress> _stickySuppressedVirtualKeys = [];
-    private int _clearStickyRequested;
+    private int _nativeOwnerThread = Environment.CurrentManagedThreadId;
+    private int _nativeGeneration;
+    private int _appliedNativeGeneration;
     internal Func<int, Action, Action>? ScheduleNative { get; set; } = scheduleNative;
     private volatile bool _isPhysicalF5SuppressionEnabled;
     private readonly object _f5StateLock = new();
@@ -201,6 +203,7 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
     public bool Install()
     {
         if (_hook != IntPtr.Zero) return true;
+        _nativeOwnerThread = Environment.CurrentManagedThreadId;
         _rootedCallback = OnKeyboard;
         _hook = SetWindowsHookExW(13, _rootedCallback, GetModuleHandleW(null), 0);
         return _hook != IntPtr.Zero;
@@ -295,7 +298,10 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
             cancelPending = _cancelPendingF5Timer;
             _cancelPendingF5Timer = null;
         }
-        Volatile.Write(ref _clearStickyRequested, 1);
+        // Crash cleanup can run off-thread. Invalidate callbacks immediately,
+        // but touch the dispatcher timers and collections only on their owner.
+        Interlocked.Increment(ref _nativeGeneration);
+        if (Environment.CurrentManagedThreadId == _nativeOwnerThread) ApplyNativeReset();
         cancelPending?.Invoke();
         EndShortcutHold();
     }
@@ -383,8 +389,7 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
                 uint flags = (uint)Marshal.ReadInt32(data, 8);
                 if (vkCode != F5Key)
                 {
-                    if (Interlocked.Exchange(ref _clearStickyRequested, 0) != 0)
-                        ResetNativePresses();
+                    ApplyNativeReset();
                     bool keyConfigured = Volatile.Read(ref _suppressedVirtualKeys).Contains(vkCode);
                     if (keyConfigured || _stickySuppressedVirtualKeys.Count > 0)
                     {
@@ -588,7 +593,6 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
     private void Dispose(bool disposing)
     {
         Clear();
-        if (disposing) ResetNativePresses();
         if (_hook != IntPtr.Zero)
         {
             UnhookWindowsHookEx(_hook);

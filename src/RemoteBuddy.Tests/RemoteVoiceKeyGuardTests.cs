@@ -11,6 +11,70 @@ namespace RemoteBuddy.Tests;
 public class RemoteVoiceKeyGuardTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Clear_InvalidatesQueuedReplayWithoutAnotherHookEvent(bool offThread)
+    {
+        const int mute = 0xAD;
+        var timers = new List<Action>();
+        int cancelled = 0;
+        int replayed = 0;
+        using var guard = new RemoteVoiceKeyGuard(() => false)
+        {
+            ScheduleNative = (_, callback) =>
+            {
+                timers.Add(callback);
+                return () => cancelled++;
+            },
+            ReplayNativeClick = _ => { replayed++; return true; }
+        };
+        guard.SetSuppressedVirtualKeys([mute]);
+        void Tap()
+        {
+            Assert.True(guard.SuppressStickyVirtualKey((mute, true), 0x100, true));
+            Assert.True(guard.SuppressStickyVirtualKey((mute, true), 0x101, true));
+        }
+        Tap();
+        if (offThread)
+        {
+            var thread = new Thread(guard.Clear);
+            thread.Start();
+            thread.Join();
+        }
+        else
+        {
+            guard.Clear();
+            Assert.Equal(1, cancelled);
+        }
+        // A dispatcher callback may already be queued when its timer is stopped.
+        timers[0]();
+        Assert.Equal(1, cancelled);
+        Assert.Equal(0, replayed);
+        Tap();
+        timers[0]();
+        Assert.Equal(0, replayed);
+        timers[1]();
+        Assert.Equal(1, replayed);
+    }
+
+    [Fact]
+    public void RemovedCandidate_DoesNotReplayWhenAnotherRemoteStaysConnected()
+    {
+        Action? timer = null;
+        using var guard = new RemoteVoiceKeyGuard(() => false)
+        {
+            ScheduleNative = (_, callback) => { timer = callback; return () => { }; },
+            ReplayNativeClick = _ => throw new InvalidOperationException("Unexpected replay")
+        };
+        guard.SetSuppressedVirtualKeys([0xAD, 0xAF]);
+        Assert.True(guard.SuppressStickyVirtualKey((0xAD, false), 0x100, true));
+        guard.SetSuppressedVirtualKeys([0xAF]);
+        Assert.NotNull(timer);
+        timer();
+        Assert.True(guard.SuppressStickyVirtualKey((0xAD, false), 0x101, false));
+    }
+
+    [Theory]
     [InlineData(0xAC)] // Browser Home, #127
     [InlineData(0xAD)] // Mute, #142
     public void ConsumerTranslation_BlocksConfiguredPairWithoutConsumingOtherReleases(int vk)

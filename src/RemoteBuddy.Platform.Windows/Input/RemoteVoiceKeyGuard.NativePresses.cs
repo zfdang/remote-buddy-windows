@@ -24,7 +24,7 @@ public sealed partial class RemoteVoiceKeyGuard
     public void ObserveRemotePress(int vk, ulong address)
     {
         if (address == 0 || !Volatile.Read(ref _suppressedVirtualKeys).Contains(vk)) return;
-        if (Interlocked.Exchange(ref _clearStickyRequested, 0) != 0) ResetNativePresses();
+        ApplyNativeReset();
         long now = GetTickCount64ForTest();
         var pending = _waiting.FindLast(p => p.Vk == vk && now - p.Tick <= MatchWindowMs);
         if (pending != null)
@@ -73,20 +73,30 @@ public sealed partial class RemoteVoiceKeyGuard
             _stickySuppressedVirtualKeys.Remove(key);
             return false;
         }
+        int generation = _appliedNativeGeneration;
         _waiting.Add(press);
         press.Cancel = ScheduleNative(MatchWindowMs, () =>
         {
-            if (!_waiting.Remove(press)) return;
+            ApplyNativeReset();
+            if (generation != _appliedNativeGeneration || !_waiting.Remove(press)) return;
+            if (!Volatile.Read(ref _suppressedVirtualKeys).Contains(key.Vk)) return;
             press.Replayed = true;
             bool sent = true;
-            for (int i = 0; i < press.Count; i++) sent &= ReplayNativeClick((ushort)key.Vk);
+            for (int i = 0; i < press.Count; i++)
+            {
+                if (generation != Volatile.Read(ref _nativeGeneration)) return;
+                sent &= ReplayNativeClick((ushort)key.Vk);
+            }
             LogOffThread($"Native key unmatched: action=Replayed vk=0x{key.Vk:X2} count={press.Count} sent={sent}");
         });
         return true;
     }
 
-    private void ResetNativePresses()
+    private void ApplyNativeReset()
     {
+        int generation = Volatile.Read(ref _nativeGeneration);
+        if (_appliedNativeGeneration == generation) return;
+        _appliedNativeGeneration = generation;
         foreach (var press in _waiting) press.Cancel?.Invoke();
         _waiting.Clear();
         _reports.Clear();
