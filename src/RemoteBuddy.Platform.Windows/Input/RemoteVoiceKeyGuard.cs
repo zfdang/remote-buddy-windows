@@ -46,7 +46,7 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
     private HashSet<int> _suppressedVirtualKeys = [];
     private int[] _suppressedVirtualKeysSorted = [];
     // Owned exclusively by the WH_KEYBOARD_LL hook thread (never locked in OnKeyboard).
-    private readonly HashSet<int> _stickySuppressedVirtualKeys = [];
+    private readonly HashSet<(int Vk, bool Consumer)> _stickySuppressedVirtualKeys = [];
     private int _clearStickyRequested;
     private volatile bool _isPhysicalF5SuppressionEnabled;
     private readonly object _f5StateLock = new();
@@ -387,11 +387,17 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
                     if (keyConfigured || _stickySuppressedVirtualKeys.Count > 0)
                     {
                         bool injected = (flags & InjectedKeyFlag) != 0;
-                        bool suppress = !injected && SuppressStickyVirtualKey(vkCode, message.ToInt64(), keyConfigured);
+                        // #127: Windows can translate a consumer report into an extended,
+                        // injected VK with no scan code. The hook can precede Raw Input.
+                        int scanCode = Marshal.ReadInt32(data, 4);
+                        nuint extra = (nuint)Marshal.ReadIntPtr(data, 16);
+                        bool own = extra == NativeInputSender.SyntheticEventMarker;
+                        bool consumer = flags is 0x11 or 0x91 && scanCode == 0 && extra == 0;
+                        bool suppress = !own && (!injected || consumer) &&
+                            SuppressStickyVirtualKey((vkCode, consumer), message.ToInt64(), keyConfigured);
                         if (keyConfigured || suppress)
                         {
                             long tick = GetTickCount64ForTest();
-                            int scanCode = Marshal.ReadInt32(data, 4);
                             string action = suppress ? "Blocked" : "Passed";
                             // Capture state at callback time and keep file I/O off the hook.
                             string detail = vkCode switch
@@ -400,7 +406,7 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
                                 BrowserHomeKey => $"Browser Home keyboard hook: action={action}, vk=0x{vkCode:X2}, message=0x{message.ToInt64():X4}, scan=0x{scanCode:X2}, flags=0x{flags:X2}, injected={injected}, homeGuardEnabled={keyConfigured}, tick={tick}",
                                 _ => $"Native remote key hook: action={action}, vk=0x{vkCode:X2}, message=0x{message.ToInt64():X4}, scan=0x{scanCode:X2}, flags=0x{flags:X2}, injected={injected}, configured={keyConfigured}, tick={tick}"
                             };
-                            LogOffThread(detail);
+                            LogOffThread($"{detail}, consumerCandidate={consumer}, own={own}, extraPresent={extra != 0}");
                         }
                         if (suppress) return (IntPtr)1;
                     }
@@ -566,11 +572,11 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
         return CallNextHookEx(_hook, code, message, data);
     }
 
-    private bool SuppressStickyVirtualKey(int vkCode, long message, bool enabled)
+    private bool SuppressStickyVirtualKey((int Vk, bool Consumer) key, long message, bool enabled)
     {
         if (message is 0x101 or 0x105) // WM_KEYUP / WM_SYSKEYUP
         {
-            return _stickySuppressedVirtualKeys.Remove(vkCode);
+            return _stickySuppressedVirtualKeys.Remove(key);
         }
 
         // This hook has no device handle and can run before Raw Input or ATVV.
@@ -578,11 +584,11 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
         if (message is not (0x100 or 0x104)) return false; // WM_KEYDOWN / WM_SYSKEYDOWN
         if (enabled)
         {
-            _stickySuppressedVirtualKeys.Add(vkCode);
+            _stickySuppressedVirtualKeys.Add(key);
             return true;
         }
 
-        _stickySuppressedVirtualKeys.Remove(vkCode);
+        _stickySuppressedVirtualKeys.Remove(key);
         return false;
     }
 

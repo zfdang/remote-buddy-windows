@@ -10,6 +10,42 @@ namespace RemoteBuddy.Tests;
 
 public class RemoteVoiceKeyGuardTests
 {
+    [Theory]
+    [InlineData(0xAC)] // Browser Home, #127
+    [InlineData(0xAD)] // Mute, #142
+    public void ConsumerTranslation_BlocksConfiguredPairWithoutConsumingOtherReleases(int vk)
+    {
+        using var guard = new RemoteVoiceKeyGuard(() => false);
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            bool Blocked(int flags, int scan = 0, nuint extra = 0)
+            {
+                Marshal.WriteInt32(packet, 0, vk);
+                Marshal.WriteInt32(packet, 4, scan);
+                Marshal.WriteInt32(packet, 8, flags);
+                Marshal.WriteIntPtr(packet, 16, (nint)extra);
+                int message = (flags & 0x80) == 0 ? 0x100 : 0x101;
+                return (IntPtr)callback.Invoke(guard, [0, (IntPtr)message, packet])! == (IntPtr)1;
+            }
+
+            Assert.False(Blocked(0x11));
+            guard.SetSuppressedVirtualKeys([vk]);
+            Assert.False(Blocked(0x11, scan: 1));
+            Assert.False(Blocked(0x13));
+            Assert.False(Blocked(0x11, extra: 123));
+            Assert.True(Blocked(0x11));
+            Assert.False(Blocked(0x11, extra: NativeInputSender.SyntheticEventMarker));
+            Assert.False(Blocked(0x91, extra: NativeInputSender.SyntheticEventMarker));
+            Assert.False(Blocked(0x80));
+            guard.SetSuppressedVirtualKeys([]);
+            Assert.True(Blocked(0x91));
+            Assert.False(Blocked(0x91));
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
+
     [Fact]
     public void LongVoiceSession_ContinuesToBlockPhysicalF5Repeats()
     {
