@@ -117,6 +117,7 @@ public sealed class HidDeviceReader : IDisposable
         uint ReportLength);
 
     public event Action<RemoteButton, bool>? ButtonEvent;
+    public event Action? PhysicalVoiceKeyPressed;
     public event Action? ReadEnded;
 
     private SafeFileHandle? _handle;
@@ -392,6 +393,15 @@ public sealed class HidDeviceReader : IDisposable
         return Start(best.Path, best.InputReportByteLength, modelType, best);
     }
 
+    internal RemoteHidDecodeResult DecodeButtonReport(IRemoteDefinition definition, ReadOnlySpan<byte> report)
+    {
+        var decoded = definition.DecodeHidReport(report);
+        // Search is evidence for the native guard only. ATVV owns the voice session.
+        if (decoded.VoiceHoldPressed || definition.IsSpecialVoiceSearchHidReport(report))
+            PhysicalVoiceKeyPressed?.Invoke();
+        return decoded;
+    }
+
     private async Task ReadLoopAsync(SafeFileHandle handle, string path, int reportLength, RemoteModelType modelType, bool? keyboardCollection, CancellationToken cancellationToken)
     {
         var remoteDefinition = RemoteCatalog.Get(modelType);
@@ -439,7 +449,7 @@ public sealed class HidDeviceReader : IDisposable
                 }
                 else
                 {
-                    var decoded = remoteDefinition.DecodeHidReport(report);
+                    var decoded = DecodeButtonReport(remoteDefinition, report);
                     parsed = decoded.Recognized;
                     buttons = decoded.Buttons;
                 }

@@ -875,8 +875,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
     // cannot authorize suppression for this press.
     private void MatchNativePress(RemoteDevice device, RemoteButton button, ButtonMapping? mapping)
     {
-        if (!ResolveEffectiveRemote(device).Definition.NativeKeys.TryGetValue(button, out var policy) ||
-            policy.Method != NativeKeyMethod.MatchRemoteReport) return;
+        if (_isNewRemoteProbeActive ||
+            !ResolveEffectiveRemote(device).Definition.NativeKeys.TryGetValue(button, out var policy)) return;
+        if (policy is { Method: NativeKeyMethod.DeferF5, Condition: NativeKeyCondition.VoiceWindow })
+        {
+            ulong owner = _bluetoothManager.VoiceDeviceAddress;
+            if (owner == 0 || owner == device.BluetoothAddress)
+            {
+                Volatile.Write(ref _voiceKeyGuardOwnerAddress, device.BluetoothAddress);
+                _voiceKeyGuard.Arm();
+            }
+            return;
+        }
+        if (policy.Method != NativeKeyMethod.MatchRemoteReport) return;
 
         if (policy.Condition == NativeKeyCondition.RemotePress ||
             (policy.Condition == NativeKeyCondition.MappingPresent && mapping != null))
@@ -1072,6 +1083,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             if (_hidReaders.GetValueOrDefault(address) == reader)
                 HandleDeviceButton(address, button, down, InputSource.HidReader);
+        });
+        reader.PhysicalVoiceKeyPressed += () => RunOnUi(() =>
+        {
+            if (_hidReaders.GetValueOrDefault(address) == reader && _bluetoothManager.IsDeviceReady(address))
+                MatchNativePress(device, RemoteButton.Voice, null);
         });
         reader.ReadEnded += () => RunOnUi(() => RemoveHidReader(address, reader));
         if (!reader.Start(info.Path, info.InputReportByteLength, device.ModelType, info))
@@ -2191,14 +2207,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void OnRawVoiceKey(IntPtr handle)
     {
         ulong source = _rawAddresses.GetValueOrDefault(handle);
-        if (source != 0 && KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == source) is { } device)
+        if (source != 0 && _bluetoothManager.IsDeviceReady(source) &&
+            KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == source) is { } device)
             MatchNativePress(device, RemoteButton.Voice, null);
-        ulong owner = _bluetoothManager.VoiceDeviceAddress;
-        if (NeedsPhysicalF5Guard(source) && (owner == 0 || source == owner))
-        {
-            Volatile.Write(ref _voiceKeyGuardOwnerAddress, source);
-            _voiceKeyGuard.Arm();
-        }
     }
 
     internal bool IsPhysicalF5GuardEnabledForTest => _voiceKeyGuard.IsPhysicalF5SuppressionEnabled;
@@ -2301,11 +2312,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ForegroundApplication? foreground = null;
         ButtonMapping? mapping = null;
         bool usesApplicationOverride = false;
-        if (isDown && button != RemoteButton.Voice)
+        if (isDown)
         {
-            if (sourceDevice.ApplicationButtonProfiles.Count != 0) foreground = CaptureForegroundApplicationForTest();
-            mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath, foreground?.PackageFamilyName, out usesApplicationOverride);
-            MatchNativePress(sourceDevice, button, mapping);
+            if (button != RemoteButton.Voice)
+            {
+                if (sourceDevice.ApplicationButtonProfiles.Count != 0) foreground = CaptureForegroundApplicationForTest();
+                mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath, foreground?.PackageFamilyName, out usesApplicationOverride);
+            }
+            if (ActiveOnboardingVm == null) MatchNativePress(sourceDevice, button, mapping);
         }
         if (ActiveOnboardingVm == null) ShowMappingPress(button, isDown, sourceDevice);
 

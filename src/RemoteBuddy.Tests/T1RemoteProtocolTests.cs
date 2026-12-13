@@ -3,6 +3,7 @@
 
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Protocols;
+using RemoteBuddy.Core.Remotes;
 using RemoteBuddy.Platform.Windows.Input;
 using RemoteBuddy.Platform.Windows.Bluetooth;
 using Xunit;
@@ -134,6 +135,24 @@ public class T1RemoteProtocolTests
         Assert.DoesNotContain("DEAD", sync);
         Assert.Equal("ATVV control in: opcode=0x0A, len=6, malformed=true",
             WinRtBluetoothManager.FormatControlDiagnostic([0x0A, 0, 0, 42, 0xDE, 0xAD]));
+    }
+
+    [Fact]
+    public void DirectHid_SearchAndVoiceHold_SignalOnlyNativeGuard()
+    {
+        using var reader = new HidDeviceReader();
+        int evidence = 0;
+        reader.PhysicalVoiceKeyPressed += () => evidence++;
+        var definition = RemoteCatalog.Get(RemoteModelType.T1Remote);
+        var search = reader.DecodeButtonReport(definition, [0x02, 0x21, 0x02]);
+        Assert.Empty(search.Buttons);
+        Assert.False(search.VoiceHoldPressed);
+        Assert.Equal(1, evidence);
+        reader.DecodeButtonReport(definition, [0x02, 0, 0]);
+        reader.DecodeButtonReport(definition, [1, 0, 0, 0x04, 0, 0, 0, 0, 0]);
+        Assert.Equal(1, evidence);
+        Assert.True(reader.DecodeButtonReport(definition, [1, 0, 0, 0xAA, 0, 0, 0, 0, 0]).VoiceHoldPressed);
+        Assert.Equal(2, evidence);
     }
 
     [Fact]

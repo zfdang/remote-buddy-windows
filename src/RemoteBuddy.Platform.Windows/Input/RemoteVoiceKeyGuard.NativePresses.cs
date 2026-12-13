@@ -11,6 +11,7 @@ public sealed partial class RemoteVoiceKeyGuard
     internal Func<ushort, bool> ReplayNativeClick { get; set; } = NativeInputSender.SendKeyClick;
     private readonly Dictionary<int, (long Tick, ulong Address)> _reports = [];
     private readonly List<NativePress> _waiting = [];
+    private (ulong Address, long Tick) _lastSearchReport;
 
     private sealed class NativePress(int vk, long tick)
     {
@@ -26,6 +27,13 @@ public sealed partial class RemoteVoiceKeyGuard
         if (address == 0 || !Volatile.Read(ref _suppressedVirtualKeys).Contains(vk)) return;
         ApplyNativeReset();
         long now = GetTickCount64ForTest();
+        // Raw Input, direct HID and ATVV can all report the same T1 press.
+        // Do not leave a second match for an unrelated keyboard Search key.
+        if (vk == BrowserSearchKey)
+        {
+            if (_lastSearchReport.Address == address && now - _lastSearchReport.Tick <= MatchWindowMs) return;
+            _lastSearchReport = (address, now);
+        }
         var pending = _waiting.FindLast(p => p.Vk == vk && now - p.Tick <= MatchWindowMs);
         if (pending != null)
         {
@@ -100,6 +108,7 @@ public sealed partial class RemoteVoiceKeyGuard
         foreach (var press in _waiting) press.Cancel?.Invoke();
         _waiting.Clear();
         _reports.Clear();
+        _lastSearchReport = default;
         _stickySuppressedVirtualKeys.Clear();
     }
 }

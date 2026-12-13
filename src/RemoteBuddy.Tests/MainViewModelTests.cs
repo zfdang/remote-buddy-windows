@@ -353,6 +353,59 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void VoiceDown_MatchesT1SearchOnceAcrossButtonAndAtvvEvents()
+    {
+        const ulong address = 0x1234;
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-t1-voice-{Guid.NewGuid():N}.json"));
+        config.Current.Devices.Add(new RemoteDevice { Id = "t1", BluetoothAddress = address, ModelType = RemoteModelType.T1Remote });
+        var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+        bt.ReadyAddresses.Add(address);
+        using var vm = new MainViewModel(config, bt);
+        vm.RefreshInputSources();
+        var guard = vm.NativeGuardForTest;
+        var clock = new ControlledClock();
+        guard.GetTickCount64ForTest = () => clock.Now;
+        guard.ScheduleNative = clock.Schedule;
+        int replayed = 0;
+        guard.ReplayNativeClick = _ => { replayed++; return true; };
+        void Search()
+        {
+            Assert.True(guard.SuppressStickyVirtualKey((0xAA, true), 0x100, true));
+            Assert.True(guard.SuppressStickyVirtualKey((0xAA, true), 0x101, true));
+        }
+        Search();
+        vm.HandleDeviceButton(address, RemoteButton.Voice, true, MainViewModel.InputSource.HidReader);
+        clock.AdvanceTo(130);
+        Assert.Equal(0, replayed);
+
+        // Multiple reports of the next press must not consume an unrelated Search.
+        clock.AdvanceTo(300);
+        bt.RaiseVoiceButtonPressed(address);
+        Search();
+        clock.AdvanceTo(320);
+        bt.RaiseVoiceButtonPressed(address);
+        Search();
+        clock.AdvanceTo(500);
+        Assert.Equal(1, replayed);
+    }
+
+    [Theory]
+    [InlineData(RemoteModelType.XiaomiRC001)]
+    [InlineData(RemoteModelType.XiaomiRC003)]
+    public void VoiceDown_ArmsXiaomiGuardBeforeSessionStart(RemoteModelType model)
+    {
+        const ulong address = 0x1234;
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-mi-voice-{Guid.NewGuid():N}.json"));
+        config.Current.Devices.Add(new RemoteDevice { Id = "mi", BluetoothAddress = address, ModelType = model });
+        var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+        bt.ReadyAddresses.Add(address);
+        using var vm = new MainViewModel(config, bt);
+        vm.RefreshInputSources();
+        bt.RaiseGattButtonEvent(address, RemoteButton.Voice, true);
+        Assert.Equal(address, vm.VoiceKeyGuardOwnerAddressForTest);
+    }
+
+    [Fact]
     public void T1SearchAppCommand_LogsOnlyBrowserSearchWhileT1Ready()
     {
         const ulong t1Address = 0x1234;
