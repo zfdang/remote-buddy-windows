@@ -31,6 +31,7 @@ public class RemoteVoiceKeyGuardTests
             }
 
             Assert.False(Blocked(0x11));
+            guard.ScheduleNative = (_, _) => () => { };
             guard.SetSuppressedVirtualKeys([vk]);
             Assert.False(Blocked(0x11, scan: 1));
             Assert.False(Blocked(0x13));
@@ -249,6 +250,7 @@ public class RemoteVoiceKeyGuardTests
             const int search = 0xAA;
             Assert.False(IsBlocked(down, search));
 
+            guard.ScheduleNative = (_, _) => () => { };
             guard.IsT1SearchSuppressionEnabled = true;
             Assert.False(IsBlocked(up, search)); // The press arrived before the remote was ready.
             Assert.False(IsBlocked(down, 0x5B)); // Left Windows key
@@ -297,6 +299,7 @@ public class RemoteVoiceKeyGuardTests
 
             Assert.False(IsBlocked(down, browserHome));
 
+            guard.ScheduleNative = (_, _) => () => { };
             guard.IsBrowserHomeSuppressionEnabled = true;
             Assert.False(IsBlocked(up, browserHome)); // The press arrived before the remote was ready.
             Assert.False(IsBlocked(down, standardHome)); // Physical keyboard Home (VK_HOME)
@@ -683,6 +686,7 @@ public class RemoteVoiceKeyGuardTests
             const int space = 0x20;
 
             // F5 (0x74) is handled by dedicated Xiaomi voice guard and ignored by SetSuppressedVirtualKeys.
+            guard.ScheduleNative = (_, _) => () => { };
             guard.SetSuppressedVirtualKeys([volumeMute, volumeDown, volumeUp, browserBack, f5]);
             Assert.Equal([browserBack, volumeMute, volumeDown, volumeUp], guard.SuppressedVirtualKeys);
 

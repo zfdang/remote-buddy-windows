@@ -8,6 +8,7 @@ using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Integrations;
 using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Remotes;
 using RemoteBuddy.Platform.Windows.Input;
 using Xunit;
 
@@ -4706,6 +4707,124 @@ public class MainViewModelTests
         }
     }
 
+    [Theory]
+    [InlineData(RemoteModelType.GoogleG9N9N, true, false, false)]
+    [InlineData(RemoteModelType.GoogleGY3LE, true, false, false)]
+    [InlineData(RemoteModelType.GoogleZTKAIR57, true, false, false)]
+    [InlineData(RemoteModelType.T1Remote, true, true, false)]
+    [InlineData(RemoteModelType.XiaomiRC001, false, false, true)]
+    [InlineData(RemoteModelType.XiaomiRC003, false, false, true)]
+    [InlineData(RemoteModelType.XiaomiARN9, false, false, false)]
+    public void NativePolicies_DeclareDeviceSpecificBehavior(RemoteModelType model, bool homeMute, bool search, bool f5)
+    {
+        var keys = RemoteCatalog.Get(model).NativeKeys;
+        Assert.Equal(NativeKeyPolicy.Mapped(NativeKeyBehavior.BrowserBack), keys[RemoteButton.Back]);
+        Assert.Equal(NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeUp), keys[RemoteButton.VolumeUp]);
+        Assert.Equal(NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeDown), keys[RemoteButton.VolumeDown]);
+        Assert.Equal(homeMute, keys.ContainsKey(RemoteButton.Home));
+        Assert.Equal(homeMute, keys.ContainsKey(RemoteButton.Mute));
+        Assert.Equal(search || f5, keys.ContainsKey(RemoteButton.Voice));
+        if (homeMute)
+        {
+            Assert.Equal(NativeKeyPolicy.OnPress(NativeKeyBehavior.BrowserHome), keys[RemoteButton.Home]);
+            Assert.Equal(NativeKeyPolicy.Mapped(NativeKeyBehavior.Mute), keys[RemoteButton.Mute]);
+        }
+        if (search) Assert.Equal(NativeKeyPolicy.OnPress(NativeKeyBehavior.BrowserSearch), keys[RemoteButton.Voice]);
+        if (f5) Assert.Equal(NativeKeyPolicy.VoiceF5, keys[RemoteButton.Voice]);
+    }
+
+    [Theory]
+    [InlineData(RemoteButton.Mute, 0xAD, ButtonAction.VolumeMute)]
+    [InlineData(RemoteButton.VolumeUp, 0xAF, ButtonAction.VolumeUp)]
+    [InlineData(RemoteButton.VolumeDown, 0xAE, ButtonAction.VolumeDown)]
+    [InlineData(RemoteButton.Back, 0xA6, ButtonAction.Escape)]
+    public void NativePress_UsesForegroundMappingOnce_AndReplaysOnlyUnrelatedClicks(
+        RemoteButton button, int vk, ButtonAction defaultAction)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"native-press-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong address = 0x704F08221449;
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            bt.ReadyAddresses.Add(address);
+            var config = new ConfigService(path);
+            var g9 = new RemoteDevice
+            {
+                Id = "g9", BluetoothAddress = address, ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(g9);
+            var actions = new List<ButtonAction>();
+            var replayed = new List<ushort>();
+            var clock = new ControlledClock();
+            using var vm = new MainViewModel(config, bt, a => actions.Add(a.Action))
+            {
+                CaptureForegroundApplicationForTest = () => new ForegroundApplication(1, @"C:\Apps\other.exe", null, 1)
+            };
+            vm.RefreshInputSources();
+            var guard = vm.NativeGuardForTest;
+            guard.ScheduleNative = clock.Schedule;
+            guard.GetTickCount64ForTest = () => clock.Now;
+            guard.ReplayNativeClick = key => { replayed.Add(key); return true; };
+            void NativeClick()
+            {
+                Assert.True(guard.SuppressStickyVirtualKey((vk, true), 0x100, guard.SuppressedVirtualKeys.Contains(vk)));
+                Assert.True(guard.SuppressStickyVirtualKey((vk, true), 0x101, true));
+            }
+            void Tap()
+            {
+                vm.HandleDeviceButton(address, button, true, MainViewModel.InputSource.RawInput);
+                vm.HandleDeviceButton(address, button, false, MainViewModel.InputSource.RawInput);
+            }
+            NativeClick();
+            clock.AdvanceTo(10);
+            Tap();
+            clock.AdvanceTo(300);
+            Assert.Equal([defaultAction], actions);
+            Assert.Empty(replayed);
+
+            g9.ApplicationButtonProfiles.Add(new ApplicationButtonProfile
+            {
+                ExecutablePath = @"C:\Apps\player.exe",
+                Overrides = [new ButtonMapping { Button = button,
+                    SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Space } }]
+            });
+            Tap();
+            NativeClick();
+            clock.AdvanceTo(600);
+            Assert.Equal([defaultAction, defaultAction], actions);
+            Assert.Empty(replayed);
+
+            vm.CaptureForegroundApplicationForTest = () => new ForegroundApplication(1, @"C:\Apps\player.exe", null, 1);
+            g9.ApplicationButtonProfiles[0].Overrides[0].SingleClick = ConfiguredButtonAction.Disabled;
+            Tap();
+            NativeClick();
+            clock.AdvanceTo(800);
+            Assert.Equal(2, actions.Count);
+            Assert.Empty(replayed);
+            vm.CaptureForegroundApplicationForTest = () => null;
+
+            // A keyboard click without a corresponding remote report is returned once.
+            NativeClick();
+            clock.AdvanceTo(950);
+            Assert.Equal([(ushort)vk], replayed);
+
+            vm.MappingVm.SelectedDevice = g9;
+            vm.MappingVm.BeginEdit(button, ButtonTrigger.SingleClick);
+            vm.MappingVm.ClearEditingAction();
+            Tap();
+            NativeClick();
+            clock.AdvanceTo(1200);
+            Assert.Equal(2, actions.Count);
+            Assert.Single(replayed);
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".bak");
+        }
+    }
+
     [Fact]
     public void RefreshInputSources_ConfiguresPerRemoteNativeSuppressedVirtualKeys_AndClearsOnDisconnectOrProbe()
     {
@@ -4747,58 +4866,39 @@ public class MainViewModelTests
             vm.RefreshInputSources();
             Assert.Empty(vm.SuppressedNativeVirtualKeysForTest);
 
-            // Default Google G9N9N -> Back (remapped to Escape) and BrowserHome; native Mute/Volume keys stay unsuppressed.
+            // All declared candidate keys still require matching remote evidence.
             bluetooth.ReadyAddresses.Add(g9Addr);
             vm.RefreshInputSources();
-            Assert.Equal([0xA6, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
+            Assert.Equal([0xA6, 0xAC, 0xAD, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
             var g9Snapshot = vm.BuildDiagnosticSnapshot();
             Assert.NotNull(g9Snapshot.SuppressedNativeKeys);
-            Assert.Equal(["0xA6", "0xAC"], g9Snapshot.SuppressedNativeKeys);
+            Assert.Equal(["0xA6", "0xAC", "0xAD", "0xAE", "0xAF"], g9Snapshot.SuppressedNativeKeys);
 
-            // Live base mapping edit via MappingVm: remapping Mute -> Space suppresses 0xAD immediately.
+            // App-specific settings must not alter the system-wide candidate set.
             vm.MappingVm.SelectedDevice = g9;
-            vm.MappingVm.BeginEdit(RemoteButton.Mute, ButtonTrigger.SingleClick);
-            vm.MappingVm.SelectAction(ButtonAction.Space);
-            Assert.Equal([0xA6, 0xAC, 0xAD], vm.SuppressedNativeVirtualKeysForTest);
-
-            // Live app-profile override: remapping VolumeUp -> ArrowUp suppresses 0xAF immediately.
             vm.MappingVm.AddApplicationMapping(@"C:\Apps\player.exe");
             vm.MappingVm.BeginEdit(RemoteButton.VolumeUp, ButtonTrigger.SingleClick);
             vm.MappingVm.SelectAction(ButtonAction.ArrowUp);
-            Assert.Equal([0xA6, 0xAC, 0xAD, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
-
-            // Removing the app profile removes 0xAF immediately.
+            Assert.Equal([0xA6, 0xAC, 0xAD, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
             vm.MappingVm.RemoveApplicationMapping();
-            Assert.Equal([0xA6, 0xAC, 0xAD], vm.SuppressedNativeVirtualKeysForTest);
 
-            // Resetting to defaults restores native Mute -> removes 0xAD.
-            vm.MappingVm.ResetToDefaults();
-            Assert.Equal([0xA6, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
-
-            // Clearing Back to Disabled removes 0xA6; only BrowserHome remains.
-            vm.MappingVm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
-            vm.MappingVm.ClearEditingAction();
-            Assert.Equal([0xAC], vm.SuppressedNativeVirtualKeysForTest);
-            vm.MappingVm.ResetToDefaults();
-            Assert.Equal([0xA6, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
-
-            // Default Xiaomi RC003 only -> Back (remapped to Escape); native Volume keys stay unsuppressed.
+            // RC003 has a separate F5 guard.
             bluetooth.ReadyAddresses.Clear();
             bluetooth.ReadyAddresses.Add(xiaomiAddr);
             vm.RefreshInputSources();
-            Assert.Equal([0xA6], vm.SuppressedNativeVirtualKeysForTest);
+            Assert.Equal([0xA6, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
 
-            // Default T1 Remote only -> Back, BrowserSearch, BrowserHome.
+            // T1 also handles Browser Search.
             bluetooth.ReadyAddresses.Clear();
             bluetooth.ReadyAddresses.Add(t1Addr);
             vm.RefreshInputSources();
-            Assert.Equal([0xA6, 0xAA, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
+            Assert.Equal([0xA6, 0xAA, 0xAC, 0xAD, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
 
             // Multiple ready remotes -> sorted distinct union.
             bluetooth.ReadyAddresses.Add(g9Addr);
             bluetooth.ReadyAddresses.Add(xiaomiAddr);
             vm.RefreshInputSources();
-            Assert.Equal([0xA6, 0xAA, 0xAC], vm.SuppressedNativeVirtualKeysForTest);
+            Assert.Equal([0xA6, 0xAA, 0xAC, 0xAD, 0xAE, 0xAF], vm.SuppressedNativeVirtualKeysForTest);
 
             // SuspendForNewRemoteProbe clears suppressed keys.
             vm.SuspendForNewRemoteProbe();
@@ -5037,9 +5137,10 @@ public class MainViewModelTests
 
             int existing = NativeEntries().Count();
 
-            // VolumeDown (command=9, 0xAE) is NOT remapped -> not logged.
+            // Default media commands are candidates too.
             vm.ObserveAppCommand(new IntPtr(0x1009_0000));
-            Assert.Equal(existing, NativeEntries().Count());
+            Assert.Contains("command=9, vk=0xAE", NativeEntries().Skip(existing).Single());
+            existing++;
 
             // Back (command=1, 0xA6), Mute (command=8, 0xAD), VolumeUp (command=10, 0xAF) are suppressed -> logged.
             vm.ObserveAppCommand(new IntPtr(0x1001_0000));

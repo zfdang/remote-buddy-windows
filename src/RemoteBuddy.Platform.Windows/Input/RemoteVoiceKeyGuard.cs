@@ -7,7 +7,8 @@ using RemoteBuddy.Core.Diagnostics;
 namespace RemoteBuddy.Platform.Windows.Input;
 
 /// <summary>Suppresses native voice-key side effects for supported remotes.</summary>
-public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<string>? describeVoiceSession = null) : IDisposable
+public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<string>? describeVoiceSession = null,
+    Func<int, Action, Action>? scheduleNative = null) : IDisposable
 {
     private const int F5Key = 0x74;
     private const int BrowserSearchKey = 0xAA;
@@ -46,8 +47,9 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
     private HashSet<int> _suppressedVirtualKeys = [];
     private int[] _suppressedVirtualKeysSorted = [];
     // Owned exclusively by the WH_KEYBOARD_LL hook thread (never locked in OnKeyboard).
-    private readonly HashSet<(int Vk, bool Consumer)> _stickySuppressedVirtualKeys = [];
+    private readonly Dictionary<(int Vk, bool Consumer), NativePress> _stickySuppressedVirtualKeys = [];
     private int _clearStickyRequested;
+    internal Func<int, Action, Action>? ScheduleNative { get; set; } = scheduleNative;
     private volatile bool _isPhysicalF5SuppressionEnabled;
     private readonly object _f5StateLock = new();
     private bool _pendingF5Active;
@@ -382,7 +384,7 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
                 if (vkCode != F5Key)
                 {
                     if (Interlocked.Exchange(ref _clearStickyRequested, 0) != 0)
-                        _stickySuppressedVirtualKeys.Clear();
+                        ResetNativePresses();
                     bool keyConfigured = Volatile.Read(ref _suppressedVirtualKeys).Contains(vkCode);
                     if (keyConfigured || _stickySuppressedVirtualKeys.Count > 0)
                     {
@@ -398,7 +400,7 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
                         if (keyConfigured || suppress)
                         {
                             long tick = GetTickCount64ForTest();
-                            string action = suppress ? "Blocked" : "Passed";
+                            string action = suppress ? "HeldOrBlocked" : "Passed";
                             // Capture state at callback time and keep file I/O off the hook.
                             string detail = vkCode switch
                             {
@@ -572,26 +574,6 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
         return CallNextHookEx(_hook, code, message, data);
     }
 
-    private bool SuppressStickyVirtualKey((int Vk, bool Consumer) key, long message, bool enabled)
-    {
-        if (message is 0x101 or 0x105) // WM_KEYUP / WM_SYSKEYUP
-        {
-            return _stickySuppressedVirtualKeys.Remove(key);
-        }
-
-        // This hook has no device handle and can run before Raw Input or ATVV.
-        // Only enable suppression while a configured target remote is ready.
-        if (message is not (0x100 or 0x104)) return false; // WM_KEYDOWN / WM_SYSKEYDOWN
-        if (enabled)
-        {
-            _stickySuppressedVirtualKeys.Add(key);
-            return true;
-        }
-
-        _stickySuppressedVirtualKeys.Remove(key);
-        return false;
-    }
-
     ~RemoteVoiceKeyGuard()
     {
         Dispose(false);
@@ -606,6 +588,7 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
     private void Dispose(bool disposing)
     {
         Clear();
+        if (disposing) ResetNativePresses();
         if (_hook != IntPtr.Zero)
         {
             UnhookWindowsHookEx(_hook);

@@ -160,6 +160,7 @@ public static class NativeInputSender
     public static bool IsExtendedKey(ushort vk) => vk switch
     {
         VK_LWIN or VK_RWIN or 0x5D /* VK_APPS */ => true,
+        0xA6 or 0xAA or 0xAC => true, // Browser Back, Search, Home
         VK_RCONTROL or VK_RMENU => true,
         VK_LEFT or VK_UP or VK_RIGHT or VK_DOWN => true,
         0x21 /* VK_PRIOR/PageUp */ or 0x22 /* VK_NEXT/PageDown */ or 0x23 /* VK_END */ or 0x24 /* VK_HOME */ or 0x2D /* VK_INSERT */ or VK_DELETE => true,
@@ -421,6 +422,11 @@ public static class NativeInputSender
             _ => 0
         };
 
+        return SendKeyClick(vk);
+    }
+
+    internal static bool SendKeyClick(ushort vk)
+    {
         if (vk == 0) return false;
         var inputs = new[] { CreateKeyInput(vk, false), CreateKeyInput(vk, true) };
         uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());

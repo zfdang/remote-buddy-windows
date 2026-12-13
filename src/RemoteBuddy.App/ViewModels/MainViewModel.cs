@@ -530,7 +530,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _voiceKeyGuard = new RemoteVoiceKeyGuard(
             () => Volatile.Read(ref _voiceKeyGuardOwnerAddress) != 0 &&
                 _bluetoothManager.SessionState is BluetoothSessionState.Opening or BluetoothSessionState.Streaming or BluetoothSessionState.Draining,
-            DescribeVoiceSession);
+            DescribeVoiceSession, ScheduleButtonGesture);
         _rawInputReceiver.PhysicalVoiceKeyPressed += OnRawVoiceKey;
 
         GeneralVm = new GeneralViewModel(_configService, _bluetoothManager, mode => RequestOpenWizard?.Invoke(mode), Navigate);
@@ -866,13 +866,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void UpdateNativeKeyGuard(IReadOnlyList<RemoteDevice> ready)
     {
         var suppressedNativeVks = ready
-            .SelectMany(device =>
-            {
-                var (effectiveModel, definition) = ResolveEffectiveRemote(device);
-                return definition.NativeWindowsVirtualKeys
-                    .Where(pair => ShouldSuppressNativeVirtualKey(device, effectiveModel, pair.Key))
-                    .Select(pair => pair.Value);
-            })
+            .SelectMany(device => ResolveEffectiveRemote(device).Definition.NativeKeys.Values)
+            .Where(policy => policy.Method == NativeKeyMethod.MatchRemoteReport)
+            .Select(policy => policy.VirtualKey)
             .Distinct()
             .OrderBy(static vk => vk)
             .ToArray();
@@ -886,47 +882,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private static bool ShouldSuppressNativeVirtualKey(RemoteDevice device, RemoteModelType effectiveModel, RemoteButton button)
+    // Called only for accepted remote edges. A profile in another application
+    // cannot authorize suppression for this press.
+    private void MatchNativePress(RemoteDevice device, RemoteButton button, ButtonMapping? mapping)
     {
-        if (RemoteDevice.IsNativeKeyboardPassthroughButton(effectiveModel, button)) return false;
-        // Always suppress BrowserSearch (T1 Voice) and BrowserHome (G9N9N/GY3LE/T1 Home)
-        // so Windows never launches a browser or search bar when the remote is connected.
-        if (button is RemoteButton.Voice or RemoteButton.Home) return true;
-        return IsButtonRemappedFromNative(device, button);
+        if (!ResolveEffectiveRemote(device).Definition.NativeKeys.TryGetValue(button, out var policy) ||
+            policy.Method != NativeKeyMethod.MatchRemoteReport) return;
+
+        if (policy.Condition == NativeKeyCondition.RemotePress ||
+            (policy.Condition == NativeKeyCondition.MappingPresent && mapping != null))
+            _voiceKeyGuard.ObserveRemotePress(policy.VirtualKey, device.BluetoothAddress);
     }
 
-    private static bool IsButtonRemappedFromNative(RemoteDevice device, RemoteButton button)
-    {
-        var baseMapping = device.Mappings?.FirstOrDefault(mapping => mapping.Button == button);
-        if (IsMappingRemappedFromNative(button, baseMapping)) return true;
-
-        foreach (var profile in device.ApplicationButtonProfiles)
-        {
-            var resolved = profile.Resolve(baseMapping ?? new ButtonMapping { Button = button });
-            if (IsMappingRemappedFromNative(button, resolved)) return true;
-        }
-        return false;
-    }
-
-    private static bool IsMappingRemappedFromNative(RemoteButton button, ButtonMapping? mapping)
-    {
-        if (mapping == null) return false;
-        ButtonAction? nativeAction = button switch
-        {
-            RemoteButton.Mute => ButtonAction.VolumeMute,
-            RemoteButton.VolumeUp => ButtonAction.VolumeUp,
-            RemoteButton.VolumeDown => ButtonAction.VolumeDown,
-            _ => null
-        };
-        var single = mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action;
-        var dbl = mapping.GetEffectiveAction(ButtonTrigger.DoubleClick).Action;
-        var lng = mapping.GetEffectiveAction(ButtonTrigger.LongPress).Action;
-
-        if (single != ButtonAction.Disabled && single != nativeAction) return true;
-        if (dbl != ButtonAction.Disabled && dbl != nativeAction) return true;
-        if (lng != ButtonAction.Disabled && lng != ButtonAction.RepeatSingleClick && lng != nativeAction) return true;
-        return false;
-    }
+    internal RemoteVoiceKeyGuard NativeGuardForTest => _voiceKeyGuard;
 
     internal void RefreshInputSources() => RefreshInputSources(forceRetry: false);
 
@@ -1977,6 +1945,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         RunOnUi(() =>
         {
             var device = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == resolved);
+            if (device != null && _bluetoothManager.IsDeviceReady(resolved))
+                MatchNativePress(device, RemoteButton.Voice, null);
             if (ActiveOnboardingVm is { CurrentWizardStep: WizardStep.ButtonTest } onboarding)
                 onboarding.NotifyButtonPressed(RemoteButton.Voice, resolved);
             else if (ActiveOnboardingVm == null && device != null)
@@ -2232,6 +2202,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void OnRawVoiceKey(IntPtr handle)
     {
         ulong source = _rawAddresses.GetValueOrDefault(handle);
+        if (source != 0 && KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == source) is { } device)
+            MatchNativePress(device, RemoteButton.Voice, null);
         ulong owner = _bluetoothManager.VoiceDeviceAddress;
         if (NeedsPhysicalF5Guard(source) && (owner == 0 || source == owner))
         {
@@ -2246,7 +2218,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal bool NeedsPhysicalF5Guard(ulong address) => address != 0 &&
         KnownRemotes().Any(device => device.BluetoothAddress == address &&
-            device.ModelType is RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003);
+            ResolveEffectiveRemote(device).Definition.NativeKeys.TryGetValue(RemoteButton.Voice, out var policy) &&
+            policy is { Method: NativeKeyMethod.DeferF5, Condition: NativeKeyCondition.VoiceWindow });
 
     private void OnRawButtonEvent(IntPtr handle, RemoteButton button, bool isDown)
     {
@@ -2300,7 +2273,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (ActiveOnboardingVm is { } onboarding)
         {
             LogButtonRoute("routed to wizard");
-            if (isDown) onboarding.NotifyButtonPressed(button, address);
+            if (isDown)
+            {
+                MatchNativePress(sourceDevice, button, sourceDevice.ResolveButtonMapping(button, null));
+                onboarding.NotifyButtonPressed(button, address);
+            }
             if (button != RemoteButton.Voice || onboarding.CurrentWizardStep is not
                 (WizardStep.AudioTest or WizardStep.TranscriptionVerify)) return;
         }
@@ -2330,6 +2307,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _buttonLogicalDown[(address, button)] = isDown;
         if (isDown) _activePressSource[(address, button)] = source;
         else _activePressSource.Remove((address, button));
+        // Resolve once for both native suppression and dispatch, including cases
+        // where the mapping preview or phrase overlay consumes this button.
+        ForegroundApplication? foreground = null;
+        ButtonMapping? mapping = null;
+        bool usesApplicationOverride = false;
+        if (isDown && button != RemoteButton.Voice)
+        {
+            if (sourceDevice.ApplicationButtonProfiles.Count != 0) foreground = CaptureForegroundApplicationForTest();
+            mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath, foreground?.PackageFamilyName, out usesApplicationOverride);
+            MatchNativePress(sourceDevice, button, mapping);
+        }
         if (ActiveOnboardingVm == null) ShowMappingPress(button, isDown, sourceDevice);
 
         if (button == RemoteButton.Menu && RemoteDevice.IsNativeKeyboardPassthroughButton(sourceDevice.ModelType, button))
@@ -2406,8 +2394,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (wasDown) return;
 
-        var foreground = sourceDevice.ApplicationButtonProfiles.Count == 0 ? null : CaptureForegroundApplicationForTest();
-        var mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath, foreground?.PackageFamilyName, out bool usesApplicationOverride);
         LogMappingResolution(sourceDevice, button, source, foreground, mapping, usesApplicationOverride);
         if (mapping != null &&
             ButtonActionCatalog.SupportsDirectPassthrough(button) &&

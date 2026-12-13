@@ -48,17 +48,23 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
     public override RemoteEtwStrategy EtwStrategy => RemoteEtwStrategy.Xiaomi;
     protected override string UsageGuideTitleKey => "Devices_Guide_Xiaomi_Title";
     protected override IReadOnlyList<string> UsageGuideStepKeys => GuideSteps;
-    private static readonly IReadOnlyDictionary<RemoteButton, int> NativeVirtualKeys =
-        new Dictionary<RemoteButton, int>
+    private static readonly Dictionary<RemoteButton, NativeKeyPolicy> NativePolicies =
+        new Dictionary<RemoteButton, NativeKeyPolicy>
         {
-            [RemoteButton.Back] = 0xA6,       // VK_BROWSER_BACK (Consumer 0x0224)
-            [RemoteButton.VolumeUp] = 0xAF,   // VK_VOLUME_UP (Consumer 0x00E9)
-            [RemoteButton.VolumeDown] = 0xAE, // VK_VOLUME_DOWN (Consumer 0x00EA)
+            [RemoteButton.Back] = NativeKeyPolicy.Mapped(NativeKeyBehavior.BrowserBack),
+            [RemoteButton.VolumeUp] = NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeUp),
+            [RemoteButton.VolumeDown] = NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeDown),
+        };
+
+    protected static readonly IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> WithVoiceF5 =
+        new Dictionary<RemoteButton, NativeKeyPolicy>(NativePolicies)
+        {
+            [RemoteButton.Voice] = NativeKeyPolicy.VoiceF5
         };
 
     public override RemoteMappingCanvasSpec MappingCanvas => CanvasSpec;
     public override RemoteCommonPhraseLayout CommonPhraseLayout => SharedLayout;
-    public override IReadOnlyDictionary<RemoteButton, int> NativeWindowsVirtualKeys => NativeVirtualKeys;
+    public override IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys => NativePolicies;
 
     public override RemoteHidDecodeResult DecodeHidReport(ReadOnlySpan<byte> report)
     {
@@ -92,6 +98,7 @@ public sealed class XiaomiRC001Remote : XiaomiRemoteDefinitionBase
         HasNativeKeyboardNavigation: true);
 
     public override RemoteModelType ModelType => RemoteModelType.XiaomiRC001;
+    public override IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys => WithVoiceF5;
     public override RemoteCapabilities Capabilities => SharedCapabilities;
     public override string GetDisplayName() => AppLocalization.Get("Device_Model_XiaomiRC001");
 
@@ -111,6 +118,7 @@ public sealed class XiaomiRC003Remote : XiaomiRemoteDefinitionBase
         HasNativeKeyboardNavigation: true);
 
     public override RemoteModelType ModelType => RemoteModelType.XiaomiRC003;
+    public override IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys => WithVoiceF5;
     public override IReadOnlyList<ushort> ProductIds { get; } = [XiaomiProtocol.ProductId];
     public override RemoteCapabilities Capabilities => SharedCapabilities;
     public override string GetDisplayName() => AppLocalization.Get("Device_Model_XiaomiRC003");

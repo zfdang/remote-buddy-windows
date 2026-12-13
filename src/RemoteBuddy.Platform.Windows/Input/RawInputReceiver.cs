@@ -623,6 +623,7 @@ public sealed class RawInputReceiver : IDisposable
                     var slice = rawBytes.AsSpan(i * reportSize, reportSize);
                     if (!filterRejected && remoteDefinition.IsSpecialVoiceSearchHidReport(slice))
                     {
+                        PhysicalVoiceKeyPressed?.Invoke(hDevice);
                         AppLogger.Info($"T1 search Raw Input HID report: hDevice=0x{hDevice:X}, len={slice.Length}, " +
                             $"report={Convert.ToHexString(slice)}, tick={Environment.TickCount64}", "RawInputReceiver");
                     }

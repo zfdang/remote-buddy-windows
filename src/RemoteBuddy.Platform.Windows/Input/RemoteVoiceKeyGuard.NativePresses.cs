@@ -1,0 +1,95 @@
+// Copyright (C) 2026 Remote Buddy Contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+namespace RemoteBuddy.Platform.Windows.Input;
+
+public sealed partial class RemoteVoiceKeyGuard
+{
+    // Hook callbacks, remote reports and timer callbacks are serialized on the
+    // installer's UI thread. Never wait for Raw Input inside WH_KEYBOARD_LL.
+    internal const int MatchWindowMs = 120;
+    internal Func<ushort, bool> ReplayNativeClick { get; set; } = NativeInputSender.SendKeyClick;
+    private readonly Dictionary<int, (long Tick, ulong Address)> _reports = [];
+    private readonly List<NativePress> _waiting = [];
+
+    private sealed class NativePress(int vk, long tick)
+    {
+        public readonly int Vk = vk;
+        public readonly long Tick = tick;
+        public Action? Cancel;
+        public int Count = 1;
+        public bool Replayed;
+    }
+
+    public void ObserveRemotePress(int vk, ulong address)
+    {
+        if (address == 0 || !Volatile.Read(ref _suppressedVirtualKeys).Contains(vk)) return;
+        if (Interlocked.Exchange(ref _clearStickyRequested, 0) != 0) ResetNativePresses();
+        long now = GetTickCount64ForTest();
+        var pending = _waiting.FindLast(p => p.Vk == vk && now - p.Tick <= MatchWindowMs);
+        if (pending != null)
+        {
+            _waiting.Remove(pending);
+            pending.Cancel?.Invoke();
+            LogMatch(vk, address, now - pending.Tick);
+            return;
+        }
+        _reports[vk] = (now, address);
+    }
+
+    private static void LogMatch(int vk, ulong address, long delta) =>
+        LogOffThread($"Native key matched: action=Blocked vk=0x{vk:X2} addr=0x{address:X12} reportMinusHookMs={delta}");
+
+    internal bool SuppressStickyVirtualKey((int Vk, bool Consumer) key, long message, bool enabled)
+    {
+        if (message is 0x101 or 0x105) return _stickySuppressedVirtualKeys.Remove(key);
+        if (message is not (0x100 or 0x104)) return false;
+        if (_stickySuppressedVirtualKeys.TryGetValue(key, out var held))
+        {
+            if (held.Replayed)
+            {
+                // The unmatched click already completed. Let hardware repeats
+                // and their final physical release through together.
+                _stickySuppressedVirtualKeys.Remove(key);
+                return false;
+            }
+            held.Count++;
+            return true;
+        }
+        if (!enabled) return false;
+        long now = GetTickCount64ForTest();
+        var press = new NativePress(key.Vk, now);
+        _stickySuppressedVirtualKeys[key] = press;
+        if (_reports.Remove(key.Vk, out var report) && now - report.Tick <= MatchWindowMs)
+        {
+            LogMatch(key.Vk, report.Address, report.Tick - now);
+            return true;
+        }
+
+        // The system VK may precede the report. Defer only candidate keys,
+        // then return unmatched keyboard clicks with our own marker.
+        if (ScheduleNative == null)
+        {
+            _stickySuppressedVirtualKeys.Remove(key);
+            return false;
+        }
+        _waiting.Add(press);
+        press.Cancel = ScheduleNative(MatchWindowMs, () =>
+        {
+            if (!_waiting.Remove(press)) return;
+            press.Replayed = true;
+            bool sent = true;
+            for (int i = 0; i < press.Count; i++) sent &= ReplayNativeClick((ushort)key.Vk);
+            LogOffThread($"Native key unmatched: action=Replayed vk=0x{key.Vk:X2} count={press.Count} sent={sent}");
+        });
+        return true;
+    }
+
+    private void ResetNativePresses()
+    {
+        foreach (var press in _waiting) press.Cancel?.Invoke();
+        _waiting.Clear();
+        _reports.Clear();
+        _stickySuppressedVirtualKeys.Clear();
+    }
+}
