@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Collections.Concurrent;
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RemoteBuddy.Core.Localization;
@@ -50,7 +51,7 @@ public sealed record ButtonChannelPreference(
 
 public partial class RemoteDevice : ObservableObject
 {
-    public Dictionary<RemoteButton, ButtonChannelPreference> PreferredButtonChannels { get; set; } = [];
+    public ConcurrentDictionary<RemoteButton, ButtonChannelPreference> PreferredButtonChannels { get; set; } = [];
 
     [ObservableProperty]
     private string _id = string.Empty;

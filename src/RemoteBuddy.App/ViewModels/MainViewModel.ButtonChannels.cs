@@ -42,7 +42,7 @@ public partial class MainViewModel
     private bool CanRestore(ulong address, Channel channel) => channel switch
     {
         Channel.DirectHid => _hidReaders.GetValueOrDefault(address)?.IsRunning == true,
-        Channel.RawInput => _rawAddresses.ContainsValue(address),
+        Channel.RawInput => RawInputRegistered && _bluetoothManager.IsDeviceReady(address),
         Channel.Gatt => _bluetoothManager.IsDeviceReady(address),
         Channel.Etw => IsEtwEffectivelyRunning,
         _ => false
@@ -56,6 +56,56 @@ public partial class MainViewModel
     private InputSource? ResolveButtonChannel(RemoteDevice device, RemoteButton button, InputSource source,
         bool isDown, bool held)
     {
+        var winner = ResolveButtonChannelCore(device, button, source, isDown, held, out var learned);
+        if (learned != null)
+        {
+            QueueChannelSave();
+            AppLogger.Info($"Learned button channel addr=0x{device.BluetoothAddress:X12} button={button} preferred={learned.Source} firmware={learned.Firmware} hid={learned.ProductVersion:X4}", "Input");
+        }
+        return winner;
+    }
+
+    // Publish preferences atomically, then serialize on a worker outside the routing lock.
+    // Coalesce updates during a save and drain outstanding writes on shutdown.
+    private readonly object _channelSaveLock = new();
+    private Task? _channelSave;
+    private bool _channelSaveDirty;
+
+    private void QueueChannelSave()
+    {
+        lock (_channelSaveLock)
+        {
+            _channelSaveDirty = true;
+            _channelSave ??= Task.Run(() =>
+            {
+                while (true)
+                {
+                    lock (_channelSaveLock)
+                    {
+                        if (!_channelSaveDirty)
+                        {
+                            _channelSave = null;
+                            return;
+                        }
+                        _channelSaveDirty = false;
+                    }
+                    _configService.Save();
+                }
+            });
+        }
+    }
+
+    private void FlushChannelSave()
+    {
+        Task? pending;
+        lock (_channelSaveLock) pending = _channelSave;
+        pending?.GetAwaiter().GetResult();
+    }
+
+    private InputSource? ResolveButtonChannelCore(RemoteDevice device, RemoteButton button, InputSource source,
+        bool isDown, bool held, out ButtonChannelPreference? learned)
+    {
+        learned = null;
         ulong address = device.BluetoothAddress;
         Channel channel = CaptureSource(source);
         bool learn = button is not (RemoteButton.None or RemoteButton.Voice) &&
@@ -113,8 +163,8 @@ public partial class MainViewModel
                     info?.FirmwareRevision ?? previous?.Firmware, info?.ProductVersion ?? previous?.ProductVersion);
                 if (next != previous)
                 {
-                    _configService.Update(_ => device.PreferredButtonChannels[button] = next);
-                    AppLogger.Info($"Learned button channel addr=0x{address:X12} button={button} preferred={channel} firmware={next.Firmware} hid={next.ProductVersion:X4}", "Input");
+                    device.PreferredButtonChannels[button] = next;
+                    learned = next;
                 }
             }
             return winner;
@@ -140,6 +190,6 @@ public partial class MainViewModel
     }
 
     private static string DescribeButtonChannels(RemoteDevice? device) =>
-        "preferredChannels=[" + string.Join(",", (device?.PreferredButtonChannels ?? [])
+        "preferredChannels=[" + string.Join(",", (device?.PreferredButtonChannels.ToArray() ?? [])
             .OrderBy(p => p.Key).Select(p => $"{p.Key}:{p.Value?.Source}")) + "]";
 }

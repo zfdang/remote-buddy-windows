@@ -2028,7 +2028,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AppLogger.Debug($"VoiceKeyGuard updated: SuppressionEnabled={_voiceKeyGuard.IsSuppressionEnabled} (Shortcut='{shortcut}')", "MainViewModel");
     }
 
-    private IntPtr _registeredHwnd = IntPtr.Zero;
+    internal bool RawInputRegistered { get; set; }
     private bool _isNewRemoteProbeActive;
     private ulong[] _probeSuspendedConnectedAddresses = [];
 
@@ -2131,7 +2131,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void RegisterRawInput(IntPtr hwnd)
     {
-        _registeredHwnd = hwnd;
         if (!_voiceKeyGuardInstalled)
         {
             bool installed = _voiceKeyGuard.Install();
@@ -2144,7 +2143,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 $"browserHomeGuardEnabled={_voiceKeyGuard.IsBrowserHomeSuppressionEnabled}, " +
                 $"physicalF5GuardEnabled={_voiceKeyGuard.IsPhysicalF5SuppressionEnabled}, tick={Environment.TickCount64}", "MainViewModel");
         }
-        _rawInputReceiver.Register(hwnd);
+        RawInputRegistered = _rawInputReceiver.Register(hwnd);
     }
     public void ProcessRawInput(IntPtr lParam)
     {
@@ -2212,7 +2211,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return ResolveRawSource(handle, path)?.ModelType ?? RemoteModelType.Unknown;
     }
 
-    private bool IsTargetDevice(IntPtr handle, string path)
+    internal bool IsTargetDevice(IntPtr handle, string path)
     {
         if (_rawAddresses.TryGetValue(handle, out ulong address) &&
             _bluetoothManager.IsDeviceReady(address)) return true;
@@ -3023,7 +3022,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AppLogger.Info($"Device removal notification received for hDevice=0x{hDevice:X}", "MainViewModel");
         _nonTargetRawHandles.Remove(hDevice);
         _rawInputReceiver.ResetDeviceState(hDevice);
-        if (_rawAddresses.Remove(hDevice, out ulong address))
+        if (_rawAddresses.Remove(hDevice, out ulong address) && !_rawAddresses.ContainsValue(address))
         {
             ClearObservedButtonSources(address, InputSource.RawInput);
             ResetDeviceGestures(address);
@@ -3367,6 +3366,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         DevicesVm.DevicesChanged -= OnDevicesChanged;
         DevicesVm.Dispose();
         _rawInputReceiver.Dispose();
+        FlushChannelSave();
     }
 
     private void OnGeneralPreferencesChanged()

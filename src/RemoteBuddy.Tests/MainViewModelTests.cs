@@ -4485,6 +4485,57 @@ public class MainViewModelTests
         Assert.Equal(expected, received);
     }
 
+    [Fact]
+    public void RawPreference_RestoresBeforeFirstHandle_AndSurvivesPartialRemoval()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"raw-pref-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong address = 0x704F08221449;
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            bt.ReadyAddresses.Add(address);
+            var config = new ConfigService(path);
+            var device = new RemoteDevice
+            {
+                Id = "g9", BluetoothAddress = address, ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = [new ButtonMapping { Button = RemoteButton.Mute,
+                    SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Space } }]
+            };
+            device.PreferredButtonChannels[RemoteButton.Mute] = new(OrdinaryButtonCaptureSource.RawInput, device.ModelType, null, null);
+            config.Current.Devices.Add(device);
+            var actions = new List<ButtonAction>();
+            long tick = 1000;
+            using var vm = new MainViewModel(config, bt, a => actions.Add(a.Action))
+            {
+                RawInputRegistered = true, GetTickCount64ForTest = () => tick
+            };
+            void Tap(MainViewModel.InputSource source)
+            {
+                vm.HandleDeviceButton(address, RemoteButton.Mute, true, source);
+                vm.HandleDeviceButton(address, RemoteButton.Mute, false, source);
+                tick += 250;
+            }
+            Tap(MainViewModel.InputSource.Etw);
+            Tap(MainViewModel.InputSource.Gatt);
+            Assert.Empty(actions);
+            Assert.Equal(OrdinaryButtonCaptureSource.RawInput, device.PreferredButtonChannels[RemoteButton.Mute].Source);
+            Assert.True(vm.IsTargetDevice(1, "704F08221449&col01"));
+            Assert.True(vm.IsTargetDevice(2, "704F08221449&col02"));
+            Tap(MainViewModel.InputSource.RawInput);
+            vm.HandleDeviceRemoval(1);
+            Tap(MainViewModel.InputSource.Gatt);
+            Assert.Single(actions);
+            vm.HandleDeviceRemoval(2);
+            Tap(MainViewModel.InputSource.Gatt);
+            Assert.Equal([ButtonAction.Space, ButtonAction.Space], actions);
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".bak");
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -596,7 +596,7 @@ public class ConfigService
                     ModelType = d.ModelType,
                     Gain = d.Gain,
                     VoiceButtonMode = d.VoiceButtonMode,
-                    PreferredButtonChannels = new(d.PreferredButtonChannels),
+                    PreferredButtonChannels = new(d.PreferredButtonChannels.ToArray()),
                     ApplicationButtonProfiles = d.ApplicationButtonProfiles.Select(profile => profile.Clone()).ToList(),
                     Mappings = (d.Mappings ?? [])
                         .Select(m => m.Clone())
