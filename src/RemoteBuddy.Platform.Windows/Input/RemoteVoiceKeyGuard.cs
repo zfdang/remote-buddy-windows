@@ -392,7 +392,7 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<stri
                         int scanCode = Marshal.ReadInt32(data, 4);
                         nuint extra = (nuint)Marshal.ReadIntPtr(data, 16);
                         bool own = extra == NativeInputSender.SyntheticEventMarker;
-                        bool consumer = flags is 0x11 or 0x91 && scanCode == 0 && extra == 0;
+                        bool consumer = (flags & ~0x20u) is 0x11 or 0x91 && scanCode == 0 && extra == 0;
                         bool suppress = !own && (!injected || consumer) &&
                             SuppressStickyVirtualKey((vkCode, consumer), message.ToInt64(), keyConfigured);
                         if (keyConfigured || suppress)

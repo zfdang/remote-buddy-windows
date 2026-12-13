@@ -35,7 +35,12 @@ public class RemoteVoiceKeyGuardTests
             Assert.False(Blocked(0x11, scan: 1));
             Assert.False(Blocked(0x13));
             Assert.False(Blocked(0x11, extra: 123));
+            Assert.True(Blocked(0x31)); // Alt down
+            Assert.True(Blocked(0xB1));
             Assert.True(Blocked(0x11));
+            Assert.True(Blocked(0xB1)); // Alt changed during press
+            Assert.False(Blocked(0x91));
+            Assert.True(Blocked(0x31));
             Assert.False(Blocked(0x11, extra: NativeInputSender.SyntheticEventMarker));
             Assert.False(Blocked(0x91, extra: NativeInputSender.SyntheticEventMarker));
             Assert.False(Blocked(0x80));
