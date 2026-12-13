@@ -2739,8 +2739,21 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         }
     }
 
-    internal Task FlushAudioPipelineForTestAsync(int frameSize = 120, float gain = 1.0f) =>
-        FlushAudioPipelineAsync(Volatile.Read(ref _audioGeneration), _audioPlayer.PlaybackGeneration, frameSize, gain);
+    // The production drain is best-effort (150 ms). Tests inspecting decoder
+    // state need confirmation that the worker processed every preceding item.
+    internal async Task FlushAudioPipelineForTestAsync(int frameSize = 120, float gain = 1.0f)
+    {
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var item = new AudioWorkItem(AudioWorkKind.Flush, Volatile.Read(ref _audioGeneration),
+            _audioPlayer.PlaybackGeneration, null, 0, frameSize, gain, 0, 0, 0, false, completion);
+        lock (_audioQueueLock)
+        {
+            if (!TryEnqueueAudioWorkItemLocked(item))
+                throw new InvalidOperationException("Failed to enqueue test audio flush.");
+        }
+        if (!await completion.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false))
+            throw new InvalidOperationException("Audio worker failed to flush test packets.");
+    }
 
     internal void SetSessionStateForTest(BluetoothSessionState state, byte? sessionId = null, G9N9NSmartToggleSession.Phase? smartTogglePhase = null)
     {
