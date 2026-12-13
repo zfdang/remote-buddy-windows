@@ -4482,6 +4482,45 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public async Task LearnedChannel_RetriesTransientSaveFailureWithoutAnotherPress()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"channel-retry-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong address = 0x704F08221449;
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            bt.ReadyAddresses.Add(address);
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "g9", BluetoothAddress = address, ModelType = RemoteModelType.GoogleG9N9N
+            });
+            using var vm = new MainViewModel(config, bt, _ => { });
+            var recovered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Block the first atomic rename and release the path on the failure notification.
+            Directory.CreateDirectory(path);
+            config.SaveFailureChanged += () =>
+            {
+                if (config.HasSaveFailure) Directory.Delete(path);
+                else recovered.TrySetResult();
+            };
+            vm.HandleDeviceButton(address, RemoteButton.Mute, true, MainViewModel.InputSource.RawInput);
+            vm.HandleDeviceButton(address, RemoteButton.Mute, false, MainViewModel.InputSource.RawInput);
+            await recovered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(config.HasSaveFailure);
+            var restored = new ConfigService(path);
+            Assert.Equal(OrdinaryButtonCaptureSource.RawInput,
+                Assert.Single(restored.Current.Devices).PreferredButtonChannels[RemoteButton.Mute].Source);
+        }
+        finally
+        {
+            if (Directory.Exists(path)) Directory.Delete(path);
+            File.Delete(path);
+            File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
     public void RawPreference_RestoresBeforeFirstHandle_AndSurvivesPartialRemoval()
     {
         string path = Path.Combine(Path.GetTempPath(), $"raw-pref-{Guid.NewGuid():N}.json");

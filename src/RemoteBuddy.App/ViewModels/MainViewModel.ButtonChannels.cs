@@ -57,9 +57,10 @@ public partial class MainViewModel
         bool isDown, bool held)
     {
         var winner = ResolveButtonChannelCore(device, button, source, isDown, held, out var learned);
+        if (learned != null || (!isDown && winner == source))
+            QueueChannelSave(learned != null);
         if (learned != null)
         {
-            QueueChannelSave();
             AppLogger.Info($"Learned button channel addr=0x{device.BluetoothAddress:X12} button={button} preferred={learned.Source} firmware={learned.Firmware} hid={learned.ProductVersion:X4}", "Input");
         }
         return winner;
@@ -71,35 +72,57 @@ public partial class MainViewModel
     private Task? _channelSave;
     private bool _channelSaveDirty;
 
-    private void QueueChannelSave()
+    private readonly TaskCompletionSource _channelSaveShutdown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private void QueueChannelSave(bool changed)
     {
         lock (_channelSaveLock)
         {
-            _channelSaveDirty = true;
-            _channelSave ??= Task.Run(() =>
+            _channelSaveDirty |= changed;
+            if (_channelSaveDirty && !_channelSaveShutdown.Task.IsCompleted)
+                _channelSave ??= Task.Run(SaveChannelsAsync);
+        }
+    }
+
+    private async Task SaveChannelsAsync()
+    {
+        int failures = 0;
+        while (true)
+        {
+            lock (_channelSaveLock) _channelSaveDirty = false;
+            bool saved = _configService.Save();
+            lock (_channelSaveLock)
             {
-                while (true)
+                // A concurrent update needs its own save even if this attempt succeeded.
+                failures = saved || _channelSaveDirty ? 0 : failures + 1;
+                _channelSaveDirty |= !saved;
+                if (!_channelSaveDirty || failures >= 3 || _channelSaveShutdown.Task.IsCompleted)
                 {
-                    lock (_channelSaveLock)
-                    {
-                        if (!_channelSaveDirty)
-                        {
-                            _channelSave = null;
-                            return;
-                        }
-                        _channelSaveDirty = false;
-                    }
-                    _configService.Save();
+                    // Keep failed changes pending for the next release or shutdown.
+                    _channelSave = null;
+                    return;
                 }
-            });
+            }
+
+            if (failures > 0)
+                await Task.WhenAny(Task.Delay(failures == 1 ? 250 : 1000), _channelSaveShutdown.Task)
+                    .ConfigureAwait(false);
         }
     }
 
     private void FlushChannelSave()
     {
         Task? pending;
-        lock (_channelSaveLock) pending = _channelSave;
+        lock (_channelSaveLock)
+        {
+            _channelSaveShutdown.TrySetResult();
+            pending = _channelSave;
+        }
         pending?.GetAwaiter().GetResult();
+        bool dirty;
+        lock (_channelSaveLock) dirty = _channelSaveDirty;
+        if (dirty && !_configService.Save())
+            AppLogger.Warn("Unable to persist learned button channels during shutdown", "Input");
     }
 
     private InputSource? ResolveButtonChannelCore(RemoteDevice device, RemoteButton button, InputSource source,
