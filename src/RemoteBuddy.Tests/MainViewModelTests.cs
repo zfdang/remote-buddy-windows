@@ -4912,6 +4912,7 @@ public class MainViewModelTests
             Assert.Empty(vm.SuppressedNativeVirtualKeysForTest);
 
             // Unknown remote with unrecognized name must not inherit Xiaomi native VKs.
+            Assert.Empty(RemoteCatalog.Get(RemoteModelType.Unknown).NativeKeys);
             const ulong unknownAddr = 0x4444;
             config.Current.Devices.Add(new RemoteDevice { Id = "unk", Name = "Generic Remote", BluetoothAddress = unknownAddr, ModelType = RemoteModelType.Unknown });
             bluetooth.ReadyAddresses.Add(unknownAddr);

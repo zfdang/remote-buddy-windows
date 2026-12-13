@@ -48,7 +48,7 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
     public override RemoteEtwStrategy EtwStrategy => RemoteEtwStrategy.Xiaomi;
     protected override string UsageGuideTitleKey => "Devices_Guide_Xiaomi_Title";
     protected override IReadOnlyList<string> UsageGuideStepKeys => GuideSteps;
-    private static readonly Dictionary<RemoteButton, NativeKeyPolicy> NativePolicies =
+    protected static readonly IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativePolicies =
         new Dictionary<RemoteButton, NativeKeyPolicy>
         {
             [RemoteButton.Back] = NativeKeyPolicy.Mapped(NativeKeyBehavior.BrowserBack),
@@ -64,7 +64,6 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
 
     public override RemoteMappingCanvasSpec MappingCanvas => CanvasSpec;
     public override RemoteCommonPhraseLayout CommonPhraseLayout => SharedLayout;
-    public override IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys => NativePolicies;
 
     public override RemoteHidDecodeResult DecodeHidReport(ReadOnlySpan<byte> report)
     {
@@ -141,6 +140,7 @@ public sealed class XiaomiARN9Remote : XiaomiRemoteDefinitionBase
         UsesLowNibbleFirstAdpcm: true);
 
     public override RemoteModelType ModelType => RemoteModelType.XiaomiARN9;
+    public override IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys => NativePolicies;
     public override RemoteCapabilities Capabilities => SharedCapabilities;
     public override string GetDisplayName() => AppLocalization.Get("Device_Model_XiaomiARN9");
 
