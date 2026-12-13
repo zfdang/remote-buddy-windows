@@ -115,8 +115,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<ulong, Dictionary<(RemoteButton Button, bool Down), (long Time, InputSource Source)>> _dedup = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), bool> _buttonLogicalDown = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), InputSource> _activePressSource = new();
-    private readonly object _buttonChannelLock = new();
-    private readonly Dictionary<(ulong Address, RemoteButton Button), byte> _observedButtonSourceMasks = new();
     internal Func<long> GetTickCount64ForTest { get; set; } = static () => Environment.TickCount64;
     private readonly Dictionary<(ulong Address, RemoteButton Button), HeldDirectPassthrough> _heldDirectPassthrough = new();
     private readonly CommonPhraseStore _commonPhraseStore;
@@ -165,68 +163,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal Func<DirectPassthroughRepeatTiming?> DirectPassthroughRepeatTimingForTest { get; set; } =
         NativeInputSender.GetSystemDirectPassthroughRepeatTiming;
     internal Func<ForegroundApplication?> CaptureForegroundApplicationForTest { get; set; } = ForegroundApplication.Capture;
-
-    private static byte GetChannelBit(InputSource source) => source switch
-    {
-        InputSource.HidReader => 1 << 3,
-        InputSource.RawInput => 1 << 2,
-        InputSource.Gatt => 1 << 1,
-        InputSource.Etw => 1 << 0,
-        _ => 0
-    };
-
-    // Production callbacks marshal through RunOnUi, but _buttonChannelLock keeps
-    // read-modify-write updates atomic even if HandleDeviceButton is invoked off-UI.
-    private InputSource? ObserveAndResolveActiveButtonSource(ulong address, RemoteButton button, byte channelBit, bool isDown)
-    {
-        lock (_buttonChannelLock)
-        {
-            byte mask = _observedButtonSourceMasks.GetValueOrDefault((address, button));
-            if (isDown)
-            {
-                mask = (byte)(mask | channelBit);
-                _observedButtonSourceMasks[(address, button)] = mask;
-            }
-            if (mask == 0) return null;
-            if ((mask & (1 << 3)) != 0) return InputSource.HidReader;
-            if ((mask & (1 << 2)) != 0) return InputSource.RawInput;
-            if ((mask & (1 << 1)) != 0) return InputSource.Gatt;
-            if ((mask & (1 << 0)) != 0) return InputSource.Etw;
-            return null;
-        }
-    }
-
-    private void ClearObservedButtonSources()
-    {
-        lock (_buttonChannelLock) _observedButtonSourceMasks.Clear();
-    }
-
-    // Clears all channels for a device on BLE disconnect. Note that Gatt notifications
-    // are tied to the BLE connection lifetime (subscribed once per connection and torn
-    // down on disconnect), so disconnect/probe reset is the exit path for Gatt.
-    private void ClearObservedButtonSources(ulong address)
-    {
-        lock (_buttonChannelLock)
-        {
-            foreach (var key in _observedButtonSourceMasks.Keys.Where(k => k.Address == address).ToArray())
-                _observedButtonSourceMasks.Remove(key);
-        }
-    }
-
-    private void ClearObservedButtonSources(ulong address, InputSource source)
-    {
-        byte bit = GetChannelBit(source);
-        if (bit == 0) return;
-        lock (_buttonChannelLock)
-        {
-            foreach (var key in _observedButtonSourceMasks.Keys.Where(k => k.Address == address).ToArray())
-            {
-                byte next = (byte)(_observedButtonSourceMasks[key] & ~bit);
-                if (next == 0) _observedButtonSourceMasks.Remove(key);
-                else _observedButtonSourceMasks[key] = next;
-            }
-        }
-    }
 
     internal void SimulateRealtimeHidSourceExitForTest(ulong address, InputSource source)
     {
@@ -2346,16 +2282,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         bool wasDown = _buttonLogicalDown.GetValueOrDefault((address, button), false);
 
-        // Strictly one physical input channel may be active per (device, button).
-        // Priority order: HidReader (4) > RawInput (3) > Gatt (2) > Etw (1).
-        // Only key-down observations promote ownership (so a stray key-up cannot hijack
-        // a button). Once a higher-priority channel is observed, lower-priority channels
-        // are suppressed—except a key-up matching the source that opened the currently
-        // held press, preventing stuck keys on mid-press channel promotion.
-        byte channelBit = GetChannelBit(source);
-        if (channelBit != 0)
+        // A promotion must still allow the source that opened a held press to close it.
+        if (source != InputSource.Direct)
         {
-            if (ObserveAndResolveActiveButtonSource(address, button, channelBit, isDown) is { } winner && winner != source)
+            if (ResolveButtonChannel(sourceDevice, button, source, isDown, wasDown) is { } winner && winner != source)
             {
                 bool releaseOfActivePress = !isDown && wasDown &&
                     _activePressSource.TryGetValue((address, button), out var activeSource) &&
@@ -2582,14 +2512,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void RecordOrdinaryButton(RemoteDevice sourceDevice, RemoteButton button, InputSource source)
     {
         ulong address = sourceDevice.BluetoothAddress;
-        var captureSource = source switch
-        {
-            InputSource.RawInput => OrdinaryButtonCaptureSource.RawInput,
-            InputSource.HidReader => OrdinaryButtonCaptureSource.DirectHid,
-            InputSource.Etw => OrdinaryButtonCaptureSource.Etw,
-            InputSource.Gatt => OrdinaryButtonCaptureSource.Gatt,
-            _ => OrdinaryButtonCaptureSource.None
-        };
+        var captureSource = CaptureSource(source);
         if (source == InputSource.Gatt)
         {
             bool newlyObservedGatt = (sourceDevice.OrdinaryButtonCaptureSources & OrdinaryButtonCaptureSource.Gatt) == 0;
@@ -3017,13 +2940,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 $"voiceMode={dev?.VoiceButtonMode.ToString() ?? "unknown"} " +
                 $"buttonCapture={dev?.OrdinaryButtonCapture.ToString() ?? "unknown"} " +
                 $"captureSources={dev?.OrdinaryButtonCaptureSources.ToString() ?? "None"}";
-            modelDescriptions.Add($"{modelType}{hwDetail}{fwDetail} {identity} {details}");
+            modelDescriptions.Add($"{modelType}{hwDetail}{fwDetail} {identity} {details} {DescribeButtonChannels(dev)}");
         }
 
         if (modelDescriptions.Count == 0 &&
             _configService.Current.Devices.FirstOrDefault(d => d.Id == _configService.Current.SelectedDeviceId) is { } selected)
         {
-            modelDescriptions.Add($"{selected.ModelType} (selected) addr=0x{selected.BluetoothAddress:X12} name='{selected.Name}'");
+            modelDescriptions.Add($"{selected.ModelType} (selected) addr=0x{selected.BluetoothAddress:X12} name='{selected.Name}' {DescribeButtonChannels(selected)}");
         }
 
         string remoteModelSummary = modelDescriptions.Count > 0 ? string.Join(", ", modelDescriptions) : "none";

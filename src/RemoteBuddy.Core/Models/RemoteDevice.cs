@@ -45,8 +45,13 @@ public enum OrdinaryButtonCaptureSource
     Gatt = 8
 }
 
+public sealed record ButtonChannelPreference(
+    OrdinaryButtonCaptureSource Source, RemoteModelType Model, string? Firmware, ushort? ProductVersion);
+
 public partial class RemoteDevice : ObservableObject
 {
+    public Dictionary<RemoteButton, ButtonChannelPreference> PreferredButtonChannels { get; set; } = [];
+
     [ObservableProperty]
     private string _id = string.Empty;
 

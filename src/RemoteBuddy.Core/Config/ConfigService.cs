@@ -231,6 +231,7 @@ public class ConfigService
                 parsed.Devices = DeduplicateDevices(parsed.Devices ?? new(), parsed.SelectedDeviceId);
                 foreach (var dev in parsed.Devices)
                 {
+                    dev.PreferredButtonChannels ??= [];
                     dev.ApplicationButtonProfiles ??= [];
                     foreach (var profile in dev.ApplicationButtonProfiles)
                     {
@@ -595,6 +596,7 @@ public class ConfigService
                     ModelType = d.ModelType,
                     Gain = d.Gain,
                     VoiceButtonMode = d.VoiceButtonMode,
+                    PreferredButtonChannels = new(d.PreferredButtonChannels),
                     ApplicationButtonProfiles = d.ApplicationButtonProfiles.Select(profile => profile.Clone()).ToList(),
                     Mappings = (d.Mappings ?? [])
                         .Select(m => m.Clone())

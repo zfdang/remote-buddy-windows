@@ -111,7 +111,7 @@ public class MainViewModelTests
         public string ConnectedDeviceName { get; set; } = string.Empty;
         public ulong ConnectedDeviceAddress { get; set; } = 0;
         public Guid? ConnectedDeviceContainerId { get; set; } = null;
-        public RemoteDeviceInformation? ConnectedDeviceInformation => null;
+        public RemoteDeviceInformation? ConnectedDeviceInformation { get; set; }
         public G9N9NVoiceButtonMode VoiceButtonMode { get; set; } = G9N9NVoiceButtonMode.SmartToggle;
 
         public event Action<RemoteDevice>? DeviceDiscovered { add { } remove { } }
@@ -2358,6 +2358,20 @@ public class MainViewModelTests
                 GetTickCount64ForTest = () => tick
             };
 
+            // #142: Raw Input may arrive first. Only one Space should be sent.
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, true, MainViewModel.InputSource.RawInput);
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, true, MainViewModel.InputSource.HidReader);
+            tick += 90;
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.RawInput);
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.HidReader);
+            tick += 180;
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, true, MainViewModel.InputSource.Etw);
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.Etw);
+            Assert.Equal([ButtonAction.Space], executed);
+            Assert.Equal(OrdinaryButtonCaptureSource.DirectHid, device.PreferredButtonChannels[RemoteButton.Mute].Source);
+            executed.Clear();
+            tick += 2000;
+
             // Reproduce Issue #127 timeline: HidReader + RawInput deliver Mute Down/Up,
             // then ETW flushes 188ms after Down (64ms after Up), exceeding the 150ms window.
             vm.HandleDeviceButton(addr, RemoteButton.Mute, true, MainViewModel.InputSource.HidReader);
@@ -4469,6 +4483,77 @@ public class MainViewModelTests
             (addr, RemoteButton.Input, true)
         ];
         Assert.Equal(expected, received);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ButtonChannels_RestorePerRemoteAndButton_RelearnOnFirmwareChangeOrSilence(bool firmwareChanged)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-channels-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong addr = 0x704F08221449;
+            const ulong other = 0x1234;
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager
+            {
+                IsConnected = true, IsReady = true,
+                ConnectedDeviceInformation = new(addr, FirmwareRevision: "26.5", ProductVersion: 0x0110)
+            };
+            foreach (ulong address in new[] { addr, other })
+            {
+                bt.ReadyAddresses.Add(address);
+                config.Current.Devices.Add(new RemoteDevice
+                {
+                    Id = address.ToString("X"), BluetoothAddress = address,
+                    ModelType = RemoteModelType.GoogleG9N9N,
+                    Mappings = [new ButtonMapping { Button = RemoteButton.Mute,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Space } }]
+                });
+            }
+            config.Current.SelectedDeviceId = config.Current.Devices[0].Id;
+            long now = 1000;
+            var actions = new List<ButtonAction>();
+            using (var first = new MainViewModel(config, bt, a => actions.Add(a.Action)))
+            {
+                var saved = config.Current.Devices[0].PreferredButtonChannels;
+                first.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.HidReader);
+                first.HandleDeviceButton(addr, RemoteButton.Mute, true, MainViewModel.InputSource.Gatt);
+                Assert.Empty(saved);
+                first.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.Gatt);
+                Assert.Equal(OrdinaryButtonCaptureSource.Gatt, saved[RemoteButton.Mute].Source);
+                Assert.Contains("Mute:Gatt", first.BuildDiagnosticSnapshot().RemoteModel);
+            }
+
+            var loaded = new ConfigService(path);
+            var prefs = loaded.Current.Devices.Single(d => d.BluetoothAddress == addr).PreferredButtonChannels;
+            Assert.Equal("26.5", prefs[RemoteButton.Mute].Firmware);
+            Assert.Single(prefs);
+            Assert.Empty(loaded.Current.Devices.Single(d => d.BluetoothAddress == other).PreferredButtonChannels);
+            if (firmwareChanged) bt.ConnectedDeviceInformation = new(addr, FirmwareRevision: "27.0");
+            actions.Clear();
+            using var second = new MainViewModel(loaded, bt, a => actions.Add(a.Action)) { GetTickCount64ForTest = () => now };
+            void Tap(ulong address)
+            {
+                second.HandleDeviceButton(address, RemoteButton.Mute, true, MainViewModel.InputSource.Etw);
+                second.HandleDeviceButton(address, RemoteButton.Mute, false, MainViewModel.InputSource.Etw);
+            }
+            Tap(addr);
+            Assert.Equal(firmwareChanged ? 1 : 0, actions.Count);
+            Tap(other);
+            Assert.Equal(firmwareChanged ? 2 : 1, actions.Count);
+            now += 1500;
+            Tap(addr);
+            Assert.Equal(OrdinaryButtonCaptureSource.Etw, prefs[RemoteButton.Mute].Source);
+            Assert.Equal(firmwareChanged ? 3 : 2, actions.Count);
+            Assert.All(actions, action => Assert.Equal(ButtonAction.Space, action));
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".bak");
+        }
     }
 
     [Fact]

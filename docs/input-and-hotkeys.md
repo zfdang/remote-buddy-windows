@@ -31,11 +31,17 @@
   * 若要彻底“吞掉（Block）”原始按键，传统 Windows API 需要使用低级键盘钩子 `SetWindowsHookEx(WH_KEYBOARD_LL)`；
   * 但是，[KBDLLHOOKSTRUCT 结构体](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-kbdllhookstruct) **根本不包含设备句柄 `hDevice`**！
   * 如果在全局钩子中直接拦截并返回 1，会导致用户电脑自带的物理键盘对应按键也被误拦截。
-普通键当前采用附加映射。遥控器的原生菜单键（`VK_APPS`，`0x5D`）交给 Windows 处理，不做映射。语音链路另有针对物理 F5 的防护，是否启用取决于目标输入法快捷键。
+同一次按键可能从多个通道到达。Remote Buddy 为每台遥控器的每个普通键自动学习首选通道，优先级依次为直接 HID、Raw Input、GATT、ETW。只有同一通道上完整的按下和松开才会更新设备配置。重新连接时优先复用可用通道，型号、固件或 HID 版本发生已知变化时重新学习。无需手动设置。
 
-T1-Remote 的语音键可能同时发送 Consumer Control `AC Search`（`0x0221`），Windows 可能通过 `WM_APPCOMMAND` 打开搜索面板。已配置的 T1 连接就绪期间，低级钩子只在 Windows 实际投递物理 `VK_BROWSER_SEARCH` 时拦截。语音仍由 ATVV 控制。低级钩子无法区分设备，因此这段时间其他键盘上专用的搜索键也会受影响。`Win+S`、Windows 键和注入的快捷键照常工作。诊断日志分别记录 T1 的原始搜索报文、钩子收到的搜索键，以及 Remote Buddy 窗口收到的搜索命令。搜索命令发给其他应用时，Remote Buddy 的窗口日志不会看到它。
+通道退出后立即回退。如果通道仍显示可用却一直没有报文，备用通道的第一次按键可能被忽略。若收到一次完整的备用按键，至少一秒后同一备用通道再次按下，期间首选通道仍无事件，就会重新学习。首选通道事件后 500 毫秒内的重复松开不计入这项判断。复制诊断中的 `preferredChannels` 显示已保存的选择。
 
-发送 Consumer Control `AC Home`（`0x0223`）的遥控器（Google G9N9N / GY3LE 与 T1-Remote）在连接就绪期间，低级钩子会拦截物理 `VK_BROWSER_HOME`（`0xAC`），阻止 Windows 原生打开浏览器首页；标准物理键盘的 `Home` 键为 `VK_HOME`（`0x24`），不受影响。诊断日志同时记录钩子收到的 `0xAC` 事件与 Remote Buddy 窗口收到的 `WM_APPCOMMAND`（`APPCOMMAND_BROWSER_HOME = 7`）。
+对于重新映射的静音、音量和返回键，程序按就绪设备及其映射（含应用专属映射）启用 Windows 原生按键抑制。钩子也检查 Windows 可能从消费控制报文转换的扩展按键（扫描码和额外信息均为零，标志为 `0x11` 或 `0x91`）。Remote Buddy 自己发送的按键始终放行。钩子无法区分设备，其他键盘或工具发出的相同事件也可能被拦截。如果系统只投递 `WM_APPCOMMAND`，键盘钩子无法阻止该命令。
+
+遥控器的原生菜单键（`VK_APPS`，`0x5D`）交给 Windows 处理，不做映射。语音链路另有针对物理 F5 的防护，是否启用取决于目标输入法快捷键。
+
+T1-Remote 的语音键可能同时发送 Consumer Control `AC Search`（`0x0221`），Windows 可能通过 `WM_APPCOMMAND` 打开搜索面板。已配置的 T1 连接就绪期间，低级钩子只在 Windows 实际投递 `VK_BROWSER_SEARCH` 时拦截。语音仍由 ATVV 控制。低级钩子无法区分设备，因此这段时间其他键盘上专用的搜索键也会受影响。`Win+S`、Windows 键和 Remote Buddy 发送的快捷键照常工作。诊断日志分别记录 T1 的原始搜索报文、钩子收到的搜索键，以及 Remote Buddy 窗口收到的搜索命令。搜索命令发给其他应用时，Remote Buddy 的窗口日志不会看到它。
+
+发送 Consumer Control `AC Home`（`0x0223`）的遥控器（Google G9N9N / GY3LE 与 T1-Remote）在连接就绪期间，低级钩子会拦截 `VK_BROWSER_HOME`（`0xAC`），阻止 Windows 原生打开浏览器首页；标准物理键盘的 `Home` 键为 `VK_HOME`（`0x24`），不受影响。诊断日志同时记录钩子收到的 `0xAC` 事件与 Remote Buddy 窗口收到的 `WM_APPCOMMAND`（`APPCOMMAND_BROWSER_HOME = 7`）。
 
 ---
 
