@@ -77,7 +77,7 @@
   "Feedback_Voice_EndFailed": "{0} 未能释放语音快捷键，请检查键盘状态后重试。",
   "Feedback_Shortcut_Unconfigured": "未设置快捷键，请在按键映射中重新配置。",
   "Feedback_Shortcut_UsbNeedAdmin": "该快捷键已启用 USB/IP 虚拟键盘模式，请以管理员身份重启后再试。",
-  "Feedback_Shortcut_UsbNotReady": "USB/IP 虚拟键盘驱动尚未就绪，请在“环境与权限”中检查状态或稍后重试。",
+  "Feedback_Shortcut_UsbNotReady": "USB/IP 虚拟键盘驱动尚未就绪，请在「权限与驱动」中检查状态或稍后重试。",
   "Feedback_Shortcut_UsbSendFailed": "USB/IP 虚拟键盘未能发送该快捷键，请检查虚拟键盘状态后重试。",
   "Feedback_Shortcut_UsbUnsupported": "当前快捷键不支持通过 USB/IP 虚拟键盘发送，请改用标准模式或更换按键组合。",
   "Feedback_Shortcut_UsbBusyVoice": "当前正在按住语音键使用 USB/IP 虚拟键盘，已跳过该快捷键以避免中断语音输入。",

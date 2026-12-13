@@ -401,9 +401,9 @@ public partial class RemoteDevice : ObservableObject
     {
         foreach (var mapping in Mappings ?? [])
         {
-            if (mapping.SingleClick?.UsesUsbIpKeyboard == true ||
-                mapping.DoubleClick?.UsesUsbIpKeyboard == true ||
-                mapping.LongPress?.UsesUsbIpKeyboard == true)
+            if (mapping.GetEffectiveAction(ButtonTrigger.SingleClick).UsesUsbIpKeyboard ||
+                mapping.GetEffectiveAction(ButtonTrigger.DoubleClick).UsesUsbIpKeyboard ||
+                mapping.GetEffectiveAction(ButtonTrigger.LongPress).UsesUsbIpKeyboard)
                 return true;
         }
         foreach (var profile in ApplicationButtonProfiles ?? [])
@@ -461,5 +461,5 @@ public class AppConfig
     public List<CustomApplicationProfile> CustomApplications { get; set; } = new();
 
     public bool UsesUsbIpCustomShortcut() =>
-        Devices.Any(device => device.UsesUsbIpCustomShortcut());
+        (Devices ?? []).Any(device => device.UsesUsbIpCustomShortcut());
 }

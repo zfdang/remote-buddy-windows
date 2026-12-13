@@ -151,7 +151,9 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
 
     public void Normalize()
     {
-        if (Action != ButtonAction.CustomShortcut || !Enum.IsDefined(DeliveryMode))
+        if (Action != ButtonAction.CustomShortcut ||
+            !Enum.IsDefined(DeliveryMode) ||
+            string.IsNullOrWhiteSpace(Shortcut))
         {
             DeliveryMode = ShortcutDeliveryMode.Standard;
         }
@@ -161,7 +163,9 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
     {
         Action = Action,
         Shortcut = Shortcut,
-        DeliveryMode = Action == ButtonAction.CustomShortcut && Enum.IsDefined(DeliveryMode)
+        DeliveryMode = Action == ButtonAction.CustomShortcut &&
+                       Enum.IsDefined(DeliveryMode) &&
+                       !string.IsNullOrWhiteSpace(Shortcut)
             ? DeliveryMode
             : ShortcutDeliveryMode.Standard,
         Text = Text,

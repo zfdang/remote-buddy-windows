@@ -30,13 +30,14 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
     private readonly Action? _restartAsAdministrator;
     private readonly Func<IUsbKeyboardSender?> _load;
     private readonly Func<IUsbKeyboardSender, bool> _activate;
+    private readonly object _queueLock = new();
     private Task _operation = Task.CompletedTask;
     private (int Version, Task Operation)? _activation;
     private IUsbKeyboardSender? _loadedKeyboard;
     private IUsbKeyboardSender? _activeKeyboard;
     private int _version;
     private volatile bool _activatingDevice;
-    private bool _disposed;
+    private volatile bool _disposed;
     private DriverState _state = DriverState.Disabled;
 
     internal UsbKeyboardDriverViewModel(Func<bool> isAdministrator, Action finishVoiceSession,
@@ -85,14 +86,22 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
 
     partial void OnIsRequiredChanged(bool value)
     {
-        if (_disposed) return;
-        int version = Interlocked.Increment(ref _version);
+        int version;
+        lock (_queueLock)
+        {
+            if (_disposed) return;
+            version = Interlocked.Increment(ref _version);
+        }
+
         if (!value)
         {
             _finishVoiceSession();
             Volatile.Write(ref _activeKeyboard, null);
             SetState(DriverState.Disabled);
-            QueueOperation(UnloadKeyboard);
+            lock (_queueLock)
+            {
+                if (!_disposed) QueueOperationLocked(UnloadKeyboard);
+            }
             return;
         }
 
@@ -103,7 +112,11 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         }
 
         SetState(DriverState.Loading);
-        QueueOperation(() => Load(version));
+        lock (_queueLock)
+        {
+            if (!_disposed && version == Volatile.Read(ref _version))
+                QueueOperationLocked(() => Load(version));
+        }
     }
 
     [RelayCommand]
@@ -116,19 +129,25 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
 
     internal Task ActivateAsync()
     {
-        if (_disposed || !IsRequired || NeedsElevation || ReadyKeyboard != null) return Task.CompletedTask;
-        int version = Volatile.Read(ref _version);
-        if (_activation is { } pending && pending.Version == version && !pending.Operation.IsCompleted)
-            return pending.Operation;
+        lock (_queueLock)
+        {
+            if (_disposed || !IsRequired || NeedsElevation || ReadyKeyboard != null) return Task.CompletedTask;
+            int version = Volatile.Read(ref _version);
+            if (_activation is { } pending && pending.Version == version && !pending.Operation.IsCompleted)
+                return pending.Operation;
 
-        Task operation = QueueOperation(() => Activate(version));
-        _activation = (version, operation);
-        return operation;
+            Task operation = QueueOperationLocked(() => Activate(version));
+            _activation = (version, operation);
+            return operation;
+        }
     }
 
-    internal Task PendingOperation => _operation;
+    internal Task PendingOperation
+    {
+        get { lock (_queueLock) return _operation; }
+    }
 
-    private Task QueueOperation(Action work)
+    private Task QueueOperationLocked(Action work)
     {
         Task prior = _operation;
         return _operation = Task.Run(async () =>
@@ -217,12 +236,17 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        Interlocked.Increment(ref _version);
-        // A driver load alone does not attach a virtual keyboard to Windows.
-        bool deviceMayBeAttached = _activatingDevice || Volatile.Read(ref _activeKeyboard) != null;
-        var cleanup = QueueOperation(UnloadKeyboard);
+        Task cleanup;
+        bool deviceMayBeAttached;
+        lock (_queueLock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            Interlocked.Increment(ref _version);
+            // A driver load alone does not attach a virtual keyboard to Windows.
+            deviceMayBeAttached = _activatingDevice || Volatile.Read(ref _activeKeyboard) != null;
+            cleanup = QueueOperationLocked(UnloadKeyboard);
+        }
         if (deviceMayBeAttached && !cleanup.Wait(TimeSpan.FromSeconds(2)))
             AppLogger.Warn("Virtual keyboard cleanup did not finish before shutdown.", nameof(UsbKeyboardDriverViewModel));
     }

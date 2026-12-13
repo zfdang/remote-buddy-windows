@@ -177,6 +177,7 @@ public partial class MappingGestureViewModel : ObservableObject
 
     private void Commit()
     {
+        _configured.Normalize();
         _mapping.SetConfiguredAction(_trigger, _configured);
         OnPropertyChanged(nameof(Action));
         OnPropertyChanged(nameof(Shortcut));

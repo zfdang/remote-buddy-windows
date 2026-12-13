@@ -159,7 +159,7 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
         }
     }
 
-    internal static bool TryEncodeShortcut(string shortcut, out byte modifiers, out byte key)
+    public static bool TryEncodeShortcut(string shortcut, out byte modifiers, out byte key)
     {
         modifiers = 0;
         key = 0;

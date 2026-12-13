@@ -557,7 +557,8 @@ public class ConfigServiceTests : IDisposable
                 {
                   "Button": "Home",
                   "SingleClick": { "Action": "Copy", "DeliveryMode": "UsbIpKeyboard" },
-                  "DoubleClick": { "Action": "TemporaryVoiceShortcut", "Shortcut": "Ctrl+Win", "DeliveryMode": "UsbIpKeyboard" }
+                  "DoubleClick": { "Action": "TemporaryVoiceShortcut", "Shortcut": "Ctrl+Win", "DeliveryMode": "UsbIpKeyboard" },
+                  "LongPress": { "Action": "CustomShortcut", "Shortcut": "   ", "DeliveryMode": "UsbIpKeyboard" }
                 }
               ],
               "ApplicationButtonProfiles": [
@@ -581,6 +582,7 @@ public class ConfigServiceTests : IDisposable
         var home = dev.Mappings.Single(m => m.Button == RemoteButton.Home);
         Assert.Equal(ShortcutDeliveryMode.Standard, home.GetConfiguredAction(ButtonTrigger.SingleClick).DeliveryMode);
         Assert.Equal(ShortcutDeliveryMode.Standard, home.GetConfiguredAction(ButtonTrigger.DoubleClick).DeliveryMode);
+        Assert.Equal(ShortcutDeliveryMode.Standard, home.GetConfiguredAction(ButtonTrigger.LongPress).DeliveryMode);
         Assert.Equal(ShortcutDeliveryMode.Standard,
             dev.ApplicationButtonProfiles.Single().Overrides.Single().SingleClick!.DeliveryMode);
         Assert.False(normalized.UsesUsbIpCustomShortcut());

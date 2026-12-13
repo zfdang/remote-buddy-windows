@@ -77,7 +77,7 @@
   "Feedback_Voice_EndFailed": "{0} failed to release the voice shortcut. Check keyboard state and retry.",
   "Feedback_Shortcut_Unconfigured": "No shortcut configured. Set one in Button Mapping.",
   "Feedback_Shortcut_UsbNeedAdmin": "This shortcut uses USB/IP virtual keyboard mode. Restart as administrator and try again.",
-  "Feedback_Shortcut_UsbNotReady": "USB/IP virtual keyboard driver is not ready yet. Check Environment & Permissions or try again.",
+  "Feedback_Shortcut_UsbNotReady": "USB/IP virtual keyboard driver is not ready yet. Check Permissions & Drivers or try again.",
   "Feedback_Shortcut_UsbSendFailed": "USB/IP virtual keyboard failed to send this shortcut. Check virtual keyboard status and try again.",
   "Feedback_Shortcut_UsbUnsupported": "This shortcut cannot be encoded for the USB/IP virtual keyboard. Switch to standard mode or choose another combination.",
   "Feedback_Shortcut_UsbBusyVoice": "USB/IP virtual keyboard is currently held by voice input; skipped this shortcut to avoid interrupting dictation.",
