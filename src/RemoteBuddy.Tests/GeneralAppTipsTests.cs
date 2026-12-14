@@ -11,6 +11,7 @@ using Xunit;
 
 namespace RemoteBuddy.Tests;
 
+[Collection("AppLocalization")]
 public class GeneralAppTipsTests
 {
     private sealed class StubBluetoothManager : IBluetoothManager

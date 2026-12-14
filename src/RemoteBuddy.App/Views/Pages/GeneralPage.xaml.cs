@@ -15,14 +15,28 @@ public partial class GeneralPage : UserControl
     {
         InitializeComponent();
         Loaded += OnLoaded;
+        DataContextChanged += OnDataContextChanged;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        TryNotifyVisit();
+    }
+
+    private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (IsLoaded)
+        {
+            TryNotifyVisit();
+        }
+    }
+
+    private void TryNotifyVisit()
+    {
         if (_hasNotifiedVisit) return;
-        _hasNotifiedVisit = true;
         if (DataContext is GeneralViewModel vm)
         {
+            _hasNotifiedVisit = true;
             vm.OnPageOpened();
         }
     }

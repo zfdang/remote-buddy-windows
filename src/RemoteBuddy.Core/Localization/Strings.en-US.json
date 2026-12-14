@@ -1093,7 +1093,7 @@
   "General_Tips_Next": "Next Tip",
   "General_Tips_LearnMore": "Learn More ↗",
   "General_Tip_AppIntegrations_Title": "Auto-Focus Input Boxes Without Reaching for the Mouse",
-  "General_Tip_AppIntegrations_Summary": "Enable apps in App Integrations so pressing your remote’s voice key automatically refocuses the message box even after scrolling away.",
+  "General_Tip_AppIntegrations_Summary": "Enable apps in App Integrations so pressing your remote’s voice button automatically refocuses the message box even after scrolling away.",
   "General_Tip_PerAppMapping_Title": "Automatic Per-App Button Mappings",
   "General_Tip_PerAppMapping_Summary": "Add app-specific overrides in Button Mapping so custom layouts activate automatically when that app is frontmost and revert when you switch away.",
   "General_Tip_DirectPassthrough_Title": "Hold for 2x Speed & Seek with Direct Passthrough",
