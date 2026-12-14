@@ -29,7 +29,7 @@
             <StackPanel x:Name="RecoveryActionPanel" Margin="0,10,0,0" Orientation="Horizontal"
                         Visibility="Collapsed">
                 <Button x:Name="RecoveryActionButton" Padding="10,4" FontSize="12"
-                        Background="{DynamicResource Palette_8A5A1A}" BorderBrush="{DynamicResource Palette_B87A28}" Foreground="{DynamicResource Palette_FFFFFF}"
+                        Background="{DynamicResource Palette_8A5A1A}" BorderBrush="{DynamicResource Palette_B87A28}" Foreground="White"
                         Click="OnRecoveryActionClicked"/>
             </StackPanel>
         </StackPanel>

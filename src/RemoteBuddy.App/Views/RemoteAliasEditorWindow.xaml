@@ -77,7 +77,7 @@
                         Content="{resources:Loc Common_Save}"
                         Padding="16,6"
                         Background="{DynamicResource Palette_007ACC}"
-                        BorderBrush="#0098FF"
+                        BorderBrush="{DynamicResource Palette_0098FF}"
                         Foreground="White"
                         IsDefault="True"
                         AutomationProperties.AutomationId="remote-alias.save"

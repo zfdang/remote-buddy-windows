@@ -4250,6 +4250,41 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void ActionFeedbackMode_SyncsBetweenGeneralSettingsAndConfig()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"feedback-mode-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager();
+            using var vm = new MainViewModel(config, bt);
+
+            Assert.Equal(ActionFeedbackDisplayMode.FailuresOnly, vm.GeneralVm.ActionFeedbackMode);
+            Assert.Equal(ActionFeedbackDisplayMode.FailuresOnly, vm.SettingsVm.ActionFeedbackMode);
+
+            vm.GeneralVm.ActionFeedbackMode = ActionFeedbackDisplayMode.All;
+            Assert.False(config.Current.HideAllActionFeedback);
+            Assert.False(config.Current.HideSuccessActionFeedback);
+            Assert.Equal(ActionFeedbackDisplayMode.All, vm.SettingsVm.ActionFeedbackMode);
+
+            vm.SettingsVm.ActionFeedbackMode = ActionFeedbackDisplayMode.Off;
+            Assert.True(config.Current.HideAllActionFeedback);
+            Assert.False(vm.GeneralVm.IsSuccessActionFeedbackToggleEnabled);
+            Assert.Equal(ActionFeedbackDisplayMode.Off, vm.GeneralVm.ActionFeedbackMode);
+
+            vm.GeneralVm.ActionFeedbackMode = ActionFeedbackDisplayMode.FailuresOnly;
+            Assert.False(config.Current.HideAllActionFeedback);
+            Assert.True(config.Current.HideSuccessActionFeedback);
+            Assert.True(vm.SettingsVm.IsSuccessActionFeedbackToggleEnabled);
+            Assert.Equal(ActionFeedbackDisplayMode.FailuresOnly, vm.SettingsVm.ActionFeedbackMode);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task FocusInputAction_ReportsFeedbackOnlyAfterAsyncFocusCompletes()
     {
         string path = Path.Combine(Path.GetTempPath(), $"focus-feedback-{Guid.NewGuid():N}.json");

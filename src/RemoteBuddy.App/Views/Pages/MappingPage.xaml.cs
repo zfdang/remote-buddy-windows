@@ -1,6 +1,7 @@
 ﻿// Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -229,7 +230,12 @@ public partial class MappingPage : UserControl
 
     private void OnDeleteCustomAppClick(object sender, RoutedEventArgs e)
     {
-        if (_mappingViewModel != null && sender is Button { Tag: string id })
+        if (_mappingViewModel == null || sender is not Button { Tag: string id }) return;
+        var app = _mappingViewModel.CustomApplications.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.Ordinal));
+        string displayName = app?.DisplayName ?? id;
+        if (ConfirmMappingChange(
+                AppLocalization.Format("Mapping_DeleteCustomAppConfirmMsg", displayName),
+                AppLocalization.Get("Mapping_DeleteCustomAppConfirmTitle")))
         {
             _mappingViewModel.DeleteCustomApplication(id);
         }

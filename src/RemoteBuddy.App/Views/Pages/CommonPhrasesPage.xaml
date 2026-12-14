@@ -312,11 +312,11 @@
                         </StackPanel>
 
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
-                            <Button Foreground="White" Content="{resources:Loc CommonPhrases_SaveBtn}" Padding="16,8" Background="{DynamicResource Palette_007ACC}" BorderBrush="#0098FF" Margin="0,0,10,0"
+                            <Button Foreground="White" Content="{resources:Loc CommonPhrases_SaveBtn}" Padding="16,8" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}" Margin="0,0,10,0"
                                     IsEnabled="{Binding CanSave}" Command="{Binding SavePhraseCommand}"/>
                             <Button Content="{resources:Loc CommonPhrases_DeleteBtn}" Padding="12,8"
                                     Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibilityConverter}}"
-                                    Command="{Binding DeletePhraseCommand}"/>
+                                    Click="OnDeletePhraseClick"/>
                         </StackPanel>
 
                         <TextBlock Text="{resources:Loc CommonPhrases_LocalNote}"

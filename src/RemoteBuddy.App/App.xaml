@@ -83,7 +83,7 @@
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter Property="Background" Value="{DynamicResource ButtonHoverBrush}"/>
-                    <Setter Property="BorderBrush" Value="#0098FF"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_0098FF}"/>
                 </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
                     <Setter Property="Opacity" Value="0.4"/>

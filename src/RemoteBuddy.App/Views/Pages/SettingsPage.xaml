@@ -1,6 +1,7 @@
 ﻿<UserControl x:Class="RemoteBuddy.App.Views.Pages.SettingsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:models="clr-namespace:RemoteBuddy.Core.Models;assembly=RemoteBuddy.Core"
              xmlns:resources="clr-namespace:RemoteBuddy.App.Resources">
     <ScrollViewer Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="0,0,0,24">
@@ -27,21 +28,20 @@
             <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,18">
                 <StackPanel>
                     <TextBlock Text="{resources:Loc General_ActionFeedback_Title}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,14"/>
-                    <CheckBox Content="{resources:Loc General_ActionFeedback_HideAll}" IsChecked="{Binding HideAllActionFeedback, Mode=TwoWay}" Foreground="{DynamicResource Palette_FFF}" Margin="0,0,0,12"/>
-                    <CheckBox Content="{resources:Loc General_ActionFeedback_HideSuccess}" IsChecked="{Binding HideSuccessActionFeedback, Mode=TwoWay}"
-                              IsEnabled="{Binding IsSuccessActionFeedbackToggleEnabled}" Foreground="{DynamicResource Palette_FFF}" Margin="0,0,0,12">
-                        <CheckBox.Style>
-                            <Style TargetType="CheckBox">
-                                <Style.Triggers>
-                                    <Trigger Property="IsEnabled" Value="False">
-                                        <Setter Property="Opacity" Value="0.45"/>
-                                    </Trigger>
-                                </Style.Triggers>
-                            </Style>
-                        </CheckBox.Style>
-                    </CheckBox>
-                    <TextBlock Text="{resources:Loc General_ActionFeedback_Help}"
-                               FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                    <DockPanel>
+                        <ComboBox DockPanel.Dock="Right" Width="150" VerticalAlignment="Center" Margin="12,0,0,0"
+                                  AutomationProperties.Name="{resources:Loc General_ActionFeedback_RowTitle}"
+                                  SelectedValuePath="Tag" SelectedValue="{Binding ActionFeedbackMode, Mode=TwoWay}">
+                            <ComboBoxItem Content="{resources:Loc General_ActionFeedback_Mode_All}" Tag="{x:Static models:ActionFeedbackDisplayMode.All}"/>
+                            <ComboBoxItem Content="{resources:Loc General_ActionFeedback_Mode_FailuresOnly}" Tag="{x:Static models:ActionFeedbackDisplayMode.FailuresOnly}"/>
+                            <ComboBoxItem Content="{resources:Loc General_ActionFeedback_Mode_Off}" Tag="{x:Static models:ActionFeedbackDisplayMode.Off}"/>
+                        </ComboBox>
+                        <StackPanel>
+                            <TextBlock Text="{resources:Loc General_ActionFeedback_RowTitle}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                            <TextBlock Text="{resources:Loc General_ActionFeedback_Help}"
+                                       FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
                 </StackPanel>
             </Border>
 

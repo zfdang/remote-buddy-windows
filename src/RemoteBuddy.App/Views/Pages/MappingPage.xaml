@@ -52,11 +52,24 @@
                     <TextBlock Text="{Binding DeviceNote}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" HorizontalAlignment="Right">
-                    <Button Style="{StaticResource HeaderLinkButtonStyle}" Content="{resources:Loc Mapping_FaqLink}"
-                            HorizontalAlignment="Right" Margin="0,4,0,8"
-                            ToolTip="{Binding ButtonMappingFaqUrl}"
-                            Command="{Binding OpenFaqCommand}"
-                            AutomationProperties.Name="{resources:Loc Mapping_FaqName}"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,8">
+                        <Button Padding="10,4" Margin="0,0,10,0" VerticalAlignment="Center"
+                                Command="{Binding OpenCommonPhrasesCommand}"
+                                ToolTip="{resources:Loc Mapping_EditPhrasesTip}"
+                                AutomationProperties.Name="{resources:Loc Mapping_EditPhrases}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#x270E;" FontSize="11.5" Margin="0,0,5,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                <TextBlock Text="{resources:Loc Mapping_EditPhrases}" FontSize="12.5" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource PrimaryTextBrush}"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource HeaderLinkButtonStyle}" Content="{resources:Loc Mapping_FaqLink}"
+                                VerticalAlignment="Center"
+                                ToolTip="{Binding ButtonMappingFaqUrl}"
+                                Command="{Binding OpenFaqCommand}"
+                                AutomationProperties.Name="{resources:Loc Mapping_FaqName}"/>
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                                 Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}">
                         <TextBlock Text="{resources:Loc Mapping_RemoteLabel}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -90,7 +103,7 @@
                     <TextBlock Text="{resources:Loc Mapping_EmptyTitle}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" HorizontalAlignment="Center" Margin="0,0,0,8"/>
                     <TextBlock Text="{resources:Loc Mapping_EmptyDesc}"
                                FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,20"/>
-                    <Button Foreground="White" Content="{resources:Loc Mapping_EmptyBtn}" Padding="18,9" Background="{DynamicResource Palette_007ACC}" BorderBrush="#0098FF" HorizontalAlignment="Center"
+                    <Button Foreground="White" Content="{resources:Loc Mapping_EmptyBtn}" Padding="18,9" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}" HorizontalAlignment="Center"
                             Command="{Binding AddDeviceCommand}"/>
                 </StackPanel>
             </Border>
@@ -146,7 +159,7 @@
                                             Visibility="{Binding CanClearEditingAction, Converter={StaticResource BoolToVisibilityConverter}}"
                                             Command="{Binding ClearEditingActionCommand}"
                                             ToolTip="{resources:Loc Mapping_ClearActionTip}"/>
-                                    <Button Foreground="White" Content="{resources:Loc Common_Done}" Padding="12,5" Background="{DynamicResource Palette_007ACC}" BorderBrush="#0098FF"
+                                    <Button Foreground="White" Content="{resources:Loc Common_Done}" Padding="12,5" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
                                             Command="{Binding CloseEditorCommand}"/>
                                 </StackPanel>
 
@@ -413,7 +426,7 @@
                                                 <Button Content="{resources:Loc Common_Clear}" Padding="10,5" Margin="0,0,8,0"
                                                         IsEnabled="{Binding HasUrlInput}"
                                                         Command="{Binding ClearUrlCommand}"/>
-                                                <Button Foreground="White" Content="{resources:Loc Mapping_TestOpen}" Padding="12,5" Background="{DynamicResource Palette_007ACC}" BorderBrush="#0098FF"
+                                                <Button Foreground="White" Content="{resources:Loc Mapping_TestOpen}" Padding="12,5" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
                                                         IsEnabled="{Binding IsUrlValid}"
                                                         Command="{Binding TestOpenUrlCommand}"/>
                                             </StackPanel>
@@ -496,7 +509,7 @@
                                                        Visibility="{Binding HasCustomAppShortcutError, Converter={StaticResource BoolToVisibilityConverter}}"/>
 
                                             <DockPanel LastChildFill="False">
-                                                <Button Foreground="White" DockPanel.Dock="Right" Content="{resources:Loc Mapping_TestOpen}" Padding="12,5" Background="{DynamicResource Palette_007ACC}" BorderBrush="#0098FF"
+                                                <Button Foreground="White" DockPanel.Dock="Right" Content="{resources:Loc Mapping_TestOpen}" Padding="12,5" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
                                                         Command="{Binding TestCustomApplicationCommand}"/>
                                             </DockPanel>
                                         </StackPanel>

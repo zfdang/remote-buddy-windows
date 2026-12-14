@@ -243,7 +243,7 @@
                                                     <Trigger Property="IsChecked" Value="True">
                                                         <Setter Property="Background" Value="{DynamicResource Palette_007ACC}"/>
                                                         <Setter Property="Foreground" Value="White"/>
-                                                        <Setter Property="BorderBrush" Value="#0098FF"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Palette_0098FF}"/>
                                                     </Trigger>
                                                 </Style.Triggers>
                                             </Style>

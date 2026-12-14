@@ -470,6 +470,13 @@ public enum ColorMode
     Dark
 }
 
+public enum ActionFeedbackDisplayMode
+{
+    All,
+    FailuresOnly,
+    Off
+}
+
 public class AppConfig
 {
     public ColorMode ColorMode { get; set; } = ColorMode.System;

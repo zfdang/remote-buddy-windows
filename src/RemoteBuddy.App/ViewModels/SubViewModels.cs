@@ -1146,6 +1146,7 @@ public partial class SettingsViewModel : ObservableObject
             if (SetProperty(ref _hideAllActionFeedback, value))
             {
                 OnPropertyChanged(nameof(IsSuccessActionFeedbackToggleEnabled));
+                OnPropertyChanged(nameof(ActionFeedbackMode));
                 _config.Update(cfg => cfg.HideAllActionFeedback = value);
                 PreferencesChanged?.Invoke();
             }
@@ -1160,6 +1161,7 @@ public partial class SettingsViewModel : ObservableObject
         {
             if (SetProperty(ref _hideSuccessActionFeedback, value))
             {
+                OnPropertyChanged(nameof(ActionFeedbackMode));
                 _config.Update(cfg => cfg.HideSuccessActionFeedback = value);
                 PreferencesChanged?.Invoke();
             }
@@ -1167,6 +1169,46 @@ public partial class SettingsViewModel : ObservableObject
     }
 
     public bool IsSuccessActionFeedbackToggleEnabled => !HideAllActionFeedback;
+
+    public ActionFeedbackDisplayMode ActionFeedbackMode
+    {
+        get => HideAllActionFeedback
+            ? ActionFeedbackDisplayMode.Off
+            : (HideSuccessActionFeedback ? ActionFeedbackDisplayMode.FailuresOnly : ActionFeedbackDisplayMode.All);
+        set
+        {
+            if (!Enum.IsDefined(value) || value == ActionFeedbackMode) return;
+            bool nextHideAll = value == ActionFeedbackDisplayMode.Off;
+            bool nextHideSuccess = value switch
+            {
+                ActionFeedbackDisplayMode.All => false,
+                ActionFeedbackDisplayMode.FailuresOnly => true,
+                _ => _hideSuccessActionFeedback
+            };
+
+            bool changed = false;
+            if (SetProperty(ref _hideAllActionFeedback, nextHideAll, nameof(HideAllActionFeedback)))
+            {
+                OnPropertyChanged(nameof(IsSuccessActionFeedbackToggleEnabled));
+                changed = true;
+            }
+            if (SetProperty(ref _hideSuccessActionFeedback, nextHideSuccess, nameof(HideSuccessActionFeedback)))
+            {
+                changed = true;
+            }
+
+            if (changed)
+            {
+                OnPropertyChanged(nameof(ActionFeedbackMode));
+                _config.Update(cfg =>
+                {
+                    cfg.HideAllActionFeedback = _hideAllActionFeedback;
+                    cfg.HideSuccessActionFeedback = _hideSuccessActionFeedback;
+                });
+                PreferencesChanged?.Invoke();
+            }
+        }
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AppVersionDisplay))]
@@ -1205,11 +1247,20 @@ public partial class SettingsViewModel : ObservableObject
         SetProperty(ref _launchAtStartup, launch, nameof(LaunchAtStartup));
         SetProperty(ref _minimizeToTrayOnClose, _config.Current.MinimizeToTrayOnClose, nameof(MinimizeToTrayOnClose));
         SetProperty(ref _diagnosticLoggingEnabled, _config.Current.DiagnosticLoggingEnabled, nameof(DiagnosticLoggingEnabled));
+        bool feedbackChanged = false;
         if (SetProperty(ref _hideAllActionFeedback, _config.Current.HideAllActionFeedback, nameof(HideAllActionFeedback)))
         {
             OnPropertyChanged(nameof(IsSuccessActionFeedbackToggleEnabled));
+            feedbackChanged = true;
         }
-        SetProperty(ref _hideSuccessActionFeedback, _config.Current.HideSuccessActionFeedback, nameof(HideSuccessActionFeedback));
+        if (SetProperty(ref _hideSuccessActionFeedback, _config.Current.HideSuccessActionFeedback, nameof(HideSuccessActionFeedback)))
+        {
+            feedbackChanged = true;
+        }
+        if (feedbackChanged)
+        {
+            OnPropertyChanged(nameof(ActionFeedbackMode));
+        }
     }
 
     [RelayCommand]
@@ -1326,6 +1377,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _hideAllActionFeedback, value))
             {
                 OnPropertyChanged(nameof(IsSuccessActionFeedbackToggleEnabled));
+                OnPropertyChanged(nameof(ActionFeedbackMode));
                 _config.Update(cfg => cfg.HideAllActionFeedback = value);
                 PreferencesChanged?.Invoke();
             }
@@ -1340,6 +1392,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
         {
             if (SetProperty(ref _hideSuccessActionFeedback, value))
             {
+                OnPropertyChanged(nameof(ActionFeedbackMode));
                 _config.Update(cfg => cfg.HideSuccessActionFeedback = value);
                 PreferencesChanged?.Invoke();
             }
@@ -1347,6 +1400,46 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
     }
 
     public bool IsSuccessActionFeedbackToggleEnabled => !HideAllActionFeedback;
+
+    public ActionFeedbackDisplayMode ActionFeedbackMode
+    {
+        get => HideAllActionFeedback
+            ? ActionFeedbackDisplayMode.Off
+            : (HideSuccessActionFeedback ? ActionFeedbackDisplayMode.FailuresOnly : ActionFeedbackDisplayMode.All);
+        set
+        {
+            if (!Enum.IsDefined(value) || value == ActionFeedbackMode) return;
+            bool nextHideAll = value == ActionFeedbackDisplayMode.Off;
+            bool nextHideSuccess = value switch
+            {
+                ActionFeedbackDisplayMode.All => false,
+                ActionFeedbackDisplayMode.FailuresOnly => true,
+                _ => _hideSuccessActionFeedback
+            };
+
+            bool changed = false;
+            if (SetProperty(ref _hideAllActionFeedback, nextHideAll, nameof(HideAllActionFeedback)))
+            {
+                OnPropertyChanged(nameof(IsSuccessActionFeedbackToggleEnabled));
+                changed = true;
+            }
+            if (SetProperty(ref _hideSuccessActionFeedback, nextHideSuccess, nameof(HideSuccessActionFeedback)))
+            {
+                changed = true;
+            }
+
+            if (changed)
+            {
+                OnPropertyChanged(nameof(ActionFeedbackMode));
+                _config.Update(cfg =>
+                {
+                    cfg.HideAllActionFeedback = _hideAllActionFeedback;
+                    cfg.HideSuccessActionFeedback = _hideSuccessActionFeedback;
+                });
+                PreferencesChanged?.Invoke();
+            }
+        }
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PermissionsReady))]
@@ -1696,11 +1789,20 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
         bool launch = StartupService.IsLaunchAtStartupEnabled();
         SetProperty(ref _launchAtStartup, launch, nameof(LaunchAtStartup));
         SetProperty(ref _minimizeToTrayOnClose, _config.Current.MinimizeToTrayOnClose, nameof(MinimizeToTrayOnClose));
+        bool feedbackChanged = false;
         if (SetProperty(ref _hideAllActionFeedback, _config.Current.HideAllActionFeedback, nameof(HideAllActionFeedback)))
         {
             OnPropertyChanged(nameof(IsSuccessActionFeedbackToggleEnabled));
+            feedbackChanged = true;
         }
-        SetProperty(ref _hideSuccessActionFeedback, _config.Current.HideSuccessActionFeedback, nameof(HideSuccessActionFeedback));
+        if (SetProperty(ref _hideSuccessActionFeedback, _config.Current.HideSuccessActionFeedback, nameof(HideSuccessActionFeedback)))
+        {
+            feedbackChanged = true;
+        }
+        if (feedbackChanged)
+        {
+            OnPropertyChanged(nameof(ActionFeedbackMode));
+        }
         OnPropertyChanged(nameof(AppLanguage));
     }
 

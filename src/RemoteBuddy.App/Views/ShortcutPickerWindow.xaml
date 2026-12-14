@@ -81,7 +81,7 @@
                 <Button DockPanel.Dock="Left" Content="{resources:Loc ShortcutPicker_Clear}" Padding="12,6" Click="OnClearClick"/>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button Content="{resources:Loc Common_Cancel}" Padding="14,7" Margin="0,0,8,0" IsCancel="True" Click="OnCancelClick"/>
-                    <Button Foreground="White" x:Name="ConfirmButton" Content="{resources:Loc ShortcutPicker_Confirm}" Padding="16,7" Background="{DynamicResource Palette_007ACC}" BorderBrush="#0098FF"
+                    <Button Foreground="White" x:Name="ConfirmButton" Content="{resources:Loc ShortcutPicker_Confirm}" Padding="16,7" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
                             IsDefault="True" Click="OnConfirmClick"/>
                 </StackPanel>
             </DockPanel>
