@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Globalization;
+using System.Text;
 using RemoteBuddy.Core.Localization;
 
 namespace RemoteBuddy.Core.Models;
@@ -10,37 +11,64 @@ public static class RemoteDeviceNamePolicy
 {
     public const int MaximumAliasLength = 40;
 
+    private static bool IsStrippedInvisibleCharacter(char c) =>
+        (char.IsControl(c) && !char.IsWhiteSpace(c)) ||
+        c is '\u00AD' or '\u034F' or '\u061C'
+            or '\u200B' or '\u200C'
+            or '\u200E' or '\u200F'
+            or (>= '\u202A' and <= '\u202E')
+            or (>= '\u2060' and <= '\u2064')
+            or (>= '\u2066' and <= '\u2069')
+            or '\uFEFF';
+
+    private static bool IsJoinerOrVariationSelector(char c) =>
+        c is '\u200D' or '\uFE0E' or '\uFE0F';
+
     public static string NormalizeWhitespace(string? raw)
     {
-        if (string.IsNullOrWhiteSpace(raw))
+        if (string.IsNullOrEmpty(raw))
         {
             return string.Empty;
         }
 
         List<string> parts = [];
-        int segmentStart = -1;
-        for (int i = 0; i < raw.Length; i++)
+        var current = new StringBuilder();
+        foreach (char c in raw)
         {
-            if (char.IsWhiteSpace(raw[i]))
+            if (char.IsWhiteSpace(c))
             {
-                if (segmentStart >= 0)
+                if (current.Length > 0)
                 {
-                    parts.Add(raw[segmentStart..i]);
-                    segmentStart = -1;
+                    parts.Add(current.ToString());
+                    current.Clear();
                 }
             }
-            else if (segmentStart < 0)
+            else if (!IsStrippedInvisibleCharacter(c))
             {
-                segmentStart = i;
+                current.Append(c);
             }
         }
 
-        if (segmentStart >= 0)
+        if (current.Length > 0)
         {
-            parts.Add(raw[segmentStart..]);
+            parts.Add(current.ToString());
         }
 
-        return string.Join(" ", parts);
+        if (parts.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        string joined = string.Join(" ", parts);
+        foreach (char c in joined)
+        {
+            if (!char.IsWhiteSpace(c) && !IsJoinerOrVariationSelector(c))
+            {
+                return joined;
+            }
+        }
+
+        return string.Empty;
     }
 
     public static int GetAliasCharacterCount(string? raw)

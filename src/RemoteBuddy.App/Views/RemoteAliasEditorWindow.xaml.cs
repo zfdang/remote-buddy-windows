@@ -83,7 +83,7 @@ public partial class RemoteAliasEditorWindow : Window
             return;
         }
 
-        ResultAlias = AliasTextBox.Text;
+        ResultAlias = RemoteDeviceNamePolicy.NormalizeAlias(AliasTextBox.Text) ?? string.Empty;
         DialogResult = true;
         Close();
     }

@@ -125,6 +125,35 @@ public class RemoteDeviceAliasTests : IDisposable
     }
 
     [Fact]
+    public void NormalizeAlias_StripsControlAndZeroWidthCharacters_AndCountsComplexGraphemes()
+    {
+        Assert.Null(RemoteDeviceNamePolicy.NormalizeAlias("\u0001\u001F\u007F\u009F"));
+        Assert.Null(RemoteDeviceNamePolicy.NormalizeAlias("\uFEFF\u200B\u200C\u2060\u200E\u202A\u2066"));
+        Assert.Null(RemoteDeviceNamePolicy.NormalizeAlias("\u200D\uFE0F"));
+
+        var controlDevice = new RemoteDevice
+        {
+            Name = "Chromecast Remote",
+            CustomName = "\u0001\u200B\uFEFF",
+            ModelType = RemoteModelType.GoogleG9N9N
+        };
+        Assert.False(controlDevice.HasCustomName);
+        Assert.Equal("Chromecast Remote", controlDevice.DisplayName);
+
+        Assert.Equal("客厅 遥控器", RemoteDeviceNamePolicy.NormalizeAlias("\uFEFF客厅\u0001\u200B 遥控器\u007F"));
+
+        Assert.Equal(1, RemoteDeviceNamePolicy.GetAliasCharacterCount("e\u0301"));
+        Assert.Equal(1, RemoteDeviceNamePolicy.GetAliasCharacterCount("🇨🇳"));
+        Assert.Equal(1, RemoteDeviceNamePolicy.GetAliasCharacterCount("👨‍👩‍👧‍👦"));
+
+        string zwjSequence = string.Concat(Enumerable.Repeat("👨‍👩‍👧‍👦", RemoteDeviceNamePolicy.MaximumAliasLength + 2));
+        Assert.Equal(RemoteDeviceNamePolicy.MaximumAliasLength + 2, RemoteDeviceNamePolicy.GetAliasCharacterCount(zwjSequence));
+        string? clampedZwj = RemoteDeviceNamePolicy.NormalizeAlias(zwjSequence);
+        Assert.NotNull(clampedZwj);
+        Assert.Equal(RemoteDeviceNamePolicy.MaximumAliasLength, RemoteDeviceNamePolicy.GetAliasCharacterCount(clampedZwj));
+    }
+
+    [Fact]
     public void CustomName_PersistsRestoresAndSurvivesBluetoothSystemNameRefresh()
     {
         string configPath = Path.Combine(_tempDir, "config.json");
