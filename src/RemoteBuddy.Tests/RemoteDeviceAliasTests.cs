@@ -492,7 +492,7 @@ public class RemoteDeviceAliasLoggingTests : IDisposable
     public async Task RotatedLogsAndClipboardExport_ExcludeCustomAliasAfterRotation()
     {
         AppLogger.ResetForTesting();
-        AppLogger.Initialize(_tempDir, maxSizeBytes: 1024, maxArchives: 2);
+        AppLogger.Initialize(_tempDir, maxSizeBytes: 1200, maxArchives: 2);
 
         string configPath = Path.Combine(_tempDir, "config-rotated-logs.json");
         var config = new ConfigService(configPath);
