@@ -241,6 +241,7 @@ public class RemoteDeviceAliasTests : IDisposable
         };
         config.Current.Devices.Add(existing);
         config.Current.SelectedDeviceId = existing.Id;
+        Assert.True(config.Save());
 
         using var bt = new AliasTestBluetoothManager
         {
