@@ -494,6 +494,7 @@ public class AppConfig
     public bool HideSuccessActionFeedback { get; set; } = true;
     public bool HasCompletedOnboarding { get; set; } = false;
     public bool HasSkippedOnboarding { get; set; }
+    public int NextGeneralTipIndex { get; set; } = 0;
     [JsonIgnore]
     public bool NeedsInitialOnboarding => !HasCompletedOnboarding && !HasSkippedOnboarding;
 

@@ -16,6 +16,7 @@ internal static class AppLinks
     internal static string InputMethodsFaqUrl => FaqSection("input-methods");
     internal static string ButtonMappingFaqUrl => FaqSection("button-mapping");
     internal static string ApplicationIntegrationFaqUrl => FaqSection("integrations");
+    internal static string FaqItem(string anchor) => FaqSection(anchor);
 
     private static string FaqSection(string anchor)
     {

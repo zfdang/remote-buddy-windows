@@ -645,6 +645,7 @@ public class ConfigService
             HideSuccessActionFeedback = source.HideSuccessActionFeedback,
             HasCompletedOnboarding = source.HasCompletedOnboarding,
             HasSkippedOnboarding = source.HasSkippedOnboarding,
+            NextGeneralTipIndex = source.NextGeneralTipIndex,
             VoiceAutoStopMinutes = source.VoiceAutoStopMinutes,
             SelectedDeviceId = source.SelectedDeviceId,
             InputTool = new InputToolConfig

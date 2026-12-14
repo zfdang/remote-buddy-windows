@@ -1188,6 +1188,7 @@ public partial class SettingsViewModel : ObservableObject
         _diagnosticLoggingEnabled = _config.Current.DiagnosticLoggingEnabled;
         _hideAllActionFeedback = _config.Current.HideAllActionFeedback;
         _hideSuccessActionFeedback = _config.Current.HideSuccessActionFeedback;
+        _currentTipIndex = GeneralAppTipRotation.NormalizeIndex(_config.Current.NextGeneralTipIndex, GeneralAppTips.All.Count);
         LogDirectoryPath = AppLogger.LogDirectory;
         AppVersion = AboutViewModel.ResolveAppVersion();
     }
@@ -1252,6 +1253,8 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
     private readonly Action<WizardMode> _openWizard;
     private readonly Action<string> _navigate;
     private readonly Action<ulong, bool, string> _connectionChangedHandler;
+    private int _currentTipIndex;
+    internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
 
     public string AppLanguage
     {
@@ -1525,6 +1528,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
         _minimizeToTrayOnClose = _config.Current.MinimizeToTrayOnClose;
         _hideAllActionFeedback = _config.Current.HideAllActionFeedback;
         _hideSuccessActionFeedback = _config.Current.HideSuccessActionFeedback;
+        _currentTipIndex = GeneralAppTipRotation.NormalizeIndex(_config.Current.NextGeneralTipIndex, GeneralAppTips.All.Count);
 
         _connectionChangedHandler = (_, _, _) =>
         {
@@ -1602,6 +1606,58 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(RemoteSummary));
         OnPropertyChanged(nameof(IntegrationStatusText));
         OnPropertyChanged(nameof(IntegrationSummary));
+        NotifyTipChanged();
+    }
+
+    public int CurrentTipIndex => _currentTipIndex;
+    public GeneralAppTip CurrentTip =>
+        GeneralAppTips.All[GeneralAppTipRotation.NormalizeIndex(_currentTipIndex, GeneralAppTips.All.Count)];
+    public string CurrentTipTitle => AppLocalization.Get(CurrentTip.TitleKey);
+    public string CurrentTipSummary => AppLocalization.Get(CurrentTip.SummaryKey);
+    public string CurrentTipFaqUrl => AppLinks.FaqItem(CurrentTip.FaqAnchor);
+    public string TipCounterText =>
+        $"{GeneralAppTipRotation.NormalizeIndex(_currentTipIndex, GeneralAppTips.All.Count) + 1}/{GeneralAppTips.All.Count}";
+
+    public void OnPageOpened()
+    {
+        var (current, nextToStore) = GeneralAppTipRotation.SelectForVisit(
+            _config.Current.NextGeneralTipIndex, GeneralAppTips.All.Count);
+        _currentTipIndex = current;
+        _config.Update(cfg => cfg.NextGeneralTipIndex = nextToStore);
+        NotifyTipChanged();
+    }
+
+    [RelayCommand]
+    public void PreviousTip()
+    {
+        var (current, nextToStore) = GeneralAppTipRotation.Step(
+            _currentTipIndex, -1, GeneralAppTips.All.Count);
+        _currentTipIndex = current;
+        _config.Update(cfg => cfg.NextGeneralTipIndex = nextToStore);
+        NotifyTipChanged();
+    }
+
+    [RelayCommand]
+    public void NextTip()
+    {
+        var (current, nextToStore) = GeneralAppTipRotation.Step(
+            _currentTipIndex, 1, GeneralAppTips.All.Count);
+        _currentTipIndex = current;
+        _config.Update(cfg => cfg.NextGeneralTipIndex = nextToStore);
+        NotifyTipChanged();
+    }
+
+    [RelayCommand]
+    public void OpenCurrentTipFaq() => OpenUrlAction(CurrentTipFaqUrl);
+
+    private void NotifyTipChanged()
+    {
+        OnPropertyChanged(nameof(CurrentTipIndex));
+        OnPropertyChanged(nameof(CurrentTip));
+        OnPropertyChanged(nameof(CurrentTipTitle));
+        OnPropertyChanged(nameof(CurrentTipSummary));
+        OnPropertyChanged(nameof(CurrentTipFaqUrl));
+        OnPropertyChanged(nameof(TipCounterText));
     }
 
     private void RefreshAudioStatus()

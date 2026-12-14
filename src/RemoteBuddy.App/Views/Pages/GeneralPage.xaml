@@ -99,7 +99,7 @@
             </Grid>
 
             <!-- Card 2: Setup Wizard Banner -->
-            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,18">
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,12">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -113,6 +113,55 @@
                     <Button Foreground="White" Grid.Column="1" Content="{resources:Loc General_Wizard_Btn}" VerticalAlignment="Center" Padding="16,9" Background="{DynamicResource Palette_007ACC}"
                             Command="{Binding RerunWizardCommand}"/>
                 </Grid>
+            </Border>
+
+            <!-- Lightweight Tips Strip -->
+            <Border Background="{DynamicResource Palette_242018}" BorderBrush="{DynamicResource Palette_4A3E24}" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,18">
+                <StackPanel>
+                    <DockPanel LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                            <Button Style="{StaticResource HeaderLinkButtonStyle}" FontSize="11.5" Padding="4,1"
+                                    Content="{resources:Loc General_Tips_LearnMore}"
+                                    Command="{Binding OpenCurrentTipFaqCommand}"
+                                    ToolTip="{Binding CurrentTipFaqUrl}"
+                                    AutomationProperties.Name="{resources:Loc General_Tips_LearnMore}"/>
+                            <Rectangle Width="1" Height="11" Fill="{DynamicResource BorderColorBrush}" Opacity="0.6" Margin="6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding TipCounterText}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Opacity="0.75" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                            <Button Style="{StaticResource TipStepperButtonStyle}" Content="‹"
+                                    Command="{Binding PreviousTipCommand}"
+                                    ToolTip="{resources:Loc General_Tips_Previous}"
+                                    AutomationProperties.Name="{resources:Loc General_Tips_Previous}"/>
+                            <Button Style="{StaticResource TipStepperButtonStyle}" Content="›"
+                                    Command="{Binding NextTipCommand}"
+                                    ToolTip="{resources:Loc General_Tips_Next}"
+                                    AutomationProperties.Name="{resources:Loc General_Tips_Next}"/>
+                        </StackPanel>
+                        <Grid VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="M 5.5,1 C 3.2,1 1.5,2.7 1.5,4.9 C 1.5,6.4 2.3,7.5 3.3,8.3 L 3.6,9.7 L 7.4,9.7 L 7.7,8.3 C 8.7,7.5 9.5,6.4 9.5,4.9 C 9.5,2.7 7.8,1 5.5,1 Z M 4,11.2 L 7,11.2"
+                                      Stroke="{DynamicResource Palette_FFB347}"
+                                      StrokeThickness="1.1"
+                                      StrokeLineJoin="Round"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      Stretch="Uniform"
+                                      Width="11"
+                                      Height="11"
+                                      VerticalAlignment="Center"
+                                      Margin="0,0,4,0"/>
+                                <TextBlock Text="{resources:Loc General_Tips_Title}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Palette_FFB347}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Text="·" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" Opacity="0.6" VerticalAlignment="Center" Margin="6,0"/>
+                            <TextBlock Grid.Column="2" Text="{Binding CurrentTipTitle}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource PrimaryTextBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </Grid>
+                    </DockPanel>
+                    <TextBlock Text="{Binding CurrentTipSummary}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                </StackPanel>
             </Border>
 
             <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
