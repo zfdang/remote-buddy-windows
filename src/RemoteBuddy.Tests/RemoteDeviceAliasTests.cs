@@ -480,5 +480,60 @@ public class RemoteDeviceAliasLoggingTests : IDisposable
         Assert.DoesNotContain("Private Desk Alias", logText);
         Assert.Contains("Chromecast Remote", logText);
         Assert.Contains("0x112233445566", logText);
+
+        using var mainVm = new MainViewModel(config, bt);
+        string clipboardText = mainVm.BuildDiagnosticSnapshot().BuildClipboardText();
+        Assert.DoesNotContain("Private Desk Alias", clipboardText);
+        Assert.Contains("Chromecast Remote", clipboardText);
+        Assert.Contains("0x112233445566", clipboardText);
+    }
+
+    [Fact]
+    public async Task RotatedLogsAndClipboardExport_ExcludeCustomAliasAfterRotation()
+    {
+        AppLogger.ResetForTesting();
+        AppLogger.Initialize(_tempDir, maxSizeBytes: 1024, maxArchives: 2);
+
+        string configPath = Path.Combine(_tempDir, "config-rotated-logs.json");
+        var config = new ConfigService(configPath);
+        var device = new RemoteDevice
+        {
+            Id = "G9_ROT",
+            BluetoothAddress = 0x112233445566,
+            Name = "Chromecast Remote",
+            CustomName = "Private Desk Alias",
+            ModelType = RemoteModelType.GoogleG9N9N
+        };
+        config.Current.Devices.Add(device);
+        config.Current.SelectedDeviceId = device.Id;
+        Assert.True(config.Save());
+
+        using var bt = new RemoteDeviceAliasTests.AliasTestBluetoothManager
+        {
+            ConnectResult = false
+        };
+
+        using var mainVm = new MainViewModel(config, bt);
+        for (int i = 0; i < 20; i++)
+        {
+            await mainVm.DevicesVm.ConnectDeviceAsync(device);
+            config.UpdateDeviceCustomName(device.Id, i % 2 == 0 ? "Secret Bedroom Alias" : "Private Desk Alias");
+        }
+
+        string archivePath = Path.Combine(_tempDir, "app.1.log");
+        Assert.True(File.Exists(archivePath));
+
+        foreach (string file in Directory.GetFiles(_tempDir, "app*.log"))
+        {
+            string content = File.ReadAllText(file);
+            Assert.DoesNotContain("Private Desk Alias", content);
+            Assert.DoesNotContain("Secret Bedroom Alias", content);
+        }
+
+        string clipboardText = mainVm.BuildDiagnosticSnapshot().BuildClipboardText();
+        Assert.DoesNotContain("Private Desk Alias", clipboardText);
+        Assert.DoesNotContain("Secret Bedroom Alias", clipboardText);
+        Assert.Contains("Chromecast Remote", clipboardText);
+        Assert.Contains("0x112233445566", clipboardText);
     }
 }
