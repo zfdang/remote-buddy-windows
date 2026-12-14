@@ -231,6 +231,7 @@ public class ConfigService
                 parsed.Devices = DeduplicateDevices(parsed.Devices ?? new(), parsed.SelectedDeviceId);
                 foreach (var dev in parsed.Devices)
                 {
+                    dev.CustomName = RemoteDeviceNamePolicy.NormalizeAlias(dev.CustomName) ?? string.Empty;
                     dev.PreferredButtonChannels ??= [];
                     dev.ApplicationButtonProfiles ??= [];
                     foreach (var profile in dev.ApplicationButtonProfiles)
@@ -336,6 +337,10 @@ public class ConfigService
                 {
                     dev.Mappings = existing.Mappings;
                 }
+                if (string.IsNullOrWhiteSpace(dev.CustomName) && !string.IsNullOrWhiteSpace(existing.CustomName))
+                {
+                    dev.CustomName = existing.CustomName;
+                }
                 dev.ContainerId ??= existing.ContainerId;
                 result[existingIndex] = dev;
             }
@@ -344,6 +349,10 @@ public class ConfigService
                 if ((existing.Mappings == null || existing.Mappings.Count == 0) && dev.Mappings is { Count: > 0 })
                 {
                     existing.Mappings = dev.Mappings;
+                }
+                if (string.IsNullOrWhiteSpace(existing.CustomName) && !string.IsNullOrWhiteSpace(dev.CustomName))
+                {
+                    existing.CustomName = dev.CustomName;
                 }
                 existing.ContainerId ??= dev.ContainerId;
             }
@@ -369,7 +378,12 @@ public class ConfigService
         return canonical;
     }
 
-    private static RemoteDevice UpsertDeviceLocked(AppConfig config, RemoteDevice device, bool select)
+    private static RemoteDevice UpsertDeviceLocked(
+        AppConfig config,
+        RemoteDevice device,
+        bool select,
+        bool overwriteCustomName = false,
+        string? customNameOverride = null)
     {
         RemoteDevice canonical;
         if (string.IsNullOrEmpty(device.Id))
@@ -383,6 +397,10 @@ public class ConfigService
         if (existing != null)
         {
             if (!string.IsNullOrWhiteSpace(device.Name)) existing.Name = device.Name;
+            if (overwriteCustomName)
+            {
+                existing.CustomName = RemoteDeviceNamePolicy.NormalizeAlias(customNameOverride ?? device.CustomName) ?? string.Empty;
+            }
             if (device.ModelType != RemoteModelType.Unknown) existing.ModelType = device.ModelType;
             if (device.ContainerId.HasValue) existing.ContainerId = device.ContainerId;
             if (!string.IsNullOrEmpty(device.HidDevicePath))
@@ -405,6 +423,8 @@ public class ConfigService
         }
         else
         {
+            device.CustomName = RemoteDeviceNamePolicy.NormalizeAlias(
+                overwriteCustomName ? (customNameOverride ?? device.CustomName) : device.CustomName) ?? string.Empty;
             if (device.Mappings == null || device.Mappings.Count == 0)
             {
                 device.Mappings = RemoteDevice.CreateDefaultMappings(device.ModelType);
@@ -420,7 +440,48 @@ public class ConfigService
         return canonical;
     }
 
-    public bool TrySaveOnboarding(InputToolConfig? tool, RemoteDevice? device, bool? completed, out RemoteDevice? savedDevice)
+    public bool UpdateDeviceCustomName(string deviceId, string? rawAlias, bool save = true)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return false;
+        }
+
+        bool saveFailureChanged = false;
+        lock (_lock)
+        {
+            var target = Current.Devices.FirstOrDefault(d => string.Equals(d.Id, deviceId, StringComparison.OrdinalIgnoreCase));
+            if (target == null)
+            {
+                return false;
+            }
+
+            string normalized = RemoteDeviceNamePolicy.NormalizeAlias(rawAlias) ?? string.Empty;
+            if (string.Equals(target.CustomName, normalized, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            target.CustomName = normalized;
+            AppLogger.Info(
+                $"SETTINGS REMOTE_ALIAS updated device={target.Id} addr=0x{target.BluetoothAddress:X12} has_alias={!string.IsNullOrEmpty(normalized)}",
+                "ConfigService");
+            if (save)
+            {
+                SaveLocked(out saveFailureChanged);
+            }
+        }
+
+        if (saveFailureChanged) SaveFailureChanged?.Invoke();
+        return true;
+    }
+
+    public bool TrySaveOnboarding(
+        InputToolConfig? tool,
+        RemoteDevice? device,
+        bool? completed,
+        out RemoteDevice? savedDevice,
+        string? customNameOverride = null)
     {
         bool saved;
         bool saveFailureChanged;
@@ -445,7 +506,14 @@ public class ConfigService
                 config.InputTool.TriggerMode = tool.TriggerMode;
                 config.InputTool.Shortcut = tool.Shortcut;
             }
-            return device == null ? null : UpsertDeviceLocked(config, device, select: true);
+            return device == null
+                ? null
+                : UpsertDeviceLocked(
+                    config,
+                    device,
+                    select: true,
+                    overwriteCustomName: customNameOverride != null,
+                    customNameOverride: customNameOverride);
         }
     }
 
@@ -599,6 +667,7 @@ public class ConfigService
                     BluetoothAddress = d.BluetoothAddress,
                     ContainerId = d.ContainerId,
                     Name = d.Name,
+                    CustomName = d.CustomName,
                     ModelType = d.ModelType,
                     Gain = d.Gain,
                     VoiceButtonMode = d.VoiceButtonMode,

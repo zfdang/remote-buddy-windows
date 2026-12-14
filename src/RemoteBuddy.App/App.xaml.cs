@@ -468,6 +468,7 @@ public partial class App : Application
             _mainViewModel.IntegrationsVm.Reload();
             _mainViewModel.MappingVm.LoadMappings();
             _mainViewModel.GeneralVm.RefreshState();
+            _mainViewModel.RefreshConnectedDeviceName();
             _mainViewModel.UpdateVoiceKeyGuard();
             ScheduleTransientMemoryTrimIfIdle();
         }

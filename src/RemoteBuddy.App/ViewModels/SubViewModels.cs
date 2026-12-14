@@ -414,10 +414,21 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
         else
         {
             ConnectionFeedbackMessage = string.IsNullOrWhiteSpace(errorMessage)
-                ? AppLocalization.Format("Devices_ConnectFailed_Default", device.Name)
-                : AppLocalization.Format("Devices_ConnectFailed_Error", device.Name, errorMessage);
+                ? AppLocalization.Format("Devices_ConnectFailed_Default", device.DisplayName)
+                : AppLocalization.Format("Devices_ConnectFailed_Error", device.DisplayName, errorMessage);
             AppLogger.Warn($"DevicesViewModel connect failed for '{device.Name}' (0x{device.BluetoothAddress:X12}): {ConnectionFeedbackMessage}", "DevicesViewModel");
         }
+    }
+
+    public bool UpdateDeviceCustomName(RemoteDevice? device, string? rawAlias)
+    {
+        if (device == null) return false;
+        bool changed = _config.UpdateDeviceCustomName(device.Id, rawAlias);
+        if (changed)
+        {
+            DevicesChanged?.Invoke();
+        }
+        return changed;
     }
 
     [RelayCommand]
@@ -456,7 +467,7 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
         else
         {
             var result = System.Windows.MessageBox.Show(
-                AppLocalization.Format("Devices_RemoveConfirm_Message", device.Name),
+                AppLocalization.Format("Devices_RemoveConfirm_Message", device.DisplayName),
                 AppLocalization.Get("Devices_RemoveConfirm_Title"),
                 System.Windows.MessageBoxButton.YesNo,
                 System.Windows.MessageBoxImage.Question);
@@ -1458,11 +1469,21 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             if (!_bt.IsConnected) return AppLocalization.Get("General_Remote_None");
             int count = _bt.ConnectedDeviceAddresses.Count;
             if (count > 1) return AppLocalization.Format("General_Remote_Multi", count);
-            return !string.IsNullOrEmpty(_bt.ConnectedDeviceName)
-                ? AppLocalization.Format("General_Remote_SingleNamed", _bt.ConnectedDeviceName)
+            ulong activeAddr = _bt.ConnectedDeviceAddresses.FirstOrDefault();
+            if (activeAddr == 0) activeAddr = _bt.ConnectedDeviceAddress;
+            var activeDev = activeAddr != 0
+                ? _config.Current.Devices.FirstOrDefault(d => d.BluetoothAddress == activeAddr)
+                : null;
+            string displayName = !string.IsNullOrWhiteSpace(activeDev?.DisplayName)
+                ? activeDev.DisplayName
+                : _bt.ConnectedDeviceName;
+            return !string.IsNullOrEmpty(displayName)
+                ? AppLocalization.Format("General_Remote_SingleNamed", displayName)
                 : AppLocalization.Get("General_Remote_SingleUnnamed");
         }
     }
+
+    internal void RefreshRemoteSummary() => OnPropertyChanged(nameof(RemoteSummary));
 
     public bool IntegrationReady => !string.IsNullOrEmpty(_config.Current.InputTool.Shortcut);
     public string IntegrationStatusText => AppLocalization.Get(IntegrationReady ? "Common_Configured" : "Common_Unconfigured");

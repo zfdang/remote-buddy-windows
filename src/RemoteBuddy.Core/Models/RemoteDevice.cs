@@ -63,10 +63,28 @@ public partial class RemoteDevice : ObservableObject
     private Guid? _containerId;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DefaultDisplayName))]
+    [NotifyPropertyChangedFor(nameof(DisplayName))]
+    [NotifyPropertyChangedFor(nameof(CardSubtitle))]
+    [NotifyPropertyChangedFor(nameof(CardSubtitleToolTip))]
+    [NotifyPropertyChangedFor(nameof(EditAliasAccessibilityName))]
     private string _name = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCustomName))]
+    [NotifyPropertyChangedFor(nameof(DisplayName))]
+    [NotifyPropertyChangedFor(nameof(CardSubtitle))]
+    [NotifyPropertyChangedFor(nameof(CardSubtitleToolTip))]
+    [NotifyPropertyChangedFor(nameof(EditAliasAccessibilityName))]
+    private string _customName = string.Empty;
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ModelDisplayName))]
+    [NotifyPropertyChangedFor(nameof(DefaultDisplayName))]
+    [NotifyPropertyChangedFor(nameof(DisplayName))]
+    [NotifyPropertyChangedFor(nameof(CardSubtitle))]
+    [NotifyPropertyChangedFor(nameof(CardSubtitleToolTip))]
+    [NotifyPropertyChangedFor(nameof(EditAliasAccessibilityName))]
     private RemoteModelType _modelType = RemoteModelType.Unknown;
 
     [ObservableProperty]
@@ -254,6 +272,26 @@ public partial class RemoteDevice : ObservableObject
     public string ModelDisplayName => Definition.GetDisplayName();
 
     [JsonIgnore]
+    public bool HasCustomName => RemoteDeviceNamePolicy.NormalizeAlias(CustomName) != null;
+
+    [JsonIgnore]
+    public string DefaultDisplayName => RemoteDeviceNamePolicy.ResolveDefaultDisplayName(Name, ModelDisplayName);
+
+    [JsonIgnore]
+    public string DisplayName => RemoteDeviceNamePolicy.PreferredDisplayName(CustomName, Name, ModelDisplayName);
+
+    [JsonIgnore]
+    public string CardSubtitle => HasCustomName ? DefaultDisplayName : ModelDisplayName;
+
+    [JsonIgnore]
+    public string CardSubtitleToolTip => HasCustomName && !string.Equals(DefaultDisplayName, ModelDisplayName, StringComparison.OrdinalIgnoreCase)
+        ? $"{DefaultDisplayName} · {ModelDisplayName}"
+        : CardSubtitle;
+
+    [JsonIgnore]
+    public string EditAliasAccessibilityName => AppLocalization.Format("RemoteAlias_EditForDevice", DisplayName);
+
+    [JsonIgnore]
     public string IllustrationSource => Definition.IllustrationResourcePath;
 
     [JsonIgnore]
@@ -268,6 +306,11 @@ public partial class RemoteDevice : ObservableObject
         OnPropertyChanged(nameof(HidSpecSummary));
         OnPropertyChanged(nameof(FormattedAddress));
         OnPropertyChanged(nameof(ModelDisplayName));
+        OnPropertyChanged(nameof(DefaultDisplayName));
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(CardSubtitle));
+        OnPropertyChanged(nameof(CardSubtitleToolTip));
+        OnPropertyChanged(nameof(EditAliasAccessibilityName));
         OnPropertyChanged(nameof(UsageGuideTitle));
         OnPropertyChanged(nameof(UsageGuideSteps));
         OnPropertyChanged(nameof(VoiceModeHelp));

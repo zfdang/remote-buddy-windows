@@ -248,7 +248,7 @@ public partial class MappingPage : UserControl
     private void ConfirmResetAllMappings(object sender, RoutedEventArgs e)
     {
         if (DataContext is not MappingViewModel { SelectedDevice: { } device } vm) return;
-        string message = AppLocalization.Format("Mapping_ResetConfirmMsg", device.Name);
+        string message = AppLocalization.Format("Mapping_ResetConfirmMsg", device.DisplayName);
         if (ConfirmMappingChange(message, AppLocalization.Get("Mapping_ResetConfirmTitle")) && ReferenceEquals(vm.SelectedDevice, device))
         {
             vm.ResetToDefaults();

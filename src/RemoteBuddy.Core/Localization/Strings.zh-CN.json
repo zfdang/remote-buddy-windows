@@ -298,6 +298,14 @@
   "Devices_ConnectFailed_Error": "连接「{0}」失败：{1}",
   "Devices_RemoveConfirm_Title": "删除此设备？",
   "Devices_RemoveConfirm_Message": "确定要删除设备 “{0}” 吗？\n\n将删除该设备及其在遥控搭子中的按键设置和音量增益，并停止自动连接。\n此操作不会删除 Windows 蓝牙配对；使用“添加设备”时，之前删除的设备仍可再次被发现并添加。",
+  "RemoteAlias_FieldTitle": "遥控器名称",
+  "RemoteAlias_Edit": "编辑别名",
+  "RemoteAlias_EditForDevice": "编辑“{0}”的别名",
+  "RemoteAlias_DialogTitle": "编辑遥控器别名",
+  "RemoteAlias_DialogDetail": "为遥控器设置自定义名称，便于区分多个设备。留空将恢复为默认名称（{0}）。",
+  "RemoteAlias_Placeholder": "输入别名，例如“家里”或“公司”",
+  "RemoteAlias_RestoreDefault": "恢复默认",
+  "RemoteAlias_TooLong": "别名最多支持 {0} 个字符。",
 
   "Device_Capture_SilentG9N9N": "蓝牙 ETW 通道未收到事件，普通按键暂不可用（语音不受影响）。请重启电脑以恢复。",
   "Device_Capture_SilentOther": "蓝牙 ETW 通道未收到事件，部分补充按键暂不可用（语音不受影响）。请重启电脑以恢复。",
@@ -778,6 +786,7 @@
   "Onboarding_CompleteDesc_Device": "遥控器已成功连接并完成测试。点击“完成”即可保存至您的遥控器列表并开始使用。",
   "Onboarding_CompleteDesc_Integration": "已成功配置「{0}」语音输入法（快捷键 {1}）。输入工具激活方式为「{2}」。",
   "Onboarding_CompleteDesc_Full": "所有音频链路与输入法快捷键已就绪。在任意应用程序或文档中，按遥控器支持的方式开始和结束收音。",
+  "Onboarding_Summary_Remote": "遥控器",
 
   "Onboarding_Driver_OutputDisabled": "⚠️ 检测到 CABLE Input 已就绪，但录音端 CABLE Output 已被禁用，请在 Windows 声音设置中启用后再继续。",
   "Onboarding_Driver_OutputMissing": "⚠️ 检测到 CABLE Input 已就绪，但未检测到录音端 CABLE Output，请检查系统录音设备或重新安装 VB-CABLE。",

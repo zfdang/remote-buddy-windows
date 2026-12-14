@@ -61,7 +61,7 @@
                                 Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}">
                         <TextBlock Text="{resources:Loc Mapping_RemoteLabel}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <ComboBox x:Name="DeviceSelectorComboBox"
-                                  ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" DisplayMemberPath="Name"
+                                  ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" DisplayMemberPath="DisplayName"
                                   Width="220"
                                   Focusable="False" IsTabStop="False"
                                   PreviewMouseDown="OnDeviceSelectorPreviewMouseDown"

@@ -92,7 +92,7 @@
                             <DataTemplate>
                                 <Border Background="{DynamicResource CardBackgroundBrush}" Margin="0,0,0,6" Padding="10" CornerRadius="4">
                                     <DockPanel LastChildFill="False">
-                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource Palette_FFF}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" Foreground="{DynamicResource Palette_FFF}" VerticalAlignment="Center"/>
                                         <Button Content="{resources:Loc Onboarding_Step3_Connect}" DockPanel.Dock="Right" MinWidth="76" Padding="12,4"
                                                 Command="{Binding DataContext.ConnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding}"/>
@@ -301,6 +301,36 @@
             <StackPanel x:Name="Step8Panel" Visibility="Collapsed">
                 <TextBlock Text="{Binding CompleteSummaryTitle}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource Palette_00CC66}" Margin="0,0,0,10"/>
                 <TextBlock Text="{Binding CompleteSummaryDescription}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,20"/>
+                <Border Background="{DynamicResource CardBackgroundBrush}"
+                        BorderBrush="{DynamicResource BorderColorBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="16"
+                        Visibility="{Binding HasCompletionRemote, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <DockPanel LastChildFill="True">
+                        <TextBlock DockPanel.Dock="Left"
+                                   Text="{resources:Loc Onboarding_Summary_Remote}"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,16,0"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding CompletionRemoteDisplayName}"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PrimaryTextBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       MaxWidth="420"
+                                       VerticalAlignment="Center"/>
+                            <Button Style="{StaticResource AliasEditIconButtonStyle}"
+                                    Margin="6,0,0,0"
+                                    Click="OnEditCompletionRemoteAliasClick"
+                                    ToolTip="{resources:Loc RemoteAlias_Edit}"
+                                    AutomationProperties.Name="{Binding EditCompletionRemoteAliasAccessibilityName}"
+                                    AutomationProperties.AutomationId="onboarding.complete.remote-alias.edit"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
             </StackPanel>
         </Grid>
 

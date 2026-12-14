@@ -73,24 +73,38 @@
                                 <!-- Left Column: Device Identity & Action Buttons -->
                                 <StackPanel Grid.Column="0" Margin="0,0,20,0">
                                     <!-- Device Header Box -->
-                                    <Border Background="{DynamicResource Palette_252A30}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
-                                        <DockPanel>
-                                            <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                     Fill="{Binding IsConnected, Converter={StaticResource BoolToBrushConverter}}"/>
-                                            <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
-                                                       Text="{Binding BatteryLevel, Converter={StaticResource BatteryLevelDisplayConverter}}"
-                                                       FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" ToolTip="{resources:Loc Devices_BatteryTooltip}"/>
-                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14"
-                                                       Foreground="{DynamicResource PrimaryTextBrush}" TextTrimming="CharacterEllipsis">
-                                                <TextBlock.ToolTip>
-                                                    <StackPanel>
-                                                        <TextBlock Text="{Binding Name}"/>
-                                                        <TextBlock Text="{Binding ModelDisplayName}"/>
-                                                        <TextBlock Text="{Binding IsConnected, Converter={StaticResource BoolToConnectionTextConverter}}"/>
-                                                    </StackPanel>
-                                                </TextBlock.ToolTip>
-                                            </TextBlock>
-                                        </DockPanel>
+                                    <Border Background="{DynamicResource Palette_252A30}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
+                                                         Fill="{Binding IsConnected, Converter={StaticResource BoolToBrushConverter}}"/>
+                                                <Button DockPanel.Dock="Right"
+                                                        Style="{StaticResource AliasEditIconButtonStyle}"
+                                                        Margin="6,0,0,0"
+                                                        Tag="{Binding}"
+                                                        Click="OnEditAliasClick"
+                                                        ToolTip="{resources:Loc RemoteAlias_Edit}"
+                                                        AutomationProperties.Name="{Binding EditAliasAccessibilityName}"/>
+                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="14"
+                                                           Foreground="{DynamicResource PrimaryTextBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                                                    <TextBlock.ToolTip>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"/>
+                                                            <TextBlock Text="{Binding CardSubtitleToolTip}"/>
+                                                            <TextBlock Text="{Binding IsConnected, Converter={StaticResource BoolToConnectionTextConverter}}"/>
+                                                        </StackPanel>
+                                                    </TextBlock.ToolTip>
+                                                </TextBlock>
+                                            </DockPanel>
+                                            <DockPanel Margin="16,4,0,0">
+                                                <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                           Text="{Binding BatteryLevel, Converter={StaticResource BatteryLevelDisplayConverter}}"
+                                                           FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" ToolTip="{resources:Loc Devices_BatteryTooltip}"/>
+                                                <TextBlock Text="{Binding CardSubtitle}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"
+                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                           ToolTip="{Binding CardSubtitleToolTip}"/>
+                                            </DockPanel>
+                                        </StackPanel>
                                     </Border>
 
                                     <!-- Visual Remote Illustration -->

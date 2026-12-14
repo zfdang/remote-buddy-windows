@@ -716,7 +716,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         MappingVm.SyncWithDevices();
         UpdateUsbKeyboardRequirement();
         RefreshInputSources();
+        RefreshConnectedDeviceName();
+        GeneralVm.RefreshRemoteSummary();
     }
+
+    internal void RefreshConnectedDeviceName() =>
+        UpdateConnectedDeviceName(_bluetoothManager.IsConnected, _bluetoothManager.ConnectedDeviceName);
 
     private void OnAudioOutputFailed(ulong address, string reason) => RunOnUi(() =>
     {
@@ -3632,7 +3637,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             ulong activeAddr = connectedAddresses.FirstOrDefault();
             var activeDev = activeAddr != 0 ? KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == activeAddr) : null;
-            ConnectedDeviceName = !string.IsNullOrEmpty(activeDev?.Name) ? activeDev.Name :
+            ConnectedDeviceName = !string.IsNullOrEmpty(activeDev?.DisplayName) ? activeDev.DisplayName :
                 (!string.IsNullOrEmpty(_bluetoothManager.ConnectedDeviceName) ? _bluetoothManager.ConnectedDeviceName :
                 (connected && !string.IsNullOrEmpty(name) ? name : AppLocalization.Get("Sidebar_ConnectedFallback")));
         }

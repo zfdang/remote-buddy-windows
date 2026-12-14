@@ -1,0 +1,349 @@
+// Copyright (C) 2026 Remote Buddy Contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+using RemoteBuddy.App.ViewModels;
+using RemoteBuddy.Core.Bluetooth;
+using RemoteBuddy.Core.Config;
+using RemoteBuddy.Core.Localization;
+using RemoteBuddy.Core.Models;
+using Xunit;
+
+namespace RemoteBuddy.Tests;
+
+public class RemoteDeviceAliasTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public RemoteDeviceAliasTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), $"rb_alias_tests_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    public void Dispose()
+    {
+        AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+        if (Directory.Exists(_tempDir))
+        {
+            try { Directory.Delete(_tempDir, recursive: true); } catch { }
+        }
+    }
+
+    private sealed class AliasTestBluetoothManager : IBluetoothManager
+    {
+        public bool IsScanning { get; private set; }
+        public bool IsConnected { get; set; }
+        public bool IsReady { get; set; }
+        public bool IsStreaming => false;
+        public float CurrentGain { get; set; } = RemoteDevice.DefaultMicrophoneGain;
+        public BluetoothSessionState SessionState => BluetoothSessionState.Idle;
+        public string ConnectedDeviceName { get; set; } = string.Empty;
+        public ulong ConnectedDeviceAddress { get; set; }
+        public IReadOnlyCollection<ulong> ConnectedDeviceAddresses =>
+            IsConnected && ConnectedDeviceAddress != 0 ? [ConnectedDeviceAddress] : [];
+        public Guid? ConnectedDeviceContainerId => null;
+        public RemoteDeviceInformation? ConnectedDeviceInformation => null;
+        public G9N9NVoiceButtonMode VoiceButtonMode { get; set; } = G9N9NVoiceButtonMode.SmartToggle;
+
+        public event Action<RemoteDevice>? DeviceDiscovered;
+        public event Action<ulong, bool, string>? ConnectionStatusChanged;
+        public event Action<ulong>? ConnectedDeviceInformationChanged;
+        public event Action<ulong>? BatteryLevelChanged;
+        public event Action<ulong, float>? AudioLevelChanged;
+        public event Action<ulong>? VoiceButtonPressed;
+        public event Action<ulong>? VoiceSessionStarted;
+        public event Action<ulong>? VoiceSessionEnded;
+
+        public void RaiseDeviceDiscovered(RemoteDevice device) => DeviceDiscovered?.Invoke(device);
+
+        public void RaiseConnectionStatusChanged(ulong address, bool connected, string name) =>
+            ConnectionStatusChanged?.Invoke(address, connected, name);
+
+        public bool IsDeviceReady(ulong bluetoothAddress) =>
+            IsReady && (ConnectedDeviceAddress == 0 || ConnectedDeviceAddress == bluetoothAddress);
+
+        public void StartScanning() => IsScanning = true;
+        public void StopScanning() => IsScanning = false;
+        public void StartScan() => StartScanning();
+        public void StopScan() => StopScanning();
+        public Task DiscoverPairedRemotesAsync() => Task.CompletedTask;
+        public Task<bool> ConnectAsync(ulong bluetoothAddress)
+        {
+            IsConnected = true;
+            IsReady = true;
+            ConnectedDeviceAddress = bluetoothAddress;
+            return Task.FromResult(true);
+        }
+        public void Disconnect()
+        {
+            IsConnected = false;
+            IsReady = false;
+            ConnectedDeviceAddress = 0;
+        }
+        public Task<bool> StartVoiceSessionAsync() => Task.FromResult(true);
+        public Task<bool> StopVoiceSessionAsync() => Task.FromResult(true);
+        public void Dispose() { }
+
+        public void TriggerUnusedEventsForCoverage()
+        {
+            ConnectedDeviceInformationChanged?.Invoke(0);
+            BatteryLevelChanged?.Invoke(0);
+            AudioLevelChanged?.Invoke(0, 0f);
+            VoiceButtonPressed?.Invoke(0);
+            VoiceSessionStarted?.Invoke(0);
+            VoiceSessionEnded?.Invoke(0);
+        }
+    }
+
+    [Fact]
+    public void NormalizeAlias_TrimsCollapsesWhitespaceAndClampsGraphemes()
+    {
+        Assert.Null(RemoteDeviceNamePolicy.NormalizeAlias(null));
+        Assert.Null(RemoteDeviceNamePolicy.NormalizeAlias("   \t\r\n  "));
+        Assert.Equal("书房 遥控器", RemoteDeviceNamePolicy.NormalizeAlias("  书房\t遥控器\n "));
+        Assert.Equal(6, RemoteDeviceNamePolicy.GetAliasCharacterCount("  书房\t遥控器\n "));
+
+        string overlong = new('A', RemoteDeviceNamePolicy.MaximumAliasLength + 12);
+        Assert.Equal(RemoteDeviceNamePolicy.MaximumAliasLength + 12, RemoteDeviceNamePolicy.GetAliasCharacterCount(overlong));
+        string? normalized = RemoteDeviceNamePolicy.NormalizeAlias(overlong);
+        Assert.NotNull(normalized);
+        Assert.Equal(RemoteDeviceNamePolicy.MaximumAliasLength, RemoteDeviceNamePolicy.GetAliasCharacterCount(normalized));
+
+        string emojiSequence = string.Concat(Enumerable.Repeat("🏠", RemoteDeviceNamePolicy.MaximumAliasLength + 3));
+        string? clampedEmoji = RemoteDeviceNamePolicy.NormalizeAlias(emojiSequence);
+        Assert.NotNull(clampedEmoji);
+        Assert.Equal(RemoteDeviceNamePolicy.MaximumAliasLength, RemoteDeviceNamePolicy.GetAliasCharacterCount(clampedEmoji));
+    }
+
+    [Fact]
+    public void CustomName_PersistsRestoresAndSurvivesBluetoothSystemNameRefresh()
+    {
+        string configPath = Path.Combine(_tempDir, "config.json");
+        var config = new ConfigService(configPath);
+        var device = new RemoteDevice
+        {
+            Id = "G9_1",
+            BluetoothAddress = 0x112233445566,
+            Name = "Chromecast Remote",
+            ModelType = RemoteModelType.GoogleG9N9N
+        };
+        config.UpsertDevice(device);
+
+        Assert.False(device.HasCustomName);
+        Assert.Equal("Chromecast Remote", device.DefaultDisplayName);
+        Assert.Equal("Chromecast Remote", device.DisplayName);
+        Assert.Equal(device.ModelDisplayName, device.CardSubtitle);
+
+        // Setting custom alias normalizes whitespace and persists cleanly.
+        Assert.True(config.UpdateDeviceCustomName("G9_1", "  书房\t遥控器\n "));
+        Assert.False(config.UpdateDeviceCustomName("G9_1", "书房 遥控器"));
+        Assert.False(config.UpdateDeviceCustomName("MISSING", "Office"));
+
+        // Bluetooth system name updates via UpsertDevice must preserve CustomName.
+        config.UpsertDevice(new RemoteDevice
+        {
+            BluetoothAddress = 0x112233445566,
+            Name = "Living Room Remote",
+            ModelType = RemoteModelType.GoogleG9N9N
+        });
+
+        var reloaded = new ConfigService(configPath);
+        var reloadedDev = Assert.Single(reloaded.Current.Devices);
+        Assert.Equal("书房 遥控器", reloadedDev.CustomName);
+        Assert.Equal("Living Room Remote", reloadedDev.Name);
+        Assert.True(reloadedDev.HasCustomName);
+        Assert.Equal("书房 遥控器", reloadedDev.DisplayName);
+        Assert.Equal("Living Room Remote", reloadedDev.DefaultDisplayName);
+        Assert.Equal("Living Room Remote", reloadedDev.CardSubtitle);
+        Assert.Contains("Living Room Remote", reloadedDev.CardSubtitleToolTip);
+
+        // Clearing alias restores auto-resolved default display name.
+        Assert.True(reloaded.UpdateDeviceCustomName("G9_1", "   "));
+        Assert.False(reloaded.UpdateDeviceCustomName("G9_1", null));
+
+        var cleared = new ConfigService(configPath);
+        var clearedDev = Assert.Single(cleared.Current.Devices);
+        Assert.Equal(string.Empty, clearedDev.CustomName);
+        Assert.False(clearedDev.HasCustomName);
+        Assert.Equal("Living Room Remote", clearedDev.DisplayName);
+        Assert.Equal(clearedDev.ModelDisplayName, clearedDev.CardSubtitle);
+    }
+
+    [Fact]
+    public void DevicesViewModel_AliasUpdateRefreshesSidebarGeneralAndMappingStability()
+    {
+        string configPath = Path.Combine(_tempDir, "config-vm.json");
+        var config = new ConfigService(configPath);
+        var devA = new RemoteDevice
+        {
+            Id = "DEV_A",
+            BluetoothAddress = 0x100000000001,
+            Name = "Xiaomi Remote",
+            ModelType = RemoteModelType.XiaomiRC003
+        };
+        var devB = new RemoteDevice
+        {
+            Id = "DEV_B",
+            BluetoothAddress = 0x100000000002,
+            Name = "Xiaomi Remote",
+            ModelType = RemoteModelType.XiaomiRC003
+        };
+        config.Current.Devices.AddRange([devA, devB]);
+        config.Current.SelectedDeviceId = devA.Id;
+
+        using var bt = new AliasTestBluetoothManager
+        {
+            IsConnected = true,
+            IsReady = true,
+            ConnectedDeviceAddress = devA.BluetoothAddress,
+            ConnectedDeviceName = devA.Name
+        };
+
+        using var mainVm = new MainViewModel(config, bt);
+        bt.RaiseConnectionStatusChanged(devA.BluetoothAddress, true, devA.Name);
+        Assert.Equal("Xiaomi Remote", mainVm.ConnectedDeviceName);
+        Assert.Contains("Xiaomi Remote", mainVm.GeneralVm.RemoteSummary);
+
+        // Assigning alphabetically reversed aliases updates display names without reordering or switching selected mapping device.
+        Assert.True(mainVm.DevicesVm.UpdateDeviceCustomName(devA, "Zebra Remote"));
+        Assert.True(mainVm.DevicesVm.UpdateDeviceCustomName(devB, "Alpha Remote"));
+
+        Assert.Equal("Zebra Remote", mainVm.ConnectedDeviceName);
+        Assert.Contains("Zebra Remote", mainVm.GeneralVm.RemoteSummary);
+        Assert.Same(devA, mainVm.MappingVm.SelectedDevice);
+        Assert.Equal(["DEV_A", "DEV_B"], mainVm.MappingVm.Devices.Select(d => d.Id).ToArray());
+
+        // Discovery updates system Name without clobbering user CustomName.
+        bt.RaiseDeviceDiscovered(new RemoteDevice
+        {
+            Id = "DEV_A",
+            BluetoothAddress = devA.BluetoothAddress,
+            Name = "Xiaomi Remote 2 Pro",
+            ModelType = RemoteModelType.XiaomiRC003
+        });
+        Assert.Equal("Xiaomi Remote 2 Pro", devA.Name);
+        Assert.Equal("Zebra Remote", devA.CustomName);
+        Assert.Equal("Zebra Remote", devA.DisplayName);
+    }
+
+    [Fact]
+    public void OnboardingViewModel_StagesAndPersistsCompletionAliasAtomically()
+    {
+        string configPath = Path.Combine(_tempDir, "config-onboarding.json");
+        var config = new ConfigService(configPath);
+        var existing = new RemoteDevice
+        {
+            Id = "DEV_1",
+            BluetoothAddress = 0xAABBCCDDEEFF,
+            Name = "Chromecast Remote",
+            CustomName = "客厅",
+            ModelType = RemoteModelType.GoogleG9N9N
+        };
+        config.Current.Devices.Add(existing);
+        config.Current.SelectedDeviceId = existing.Id;
+
+        using var bt = new AliasTestBluetoothManager
+        {
+            IsConnected = true,
+            IsReady = true,
+            ConnectedDeviceAddress = existing.BluetoothAddress,
+            ConnectedDeviceName = existing.Name
+        };
+
+        // 1. Editing alias in DeviceOnly wizard stages it without mutating saved config until Complete().
+        using (var wizard = new OnboardingViewModel(config, bt, WizardMode.DeviceOnly))
+        {
+            var discovered = new RemoteDevice
+            {
+                Id = "DEV_1",
+                BluetoothAddress = 0xAABBCCDDEEFF,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N
+            };
+            wizard.SelectedDevice = discovered;
+            Assert.True(wizard.HasCompletionRemote);
+            Assert.Equal("客厅", wizard.CompletionRemoteAlias);
+            Assert.Equal("客厅", wizard.CompletionRemoteDisplayName);
+            Assert.Equal("Chromecast Remote", wizard.CompletionRemoteDefaultName);
+
+            Assert.True(wizard.UpdateSelectedDeviceAlias("  卧室\t遥控器  "));
+            Assert.Equal("卧室 遥控器", wizard.CompletionRemoteDisplayName);
+            Assert.Contains("卧室 遥控器", wizard.CompleteSummaryDescription);
+
+            // Saved config remains unchanged prior to Complete().
+            Assert.Equal("客厅", config.Current.Devices[0].CustomName);
+        }
+
+        Assert.Equal("客厅", new ConfigService(configPath).Current.Devices[0].CustomName);
+
+        // 2. Completing wizard persists staged alias, including clearing back to default.
+        using (var wizard = new OnboardingViewModel(config, bt, WizardMode.DeviceOnly))
+        {
+            var discovered = new RemoteDevice
+            {
+                Id = "DEV_1",
+                BluetoothAddress = 0xAABBCCDDEEFF,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N
+            };
+            wizard.SelectedDevice = discovered;
+            wizard.IsDeviceConnected = true;
+
+            Assert.True(wizard.UpdateSelectedDeviceAlias("书房"));
+            wizard.Complete();
+            Assert.True(wizard.IsCompleted);
+            Assert.Equal("书房", new ConfigService(configPath).Current.Devices[0].CustomName);
+        }
+
+        using (var wizard = new OnboardingViewModel(config, bt, WizardMode.DeviceOnly))
+        {
+            wizard.SelectedDevice = new RemoteDevice
+            {
+                Id = "DEV_1",
+                BluetoothAddress = 0xAABBCCDDEEFF,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N
+            };
+            wizard.IsDeviceConnected = true;
+
+            Assert.True(wizard.UpdateSelectedDeviceAlias(""));
+            wizard.Complete();
+            Assert.True(wizard.IsCompleted);
+            Assert.Equal(string.Empty, new ConfigService(configPath).Current.Devices[0].CustomName);
+        }
+
+        // 3. Integration-only wizard has no completion remote summary card.
+        using var integrationWizard = new OnboardingViewModel(config, bt, WizardMode.Integration);
+        Assert.False(integrationWizard.HasCompletionRemote);
+    }
+
+    [Fact]
+    public void AliasLocalizationKeys_ResolveDistinctlyInBothLanguages()
+    {
+        string[] keys =
+        [
+            "Onboarding_Summary_Remote",
+            "RemoteAlias_FieldTitle",
+            "RemoteAlias_Edit",
+            "RemoteAlias_EditForDevice",
+            "RemoteAlias_DialogTitle",
+            "RemoteAlias_DialogDetail",
+            "RemoteAlias_Placeholder",
+            "RemoteAlias_RestoreDefault",
+            "RemoteAlias_TooLong"
+        ];
+
+        foreach (string key in keys)
+        {
+            AppLocalization.SetLanguage(AppLocalization.EnglishCode);
+            string en = AppLocalization.Get(key);
+
+            AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+            string zh = AppLocalization.Get(key);
+
+            Assert.NotEqual(key, en);
+            Assert.NotEqual(key, zh);
+            Assert.NotEqual(en, zh);
+        }
+    }
+}

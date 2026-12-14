@@ -126,6 +126,20 @@ public partial class OnboardingWindow : Window
         }
     }
 
+    private void OnEditCompletionRemoteAliasClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not OnboardingViewModel { HasCompletionRemote: true } vm) return;
+
+        var dialog = new RemoteAliasEditorWindow(vm.CompletionRemoteAlias, vm.CompletionRemoteDefaultName)
+        {
+            Owner = this
+        };
+        if (dialog.ShowDialog() == true)
+        {
+            vm.UpdateSelectedDeviceAlias(dialog.ResultAlias);
+        }
+    }
+
     private void OnVoiceShortcutRecordChecked(object sender, RoutedEventArgs e)
     {
         _voiceShortcutRecorder.Reset();

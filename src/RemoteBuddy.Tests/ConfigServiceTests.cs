@@ -274,6 +274,7 @@ public class ConfigServiceTests : IDisposable
             "HidDevicePath", "HidUsagePage", "HidUsage", "HidReportLength", "HidCaptureStatus",
             "HasHidInfo", "HidSpecSummary", "IsG9N9N", "IsT1", "IsXiaomi",
             "FormattedAddress", "ModelDisplayName", "IllustrationSource",
+            "HasCustomName", "DefaultDisplayName", "DisplayName", "CardSubtitle", "CardSubtitleToolTip", "EditAliasAccessibilityName",
             "VoiceModeHelp", "IsSmartToggleMode", "IsHoldToTalkMode"
         })
         {
