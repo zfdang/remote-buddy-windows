@@ -8,6 +8,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
@@ -261,24 +262,8 @@ public partial class MappingPage : UserControl
         }
     }
 
-    private bool ConfirmMappingChange(string message, string title)
-    {
-        var owner = Window.GetWindow(this);
-        var mainVm = (owner?.DataContext ?? (Application.Current as App)?.MainViewModel ?? Application.Current?.MainWindow?.DataContext) as MainViewModel;
-        if (mainVm != null) mainVm.IsModalConfirmationOpen = true;
-        MessageBoxResult result;
-        try
-        {
-            result = owner == null
-                ? MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
-                : MessageBox.Show(owner, message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-        }
-        finally
-        {
-            if (mainVm != null) mainVm.IsModalConfirmationOpen = false;
-        }
-        return result == MessageBoxResult.Yes;
-    }
+    private bool ConfirmMappingChange(string message, string title) =>
+        ModalConfirmationDialog.ConfirmWarning(this, message, title);
 
     private void OnRecordShortcutChecked(object sender, RoutedEventArgs e)
     {

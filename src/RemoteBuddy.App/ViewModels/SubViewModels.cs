@@ -542,23 +542,10 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
         }
         else
         {
-            var owner = System.Windows.Application.Current?.MainWindow;
-            var mainVm = ((System.Windows.Application.Current as App)?.MainViewModel ?? owner?.DataContext) as MainViewModel;
-            if (mainVm != null) mainVm.IsModalConfirmationOpen = true;
-            System.Windows.MessageBoxResult result;
-            try
-            {
-                string message = AppLocalization.Format("Devices_RemoveConfirm_Message", device.DisplayName);
-                string title = AppLocalization.Get("Devices_RemoveConfirm_Title");
-                result = owner == null
-                    ? System.Windows.MessageBox.Show(message, title, System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning, System.Windows.MessageBoxResult.No)
-                    : System.Windows.MessageBox.Show(owner, message, title, System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning, System.Windows.MessageBoxResult.No);
-            }
-            finally
-            {
-                if (mainVm != null) mainVm.IsModalConfirmationOpen = false;
-            }
-            confirmed = result == System.Windows.MessageBoxResult.Yes;
+            confirmed = ModalConfirmationDialog.ConfirmWarning(
+                null,
+                AppLocalization.Format("Devices_RemoveConfirm_Message", device.DisplayName),
+                AppLocalization.Get("Devices_RemoveConfirm_Title"));
         }
 
         if (!confirmed) return;

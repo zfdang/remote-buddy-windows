@@ -4,6 +4,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
+using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Localization;
@@ -39,32 +40,14 @@ public partial class CommonPhrasesPage : UserControl
         if (DataContext is not CommonPhrasesViewModel { CanDelete: true } vm) return;
         string? phraseId = vm.SelectedPhraseId;
         string label = vm.SelectedPhraseLabel;
-        if (ConfirmDestructiveAction(
+        if (ModalConfirmationDialog.ConfirmWarning(
+                this,
                 AppLocalization.Format("CommonPhrases_DeleteConfirmMsg", label),
                 AppLocalization.Get("CommonPhrases_DeleteConfirmTitle")) &&
             string.Equals(vm.SelectedPhraseId, phraseId, StringComparison.Ordinal))
         {
             vm.DeletePhrase();
         }
-    }
-
-    private bool ConfirmDestructiveAction(string message, string title)
-    {
-        var owner = Window.GetWindow(this);
-        var mainVm = (owner?.DataContext ?? (Application.Current as App)?.MainViewModel ?? Application.Current?.MainWindow?.DataContext) as MainViewModel;
-        if (mainVm != null) mainVm.IsModalConfirmationOpen = true;
-        MessageBoxResult result;
-        try
-        {
-            result = owner == null
-                ? MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
-                : MessageBox.Show(owner, message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-        }
-        finally
-        {
-            if (mainVm != null) mainVm.IsModalConfirmationOpen = false;
-        }
-        return result == MessageBoxResult.Yes;
     }
 
     private async void OnImportClick(object sender, RoutedEventArgs e)
