@@ -279,8 +279,8 @@ public sealed class CommonPhraseStoreTests : IDisposable
         var store = new CommonPhraseStore(Path.Combine(_tempDir, "phrases-saved-label.json"));
         var vm = new CommonPhrasesViewModel(store, () => RemoteModelType.XiaomiRC003, () => { });
 
-        vm.ChoosePhrase("builtin-01");
-        string savedLabel = store.Archive.Entries.First(e => e.Id == "builtin-01").Label;
+        vm.ChoosePhrase("builtin-1");
+        string savedLabel = store.Archive.Entries.First(e => e.Id == "builtin-1").Label;
         Assert.Equal(savedLabel, vm.SelectedPhraseLabel);
 
         vm.EditLabel = "Unsaved Rename";
