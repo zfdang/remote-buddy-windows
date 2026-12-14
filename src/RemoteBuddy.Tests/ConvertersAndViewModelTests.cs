@@ -1064,7 +1064,7 @@ public class ConvertersAndViewModelTests
     [InlineData(TargetInputTool.Chatterfly, VoiceTriggerMode.HoldToTalk, "快捷键全局可用")]
     [InlineData(TargetInputTool.Typeless, VoiceTriggerMode.ClickToToggle, "保持运行")]
     [InlineData(TargetInputTool.WisprFlow, VoiceTriggerMode.HoldToTalk, "登录 Flow")]
-    [InlineData(TargetInputTool.WindowsDictation, VoiceTriggerMode.ClickToToggle, "系统热键")]
+    [InlineData(TargetInputTool.WindowsDictation, VoiceTriggerMode.ClickToToggle, "系统快捷键")]
     [InlineData(TargetInputTool.Custom, VoiceTriggerMode.HoldToTalk, "如果工具提供")]
     public void VoiceToolPreset_ShowsFourToolSpecificStepsAndAppliesTheRecommendedMode(
         TargetInputTool tool, VoiceTriggerMode triggerMode, string globalHint)
@@ -1080,7 +1080,7 @@ public class ConvertersAndViewModelTests
         Assert.Equal(triggerMode, wizard.TriggerMode);
         Assert.Collection(wizard.InputToolSetupInstructions.Split('\n'),
             line => Assert.StartsWith("1. 快捷键激活方式", line),
-            line => Assert.StartsWith("2. 热键", line),
+            line => Assert.StartsWith("2. 快捷键", line),
             line => { Assert.StartsWith("3. 全局唤起", line); Assert.Contains(globalHint, line); },
             line => { Assert.StartsWith("4. 麦克风", line); Assert.Contains("CABLE Output", line); });
     }
