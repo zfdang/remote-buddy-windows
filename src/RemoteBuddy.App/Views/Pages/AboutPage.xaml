@@ -78,25 +78,17 @@
             <!-- Card 2: Diagnostic Logs -->
             <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,18">
                 <StackPanel>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="{resources:Loc About_DiagTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                            <TextBlock Text="{resources:Loc About_DiagDesc}"
-                                       FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,10"/>
-                            <CheckBox Content="{resources:Loc About_DiagToggle}" IsChecked="{Binding DiagnosticLoggingEnabled, Mode=TwoWay}" Foreground="{DynamicResource Palette_FFF}" Margin="0,0,0,8"/>
-                            <TextBlock Text="{Binding LogDirectoryDisplay}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                            <Button x:Name="OpenLogFolderButton" Content="{resources:Loc About_OpenLogs}" Padding="14,8" Margin="0,0,8,0"
-                                    Command="{Binding OpenLogFolderCommand}"/>
-                            <Button Foreground="White" x:Name="CopyDiagnosticSummaryButton" Content="{resources:Loc About_CopyDiag}" Padding="14,8" Background="{DynamicResource Palette_007ACC}"
-                                    Command="{Binding CopyDiagnosticSummaryCommand}"/>
-                        </StackPanel>
-                    </Grid>
+                    <TextBlock Text="{resources:Loc About_DiagTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                    <TextBlock Text="{resources:Loc About_DiagDesc}"
+                               FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,10"/>
+                    <CheckBox Content="{resources:Loc About_DiagToggle}" IsChecked="{Binding DiagnosticLoggingEnabled, Mode=TwoWay}" Foreground="{DynamicResource Palette_FFF}" Margin="0,0,0,8"/>
+                    <TextBlock Text="{Binding LogDirectoryDisplay}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button x:Name="OpenLogFolderButton" Content="{resources:Loc About_OpenLogs}" MinWidth="150" Padding="14,8" Margin="0,0,10,0"
+                                Command="{Binding OpenLogFolderCommand}"/>
+                        <Button Foreground="White" x:Name="CopyDiagnosticSummaryButton" Content="{resources:Loc About_CopyDiag}" MinWidth="150" Padding="14,8" Background="{DynamicResource Palette_007ACC}"
+                                Command="{Binding CopyDiagnosticSummaryCommand}"/>
+                    </StackPanel>
                     <TextBlock Text="{Binding DiagnosticCopyStatus}" Foreground="{Binding DiagnosticCopyStatusColor}"
                                FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap"
                                Visibility="{Binding HasDiagnosticCopyStatus, Converter={StaticResource BoolToVisibilityConverter}}"/>
