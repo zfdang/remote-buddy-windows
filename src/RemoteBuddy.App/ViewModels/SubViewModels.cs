@@ -1188,7 +1188,6 @@ public partial class SettingsViewModel : ObservableObject
         _diagnosticLoggingEnabled = _config.Current.DiagnosticLoggingEnabled;
         _hideAllActionFeedback = _config.Current.HideAllActionFeedback;
         _hideSuccessActionFeedback = _config.Current.HideSuccessActionFeedback;
-        _currentTipIndex = GeneralAppTipRotation.NormalizeIndex(_config.Current.NextGeneralTipIndex, GeneralAppTips.All.Count);
         LogDirectoryPath = AppLogger.LogDirectory;
         AppVersion = AboutViewModel.ResolveAppVersion();
     }
