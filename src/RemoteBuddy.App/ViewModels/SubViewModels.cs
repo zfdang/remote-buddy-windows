@@ -416,7 +416,10 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
             ConnectionFeedbackMessage = string.IsNullOrWhiteSpace(errorMessage)
                 ? AppLocalization.Format("Devices_ConnectFailed_Default", device.DisplayName)
                 : AppLocalization.Format("Devices_ConnectFailed_Error", device.DisplayName, errorMessage);
-            AppLogger.Warn($"DevicesViewModel connect failed for '{device.Name}' (0x{device.BluetoothAddress:X12}): {ConnectionFeedbackMessage}", "DevicesViewModel");
+            string logDetail = string.IsNullOrWhiteSpace(errorMessage)
+                ? "voice service not ready"
+                : errorMessage;
+            AppLogger.Warn($"DevicesViewModel connect failed for '{device.Name}' (0x{device.BluetoothAddress:X12}): {logDetail}", "DevicesViewModel");
         }
     }
 

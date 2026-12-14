@@ -4,6 +4,7 @@
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
+using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 using Xunit;
@@ -29,12 +30,13 @@ public class RemoteDeviceAliasTests : IDisposable
         }
     }
 
-    private sealed class AliasTestBluetoothManager : IBluetoothManager
+    internal sealed class AliasTestBluetoothManager : IBluetoothManager
     {
         public bool IsScanning { get; private set; }
         public bool IsConnected { get; set; }
         public bool IsReady { get; set; }
         public bool IsStreaming => false;
+        public bool ConnectResult { get; set; } = true;
         public float CurrentGain { get; set; } = RemoteDevice.DefaultMicrophoneGain;
         public BluetoothSessionState SessionState => BluetoothSessionState.Idle;
         public string ConnectedDeviceName { get; set; } = string.Empty;
@@ -69,6 +71,13 @@ public class RemoteDeviceAliasTests : IDisposable
         public Task DiscoverPairedRemotesAsync() => Task.CompletedTask;
         public Task<bool> ConnectAsync(ulong bluetoothAddress)
         {
+            if (!ConnectResult)
+            {
+                IsConnected = false;
+                IsReady = false;
+                return Task.FromResult(false);
+            }
+
             IsConnected = true;
             IsReady = true;
             ConnectedDeviceAddress = bluetoothAddress;
@@ -346,5 +355,71 @@ public class RemoteDeviceAliasTests : IDisposable
             Assert.NotEqual(key, zh);
             Assert.NotEqual(en, zh);
         }
+    }
+}
+
+[Collection("AppLogger")]
+public class RemoteDeviceAliasLoggingTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public RemoteDeviceAliasLoggingTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), $"rb_alias_log_tests_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempDir);
+        AppLogger.ResetForTesting();
+        AppLogger.Initialize(_tempDir);
+    }
+
+    public void Dispose()
+    {
+        AppLogger.ResetForTesting();
+        AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+        if (Directory.Exists(_tempDir))
+        {
+            try { Directory.Delete(_tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task ConnectionFailureAndGateLogs_PreserveBluetoothIdentity_WithoutLoggingCustomAlias()
+    {
+        string configPath = Path.Combine(_tempDir, "config-logs.json");
+        var config = new ConfigService(configPath);
+        var device = new RemoteDevice
+        {
+            Id = "G9_LOG",
+            BluetoothAddress = 0x112233445566,
+            Name = "Chromecast Remote",
+            CustomName = "Private Desk Alias",
+            ModelType = RemoteModelType.GoogleG9N9N
+        };
+        config.Current.Devices.Add(device);
+        config.Current.SelectedDeviceId = device.Id;
+        Assert.True(config.Save());
+
+        using var bt = new RemoteDeviceAliasTests.AliasTestBluetoothManager
+        {
+            ConnectResult = false
+        };
+
+        using var wizard = new OnboardingViewModel(config, bt, WizardMode.DeviceOnly)
+        {
+            CurrentStep = 1
+        };
+        await wizard.ConnectDeviceAsync(device);
+        Assert.Contains("Private Desk Alias", wizard.ValidationError);
+        Assert.Contains("Private Desk Alias", wizard.DeviceConnectionStatus);
+
+        wizard.NextStep();
+
+        using var devicesVm = new DevicesViewModel(config, bt);
+        await devicesVm.ConnectDeviceAsync(device);
+        Assert.Contains("Private Desk Alias", devicesVm.ConnectionFeedbackMessage);
+
+        string logText = File.ReadAllText(AppLogger.CurrentLogFilePath);
+        Assert.DoesNotContain("Private Desk Alias", logText);
+        Assert.Contains("Chromecast Remote", logText);
+        Assert.Contains("0x112233445566", logText);
     }
 }

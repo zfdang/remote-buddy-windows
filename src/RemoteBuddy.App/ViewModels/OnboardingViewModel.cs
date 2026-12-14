@@ -1003,7 +1003,9 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             {
                 SetConnectionStatus(ConnectionStatusState.ConnectFailed, displayName);
                 ValidationError = AppLocalization.Format("Onboarding_Status_ConnectError", displayName);
-                AppLogger.Warn($"Wizard connection failed: {ValidationError}", "OnboardingViewModel");
+                AppLogger.Warn(
+                    $"Wizard connection failed: name='{device.Name}', addr=0x{device.BluetoothAddress:X12}, state={_connectionStatusState}",
+                    "OnboardingViewModel");
             }
         }
         catch (Exception ex)
@@ -1152,7 +1154,9 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 if (!IsDeviceConnected)
                 {
                     ValidationError = AppLocalization.Get("Onboarding_Err_DeviceNotConnected");
-                    AppLogger.Warn($"DeviceConnect blocked: IsDeviceConnected={IsDeviceConnected}, ManagerReady={_bt.IsReady}, Status={DeviceConnectionStatus}", "OnboardingViewModel");
+                    AppLogger.Warn(
+                        $"DeviceConnect blocked: IsDeviceConnected={IsDeviceConnected}, ManagerReady={_bt.IsReady}, State={_connectionStatusState}, name='{SelectedDevice?.Name ?? "none"}', addr=0x{SelectedDevice?.BluetoothAddress ?? 0:X12}",
+                        "OnboardingViewModel");
                     return;
                 }
                 break;
