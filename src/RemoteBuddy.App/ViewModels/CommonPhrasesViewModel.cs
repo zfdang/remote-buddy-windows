@@ -53,6 +53,7 @@ public partial class CommonPhrasesViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanDelete))]
     [NotifyPropertyChangedFor(nameof(CanMoveSelected))]
+    [NotifyPropertyChangedFor(nameof(SelectedPhraseLabel))]
     private string? _selectedPhraseId;
 
     [ObservableProperty]
@@ -101,6 +102,10 @@ public partial class CommonPhrasesViewModel : ObservableObject
     public bool HasArchiveNotice => !string.IsNullOrEmpty(ArchiveNotice);
     public bool CanDelete => CanUseArchive && !string.IsNullOrEmpty(SelectedPhraseId);
     public bool CanMoveSelected => CanDelete;
+    public string SelectedPhraseLabel =>
+        string.IsNullOrEmpty(SelectedPhraseId)
+            ? string.Empty
+            : (_store.Archive.Entries.FirstOrDefault(e => string.Equals(e.Id, SelectedPhraseId, StringComparison.Ordinal))?.Label ?? string.Empty);
     public bool IsOverCharacterLimit => EditText.Length > CommonPhrase.MaximumTextLength;
     public string CharacterCountText => AppLocalization.Format("CommonPhrases_CharCount", EditText.Length, CommonPhrase.MaximumTextLength);
 
@@ -160,6 +165,7 @@ public partial class CommonPhrasesViewModel : ObservableObject
         OnPropertyChanged(nameof(HasArchiveNotice));
         OnPropertyChanged(nameof(CanDelete));
         OnPropertyChanged(nameof(CanMoveSelected));
+        OnPropertyChanged(nameof(SelectedPhraseLabel));
         OnPropertyChanged(nameof(CanSave));
 
         var model = _getRemoteModel();

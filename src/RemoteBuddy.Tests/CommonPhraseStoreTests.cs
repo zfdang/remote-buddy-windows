@@ -272,4 +272,24 @@ public sealed class CommonPhraseStoreTests : IDisposable
         store.ImportJson(macImportJson);
         Assert.Equal("来自 macOS 的常用语", store.GetPhrase(RemoteButton.Custom)?.Text);
     }
+
+    [Fact]
+    public void CommonPhrasesViewModel_SelectedPhraseLabel_ReflectsSavedLabelDespiteUnsavedEdits()
+    {
+        var store = new CommonPhraseStore(Path.Combine(_tempDir, "phrases-saved-label.json"));
+        var vm = new CommonPhrasesViewModel(store, () => RemoteModelType.XiaomiRC003, () => { });
+
+        vm.ChoosePhrase("builtin-01");
+        string savedLabel = store.Archive.Entries.First(e => e.Id == "builtin-01").Label;
+        Assert.Equal(savedLabel, vm.SelectedPhraseLabel);
+
+        vm.EditLabel = "Unsaved Rename";
+        Assert.Equal(savedLabel, vm.SelectedPhraseLabel);
+
+        vm.EditLabel = string.Empty;
+        Assert.Equal(savedLabel, vm.SelectedPhraseLabel);
+
+        vm.NewPhrase();
+        Assert.Equal(string.Empty, vm.SelectedPhraseLabel);
+    }
 }

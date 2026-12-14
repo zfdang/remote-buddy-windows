@@ -535,10 +535,25 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public bool IsMainWindowActive { get; set; }
 
-    public bool IsModalConfirmationOpen { get; set; }
+    private bool _isModalConfirmationOpen;
+    public bool IsModalConfirmationOpen
+    {
+        get => _isModalConfirmationOpen;
+        set
+        {
+            if (_isModalConfirmationOpen == value) return;
+            _isModalConfirmationOpen = value;
+            if (value)
+            {
+                ReleaseHeldDirectPassthrough(null);
+                foreach (var gestures in _gestures.Values) gestures.Reset();
+            }
+        }
+    }
 
     internal bool IsMappingPreviewSuppressed() =>
-        ActiveOnboardingVm == null && (IsMainWindowActive || IsModalConfirmationOpen) && ActivePageName == "Mapping";
+        ActiveOnboardingVm == null &&
+        (IsModalConfirmationOpen || (IsMainWindowActive && ActivePageName == "Mapping"));
 
     private int _buttonSourceGeneration;
 
@@ -2415,7 +2430,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (IsMappingPreviewSuppressed())
         {
-            LogButtonRoute("mapping preview active");
+            LogButtonRoute(IsModalConfirmationOpen ? "modal confirmation open" : "mapping preview active");
             if (!isDown)
             {
                 ReleaseHeldDirectPassthrough(address);

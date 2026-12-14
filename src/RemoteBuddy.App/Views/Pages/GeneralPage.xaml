@@ -189,7 +189,7 @@
                                   AutomationProperties.Name="{resources:Loc General_ActionFeedback_RowTitle}"
                                   SelectedValuePath="Tag" SelectedValue="{Binding ActionFeedbackMode, Mode=TwoWay}">
                             <ComboBoxItem Content="{resources:Loc General_ActionFeedback_Mode_All}" Tag="{x:Static models:ActionFeedbackDisplayMode.All}"/>
-                            <ComboBoxItem Content="{resources:Loc General_ActionFeedback_Mode_FailuresOnly}" Tag="{x:Static models:ActionFeedbackDisplayMode.FailuresOnly}"/>
+                            <ComboBoxItem Content="{resources:Loc General_ActionFeedback_Mode_HideSuccess}" Tag="{x:Static models:ActionFeedbackDisplayMode.HideSuccess}"/>
                             <ComboBoxItem Content="{resources:Loc General_ActionFeedback_Mode_Off}" Tag="{x:Static models:ActionFeedbackDisplayMode.Off}"/>
                         </ComboBox>
                         <StackPanel>

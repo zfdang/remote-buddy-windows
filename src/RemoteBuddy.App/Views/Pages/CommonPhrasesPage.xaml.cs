@@ -38,7 +38,7 @@ public partial class CommonPhrasesPage : UserControl
     {
         if (DataContext is not CommonPhrasesViewModel { CanDelete: true } vm) return;
         string? phraseId = vm.SelectedPhraseId;
-        string label = !string.IsNullOrWhiteSpace(vm.EditLabel) ? vm.EditLabel.Trim() : (phraseId ?? string.Empty);
+        string label = vm.SelectedPhraseLabel;
         if (ConfirmDestructiveAction(
                 AppLocalization.Format("CommonPhrases_DeleteConfirmMsg", label),
                 AppLocalization.Get("CommonPhrases_DeleteConfirmTitle")) &&

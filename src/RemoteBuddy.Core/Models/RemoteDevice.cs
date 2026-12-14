@@ -473,8 +473,25 @@ public enum ColorMode
 public enum ActionFeedbackDisplayMode
 {
     All,
-    FailuresOnly,
+    HideSuccess,
     Off
+}
+
+public static class ActionFeedbackDisplayModeHelper
+{
+    public static ActionFeedbackDisplayMode FromFlags(bool hideAll, bool hideSuccess) =>
+        hideAll
+            ? ActionFeedbackDisplayMode.Off
+            : (hideSuccess ? ActionFeedbackDisplayMode.HideSuccess : ActionFeedbackDisplayMode.All);
+
+    public static (bool HideAll, bool HideSuccess) ToFlags(ActionFeedbackDisplayMode mode, bool currentHideSuccess) =>
+        mode switch
+        {
+            ActionFeedbackDisplayMode.All => (false, false),
+            ActionFeedbackDisplayMode.HideSuccess => (false, true),
+            ActionFeedbackDisplayMode.Off => (true, currentHideSuccess),
+            _ => (false, currentHideSuccess)
+        };
 }
 
 public class AppConfig

@@ -16,9 +16,16 @@
         <StackPanel>
             <!-- Top Hint + Close -->
             <Grid Margin="0,0,0,10">
-                <TextBlock Text="{resources:Loc Overlay_Hint}"
-                           FontSize="12.5" Foreground="{DynamicResource Palette_E6FFFFFF}" TextAlignment="Center" HorizontalAlignment="Center" LineHeight="18"/>
-                <Button Content="✕" Width="26" Height="26" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="26"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="26"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="1" Text="{resources:Loc Overlay_Hint}"
+                           FontSize="12.5" Foreground="{DynamicResource Palette_E6FFFFFF}"
+                           TextAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap"
+                           Margin="4,0" LineHeight="18"/>
+                <Button Grid.Column="2" Content="✕" Width="26" Height="26" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Top"
                         Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource Palette_B3FFFFFF}"
                         Click="OnCloseClick"/>
             </Grid>
