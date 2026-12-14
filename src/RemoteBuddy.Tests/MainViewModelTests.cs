@@ -3285,11 +3285,11 @@ public class MainViewModelTests
                 CaptureForegroundApplicationForTest = () => new ForegroundApplication(99999, @"C:\Apps\browser.exe", null, (nint)1)
             };
 
+            vm.Navigate("CommonPhrases");
             vm.HandleDeviceButton(address, RemoteButton.Right, true);
             Assert.Single(events);
             Assert.False(events[0].IsKeyUp);
 
-            vm.Navigate("CommonPhrases");
             vm.IsModalConfirmationOpen = true;
 
             Assert.Equal(2, events.Count);
