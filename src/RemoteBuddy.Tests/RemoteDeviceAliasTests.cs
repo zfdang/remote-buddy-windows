@@ -357,6 +357,36 @@ public class RemoteDeviceAliasTests : IDisposable
     }
 
     [Fact]
+    public async Task OnboardingViewModel_UpdatesConnectionStatusOnAliasEdit_AndLeavesDeviceUnmutatedOnSaveFailure()
+    {
+        string blockingFile = Path.Combine(_tempDir, "blocked-dir");
+        File.WriteAllText(blockingFile, "blocks directory creation");
+        string unwritablePath = Path.Combine(blockingFile, "config.json");
+        var unwritableConfig = new ConfigService(unwritablePath);
+
+        using var bt = new AliasTestBluetoothManager();
+        var freshDevice = new RemoteDevice
+        {
+            Id = "NEW_DEV",
+            BluetoothAddress = 0x554433221100,
+            Name = "Chromecast Remote",
+            ModelType = RemoteModelType.GoogleG9N9N
+        };
+
+        using var wizard = new OnboardingViewModel(unwritableConfig, bt, WizardMode.DeviceOnly);
+        await wizard.ConnectDeviceAsync(freshDevice);
+        Assert.Contains("Chromecast Remote", wizard.DeviceConnectionStatus);
+
+        Assert.True(wizard.UpdateSelectedDeviceAlias("书房遥控器"));
+        Assert.Contains("书房遥控器", wizard.DeviceConnectionStatus);
+
+        wizard.Complete();
+        Assert.False(wizard.IsCompleted);
+        Assert.Equal(string.Empty, freshDevice.CustomName);
+        Assert.Empty(unwritableConfig.Current.Devices);
+    }
+
+    [Fact]
     public void AliasLocalizationKeys_ResolveDistinctlyInBothLanguages()
     {
         string[] keys =

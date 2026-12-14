@@ -489,14 +489,14 @@ public class ConfigService
         lock (_lock)
         {
             var draft = CreateSnapshot(Current);
-            Apply(draft);
+            Apply(draft, cloneIncomingDevice: true);
             saved = SaveLocked(out saveFailureChanged, CreateSnapshot(draft));
-            if (saved) savedDevice = Apply(Current);
+            if (saved) savedDevice = Apply(Current, cloneIncomingDevice: false);
         }
         if (saveFailureChanged) SaveFailureChanged?.Invoke();
         return saved;
 
-        RemoteDevice? Apply(AppConfig config)
+        RemoteDevice? Apply(AppConfig config, bool cloneIncomingDevice)
         {
             if (completed is true) config.HasCompletedOnboarding = true;
             if (completed.HasValue) config.HasSkippedOnboarding = !completed.Value;
@@ -506,14 +506,14 @@ public class ConfigService
                 config.InputTool.TriggerMode = tool.TriggerMode;
                 config.InputTool.Shortcut = tool.Shortcut;
             }
-            return device == null
-                ? null
-                : UpsertDeviceLocked(
-                    config,
-                    device,
-                    select: true,
-                    overwriteCustomName: customNameOverride != null,
-                    customNameOverride: customNameOverride);
+            if (device == null) return null;
+            var target = cloneIncomingDevice ? CloneDevice(device) : device;
+            return UpsertDeviceLocked(
+                config,
+                target,
+                select: true,
+                overwriteCustomName: customNameOverride != null,
+                customNameOverride: customNameOverride);
         }
     }
 
@@ -661,23 +661,25 @@ public class ConfigService
                 .Select(app => app.Clone())
                 .ToList(),
             Devices = DeduplicateDevices(source.Devices ?? [], source.SelectedDeviceId)
-                .Select(d => new RemoteDevice
-                {
-                    Id = d.Id,
-                    BluetoothAddress = d.BluetoothAddress,
-                    ContainerId = d.ContainerId,
-                    Name = d.Name,
-                    CustomName = d.CustomName,
-                    ModelType = d.ModelType,
-                    Gain = d.Gain,
-                    VoiceButtonMode = d.VoiceButtonMode,
-                    PreferredButtonChannels = new(d.PreferredButtonChannels.ToArray()),
-                    ApplicationButtonProfiles = d.ApplicationButtonProfiles.Select(profile => profile.Clone()).ToList(),
-                    Mappings = (d.Mappings ?? [])
-                        .Select(m => m.Clone())
-                        .ToList()
-                })
+                .Select(CloneDevice)
                 .ToList()
         };
     }
+
+    private static RemoteDevice CloneDevice(RemoteDevice d) => new()
+    {
+        Id = d.Id,
+        BluetoothAddress = d.BluetoothAddress,
+        ContainerId = d.ContainerId,
+        Name = d.Name,
+        CustomName = d.CustomName,
+        ModelType = d.ModelType,
+        Gain = d.Gain,
+        VoiceButtonMode = d.VoiceButtonMode,
+        PreferredButtonChannels = new(d.PreferredButtonChannels.ToArray()),
+        ApplicationButtonProfiles = d.ApplicationButtonProfiles.Select(profile => profile.Clone()).ToList(),
+        Mappings = (d.Mappings ?? [])
+            .Select(m => m.Clone())
+            .ToList()
+    };
 }

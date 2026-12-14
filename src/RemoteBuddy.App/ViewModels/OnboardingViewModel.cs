@@ -164,6 +164,15 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
         _pendingSelectedDeviceAlias = normalized;
         NotifyCompletionRemoteAliasChanged();
+        if (_connectionStatusState is ConnectionStatusState.Connecting
+            or ConnectionStatusState.ReadyNamed
+            or ConnectionStatusState.NotReadyNamed
+            or ConnectionStatusState.ConnectFailed
+            or ConnectionStatusState.ConnectException)
+        {
+            _connectionStatusDeviceName = CompletionRemoteDisplayName;
+            UpdateConnectionStatusText();
+        }
         return true;
     }
 
