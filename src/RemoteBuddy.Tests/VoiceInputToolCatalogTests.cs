@@ -186,4 +186,46 @@ public class VoiceInputToolCatalogTests
             if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }
     }
+
+    [Fact]
+    public void IntegrationsViewModel_ExposesCardMetadata_ConflictWarning_AndConfigureCommand()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"vib-int-cards-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            config.Update(cfg =>
+            {
+                cfg.InputTool.Tool = TargetInputTool.DoubaoInput;
+                cfg.InputTool.TriggerMode = VoiceTriggerMode.ClickToToggle;
+                cfg.InputTool.Shortcut = "RAlt";
+            });
+
+            TargetInputTool? configuredTool = null;
+            var vm = new IntegrationsViewModel(
+                config,
+                openWizardForTool: tool => configuredTool = tool);
+
+            Assert.True(vm.HasModeCompatibilityWarning);
+            Assert.Contains("长按快捷键", vm.ModeCompatibilityWarningText);
+            Assert.True(vm.UsesUsbKeyboard);
+
+            var doubaoCard = vm.StandardToolCards.Single(c => c.Tool == TargetInputTool.DoubaoInput);
+            Assert.True(doubaoCard.IsSelected);
+            Assert.True(doubaoCard.RequiresUsbKeyboard);
+            Assert.Contains("RAlt", doubaoCard.DefaultShortcutBadge);
+            Assert.False(string.IsNullOrWhiteSpace(doubaoCard.Summary));
+
+            var typelessCard = vm.StandardToolCards.Single(c => c.Tool == TargetInputTool.Typeless);
+            Assert.False(typelessCard.IsSelected);
+            Assert.False(typelessCard.RequiresUsbKeyboard);
+            vm.ConfigureToolCommand.Execute(TargetInputTool.Typeless);
+            Assert.Equal(TargetInputTool.Typeless, configuredTool);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
 }

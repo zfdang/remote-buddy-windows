@@ -643,7 +643,13 @@ public sealed class IntegrationToolCardViewModel
 {
     public TargetInputTool Tool { get; init; }
     public string Title { get; init; } = string.Empty;
+    public string Summary { get; init; } = string.Empty;
     public string Description { get; init; } = string.Empty;
+    public string DefaultShortcutBadge { get; init; } = string.Empty;
+    public string ModeBadge { get; init; } = string.Empty;
+    public bool RequiresUsbKeyboard { get; init; }
+    public string UsbKeyboardBadge { get; init; } = string.Empty;
+    public string ActionLabel { get; init; } = string.Empty;
     public bool IsSelected { get; init; }
     public bool IsFullWidth { get; init; }
 
@@ -668,21 +674,76 @@ public partial class IntegrationsViewModel : ObservableObject
     public string CurrentTriggerModeDisplay => _config.Current.InputTool.TriggerMode == VoiceTriggerMode.HoldToTalk
         ? OnboardingViewModel.HoldShortcutLabel : OnboardingViewModel.TapShortcutLabel;
 
+    public bool UsesUsbKeyboard => InputToolConfig.UsesUsbIp(SelectedTool);
+
+    public bool HasModeCompatibilityWarning =>
+        !VoiceInputToolCatalog.Get(SelectedTool).SupportsTriggerMode(_config.Current.InputTool.TriggerMode);
+
+    public string ModeCompatibilityWarningText => !HasModeCompatibilityWarning
+        ? string.Empty
+        : VoiceInputToolCatalog.Get(SelectedTool).DefaultTriggerMode == VoiceTriggerMode.HoldToTalk
+            ? AppLocalization.Format("Integrations_ModeConflict_HoldRequired", CurrentToolDisplayName)
+            : AppLocalization.Format("Integrations_ModeConflict_TapRequired", CurrentToolDisplayName);
+
+    public string TransportSummaryText
+    {
+        get
+        {
+            if (!UsesUsbKeyboard)
+            {
+                return AppLocalization.Get("Integrations_Transport_Standard");
+            }
+            bool needsAdmin = _getUsbKeyboardDriver?.Invoke()?.NeedsElevation == true;
+            return AppLocalization.Get(needsAdmin
+                ? "Integrations_Transport_UsbNeedsAdmin"
+                : "Integrations_Transport_UsbReady");
+        }
+    }
+
+    public bool ShowUsbKeyboardWarning =>
+        UsesUsbKeyboard && _getUsbKeyboardDriver?.Invoke()?.NeedsElevation == true;
+
+    public string UsbKeyboardStatusSummary =>
+        _getUsbKeyboardDriver?.Invoke()?.StatusSummary ?? string.Empty;
+
     public string InputMethodsFaqUrl => AppLinks.InputMethodsFaqUrl;
 
     private readonly Action<WizardMode>? _openWizard;
+    private readonly Action<TargetInputTool>? _openWizardForTool;
+    private readonly Func<UsbKeyboardDriverViewModel?>? _getUsbKeyboardDriver;
+    private readonly Action<string>? _navigate;
 
     internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
 
-    public IntegrationsViewModel(ConfigService config, Action<WizardMode>? openWizard = null)
+    public IntegrationsViewModel(
+        ConfigService config,
+        Action<WizardMode>? openWizard = null,
+        Action<TargetInputTool>? openWizardForTool = null,
+        Func<UsbKeyboardDriverViewModel?>? getUsbKeyboardDriver = null,
+        Action<string>? navigate = null)
     {
         _config = config;
         _openWizard = openWizard;
+        _openWizardForTool = openWizardForTool;
+        _getUsbKeyboardDriver = getUsbKeyboardDriver;
+        _navigate = navigate;
         Reload();
     }
 
     [RelayCommand]
     public void RunWizard() => _openWizard?.Invoke(WizardMode.Integration);
+
+    [RelayCommand]
+    public void ConfigureTool(TargetInputTool tool)
+    {
+        if (_openWizardForTool != null)
+            _openWizardForTool(tool);
+        else
+            _openWizard?.Invoke(WizardMode.Integration);
+    }
+
+    [RelayCommand]
+    public void OpenPermissions() => _navigate?.Invoke("Environment");
 
     [RelayCommand]
     public void OpenFaq() => OpenUrlAction(AppLinks.InputMethodsFaqUrl);
@@ -692,14 +753,27 @@ public partial class IntegrationsViewModel : ObservableObject
         StandardToolCards.Clear();
         FullWidthToolCards.Clear();
         var selected = SelectedTool;
+        string holdBadge = AppLocalization.Get("Integrations_Badge_Hold");
+        string tapBadge = AppLocalization.Get("Integrations_Badge_Tap");
+        string usbBadge = AppLocalization.Get("Integrations_Badge_UsbKeyboard");
+        string configureLabel = AppLocalization.Get("Integrations_Card_Configure");
+        string reconfigureLabel = AppLocalization.Get("Integrations_Card_Reconfigure");
         foreach (var definition in VoiceInputToolCatalog.All)
         {
+            bool isSelected = definition.Tool == selected;
+            bool usesUsb = definition.Transport == VoiceShortcutTransport.UsbIpKeyboard;
             var card = new IntegrationToolCardViewModel
             {
                 Tool = definition.Tool,
                 Title = definition.GetCardTitle(),
+                Summary = definition.GetCardSummary(),
                 Description = definition.GetCardDescription(),
-                IsSelected = definition.Tool == selected,
+                DefaultShortcutBadge = AppLocalization.Format("Integrations_Badge_DefaultShortcutFmt", definition.DefaultShortcut),
+                ModeBadge = definition.DefaultTriggerMode == VoiceTriggerMode.HoldToTalk ? holdBadge : tapBadge,
+                RequiresUsbKeyboard = usesUsb,
+                UsbKeyboardBadge = usesUsb ? usbBadge : string.Empty,
+                ActionLabel = isSelected ? reconfigureLabel : configureLabel,
+                IsSelected = isSelected,
                 IsFullWidth = definition.IsFullWidthCard
             };
             if (card.IsFullWidth)
@@ -712,6 +786,12 @@ public partial class IntegrationsViewModel : ObservableObject
         OnPropertyChanged(nameof(CurrentToolDisplayName));
         OnPropertyChanged(nameof(CurrentShortcutDisplay));
         OnPropertyChanged(nameof(CurrentTriggerModeDisplay));
+        OnPropertyChanged(nameof(UsesUsbKeyboard));
+        OnPropertyChanged(nameof(HasModeCompatibilityWarning));
+        OnPropertyChanged(nameof(ModeCompatibilityWarningText));
+        OnPropertyChanged(nameof(TransportSummaryText));
+        OnPropertyChanged(nameof(ShowUsbKeyboardWarning));
+        OnPropertyChanged(nameof(UsbKeyboardStatusSummary));
         OnPropertyChanged(nameof(InputMethodsFaqUrl));
     }
 
