@@ -155,6 +155,30 @@ public class UsbKeyboardDriverViewModelTests
         Assert.True(restarted);
     }
 
+    [Fact]
+    public async Task NeedsAttention_IsFalseWhenAdminAndLoadedOrActive_AndTrueOnErrorOrNeedsAdmin()
+    {
+        var keyboard = new TestKeyboard();
+        using var adminDriver = new UsbKeyboardDriverViewModel(
+            () => true, () => { }, () => keyboard, sender => ((TestKeyboard)sender).Activate());
+        Assert.False(adminDriver.NeedsAttention);
+
+        adminDriver.IsRequired = true;
+        await adminDriver.PendingOperation;
+        Assert.False(adminDriver.NeedsAttention);
+
+        await adminDriver.ActivateForVoiceAsync();
+        Assert.False(adminDriver.NeedsAttention);
+
+        using var nonAdminDriver = new UsbKeyboardDriverViewModel(() => false, () => { }) { IsRequired = true };
+        Assert.True(nonAdminDriver.NeedsAttention);
+
+        using var failedDriver = new UsbKeyboardDriverViewModel(
+            () => true, () => { }, () => null) { IsRequired = true };
+        await failedDriver.PendingOperation;
+        Assert.True(failedDriver.NeedsAttention);
+    }
+
     private sealed class TestKeyboard : IUsbKeyboardSender
     {
         public bool Disposed { get; private set; }

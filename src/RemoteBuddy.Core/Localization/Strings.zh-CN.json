@@ -388,6 +388,7 @@
   "Integrations_ModeConflict_HoldRequired": "「{0}」要求使用「长按快捷键」激活。当前已选为「点按快捷键切换」，会导致刚唤起就被立即关闭而无法出字。",
   "Integrations_ModeConflict_TapRequired": "「{0}」仅支持「点按快捷键切换」（按一下开始、再按一下结束）。请切换回兼容模式。",
   "Integrations_ModeConflict_OpenWizard": "前往向导修复",
+  "Integrations_UsbWarningFmt": "虚拟键盘未就绪：{0}",
 
   "AppIntegration_Title": "应用集成",
   "AppIntegration_Subtitle": "在特定应用中按语音键时，优先对准当前对话输入框",

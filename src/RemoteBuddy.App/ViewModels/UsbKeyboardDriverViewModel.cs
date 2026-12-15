@@ -53,6 +53,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NeedsElevation))]
+    [NotifyPropertyChangedFor(nameof(NeedsAttention))]
     [NotifyPropertyChangedFor(nameof(StatusSummary))]
     private bool _isRequired;
 
@@ -77,6 +78,12 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         Volatile.Read(ref _activeKeyboard) is { IsReady: true } keyboard ? keyboard : null;
 
     public bool NeedsElevation => IsRequired && !_isAdministrator();
+
+    public bool NeedsAttention => IsRequired && _state is
+        DriverState.NeedsAdmin or
+        DriverState.LoadFailed or
+        DriverState.ActivateFailed or
+        DriverState.Disconnected;
 
     internal void RefreshLocalization()
     {
@@ -211,6 +218,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
     private void SetState(DriverState state)
     {
         _state = state;
+        OnPropertyChanged(nameof(NeedsAttention));
         OnPropertyChanged(nameof(StatusMessage));
         OnPropertyChanged(nameof(StatusSummary));
     }

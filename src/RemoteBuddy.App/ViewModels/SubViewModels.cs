@@ -700,10 +700,11 @@ public partial class IntegrationsViewModel : ObservableObject
     }
 
     public bool ShowUsbKeyboardWarning =>
-        UsesUsbKeyboard && _getUsbKeyboardDriver?.Invoke()?.NeedsElevation == true;
+        UsesUsbKeyboard && _getUsbKeyboardDriver?.Invoke()?.NeedsAttention == true;
 
-    public string UsbKeyboardStatusSummary =>
-        _getUsbKeyboardDriver?.Invoke()?.StatusSummary ?? string.Empty;
+    public string UsbKeyboardStatusSummary => _getUsbKeyboardDriver?.Invoke() is { } drv
+        ? AppLocalization.Format("Integrations_UsbWarningFmt", drv.StatusMessage)
+        : string.Empty;
 
     public string InputMethodsFaqUrl => AppLinks.InputMethodsFaqUrl;
 

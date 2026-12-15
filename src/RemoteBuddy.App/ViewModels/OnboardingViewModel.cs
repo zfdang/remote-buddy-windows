@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -378,6 +379,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(TranscriptionInstructions))]
     [NotifyPropertyChangedFor(nameof(CanConfirmExternalTranscription))]
     [NotifyPropertyChangedFor(nameof(UsesUsbKeyboard))]
+    [NotifyPropertyChangedFor(nameof(ShowUsbKeyboardWarning))]
+    [NotifyPropertyChangedFor(nameof(UsbKeyboardWarningText))]
     [NotifyPropertyChangedFor(nameof(SelectedToolDisplayName))]
     [NotifyPropertyChangedFor(nameof(CanChangeTriggerMode))]
     [NotifyPropertyChangedFor(nameof(IsTriggerModeIncompatible))]
@@ -591,11 +594,31 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         VoiceInputToolCatalog.Get(SelectedTool).AllowExternalTranscriptionConfirmation;
     public bool CanSkipSetup => Mode == WizardMode.Full && !_config.Current.HasCompletedOnboarding;
     public bool UsesUsbKeyboard => InputToolConfig.UsesUsbIp(SelectedTool);
+    public bool ShowUsbKeyboardWarning => UsesUsbKeyboard && UsbKeyboardDriver?.NeedsAttention == true;
+    public string UsbKeyboardWarningText => UsbKeyboardDriver is { } drv
+        ? AppLocalization.Format("Integrations_UsbWarningFmt", drv.StatusMessage)
+        : string.Empty;
     public string VoiceVerificationReadiness => CableOutputStatus != CableOutputReadiness.Active ||
         DriverStatus != DriverReadinessStatus.Ready ? DriverStatusMessage : string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowUsbKeyboardWarning))]
+    [NotifyPropertyChangedFor(nameof(UsbKeyboardWarningText))]
     private UsbKeyboardDriverViewModel? _usbKeyboardDriver;
+
+    partial void OnUsbKeyboardDriverChanged(UsbKeyboardDriverViewModel? oldValue, UsbKeyboardDriverViewModel? newValue)
+    {
+        if (oldValue != null)
+            oldValue.PropertyChanged -= OnUsbKeyboardDriverPropertyChanged;
+        if (newValue != null)
+            newValue.PropertyChanged += OnUsbKeyboardDriverPropertyChanged;
+    }
+
+    private void OnUsbKeyboardDriverPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(ShowUsbKeyboardWarning));
+        OnPropertyChanged(nameof(UsbKeyboardWarningText));
+    }
 
     [ObservableProperty]
     private bool _confirmExternalTranscription;
@@ -983,6 +1006,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SetupStepItems));
         OnPropertyChanged(nameof(VerificationConfigSummary));
         OnPropertyChanged(nameof(VerificationVoicePressHint));
+        OnPropertyChanged(nameof(UsbKeyboardWarningText));
         RefreshInputToolPresets();
         SyncShortcutOptionFromText(ShortcutText);
         UpdateConnectionStatusText();
@@ -1068,6 +1092,10 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         _bt.AudioLevelChanged -= _onAudioLevelChanged;
         _bt.VoiceSessionEnded -= _onVoiceSessionEnded;
         _bt.VoiceSessionStarted -= _onVoiceSessionStarted;
+        if (UsbKeyboardDriver != null)
+        {
+            UsbKeyboardDriver.PropertyChanged -= OnUsbKeyboardDriverPropertyChanged;
+        }
         AppLocalization.LanguageChanged -= OnAppLanguageChanged;
 
         if (!IsCompleted && Mode is WizardMode.Full or WizardMode.DeviceOnly)

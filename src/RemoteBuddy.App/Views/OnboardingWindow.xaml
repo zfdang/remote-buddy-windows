@@ -289,12 +289,12 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- 2. USB/IP Virtual Keyboard Prerequisite -->
-                        <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10"
-                                Visibility="{Binding UsesUsbKeyboard, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <!-- 2. USB/IP Virtual Keyboard Prerequisite (only shown when attention is needed) -->
+                        <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="12" Margin="0,0,0,10"
+                                Visibility="{Binding ShowUsbKeyboardWarning, Converter={StaticResource BoolToVisibilityConverter}}">
                             <DockPanel LastChildFill="True">
                                 <Button DockPanel.Dock="Right" Content="{resources:Loc Warning_Action_OpenPermissions}" Margin="10,0,0,0" Padding="10,5" VerticalAlignment="Center" Click="OnOpenPermissionsClick"/>
-                                <TextBlock Text="{Binding UsbKeyboardDriver.StatusSummary}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding UsbKeyboardWarningText}" FontSize="12" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                             </DockPanel>
                         </Border>
 
@@ -450,12 +450,12 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- USB Keyboard Notice if needed -->
-                        <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12"
-                                Visibility="{Binding UsesUsbKeyboard, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <!-- USB Keyboard Notice (only shown when attention is needed) -->
+                        <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="10" Margin="0,0,0,12"
+                                Visibility="{Binding ShowUsbKeyboardWarning, Converter={StaticResource BoolToVisibilityConverter}}">
                             <DockPanel LastChildFill="True">
                                 <Button DockPanel.Dock="Right" Content="{resources:Loc Warning_Action_OpenPermissions}" Margin="10,0,0,0" Padding="10,4" VerticalAlignment="Center" Click="OnOpenPermissionsClick"/>
-                                <TextBlock Text="{Binding UsbKeyboardDriver.StatusSummary}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding UsbKeyboardWarningText}" FontSize="11.5" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                             </DockPanel>
                         </Border>
 

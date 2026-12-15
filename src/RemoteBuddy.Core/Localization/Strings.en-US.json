@@ -388,6 +388,7 @@
   "Integrations_ModeConflict_HoldRequired": "\"{0}\" requires \"Hold Shortcut\". \"Tap Shortcut to Toggle\" sends the shortcut twice, cancelling dictation right after it starts.",
   "Integrations_ModeConflict_TapRequired": "\"{0}\" only supports \"Tap Shortcut to Toggle\" (one press to start, one to stop). Switch back to a compatible mode.",
   "Integrations_ModeConflict_OpenWizard": "Fix in Wizard",
+  "Integrations_UsbWarningFmt": "Virtual keyboard needs attention: {0}",
 
   "AppIntegration_Title": "App Integrations",
   "AppIntegration_Subtitle": "Focus the active conversation box before dictation in supported apps",
