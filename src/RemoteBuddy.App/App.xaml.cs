@@ -85,6 +85,7 @@ public partial class App : Application
                     : "Remote Buddy is already running in this Windows session; standard launch offering to activate existing window.",
                 "App");
             AppLocalization.SetLanguage(ConfigService.ReadLanguageSetting());
+            int exitCode = 1;
             if (!isAdministrator)
             {
                 var promptResult = MessageBox.Show(
@@ -96,6 +97,18 @@ public partial class App : Application
                 {
                     bool signaled = SingleInstanceIpc.TrySignalShowWindowEvent(ShowWindowEventName);
                     AppLogger.Info($"Duplicate standard launch requested activating existing window (signaled={signaled}).", "App");
+                    if (signaled)
+                    {
+                        exitCode = 0;
+                    }
+                    else
+                    {
+                        MessageBox.Show(
+                            AppLocalization.Get("Startup_AlreadyRunning_Message"),
+                            AppLocalization.Get("Startup_AlreadyRunning_Title"),
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                    }
                 }
             }
             else
@@ -106,7 +119,7 @@ public partial class App : Application
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
             }
-            Shutdown(1);
+            Shutdown(exitCode);
             return;
         }
         _instanceMutex = instanceResult.Mutex;
