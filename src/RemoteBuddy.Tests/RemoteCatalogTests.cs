@@ -142,4 +142,41 @@ public class RemoteCatalogTests
         Assert.True(g9n9nDecoded.Recognized);
         Assert.Equal([RemoteButton.Input], g9n9nDecoded.Buttons);
     }
+
+    [Fact]
+    public void GoogleG9N9N_MappingCanvas_HasMonotonicLeaderLineOrderOnEachSide()
+    {
+        var canvas = RemoteCatalog.Get(RemoteModelType.GoogleG9N9N).MappingCanvas;
+
+        static List<(double TargetY, double AnchorY)> GetSidePoints(RemoteMappingCanvasSpec spec, RemoteMappingSide side)
+        {
+            var points = spec.ButtonPlacements
+                .Where(p => p.Side == side)
+                .Select(p => (p.TargetY, AnchorY: p.Anchor.Y))
+                .ToList();
+
+            if (spec.VoicePlacement.Side == side)
+            {
+                points.Add((spec.VoicePlacement.TargetY, spec.VoicePlacement.Anchor.Y));
+            }
+
+            return points.OrderBy(p => p.TargetY).ToList();
+        }
+
+        var leftPoints = GetSidePoints(canvas, RemoteMappingSide.Left);
+        Assert.NotEmpty(leftPoints);
+        for (int i = 1; i < leftPoints.Count; i++)
+        {
+            Assert.True(leftPoints[i - 1].TargetY < leftPoints[i].TargetY);
+            Assert.True(leftPoints[i - 1].AnchorY <= leftPoints[i].AnchorY);
+        }
+
+        var rightPoints = GetSidePoints(canvas, RemoteMappingSide.Right);
+        Assert.NotEmpty(rightPoints);
+        for (int i = 1; i < rightPoints.Count; i++)
+        {
+            Assert.True(rightPoints[i - 1].TargetY < rightPoints[i].TargetY);
+            Assert.True(rightPoints[i - 1].AnchorY < rightPoints[i].AnchorY);
+        }
+    }
 }
