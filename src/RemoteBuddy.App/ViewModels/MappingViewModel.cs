@@ -299,6 +299,9 @@ public partial class MappingViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEditorOpen))]
     [NotifyPropertyChangedFor(nameof(EditingTriggerDisplayName))]
+    [NotifyPropertyChangedFor(nameof(IsEditingSingleClick))]
+    [NotifyPropertyChangedFor(nameof(IsEditingDoubleClick))]
+    [NotifyPropertyChangedFor(nameof(IsEditingLongPress))]
     [NotifyPropertyChangedFor(nameof(CanRestoreEditingDefault))]
     private ButtonTrigger? _editingTrigger;
 
@@ -366,6 +369,10 @@ public partial class MappingViewModel : ObservableObject
             ? profile.OverridesTrigger(button, trigger)
             : trigger is ButtonTrigger.SingleClick or ButtonTrigger.LongPress);
     public bool CanClearEditingAction => !IsNativeKeyboardLocked;
+
+    public bool IsEditingSingleClick => EditingTrigger == ButtonTrigger.SingleClick;
+    public bool IsEditingDoubleClick => EditingTrigger == ButtonTrigger.DoubleClick;
+    public bool IsEditingLongPress => EditingTrigger == ButtonTrigger.LongPress;
 
     public string EditingButtonDisplayName => EditingButton is { } b ? MappingItemViewModel.GetButtonDisplayName(b) : string.Empty;
     public string EditingTriggerDisplayName => EditingTrigger switch
@@ -670,7 +677,10 @@ public partial class MappingViewModel : ObservableObject
         }
     }
 
-    public void BeginEdit(RemoteButton button, ButtonTrigger trigger)
+    public void BeginEdit(RemoteButton button, ButtonTrigger trigger) =>
+        BeginEdit(button, trigger, scrollIntoView: true);
+
+    private void BeginEdit(RemoteButton button, ButtonTrigger trigger, bool scrollIntoView)
     {
         SelectButton(button);
         EditingButton = button;
@@ -695,7 +705,17 @@ public partial class MappingViewModel : ObservableObject
         SyncSubEditorInputs(configured);
         RefreshEditorCollections();
         NotifyEditorProperties();
-        RequestScrollEditorIntoView?.Invoke();
+        if (scrollIntoView)
+        {
+            RequestScrollEditorIntoView?.Invoke();
+        }
+    }
+
+    [RelayCommand]
+    public void SwitchEditingTrigger(ButtonTrigger trigger)
+    {
+        if (EditingButton is not { } btn || EditingTrigger == trigger) return;
+        BeginEdit(btn, trigger, scrollIntoView: false);
     }
 
     [RelayCommand]
@@ -1390,6 +1410,10 @@ public partial class MappingViewModel : ObservableObject
 
     private void NotifyEditorProperties()
     {
+        OnPropertyChanged(nameof(EditingTriggerDisplayName));
+        OnPropertyChanged(nameof(IsEditingSingleClick));
+        OnPropertyChanged(nameof(IsEditingDoubleClick));
+        OnPropertyChanged(nameof(IsEditingLongPress));
         OnPropertyChanged(nameof(EditingConfiguredAction));
         OnPropertyChanged(nameof(IsNativeKeyboardLocked));
         OnPropertyChanged(nameof(CanClearEditingAction));

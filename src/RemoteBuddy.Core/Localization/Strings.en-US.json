@@ -445,6 +445,7 @@
   "Mapping_XiaomiNotice": "Xiaomi arrow keys, OK, and Menu use native Windows input. The remaining buttons can be customized.",
   "Mapping_NativeLockedNotice": "D-pad, OK, and Menu buttons use native Windows input. The remaining buttons can be customized.",
   "Mapping_AppScopeLabel": "App Scope",
+  "Mapping_AddAppScopeLabel": "Add app",
   "Mapping_AppScopeName": "Button mapping application scope",
   "Mapping_AppScope_All": "All Apps (Global)",
   "Mapping_AppCandidateName": "Choose installed app",

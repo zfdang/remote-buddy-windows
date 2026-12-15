@@ -445,6 +445,7 @@
   "Mapping_XiaomiNotice": "小米遥控器的方向键、确定键和菜单键使用 Windows 原生输入。其余功能键可自定义。",
   "Mapping_NativeLockedNotice": "方向键、确定键和菜单键使用 Windows 原生输入。其余功能键可自定义。",
   "Mapping_AppScopeLabel": "应用范围",
+  "Mapping_AddAppScopeLabel": "添加应用",
   "Mapping_AppScopeName": "按键映射的应用范围",
   "Mapping_AppScope_All": "所有应用（通用）",
   "Mapping_AppCandidateName": "选择已安装应用",

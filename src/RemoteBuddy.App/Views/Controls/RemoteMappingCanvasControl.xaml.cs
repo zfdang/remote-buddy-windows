@@ -355,7 +355,7 @@ public partial class RemoteMappingCanvasControl : UserControl
             {
                 Text = summary,
                 FontSize = 11,
-                FontWeight = trigger == ButtonTrigger.SingleClick ? FontWeights.SemiBold : FontWeights.Normal,
+                FontWeight = summary != notSetText ? FontWeights.SemiBold : FontWeights.Normal,
                 Foreground = changed.Contains(trigger) ? AppOverrideBorder : summary == notSetText ? SecondaryText : PrimaryText,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 MaxWidth = Math.Max(40, (width - 36) / 3.0),
