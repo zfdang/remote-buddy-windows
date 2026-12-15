@@ -357,6 +357,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _activePageName = "General";
 
+    public string SidebarActiveSection => ActivePageName == "CommonPhrases" ? "Mapping" : ActivePageName;
+
     [ObservableProperty]
     private bool _isConnected = false;
 
@@ -2024,6 +2026,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnActivePageNameChanged(string value)
     {
+        OnPropertyChanged(nameof(SidebarActiveSection));
         _ = AboutVm.SetUpdatePageActiveAsync(value == "About");
         ResetGestures();
         if (value == "General")

@@ -19,7 +19,7 @@
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="8"/>
             <Setter Property="Padding" Value="14,10"/>
-            <Setter Property="Margin" Value="0,0,0,16"/>
+            <Setter Property="Margin" Value="0,0,18,16"/>
         </Style>
     </Window.Resources>
     <Grid>
@@ -46,7 +46,9 @@
                             <TextBlock Text="{Binding ConnectedDeviceName}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource PrimaryTextBrush}" TextTrimming="CharacterEllipsis" MaxWidth="150"/>
                         </StackPanel>
                         <TextBlock Text="{resources:Loc Sidebar_MicLevel}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,4"/>
-                        <ProgressBar Value="{Binding CurrentAudioLevel, Mode=OneWay}" Minimum="0" Maximum="1" Height="6" Background="{DynamicResource Palette_222}" Foreground="{DynamicResource Palette_00CC66}" BorderThickness="0"/>
+                        <ProgressBar Style="{StaticResource MicLevelProgressBarStyle}"
+                                     AutomationProperties.Name="{resources:Loc Sidebar_MicLevel}"
+                                     Value="{Binding CurrentAudioLevel, Mode=OneWay}" Minimum="0" Maximum="1"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0" VerticalAlignment="Center">
                             <Ellipse Width="7" Height="7" Margin="0,0,7,0" Fill="{Binding EtwIndicatorColor}"/>
                             <TextBlock Text="{Binding EtwIndicatorText}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" TextTrimming="CharacterEllipsis" MaxWidth="155"/>
@@ -58,40 +60,91 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="10,0">
                         <!-- Group 1: General, Permission, Remote, Integration -->
-                        <Button Content="{resources:Loc Nav_General_Menu}" HorizontalContentAlignment="Left" Margin="0,2" Padding="14,9"
-                                Background="{Binding ActivePageName, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=General}"
-                                Command="{Binding NavigateCommand}" CommandParameter="General"/>
-                        <Button Content="{resources:Loc Nav_Permissions_Menu}" HorizontalContentAlignment="Left" Margin="0,2" Padding="14,9"
-                                Background="{Binding ActivePageName, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=Permissions}"
-                                Command="{Binding NavigateCommand}" CommandParameter="Permissions"/>
-                        <Button Content="{resources:Loc Nav_Devices_Menu}" HorizontalContentAlignment="Left" Margin="0,2" Padding="14,9"
-                                Background="{Binding ActivePageName, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=Devices}"
-                                Command="{Binding NavigateCommand}" CommandParameter="Devices"/>
-                        <Button Content="{resources:Loc Nav_Integrations_Menu}" HorizontalContentAlignment="Left" Margin="0,2" Padding="14,9"
-                                Background="{Binding ActivePageName, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=Integrations}"
-                                Command="{Binding NavigateCommand}" CommandParameter="Integrations"/>
+                        <Button Style="{StaticResource SidebarNavButtonStyle}"
+                                AutomationProperties.Name="{resources:Loc Nav_General}"
+                                Tag="{Binding SidebarActiveSection, Converter={StaticResource EqualValueToBoolConverter}, ConverterParameter=General}"
+                                Command="{Binding NavigateCommand}" CommandParameter="General">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="M 8,5.5 A 2.5,2.5 0 1 0 8,10.5 A 2.5,2.5 0 1 0 8,5.5 Z M 8,1.5 L 8,3 M 8,13 L 8,14.5 M 1.5,8 L 3,8 M 13,8 L 14.5,8 M 3.4,3.4 L 4.5,4.5 M 11.5,11.5 L 12.6,12.6 M 12.6,3.4 L 11.5,4.5 M 4.5,11.5 L 3.4,12.6"
+                                      Stroke="{DynamicResource SecondaryTextBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <TextBlock Text="{resources:Loc Nav_General}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource SidebarNavButtonStyle}"
+                                AutomationProperties.Name="{resources:Loc Nav_Permissions}"
+                                Tag="{Binding SidebarActiveSection, Converter={StaticResource EqualValueToBoolConverter}, ConverterParameter=Permissions}"
+                                Command="{Binding NavigateCommand}" CommandParameter="Permissions">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="M 8,1.5 L 13.5,3.5 L 13.5,7.8 C 13.5,11.2 11.1,13.6 8,14.5 C 4.9,13.6 2.5,11.2 2.5,7.8 L 2.5,3.5 Z"
+                                      Stroke="{DynamicResource SecondaryTextBrush}" StrokeThickness="1.35" StrokeLineJoin="Round"
+                                      Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <TextBlock Text="{resources:Loc Nav_Permissions}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource SidebarNavButtonStyle}"
+                                AutomationProperties.Name="{resources:Loc Nav_Devices}"
+                                Tag="{Binding SidebarActiveSection, Converter={StaticResource EqualValueToBoolConverter}, ConverterParameter=Devices}"
+                                Command="{Binding NavigateCommand}" CommandParameter="Devices">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="M 5,1.5 L 11,1.5 A 1.5,1.5 0 0 1 12.5,3 L 12.5,13 A 1.5,1.5 0 0 1 11,14.5 L 5,14.5 A 1.5,1.5 0 0 1 3.5,13 L 3.5,3 A 1.5,1.5 0 0 1 5,1.5 Z M 8,4.8 A 1.2,1.2 0 1 0 8,7.2 A 1.2,1.2 0 1 0 8,4.8 Z M 6.5,10.5 L 9.5,10.5"
+                                      Stroke="{DynamicResource SecondaryTextBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <TextBlock Text="{resources:Loc Nav_Devices}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource SidebarNavButtonStyle}"
+                                AutomationProperties.Name="{resources:Loc Nav_Integrations}"
+                                Tag="{Binding SidebarActiveSection, Converter={StaticResource EqualValueToBoolConverter}, ConverterParameter=Integrations}"
+                                Command="{Binding NavigateCommand}" CommandParameter="Integrations">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="M 8,1.5 A 2.2,2.2 0 0 1 10.2,3.7 L 10.2,7.3 A 2.2,2.2 0 0 1 5.8,7.3 L 5.8,3.7 A 2.2,2.2 0 0 1 8,1.5 Z M 3.5,7.5 A 4.5,4.5 0 0 0 12.5,7.5 M 8,12 L 8,14.5 M 5.5,14.5 L 10.5,14.5"
+                                      Stroke="{DynamicResource SecondaryTextBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <TextBlock Text="{resources:Loc Nav_Integrations}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
 
                         <!-- Divider 1 -->
-                        <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="4,8"/>
+                        <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="6,8"/>
 
                         <!-- Group 2: Key Mappings, App Integration -->
-                        <Button Content="{resources:Loc Nav_Mapping_Menu}" HorizontalContentAlignment="Left" Margin="0,2" Padding="14,9"
-                                Background="{Binding ActivePageName, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=Mapping}"
-                                Command="{Binding NavigateCommand}" CommandParameter="Mapping"/>
-                        <Button Content="{resources:Loc Nav_AppIntegration_Menu}" HorizontalContentAlignment="Left" Margin="0,2" Padding="14,9"
-                                Background="{Binding ActivePageName, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=AppIntegration}"
-                                Command="{Binding NavigateCommand}" CommandParameter="AppIntegration"/>
+                        <Button Style="{StaticResource SidebarNavButtonStyle}"
+                                AutomationProperties.Name="{resources:Loc Nav_Mapping}"
+                                Tag="{Binding SidebarActiveSection, Converter={StaticResource EqualValueToBoolConverter}, ConverterParameter=Mapping}"
+                                Command="{Binding NavigateCommand}" CommandParameter="Mapping">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="M 2,3.5 A 1.5,1.5 0 0 1 3.5,2 L 12.5,2 A 1.5,1.5 0 0 1 14,3.5 L 14,12.5 A 1.5,1.5 0 0 1 12.5,14 L 3.5,14 A 1.5,1.5 0 0 1 2,12.5 Z M 5,6 L 6.5,6 M 9.5,6 L 11,6 M 5,10 L 11,10"
+                                      Stroke="{DynamicResource SecondaryTextBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <TextBlock Text="{resources:Loc Nav_Mapping}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource SidebarNavButtonStyle}"
+                                AutomationProperties.Name="{resources:Loc Nav_AppIntegration}"
+                                Tag="{Binding SidebarActiveSection, Converter={StaticResource EqualValueToBoolConverter}, ConverterParameter=AppIntegration}"
+                                Command="{Binding NavigateCommand}" CommandParameter="AppIntegration">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="M 2.5,5.5 L 2.5,3.5 A 1,1 0 0 1 3.5,2.5 L 5.5,2.5 M 10.5,2.5 L 12.5,2.5 A 1,1 0 0 1 13.5,3.5 L 13.5,5.5 M 13.5,10.5 L 13.5,12.5 A 1,1 0 0 1 12.5,13.5 L 10.5,13.5 M 5.5,13.5 L 3.5,13.5 A 1,1 0 0 1 2.5,12.5 L 2.5,10.5 M 8,6 A 2,2 0 1 0 8,10 A 2,2 0 1 0 8,6 Z"
+                                      Stroke="{DynamicResource SecondaryTextBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <TextBlock Text="{resources:Loc Nav_AppIntegration}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
 
                         <!-- Divider 2 -->
-                        <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="4,8"/>
+                        <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="6,8"/>
 
                         <!-- Group 3: About -->
-                        <Button HorizontalContentAlignment="Left" Margin="0,2" Padding="14,9"
+                        <Button Style="{StaticResource SidebarNavButtonStyle}"
                                 AutomationProperties.Name="{resources:Loc Nav_About}" AutomationProperties.HelpText="{Binding AboutVm.UpdateBadgeDescription}"
-                                Background="{Binding ActivePageName, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=About}"
+                                Tag="{Binding SidebarActiveSection, Converter={StaticResource EqualValueToBoolConverter}, ConverterParameter=About}"
                                 Command="{Binding NavigateCommand}" CommandParameter="About">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{resources:Loc Nav_About_Menu}" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="M 8,1.5 A 6.5,6.5 0 1 0 8,14.5 A 6.5,6.5 0 1 0 8,1.5 Z M 8,7.2 L 8,11.2 M 8,4.6 L 8,5.1"
+                                      Stroke="{DynamicResource SecondaryTextBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <TextBlock Text="{resources:Loc Nav_About}" VerticalAlignment="Center"/>
                                 <Ellipse Width="8" Height="8" Fill="{DynamicResource Palette_FFD480}" Margin="8,0,0,0" VerticalAlignment="Center"
                                          Visibility="{Binding AboutVm.HasUpdateBadge, Converter={StaticResource BoolToVisibilityConverter}}"/>
                             </StackPanel>
@@ -130,7 +183,7 @@
                             Command="{Binding DismissWarningBannerCommand}"/>
                 </Grid>
             </Border>
-            <TextBlock DockPanel.Dock="Top" Margin="2,0,0,10" Text="{Binding TemporaryVoiceShortcutStatus}"
+            <TextBlock DockPanel.Dock="Top" Margin="2,0,18,10" Text="{Binding TemporaryVoiceShortcutStatus}"
                        Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"
                        Visibility="{Binding TemporaryVoiceShortcutStatus, Converter={StaticResource StringToVisibilityConverter}}"/>
             <!-- Dynamic Page Swap Handled in Code-Behind -->
