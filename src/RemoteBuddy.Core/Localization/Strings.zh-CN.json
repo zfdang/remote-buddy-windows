@@ -381,8 +381,6 @@
   "Integrations_Badge_Tap": "点按切换",
   "Integrations_Badge_UsbKeyboard": "需虚拟键盘",
   "Integrations_Badge_DefaultShortcutFmt": "默认 {0}",
-  "Integrations_Card_Configure": "选择并配置 →",
-  "Integrations_Card_Reconfigure": "重新配置 →",
   "Integrations_Transport_Label": "按键通道",
   "Integrations_Transport_Standard": "系统标准按键 (SendInput)",
   "Integrations_Transport_UsbReady": "USB/IP 虚拟键盘（已就绪）",

@@ -381,8 +381,6 @@
   "Integrations_Badge_Tap": "Tap Toggle",
   "Integrations_Badge_UsbKeyboard": "Virtual Keyboard",
   "Integrations_Badge_DefaultShortcutFmt": "Default {0}",
-  "Integrations_Card_Configure": "Select & Set Up →",
-  "Integrations_Card_Reconfigure": "Reconfigure →",
   "Integrations_Transport_Label": "Key Transport",
   "Integrations_Transport_Standard": "Standard Input (SendInput)",
   "Integrations_Transport_UsbReady": "USB/IP Virtual Keyboard (Ready)",

@@ -649,7 +649,6 @@ public sealed class IntegrationToolCardViewModel
     public string ModeBadge { get; init; } = string.Empty;
     public bool RequiresUsbKeyboard { get; init; }
     public string UsbKeyboardBadge { get; init; } = string.Empty;
-    public string ActionLabel { get; init; } = string.Empty;
     public bool IsSelected { get; init; }
     public bool IsFullWidth { get; init; }
 
@@ -709,7 +708,6 @@ public partial class IntegrationsViewModel : ObservableObject
     public string InputMethodsFaqUrl => AppLinks.InputMethodsFaqUrl;
 
     private readonly Action<WizardMode>? _openWizard;
-    private readonly Action<TargetInputTool>? _openWizardForTool;
     private readonly Func<UsbKeyboardDriverViewModel?>? _getUsbKeyboardDriver;
     private readonly Action<string>? _navigate;
 
@@ -718,13 +716,11 @@ public partial class IntegrationsViewModel : ObservableObject
     public IntegrationsViewModel(
         ConfigService config,
         Action<WizardMode>? openWizard = null,
-        Action<TargetInputTool>? openWizardForTool = null,
         Func<UsbKeyboardDriverViewModel?>? getUsbKeyboardDriver = null,
         Action<string>? navigate = null)
     {
         _config = config;
         _openWizard = openWizard;
-        _openWizardForTool = openWizardForTool;
         _getUsbKeyboardDriver = getUsbKeyboardDriver;
         _navigate = navigate;
         Reload();
@@ -732,15 +728,6 @@ public partial class IntegrationsViewModel : ObservableObject
 
     [RelayCommand]
     public void RunWizard() => _openWizard?.Invoke(WizardMode.Integration);
-
-    [RelayCommand]
-    public void ConfigureTool(TargetInputTool tool)
-    {
-        if (_openWizardForTool != null)
-            _openWizardForTool(tool);
-        else
-            _openWizard?.Invoke(WizardMode.Integration);
-    }
 
     [RelayCommand]
     public void OpenPermissions() => _navigate?.Invoke("Environment");
@@ -756,8 +743,6 @@ public partial class IntegrationsViewModel : ObservableObject
         string holdBadge = AppLocalization.Get("Integrations_Badge_Hold");
         string tapBadge = AppLocalization.Get("Integrations_Badge_Tap");
         string usbBadge = AppLocalization.Get("Integrations_Badge_UsbKeyboard");
-        string configureLabel = AppLocalization.Get("Integrations_Card_Configure");
-        string reconfigureLabel = AppLocalization.Get("Integrations_Card_Reconfigure");
         foreach (var definition in VoiceInputToolCatalog.All)
         {
             bool isSelected = definition.Tool == selected;
@@ -772,7 +757,6 @@ public partial class IntegrationsViewModel : ObservableObject
                 ModeBadge = definition.DefaultTriggerMode == VoiceTriggerMode.HoldToTalk ? holdBadge : tapBadge,
                 RequiresUsbKeyboard = usesUsb,
                 UsbKeyboardBadge = usesUsb ? usbBadge : string.Empty,
-                ActionLabel = isSelected ? reconfigureLabel : configureLabel,
                 IsSelected = isSelected,
                 IsFullWidth = definition.IsFullWidthCard
             };

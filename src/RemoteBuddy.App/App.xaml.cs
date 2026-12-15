@@ -8,7 +8,6 @@ using RemoteBuddy.App.Views;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Localization;
-using RemoteBuddy.Core.Models;
 using RemoteBuddy.Platform.Windows.Bluetooth;
 using RemoteBuddy.Platform.Windows.Input;
 using RemoteBuddy.Platform.Windows.Services;
@@ -248,7 +247,6 @@ public partial class App : Application
         }
 
         _mainViewModel.RequestOpenWizard += ShowWizardWindow;
-        _mainViewModel.RequestOpenWizardForTool += (mode, tool) => ShowWizardWindow(mode, null, tool);
         _mainViewModel.RequestOpenNewRemoteProbe += owner => ShowNewRemoteProbeWindow(owner as Window);
         _mainViewModel.RefreshInputSources();
 
@@ -462,9 +460,9 @@ public partial class App : Application
         needsInitialSetup ? WizardMode.Full :
         draftMode is WizardMode.Full or WizardMode.Integration ? draftMode : null;
 
-    private void ShowWizardWindow(WizardMode mode) => ShowWizardWindow(mode, null, null);
+    private void ShowWizardWindow(WizardMode mode) => ShowWizardWindow(mode, null);
 
-    private void ShowWizardWindow(WizardMode mode, OnboardingElevationDraft? draft, TargetInputTool? preselectTool = null)
+    private void ShowWizardWindow(WizardMode mode, OnboardingElevationDraft? draft)
     {
         if (Volatile.Read(ref _isShuttingDown) != 0 || _configService == null || _bluetoothManager == null || _mainViewModel == null) return;
 
@@ -475,10 +473,6 @@ public partial class App : Application
 
         var onboardingVm = new OnboardingViewModel(_configService, _bluetoothManager, mode);
         if (draft != null) onboardingVm.ResumeAfterElevation(draft);
-        else if (preselectTool is { } tool && mode == WizardMode.Integration && tool != onboardingVm.SelectedTool)
-        {
-            onboardingVm.ApplyPreset(tool.ToString());
-        }
         _mainViewModel.ActiveOnboardingVm = onboardingVm;
 
         var onboardingWin = new OnboardingWindow { DataContext = onboardingVm };

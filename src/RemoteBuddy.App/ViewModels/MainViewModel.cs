@@ -560,7 +560,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private int _buttonSourceGeneration;
 
     public event Action<WizardMode>? RequestOpenWizard;
-    public event Action<WizardMode, TargetInputTool?>? RequestOpenWizardForTool;
     public event Action<object?>? RequestOpenNewRemoteProbe;
     public event Action<RemoteModelType?, CommonPhraseStore>? RequestToggleCommonPhraseOverlay;
     public event Action? RequestCloseCommonPhraseOverlay;
@@ -604,7 +603,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IntegrationsVm = new IntegrationsViewModel(
             _configService,
             mode => RequestOpenWizard?.Invoke(mode),
-            openWizardForTool: tool => RequestOpenWizardForTool?.Invoke(WizardMode.Integration, tool),
             getUsbKeyboardDriver: () => _usbKeyboardDriver,
             navigate: Navigate);
         EnvironmentVm = new EnvironmentViewModel(

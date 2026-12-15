@@ -188,7 +188,7 @@ public class VoiceInputToolCatalogTests
     }
 
     [Fact]
-    public void IntegrationsViewModel_ExposesCardMetadata_ConflictWarning_AndConfigureCommand()
+    public void IntegrationsViewModel_ExposesCardMetadata_AndConflictWarning()
     {
         string path = Path.Combine(Path.GetTempPath(), $"vib-int-cards-{Guid.NewGuid():N}.json");
         try
@@ -201,14 +201,15 @@ public class VoiceInputToolCatalogTests
                 cfg.InputTool.Shortcut = "RAlt";
             });
 
-            TargetInputTool? configuredTool = null;
+            WizardMode? openedMode = null;
             var vm = new IntegrationsViewModel(
                 config,
-                openWizardForTool: tool => configuredTool = tool);
+                openWizard: mode => openedMode = mode);
 
             Assert.True(vm.HasModeCompatibilityWarning);
             Assert.Contains("长按快捷键", vm.ModeCompatibilityWarningText);
             Assert.True(vm.UsesUsbKeyboard);
+            Assert.False(string.IsNullOrWhiteSpace(vm.TransportSummaryText));
 
             var doubaoCard = vm.StandardToolCards.Single(c => c.Tool == TargetInputTool.DoubaoInput);
             Assert.True(doubaoCard.IsSelected);
@@ -219,8 +220,9 @@ public class VoiceInputToolCatalogTests
             var typelessCard = vm.StandardToolCards.Single(c => c.Tool == TargetInputTool.Typeless);
             Assert.False(typelessCard.IsSelected);
             Assert.False(typelessCard.RequiresUsbKeyboard);
-            vm.ConfigureToolCommand.Execute(TargetInputTool.Typeless);
-            Assert.Equal(TargetInputTool.Typeless, configuredTool);
+
+            vm.RunWizardCommand.Execute(null);
+            Assert.Equal(WizardMode.Integration, openedMode);
         }
         finally
         {
