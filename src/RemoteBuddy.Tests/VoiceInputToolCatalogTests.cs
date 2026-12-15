@@ -77,11 +77,12 @@ public class VoiceInputToolCatalogTests
         Assert.Equal(VoiceTriggerMode.HoldToTalk, VoiceInputToolCatalog.Get(TargetInputTool.WeChatInput).DefaultTriggerMode);
         Assert.Equal(VoiceTriggerMode.HoldToTalk, VoiceInputToolCatalog.Get(TargetInputTool.WisprFlow).DefaultTriggerMode);
 
-        Assert.Equal([VoiceTriggerMode.HoldToTalk], VoiceInputToolCatalog.Get(TargetInputTool.DoubaoInput).SupportedTriggerModes);
+        Assert.Equal([VoiceTriggerMode.HoldToTalk, VoiceTriggerMode.ClickToToggle], VoiceInputToolCatalog.Get(TargetInputTool.DoubaoInput).SupportedTriggerModes);
         Assert.Equal([VoiceTriggerMode.ClickToToggle], VoiceInputToolCatalog.Get(TargetInputTool.Typeless).SupportedTriggerModes);
         Assert.Equal([VoiceTriggerMode.ClickToToggle], VoiceInputToolCatalog.Get(TargetInputTool.WindowsDictation).SupportedTriggerModes);
         Assert.True(VoiceInputToolCatalog.Get(TargetInputTool.WeChatInput).SupportsBothTriggerModes);
-        Assert.False(VoiceInputToolCatalog.Get(TargetInputTool.DoubaoInput).SupportsBothTriggerModes);
+        Assert.True(VoiceInputToolCatalog.Get(TargetInputTool.DoubaoInput).SupportsBothTriggerModes);
+        Assert.False(VoiceInputToolCatalog.Get(TargetInputTool.Typeless).SupportsBothTriggerModes);
     }
 
     [Fact]
@@ -148,7 +149,7 @@ public class VoiceInputToolCatalogTests
     }
 
     [Fact]
-    public void OnboardingViewModel_BlocksIncompatibleTriggerModeForDoubao_AndFixCommandRestoresCompatibleMode()
+    public void OnboardingViewModel_BlocksIncompatibleTriggerModeForTypeless_AndDoubaoSwitchesStepsByMode()
     {
         string path = Path.Combine(Path.GetTempPath(), $"vib-tool-compat-{Guid.NewGuid():N}.json");
         try
@@ -156,9 +157,9 @@ public class VoiceInputToolCatalogTests
             var config = new ConfigService(path);
             config.Update(cfg =>
             {
-                cfg.InputTool.Tool = TargetInputTool.DoubaoInput;
-                cfg.InputTool.TriggerMode = VoiceTriggerMode.ClickToToggle;
-                cfg.InputTool.Shortcut = "RAlt";
+                cfg.InputTool.Tool = TargetInputTool.Typeless;
+                cfg.InputTool.TriggerMode = VoiceTriggerMode.HoldToTalk;
+                cfg.InputTool.Shortcut = "Ctrl+Alt+V";
             });
 
             using var wizard = new OnboardingViewModel(config, new StubBluetoothManager(), WizardMode.Integration);
@@ -171,11 +172,21 @@ public class VoiceInputToolCatalogTests
             Assert.False(string.IsNullOrWhiteSpace(wizard.ValidationError));
 
             wizard.FixIncompatibleTriggerMode();
-            Assert.Equal(VoiceTriggerMode.HoldToTalk, wizard.TriggerMode);
+            Assert.Equal(VoiceTriggerMode.ClickToToggle, wizard.TriggerMode);
             Assert.False(wizard.IsTriggerModeIncompatible);
             Assert.True(wizard.ShowFixedTriggerModeInfo);
             Assert.Equal(4, wizard.SetupStepItems.Count);
-            Assert.Equal("RAlt", wizard.SetupStepItems[1].HighlightBadge);
+            Assert.Equal("Ctrl+Alt+V", wizard.SetupStepItems[1].HighlightBadge);
+
+            // Doubao supports both Hold (long-press) and Hands-Free (click-to-toggle) with mode-specific guidance.
+            wizard.ApplyPreset(nameof(TargetInputTool.DoubaoInput));
+            Assert.True(wizard.CanChangeTriggerMode);
+            Assert.Equal(VoiceTriggerMode.HoldToTalk, wizard.TriggerMode);
+            Assert.Contains("长按模式", wizard.SetupStepItems[0].Body);
+
+            wizard.IsClickToToggle = true;
+            Assert.False(wizard.IsTriggerModeIncompatible);
+            Assert.Contains("免按模式", wizard.SetupStepItems[0].Body);
 
             wizard.NextStep();
             Assert.Equal(WizardStep.TranscriptionVerify, wizard.CurrentWizardStep);
@@ -196,9 +207,9 @@ public class VoiceInputToolCatalogTests
             var config = new ConfigService(path);
             config.Update(cfg =>
             {
-                cfg.InputTool.Tool = TargetInputTool.DoubaoInput;
-                cfg.InputTool.TriggerMode = VoiceTriggerMode.ClickToToggle;
-                cfg.InputTool.Shortcut = "RAlt";
+                cfg.InputTool.Tool = TargetInputTool.Typeless;
+                cfg.InputTool.TriggerMode = VoiceTriggerMode.HoldToTalk;
+                cfg.InputTool.Shortcut = "Ctrl+Alt+V";
             });
 
             WizardMode? openedMode = null;
@@ -207,18 +218,18 @@ public class VoiceInputToolCatalogTests
                 openWizard: mode => openedMode = mode);
 
             Assert.True(vm.HasModeCompatibilityWarning);
-            Assert.Contains("长按快捷键", vm.ModeCompatibilityWarningText);
-            Assert.True(vm.UsesUsbKeyboard);
+            Assert.Contains("点按快捷键切换", vm.ModeCompatibilityWarningText);
+            Assert.False(vm.UsesUsbKeyboard);
             Assert.False(string.IsNullOrWhiteSpace(vm.TransportSummaryText));
 
             var doubaoCard = vm.StandardToolCards.Single(c => c.Tool == TargetInputTool.DoubaoInput);
-            Assert.True(doubaoCard.IsSelected);
+            Assert.False(doubaoCard.IsSelected);
             Assert.True(doubaoCard.RequiresUsbKeyboard);
             Assert.Contains("RAlt", doubaoCard.DefaultShortcutBadge);
             Assert.False(string.IsNullOrWhiteSpace(doubaoCard.Summary));
 
             var typelessCard = vm.StandardToolCards.Single(c => c.Tool == TargetInputTool.Typeless);
-            Assert.False(typelessCard.IsSelected);
+            Assert.True(typelessCard.IsSelected);
             Assert.False(typelessCard.RequiresUsbKeyboard);
 
             vm.RunWizardCommand.Execute(null);

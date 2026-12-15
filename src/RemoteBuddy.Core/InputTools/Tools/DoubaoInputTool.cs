@@ -15,13 +15,16 @@ public sealed class DoubaoInputTool : VoiceInputToolDefinition
     public override string CardSummaryKey => "Integrations_Doubao_Summary";
     public override string DefaultShortcut => "RAlt";
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.HoldToTalk;
-    public override IReadOnlyList<VoiceTriggerMode> SupportedTriggerModes => [VoiceTriggerMode.HoldToTalk];
     // Doubao filters injected SendInput keystrokes, so it requires the USB/IP virtual keyboard.
     public override VoiceShortcutTransport Transport => VoiceShortcutTransport.UsbIpKeyboard;
 
     public override VoiceInputToolSetupSteps BuildSetupSteps(VoiceTriggerMode triggerMode) => new(
-        AppLocalization.Get("Onboarding_Setup_Doubao_1"),
-        AppLocalization.Get("Onboarding_Setup_Doubao_2"),
+        AppLocalization.Get(triggerMode == VoiceTriggerMode.HoldToTalk
+            ? "Onboarding_Setup_Doubao_1"
+            : "Onboarding_Setup_Doubao_1_Tap"),
+        AppLocalization.Get(triggerMode == VoiceTriggerMode.HoldToTalk
+            ? "Onboarding_Setup_Doubao_2"
+            : "Onboarding_Setup_Doubao_2_Tap"),
         AppLocalization.Get("Onboarding_Setup_Doubao_3"),
         WizardMicrophoneSetup);
 }
