@@ -33,12 +33,16 @@ public abstract class VoiceInputToolDefinition
     public virtual string CardTitleKey => DisplayNameKey;
     public virtual string PresetButtonLabelKey => DisplayNameKey;
     public abstract string CardDescriptionKey { get; }
+    public virtual string CardSummaryKey => CardDescriptionKey;
     public virtual bool IsFullWidthCard => false;
 
     public abstract string DefaultShortcut { get; }
     public abstract VoiceTriggerMode DefaultTriggerMode { get; }
     public virtual IReadOnlyList<VoiceTriggerMode> SupportedTriggerModes =>
         [VoiceTriggerMode.HoldToTalk, VoiceTriggerMode.ClickToToggle];
+
+    public bool SupportsBothTriggerModes => SupportedTriggerModes.Count > 1;
+    public bool SupportsTriggerMode(VoiceTriggerMode mode) => SupportedTriggerModes.Contains(mode);
 
     public virtual VoiceShortcutTransport Transport => VoiceShortcutTransport.SendInput;
     public virtual VoiceTriggerBehavior TriggerBehavior => VoiceTriggerBehavior.StandardHoldOrToggle;
@@ -53,6 +57,7 @@ public abstract class VoiceInputToolDefinition
     public string GetCardTitle() => AppLocalization.Get(CardTitleKey);
     public string GetPresetButtonLabel() => AppLocalization.Get(PresetButtonLabelKey);
     public string GetCardDescription() => AppLocalization.Get(CardDescriptionKey);
+    public string GetCardSummary() => AppLocalization.Get(CardSummaryKey);
 
     public string FormatSetupInstructions(VoiceTriggerMode triggerMode)
     {

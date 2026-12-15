@@ -76,6 +76,12 @@ public class VoiceInputToolCatalogTests
         Assert.Equal(VoiceTriggerMode.ClickToToggle, VoiceInputToolCatalog.Get(TargetInputTool.WindowsDictation).DefaultTriggerMode);
         Assert.Equal(VoiceTriggerMode.HoldToTalk, VoiceInputToolCatalog.Get(TargetInputTool.WeChatInput).DefaultTriggerMode);
         Assert.Equal(VoiceTriggerMode.HoldToTalk, VoiceInputToolCatalog.Get(TargetInputTool.WisprFlow).DefaultTriggerMode);
+
+        Assert.Equal([VoiceTriggerMode.HoldToTalk], VoiceInputToolCatalog.Get(TargetInputTool.DoubaoInput).SupportedTriggerModes);
+        Assert.Equal([VoiceTriggerMode.ClickToToggle], VoiceInputToolCatalog.Get(TargetInputTool.Typeless).SupportedTriggerModes);
+        Assert.Equal([VoiceTriggerMode.ClickToToggle], VoiceInputToolCatalog.Get(TargetInputTool.WindowsDictation).SupportedTriggerModes);
+        Assert.True(VoiceInputToolCatalog.Get(TargetInputTool.WeChatInput).SupportsBothTriggerModes);
+        Assert.False(VoiceInputToolCatalog.Get(TargetInputTool.DoubaoInput).SupportsBothTriggerModes);
     }
 
     [Fact]
@@ -93,6 +99,7 @@ public class VoiceInputToolCatalogTests
                     Assert.False(string.IsNullOrWhiteSpace(def.GetCardTitle()));
                     Assert.False(string.IsNullOrWhiteSpace(def.GetPresetButtonLabel()));
                     Assert.False(string.IsNullOrWhiteSpace(def.GetCardDescription()));
+                    Assert.False(string.IsNullOrWhiteSpace(def.GetCardSummary()));
                     foreach (var mode in def.SupportedTriggerModes)
                     {
                         string instructions = def.FormatSetupInstructions(mode);
@@ -132,6 +139,46 @@ public class VoiceInputToolCatalogTests
             Assert.Equal("Ctrl+Alt+V", wizard.ShortcutText);
             Assert.Equal(VoiceTriggerMode.ClickToToggle, wizard.TriggerMode);
             Assert.Equal(TargetInputTool.Typeless, wizard.AvailableInputTools.Single(t => t.IsSelected).Tool);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void OnboardingViewModel_BlocksIncompatibleTriggerModeForDoubao_AndFixCommandRestoresCompatibleMode()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"vib-tool-compat-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            config.Update(cfg =>
+            {
+                cfg.InputTool.Tool = TargetInputTool.DoubaoInput;
+                cfg.InputTool.TriggerMode = VoiceTriggerMode.ClickToToggle;
+                cfg.InputTool.Shortcut = "RAlt";
+            });
+
+            using var wizard = new OnboardingViewModel(config, new StubBluetoothManager(), WizardMode.Integration);
+            Assert.True(wizard.IsTriggerModeIncompatible);
+            Assert.False(wizard.CanChangeTriggerMode);
+            Assert.False(wizard.ShowFixedTriggerModeInfo);
+
+            wizard.NextStep();
+            Assert.Equal(WizardStep.ImeConfig, wizard.CurrentWizardStep);
+            Assert.False(string.IsNullOrWhiteSpace(wizard.ValidationError));
+
+            wizard.FixIncompatibleTriggerMode();
+            Assert.Equal(VoiceTriggerMode.HoldToTalk, wizard.TriggerMode);
+            Assert.False(wizard.IsTriggerModeIncompatible);
+            Assert.True(wizard.ShowFixedTriggerModeInfo);
+            Assert.Equal(4, wizard.SetupStepItems.Count);
+            Assert.Equal("RAlt", wizard.SetupStepItems[1].HighlightBadge);
+
+            wizard.NextStep();
+            Assert.Equal(WizardStep.TranscriptionVerify, wizard.CurrentWizardStep);
         }
         finally
         {

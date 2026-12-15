@@ -11,6 +11,7 @@ public sealed class ChatterflyInputTool : VoiceInputToolDefinition
     public override TargetInputTool Tool => TargetInputTool.Chatterfly;
     public override string DisplayNameKey => "Integrations_Chatterfly_Title";
     public override string CardDescriptionKey => "Integrations_Chatterfly_Setup";
+    public override string CardSummaryKey => "Integrations_Chatterfly_Summary";
     public override string DefaultShortcut => "Ctrl+Shift+V";
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.HoldToTalk;
     // Chatterfly filters injected SendInput keystrokes, so it requires the USB/IP virtual keyboard.

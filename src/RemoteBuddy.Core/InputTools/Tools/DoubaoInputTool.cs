@@ -12,8 +12,10 @@ public sealed class DoubaoInputTool : VoiceInputToolDefinition
     public override string DisplayNameKey => "Integrations_Doubao_Title";
     public override string PresetButtonLabelKey => "Integrations_Doubao_Short";
     public override string CardDescriptionKey => "Integrations_Doubao_Setup";
+    public override string CardSummaryKey => "Integrations_Doubao_Summary";
     public override string DefaultShortcut => "RAlt";
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.HoldToTalk;
+    public override IReadOnlyList<VoiceTriggerMode> SupportedTriggerModes => [VoiceTriggerMode.HoldToTalk];
     // Doubao filters injected SendInput keystrokes, so it requires the USB/IP virtual keyboard.
     public override VoiceShortcutTransport Transport => VoiceShortcutTransport.UsbIpKeyboard;
 

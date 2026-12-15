@@ -11,6 +11,7 @@ public sealed class WisprFlowInputTool : VoiceInputToolDefinition
     public override TargetInputTool Tool => TargetInputTool.WisprFlow;
     public override string DisplayNameKey => "Integrations_WisprFlow_Title";
     public override string CardDescriptionKey => "Integrations_WisprFlow_Setup";
+    public override string CardSummaryKey => "Integrations_WisprFlow_Summary";
     public override string DefaultShortcut => "Ctrl+Win";
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.HoldToTalk;
 

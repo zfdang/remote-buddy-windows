@@ -11,6 +11,7 @@ public sealed class CustomInputTool : VoiceInputToolDefinition
     public override TargetInputTool Tool => TargetInputTool.Custom;
     public override string DisplayNameKey => "Integrations_Custom_Title";
     public override string CardDescriptionKey => "Integrations_Custom_Desc";
+    public override string CardSummaryKey => "Integrations_Custom_Summary";
     public override bool IsFullWidthCard => true;
     public override string DefaultShortcut => "Ctrl+Shift+V";
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.HoldToTalk;

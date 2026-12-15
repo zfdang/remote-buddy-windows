@@ -11,8 +11,10 @@ public sealed class TypelessInputTool : VoiceInputToolDefinition
     public override TargetInputTool Tool => TargetInputTool.Typeless;
     public override string DisplayNameKey => "Integrations_Typeless_Title";
     public override string CardDescriptionKey => "Integrations_Typeless_Setup";
+    public override string CardSummaryKey => "Integrations_Typeless_Summary";
     public override string DefaultShortcut => "Ctrl+Alt+V";
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.ClickToToggle;
+    public override IReadOnlyList<VoiceTriggerMode> SupportedTriggerModes => [VoiceTriggerMode.ClickToToggle];
 
     public override VoiceInputToolSetupSteps BuildSetupSteps(VoiceTriggerMode triggerMode) => new(
         AppLocalization.Get("Onboarding_Setup_Typeless_1"),

@@ -45,7 +45,17 @@ public sealed record VoiceToolPresetItemViewModel(
     TargetInputTool Tool,
     string ToolKey,
     string Label,
-    bool IsSelected);
+    bool IsSelected,
+    string Summary = "",
+    string ModeBadge = "",
+    bool RequiresUsbKeyboard = false,
+    string UsbKeyboardBadge = "");
+
+public sealed record InputToolSetupStepViewModel(
+    int Number,
+    string Title,
+    string Body,
+    string HighlightBadge = "");
 
 public partial class OnboardingViewModel : ObservableObject, IDisposable
 {
@@ -58,6 +68,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     public static string MicrophoneSetup => AppLocalization.Get("Integrations_MicSetup");
 
     public ObservableCollection<VoiceToolPresetItemViewModel> AvailableInputTools { get; } = [];
+    public ObservableCollection<VoiceToolPresetItemViewModel> StandardInputTools { get; } = [];
+    public ObservableCollection<VoiceToolPresetItemViewModel> FullWidthInputTools { get; } = [];
 
     public static IReadOnlyList<VoiceShortcutOption> VoiceShortcutOptions =>
     [
@@ -365,7 +377,74 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(TranscriptionInstructions))]
     [NotifyPropertyChangedFor(nameof(CanConfirmExternalTranscription))]
     [NotifyPropertyChangedFor(nameof(UsesUsbKeyboard))]
+    [NotifyPropertyChangedFor(nameof(SelectedToolDisplayName))]
+    [NotifyPropertyChangedFor(nameof(CanChangeTriggerMode))]
+    [NotifyPropertyChangedFor(nameof(IsTriggerModeIncompatible))]
+    [NotifyPropertyChangedFor(nameof(ShowFixedTriggerModeInfo))]
+    [NotifyPropertyChangedFor(nameof(FixedTriggerModeText))]
+    [NotifyPropertyChangedFor(nameof(TriggerModeConflictMessage))]
+    [NotifyPropertyChangedFor(nameof(FixTriggerModeButtonText))]
+    [NotifyPropertyChangedFor(nameof(SetupHeadingText))]
+    [NotifyPropertyChangedFor(nameof(SetupStepItems))]
     private TargetInputTool _selectedTool;
+
+    public string SelectedToolDisplayName => VoiceInputToolCatalog.Get(SelectedTool).GetDisplayName();
+
+    public string EffectiveShortcutDisplay => string.IsNullOrWhiteSpace(ShortcutText)
+        ? AppLocalization.Get("Common_Unconfigured")
+        : ShortcutText.Trim();
+
+    public string CurrentTriggerModeDisplay => TriggerMode == VoiceTriggerMode.HoldToTalk
+        ? HoldShortcutLabel
+        : TapShortcutLabel;
+
+    public bool CanChangeTriggerMode =>
+        VoiceInputToolCatalog.Get(SelectedTool).SupportsBothTriggerModes;
+
+    public bool IsTriggerModeIncompatible =>
+        !VoiceInputToolCatalog.Get(SelectedTool).SupportsTriggerMode(TriggerMode);
+
+    public bool ShowFixedTriggerModeInfo =>
+        !CanChangeTriggerMode && !IsTriggerModeIncompatible;
+
+    public string FixedTriggerModeText => AppLocalization.Format(
+        "Onboarding_Step6_FixedModeFmt",
+        VoiceInputToolCatalog.Get(SelectedTool).DefaultTriggerMode == VoiceTriggerMode.HoldToTalk
+            ? HoldShortcutLabel
+            : TapShortcutLabel);
+
+    public string TriggerModeConflictMessage => VoiceInputToolCatalog.Get(SelectedTool).DefaultTriggerMode == VoiceTriggerMode.HoldToTalk
+        ? AppLocalization.Format("Integrations_ModeConflict_HoldRequired", SelectedToolDisplayName)
+        : AppLocalization.Format("Integrations_ModeConflict_TapRequired", SelectedToolDisplayName);
+
+    public string FixTriggerModeButtonText => AppLocalization.Format(
+        "Onboarding_Step6_FixModeBtnFmt",
+        VoiceInputToolCatalog.Get(SelectedTool).DefaultTriggerMode == VoiceTriggerMode.HoldToTalk
+            ? HoldShortcutLabel
+            : TapShortcutLabel);
+
+    public string SetupHeadingText => AppLocalization.Format(
+        "Onboarding_Step6_SetupHeadingFmt",
+        SelectedToolDisplayName);
+
+    public string CurrentShortcutSummaryText => AppLocalization.Format(
+        "Onboarding_Step6_CurrentShortcutFmt",
+        EffectiveShortcutDisplay);
+
+    public IReadOnlyList<InputToolSetupStepViewModel> SetupStepItems
+    {
+        get
+        {
+            var steps = VoiceInputToolCatalog.Get(SelectedTool).BuildSetupSteps(TriggerMode);
+            return
+            [
+                new(1, AppLocalization.Get("Onboarding_Step6_StepTitle_Mode"), steps.ModeInstruction),
+                new(2, AppLocalization.Get("Onboarding_Step6_StepTitle_Shortcut"), steps.ShortcutInstruction, EffectiveShortcutDisplay),
+                new(3, AppLocalization.Get("Onboarding_Step6_StepTitle_Global"), steps.GlobalInstruction),
+                new(4, AppLocalization.Get("Onboarding_Step6_StepTitle_Mic"), steps.MicrophoneInstruction)
+            ];
+        }
+    }
 
     public string InputToolSetupInstructions =>
         VoiceInputToolCatalog.Get(SelectedTool).FormatSetupInstructions(TriggerMode);
@@ -375,13 +454,28 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private void RefreshInputToolPresets()
     {
         AvailableInputTools.Clear();
+        StandardInputTools.Clear();
+        FullWidthInputTools.Clear();
+        string holdBadge = AppLocalization.Get("Integrations_Badge_Hold");
+        string tapBadge = AppLocalization.Get("Integrations_Badge_Tap");
+        string usbBadge = AppLocalization.Get("Integrations_Badge_UsbKeyboard");
         foreach (var definition in VoiceInputToolCatalog.All)
         {
-            AvailableInputTools.Add(new VoiceToolPresetItemViewModel(
+            bool usesUsb = definition.Transport == VoiceShortcutTransport.UsbIpKeyboard;
+            var item = new VoiceToolPresetItemViewModel(
                 definition.Tool,
                 definition.Tool.ToString(),
                 definition.GetPresetButtonLabel(),
-                definition.Tool == SelectedTool));
+                definition.Tool == SelectedTool,
+                definition.GetCardSummary(),
+                definition.DefaultTriggerMode == VoiceTriggerMode.HoldToTalk ? holdBadge : tapBadge,
+                usesUsb,
+                usesUsb ? usbBadge : string.Empty);
+            AvailableInputTools.Add(item);
+            if (definition.IsFullWidthCard)
+                FullWidthInputTools.Add(item);
+            else
+                StandardInputTools.Add(item);
         }
     }
 
@@ -389,6 +483,11 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(IsHoldToTalk))]
     [NotifyPropertyChangedFor(nameof(IsClickToToggle))]
     [NotifyPropertyChangedFor(nameof(InputToolSetupInstructions))]
+    [NotifyPropertyChangedFor(nameof(CurrentTriggerModeDisplay))]
+    [NotifyPropertyChangedFor(nameof(IsTriggerModeIncompatible))]
+    [NotifyPropertyChangedFor(nameof(ShowFixedTriggerModeInfo))]
+    [NotifyPropertyChangedFor(nameof(TriggerModeConflictMessage))]
+    [NotifyPropertyChangedFor(nameof(SetupStepItems))]
     private VoiceTriggerMode _triggerMode;
 
     public bool IsHoldToTalk
@@ -421,6 +520,9 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TranscriptionInstructions))]
+    [NotifyPropertyChangedFor(nameof(EffectiveShortcutDisplay))]
+    [NotifyPropertyChangedFor(nameof(CurrentShortcutSummaryText))]
+    [NotifyPropertyChangedFor(nameof(SetupStepItems))]
     private string _shortcutText = string.Empty;
 
     [ObservableProperty]
@@ -816,6 +918,15 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(InputToolSetupInstructions));
         OnPropertyChanged(nameof(TranscriptionInstructions));
         OnPropertyChanged(nameof(AvailableVoiceShortcutOptions));
+        OnPropertyChanged(nameof(SelectedToolDisplayName));
+        OnPropertyChanged(nameof(EffectiveShortcutDisplay));
+        OnPropertyChanged(nameof(CurrentTriggerModeDisplay));
+        OnPropertyChanged(nameof(FixedTriggerModeText));
+        OnPropertyChanged(nameof(TriggerModeConflictMessage));
+        OnPropertyChanged(nameof(FixTriggerModeButtonText));
+        OnPropertyChanged(nameof(SetupHeadingText));
+        OnPropertyChanged(nameof(CurrentShortcutSummaryText));
+        OnPropertyChanged(nameof(SetupStepItems));
         RefreshInputToolPresets();
         SyncShortcutOptionFromText(ShortcutText);
         UpdateConnectionStatusText();
@@ -1106,8 +1217,20 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         }
     }
 
+    [RelayCommand]
+    public void FixIncompatibleTriggerMode()
+    {
+        TriggerMode = VoiceInputToolCatalog.Get(SelectedTool).DefaultTriggerMode;
+        ValidationError = string.Empty;
+    }
+
     public bool ValidateToolConfig()
     {
+        if (IsTriggerModeIncompatible)
+        {
+            ValidationError = TriggerModeConflictMessage;
+            return false;
+        }
         if (UsesUsbKeyboard && UsbKeyboardDriver?.NeedsElevation == true)
         {
             ValidationError = AppLocalization.Get("Onboarding_Err_UsbNeedAdmin");

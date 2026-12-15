@@ -11,6 +11,7 @@ public sealed class WeChatInputTool : VoiceInputToolDefinition
     public override TargetInputTool Tool => TargetInputTool.WeChatInput;
     public override string DisplayNameKey => "Integrations_WeChat_Title";
     public override string CardDescriptionKey => "Integrations_WeChat_Setup";
+    public override string CardSummaryKey => "Integrations_WeChat_Summary";
     public override string DefaultShortcut => InputToolConfig.DefaultWeChatShortcut;
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.HoldToTalk;
 

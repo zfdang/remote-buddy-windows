@@ -12,8 +12,10 @@ public sealed class WindowsDictationTool : VoiceInputToolDefinition
     public override string DisplayNameKey => "Integrations_WinDictation_ShortTitle";
     public override string CardTitleKey => "Integrations_WinDictation_Title";
     public override string CardDescriptionKey => "Integrations_WinDictation_Desc";
+    public override string CardSummaryKey => "Integrations_WinDictation_Summary";
     public override string DefaultShortcut => "Win+H";
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.ClickToToggle;
+    public override IReadOnlyList<VoiceTriggerMode> SupportedTriggerModes => [VoiceTriggerMode.ClickToToggle];
 
     public override VoiceInputToolSetupSteps BuildSetupSteps(VoiceTriggerMode triggerMode) => new(
         AppLocalization.Get("Onboarding_Setup_WinDict_1"),
