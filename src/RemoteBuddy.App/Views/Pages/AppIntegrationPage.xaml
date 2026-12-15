@@ -5,36 +5,27 @@
     <ScrollViewer Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="0,0,0,24">
             <!-- Header -->
-            <Grid Margin="0,0,0,16">
+            <Grid Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Margin="0,0,16,0">
-                    <TextBlock Text="{resources:Loc AppIntegration_Title}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                    <TextBlock Text="{resources:Loc AppIntegration_Subtitle}"
-                               Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,8,0,0" TextWrapping="Wrap"/>
-                </StackPanel>
+                <TextBlock Grid.Column="0" Text="{resources:Loc AppIntegration_Title}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" Margin="0,0,16,0"/>
                 <Button x:Name="HeaderFaqLinkButton"
                         Grid.Column="1"
                         Style="{StaticResource HeaderLinkButtonStyle}"
                         Content="{resources:Loc AppIntegration_FaqLink}"
-                        VerticalAlignment="Top"
-                        Margin="0,4,0,0"
+                        VerticalAlignment="Center"
                         Command="{Binding OpenFaqCommand}"
                         ToolTip="{Binding ApplicationIntegrationFaqUrl}"
                         AutomationProperties.Name="{resources:Loc AppIntegration_FaqName}"/>
             </Grid>
 
-            <!-- Introduction Card -->
-            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,0,0,14">
-                <StackPanel>
-                    <TextBlock Text="{resources:Loc AppIntegration_Intro1}"
-                               FontSize="13" Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                    <TextBlock Text="{resources:Loc AppIntegration_Intro2}"
-                               FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
-                </StackPanel>
-            </Border>
+            <!-- Introduction (matches macOS App Integrations) -->
+            <TextBlock Text="{resources:Loc AppIntegration_Intro1}"
+                       FontSize="13.5" Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+            <TextBlock Text="{resources:Loc AppIntegration_Intro2}"
+                       FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,16"/>
 
             <!-- Supported Apps Toolbar -->
             <DockPanel LastChildFill="False" Margin="0,0,0,10">
@@ -71,6 +62,12 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
+
+            <!-- Fallback footnote -->
+            <StackPanel Orientation="Horizontal" Margin="2,8,0,0">
+                <TextBlock Text="ⓘ" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                <TextBlock Text="{resources:Loc AppIntegration_Subtitle}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>
