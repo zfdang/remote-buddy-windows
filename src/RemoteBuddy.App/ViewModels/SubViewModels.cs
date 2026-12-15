@@ -655,7 +655,7 @@ public sealed class IntegrationToolCardViewModel
     public override string ToString() => Title;
 }
 
-public partial class IntegrationsViewModel : ObservableObject
+public partial class IntegrationsViewModel : ObservableObject, IDisposable
 {
     private readonly ConfigService _config;
 
@@ -692,10 +692,16 @@ public partial class IntegrationsViewModel : ObservableObject
             {
                 return AppLocalization.Get("Integrations_Transport_Standard");
             }
-            bool needsAdmin = _getUsbKeyboardDriver?.Invoke()?.NeedsElevation == true;
-            return AppLocalization.Get(needsAdmin
-                ? "Integrations_Transport_UsbNeedsAdmin"
-                : "Integrations_Transport_UsbReady");
+            var drv = _getUsbKeyboardDriver?.Invoke();
+            if (drv?.NeedsElevation == true)
+            {
+                return AppLocalization.Get("Integrations_Transport_UsbNeedsAdmin");
+            }
+            if (drv?.NeedsAttention == true)
+            {
+                return AppLocalization.Get("Integrations_Transport_UsbNeedsAttention");
+            }
+            return AppLocalization.Get("Integrations_Transport_UsbReady");
         }
     }
 
@@ -711,6 +717,7 @@ public partial class IntegrationsViewModel : ObservableObject
     private readonly Action<WizardMode>? _openWizard;
     private readonly Func<UsbKeyboardDriverViewModel?>? _getUsbKeyboardDriver;
     private readonly Action<string>? _navigate;
+    private UsbKeyboardDriverViewModel? _observedUsbKeyboardDriver;
 
     internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
 
@@ -731,13 +738,14 @@ public partial class IntegrationsViewModel : ObservableObject
     public void RunWizard() => _openWizard?.Invoke(WizardMode.Integration);
 
     [RelayCommand]
-    public void OpenPermissions() => _navigate?.Invoke("Environment");
+    public void OpenPermissions() => _navigate?.Invoke("Permissions");
 
     [RelayCommand]
     public void OpenFaq() => OpenUrlAction(AppLinks.InputMethodsFaqUrl);
 
     public void Reload()
     {
+        EnsureUsbKeyboardDriverSubscription();
         StandardToolCards.Clear();
         FullWidthToolCards.Clear();
         var selected = SelectedTool;
@@ -781,6 +789,37 @@ public partial class IntegrationsViewModel : ObservableObject
     }
 
     internal void RefreshLocalization() => Reload();
+
+    private void EnsureUsbKeyboardDriverSubscription()
+    {
+        var current = _getUsbKeyboardDriver?.Invoke();
+        if (ReferenceEquals(_observedUsbKeyboardDriver, current)) return;
+        if (_observedUsbKeyboardDriver != null)
+        {
+            _observedUsbKeyboardDriver.PropertyChanged -= OnUsbKeyboardDriverPropertyChanged;
+        }
+        _observedUsbKeyboardDriver = current;
+        if (_observedUsbKeyboardDriver != null)
+        {
+            _observedUsbKeyboardDriver.PropertyChanged += OnUsbKeyboardDriverPropertyChanged;
+        }
+    }
+
+    private void OnUsbKeyboardDriverPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(TransportSummaryText));
+        OnPropertyChanged(nameof(ShowUsbKeyboardWarning));
+        OnPropertyChanged(nameof(UsbKeyboardStatusSummary));
+    }
+
+    public void Dispose()
+    {
+        if (_observedUsbKeyboardDriver != null)
+        {
+            _observedUsbKeyboardDriver.PropertyChanged -= OnUsbKeyboardDriverPropertyChanged;
+            _observedUsbKeyboardDriver = null;
+        }
+    }
 }
 
 public partial class EnvironmentViewModel : ObservableObject

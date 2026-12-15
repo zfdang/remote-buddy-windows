@@ -385,6 +385,7 @@
   "Integrations_Transport_Standard": "Standard Input (SendInput)",
   "Integrations_Transport_UsbReady": "USB/IP Virtual Keyboard (Ready)",
   "Integrations_Transport_UsbNeedsAdmin": "USB/IP Virtual Keyboard (Needs Admin)",
+  "Integrations_Transport_UsbNeedsAttention": "USB/IP Virtual Keyboard (Needs Attention)",
   "Integrations_ModeConflict_HoldRequired": "\"{0}\" requires \"Hold Shortcut\". \"Tap Shortcut to Toggle\" sends the shortcut twice, cancelling dictation right after it starts.",
   "Integrations_ModeConflict_TapRequired": "\"{0}\" only supports \"Tap Shortcut to Toggle\" (one press to start, one to stop). Switch back to a compatible mode.",
   "Integrations_ModeConflict_OpenWizard": "Fix in Wizard",

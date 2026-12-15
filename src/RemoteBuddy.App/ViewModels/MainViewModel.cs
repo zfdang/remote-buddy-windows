@@ -3698,6 +3698,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ResetVoiceShortcutToPrimary();
         ReleaseHeldVoiceShortcut();
         CloseCommonPhraseOverlay();
+        IntegrationsVm.Dispose();
         _usbKeyboardDriver.Dispose();
         _voiceKeyGuard.Dispose();
         ClearObservedButtonSources();

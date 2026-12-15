@@ -385,6 +385,7 @@
   "Integrations_Transport_Standard": "系统标准按键 (SendInput)",
   "Integrations_Transport_UsbReady": "USB/IP 虚拟键盘（已就绪）",
   "Integrations_Transport_UsbNeedsAdmin": "USB/IP 虚拟键盘（需管理员权限）",
+  "Integrations_Transport_UsbNeedsAttention": "USB/IP 虚拟键盘（需要注意）",
   "Integrations_ModeConflict_HoldRequired": "「{0}」要求使用「长按快捷键」激活。当前已选为「点按快捷键切换」，会导致刚唤起就被立即关闭而无法出字。",
   "Integrations_ModeConflict_TapRequired": "「{0}」仅支持「点按快捷键切换」（按一下开始、再按一下结束）。请切换回兼容模式。",
   "Integrations_ModeConflict_OpenWizard": "前往向导修复",
