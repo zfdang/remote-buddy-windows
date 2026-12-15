@@ -9,7 +9,6 @@ using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Integrations;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
-using RemoteBuddy.Platform.Windows.Input;
 
 namespace RemoteBuddy.App.Services;
 
@@ -229,16 +228,7 @@ internal static class WindowsApplicationLauncher
                 return false;
             }
 
-            if (!launch($@"shell:AppsFolder\{appId}", showFailure)) return false;
-
-            if (profile.FocusStrategy == CustomApplicationFocusStrategy.KeyboardShortcut &&
-                !string.IsNullOrWhiteSpace(profile.FocusShortcut))
-            {
-                _ = FocusAfterLaunchAsync(foreground => string.Equals(appId,
-                    ForegroundApplication.TryReadApplicationUserModelId(foreground.ProcessId),
-                    StringComparison.OrdinalIgnoreCase), profile.FocusShortcut, showFailure);
-            }
-            return true;
+            return launch($@"shell:AppsFolder\{appId}", showFailure);
         }
 
         if (profile == null || string.IsNullOrWhiteSpace(profile.ExecutablePath))
@@ -269,36 +259,7 @@ internal static class WindowsApplicationLauncher
             return false;
         }
 
-        if (profile.FocusStrategy == CustomApplicationFocusStrategy.KeyboardShortcut &&
-            !string.IsNullOrWhiteSpace(profile.FocusShortcut))
-        {
-            string shortcut = profile.FocusShortcut;
-            _ = FocusAfterLaunchAsync(foreground => string.Equals(executable,
-                foreground.ExecutablePath, StringComparison.OrdinalIgnoreCase), shortcut, showFailure);
-        }
-
         return true;
-    }
-
-    private static async Task FocusAfterLaunchAsync(
-        Func<ForegroundApplication, bool> isTarget, string shortcut, Action<string> showFailure)
-    {
-        var deadline = Stopwatch.StartNew();
-        while (deadline.Elapsed < TimeSpan.FromSeconds(2))
-        {
-            if (ForegroundApplication.Capture() is { } foreground && isTarget(foreground))
-            {
-                if (foreground.IsExactForegroundWindow())
-                {
-                    if (!NativeInputSender.SendShortcutClick(shortcut))
-                        showFailure(AppLocalization.Get("Service_Launch_FocusShortcutFailed"));
-                    return;
-                }
-            }
-            await Task.Delay(60).ConfigureAwait(false);
-        }
-
-        showFailure(AppLocalization.Get("Service_Launch_AppNotForeground"));
     }
 
     public static bool OpenUrl(string? rawUrl, Action<string>? showFailure = null)

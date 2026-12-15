@@ -297,13 +297,11 @@ public class MappingDeviceTests
             Assert.True(vm.IsUrlValid);
             Assert.Equal("github.com", vm.GetActionSummary(RemoteButton.YouTube, ButtonTrigger.SingleClick));
 
-            // Custom Application profile add + strategy + delete
+            // Custom Application profile add + delete
             vm.SelectCategory(ButtonActionCategory.Applications);
             vm.SelectAction(ButtonAction.OpenCustomApplication);
             vm.AddCustomApplication(@"C:\Tools\MyEditor.exe");
             Assert.Single(vm.CustomApplications);
-            vm.SetCustomAppFocusStrategy(CustomApplicationFocusStrategy.KeyboardShortcut);
-            vm.SetCustomAppFocusShortcut("Ctrl+L");
             Assert.Equal("MyEditor", vm.GetActionSummary(RemoteButton.YouTube, ButtonTrigger.SingleClick));
             vm.DeleteCustomApplication(vm.CustomApplications[0].Id);
             Assert.Empty(vm.CustomApplications);

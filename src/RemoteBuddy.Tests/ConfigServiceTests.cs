@@ -588,4 +588,35 @@ public class ConfigServiceTests : IDisposable
             dev.ApplicationButtonProfiles.Single().Overrides.Single().SingleClick!.DeliveryMode);
         Assert.False(normalized.UsesUsbIpCustomShortcut());
     }
+
+    [Fact]
+    public void Load_IgnoresRemovedCustomApplicationFocusFields()
+    {
+        string path = Path.Combine(_tempDir, "legacy-custom-app-focus.json");
+        File.WriteAllText(path, """
+        {
+          "Version": 1,
+          "CustomApplications": [
+            {
+              "Id": "app-1",
+              "DisplayName": "Doubao",
+              "ExecutablePath": "C:\\Apps\\Doubao\\Doubao.exe",
+              "FocusStrategy": 1,
+              "FocusShortcut": "Ctrl+L"
+            }
+          ]
+        }
+        """);
+
+        var service = new ConfigService(path);
+        var profile = Assert.Single(service.Current.CustomApplications);
+        Assert.Equal("app-1", profile.Id);
+        Assert.Equal("Doubao", profile.DisplayName);
+        Assert.Equal(@"C:\Apps\Doubao\Doubao.exe", profile.ExecutablePath);
+
+        service.Save();
+        string savedJson = File.ReadAllText(path);
+        Assert.DoesNotContain("FocusStrategy", savedJson);
+        Assert.DoesNotContain("FocusShortcut", savedJson);
+    }
 }

@@ -242,16 +242,6 @@ public partial class MappingPage : UserControl
         }
     }
 
-    private void OnSelectCustomAppStrategyNone(object sender, RoutedEventArgs e)
-    {
-        _mappingViewModel?.SetCustomAppFocusStrategy(CustomApplicationFocusStrategy.None);
-    }
-
-    private void OnSelectCustomAppStrategyShortcut(object sender, RoutedEventArgs e)
-    {
-        _mappingViewModel?.SetCustomAppFocusStrategy(CustomApplicationFocusStrategy.KeyboardShortcut);
-    }
-
     private void ConfirmResetAllMappings(object sender, RoutedEventArgs e)
     {
         if (DataContext is not MappingViewModel { SelectedDevice: { } device } vm) return;

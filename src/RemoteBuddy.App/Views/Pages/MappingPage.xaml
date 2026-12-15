@@ -555,29 +555,6 @@
 
                                         <StackPanel Visibility="{Binding HasSelectedCustomApplication, Converter={StaticResource BoolToVisibilityConverter}}">
                                             <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,4,0,10"/>
-                                            <TextBlock Text="{resources:Loc Mapping_FocusStrategyTitle}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
-                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                                <RadioButton Content="{resources:Loc Mapping_FocusNone}" GroupName="CustomAppFocus"
-                                                             IsChecked="{Binding IsCustomAppNoneStrategy, Mode=OneWay}"
-                                                             Click="OnSelectCustomAppStrategyNone"
-                                                             Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,18,0"/>
-                                                <RadioButton Content="{resources:Loc Mapping_FocusShortcut}" GroupName="CustomAppFocus"
-                                                             IsChecked="{Binding IsCustomAppShortcutStrategy, Mode=OneWay}"
-                                                             Click="OnSelectCustomAppStrategyShortcut"
-                                                             Foreground="{DynamicResource PrimaryTextBrush}"/>
-                                            </StackPanel>
-
-                                            <DockPanel LastChildFill="True" Margin="0,0,0,8"
-                                                       Visibility="{Binding IsCustomAppShortcutStrategy, Converter={StaticResource BoolToVisibilityConverter}}">
-                                                <Button DockPanel.Dock="Right" Content="{resources:Loc Common_Clear}" Padding="10,5" Margin="8,0,0,0"
-                                                        IsEnabled="{Binding HasCustomAppFocusShortcut}"
-                                                        Command="{Binding ClearCustomAppFocusShortcutCommand}"/>
-                                                <TextBox Text="{Binding CustomAppFocusShortcutInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                         Padding="8,5" ToolTip="{resources:Loc Mapping_FocusShortcutTip}"/>
-                                            </DockPanel>
-                                            <TextBlock Text="{Binding CustomAppShortcutError}" Foreground="{DynamicResource Palette_FF6666}" FontSize="12" Margin="0,0,0,6"
-                                                       Visibility="{Binding HasCustomAppShortcutError, Converter={StaticResource BoolToVisibilityConverter}}"/>
-
                                             <DockPanel LastChildFill="False">
                                                 <Button Foreground="White" DockPanel.Dock="Right" Content="{resources:Loc Mapping_TestOpen}" Padding="12,5" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
                                                         Command="{Binding TestCustomApplicationCommand}"/>

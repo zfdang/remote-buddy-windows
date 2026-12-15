@@ -328,13 +328,6 @@ public partial class MappingViewModel : ObservableObject
     [ObservableProperty]
     private string _snippetInput = string.Empty;
 
-    [ObservableProperty]
-    private string _customAppFocusShortcutInput = string.Empty;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasCustomAppShortcutError))]
-    private string _customAppShortcutError = string.Empty;
-
     public ObservableCollection<CategoryFilterItemViewModel> VisibleCategories { get; } = new();
     public ObservableCollection<ActionOptionViewModel> VisibleActionOptions { get; } = new();
     public ObservableCollection<CustomApplicationItemViewModel> CustomApplications { get; } = new();
@@ -357,7 +350,6 @@ public partial class MappingViewModel : ObservableObject
 
     public bool IsEditorOpen => EditingButton.HasValue && EditingTrigger.HasValue;
     public bool HasShortcutError => !string.IsNullOrEmpty(ShortcutValidationError);
-    public bool HasCustomAppShortcutError => !string.IsNullOrEmpty(CustomAppShortcutError);
     public bool HasUrlTestFeedback => !string.IsNullOrEmpty(UrlTestFeedback);
     public bool IsNativeKeyboardPassthrough(RemoteButton button) =>
         SelectedDevice != null && RemoteDevice.IsNativeKeyboardPassthroughButton(SelectedDevice.ModelType, button);
@@ -476,9 +468,6 @@ public partial class MappingViewModel : ObservableObject
             : null;
 
     public bool HasSelectedCustomApplication => SelectedCustomApplication != null;
-    public bool IsCustomAppNoneStrategy => SelectedCustomApplication?.FocusStrategy == CustomApplicationFocusStrategy.None;
-    public bool IsCustomAppShortcutStrategy => SelectedCustomApplication?.FocusStrategy == CustomApplicationFocusStrategy.KeyboardShortcut;
-    public bool HasCustomAppFocusShortcut => !string.IsNullOrWhiteSpace(SelectedCustomApplication?.FocusShortcut);
 
     public string TriggerTimingHint => EditingTrigger switch
     {
@@ -652,18 +641,6 @@ public partial class MappingViewModel : ObservableObject
         }
     }
 
-    partial void OnCustomAppFocusShortcutInputChanged(string value)
-    {
-        if (_isSyncingSubEditorInputs || SelectedCustomApplication is not { } profile) return;
-        string trimmed = value?.Trim() ?? string.Empty;
-        if (!string.IsNullOrEmpty(trimmed) && !NativeInputSender.TryParseShortcut(trimmed, out _, out _))
-        {
-            CustomAppShortcutError = AppLocalization.Format("Mapping_ShortcutUnrecognized", trimmed);
-            return;
-        }
-        CustomAppShortcutError = string.Empty;
-        SetCustomAppFocusShortcut(string.IsNullOrEmpty(trimmed) ? null : trimmed);
-    }
 
     [RelayCommand]
     public void SelectButton(string buttonName)
@@ -917,8 +894,7 @@ public partial class MappingViewModel : ObservableObject
                 Id = Guid.NewGuid().ToString("N"),
                 DisplayName = displayName,
                 ExecutablePath = normalizedPath,
-                ApplicationUserModelId = applicationUserModelId,
-                FocusStrategy = CustomApplicationFocusStrategy.None
+                ApplicationUserModelId = applicationUserModelId
             };
             _config.Update(cfg => cfg.CustomApplications.Add(profile));
             profileId = profile.Id;
@@ -940,38 +916,6 @@ public partial class MappingViewModel : ObservableObject
         NotifyEditorProperties();
     }
 
-    public void SetCustomAppFocusStrategy(CustomApplicationFocusStrategy strategy)
-    {
-        if (SelectedCustomApplication is not { } profile) return;
-        _config.Update(cfg =>
-        {
-            var stored = cfg.CustomApplications.FirstOrDefault(a => a.Id == profile.Id);
-            if (stored != null) stored.FocusStrategy = strategy;
-        });
-        NotifyEditorProperties();
-    }
-
-    public void SetCustomAppFocusShortcut(string? shortcut)
-    {
-        if (SelectedCustomApplication is not { } profile) return;
-        string? normalized = string.IsNullOrWhiteSpace(shortcut) ? null : shortcut.Trim();
-        if (normalized != null && !NativeInputSender.TryParseShortcut(normalized, out _, out _))
-        {
-            CustomAppShortcutError = AppLocalization.Format("Mapping_ShortcutUnrecognized", normalized);
-            return;
-        }
-        CustomAppShortcutError = string.Empty;
-        _config.Update(cfg =>
-        {
-            var stored = cfg.CustomApplications.FirstOrDefault(a => a.Id == profile.Id);
-            if (stored != null) stored.FocusShortcut = normalized;
-        });
-        CustomAppFocusShortcutInput = normalized ?? string.Empty;
-        NotifyEditorProperties();
-    }
-
-    [RelayCommand]
-    public void ClearCustomAppFocusShortcut() => SetCustomAppFocusShortcut(null);
 
     [RelayCommand]
     public void DeleteCustomApplication(string profileId)
@@ -1350,9 +1294,6 @@ public partial class MappingViewModel : ObservableObject
             OnPropertyChanged(nameof(ShowInvalidUrlHint));
 
             SnippetInput = configured.Text ?? string.Empty;
-
-            CustomAppFocusShortcutInput = SelectedCustomApplication?.FocusShortcut ?? string.Empty;
-            CustomAppShortcutError = string.Empty;
         }
         finally
         {
@@ -1460,9 +1401,6 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(HasCustomShortcutValue));
         OnPropertyChanged(nameof(SelectedCustomApplication));
         OnPropertyChanged(nameof(HasSelectedCustomApplication));
-        OnPropertyChanged(nameof(IsCustomAppNoneStrategy));
-        OnPropertyChanged(nameof(IsCustomAppShortcutStrategy));
-        OnPropertyChanged(nameof(HasCustomAppFocusShortcut));
         OnPropertyChanged(nameof(TriggerTimingHint));
         OnPropertyChanged(nameof(IsTriggerTimingWarning));
         OnPropertyChanged(nameof(HasTriggerTimingHint));

@@ -35,10 +35,6 @@ internal readonly record struct ForegroundApplication(
              string.Equals(ExecutablePath, ReadExecutablePath(processId), StringComparison.OrdinalIgnoreCase));
     }
 
-    internal bool IsExactForegroundWindow() =>
-        WindowHandle != 0 && GetForegroundWindow() == WindowHandle &&
-        GetWindowThreadProcessId(WindowHandle, out uint pid) != 0 && pid == ProcessId;
-
     internal static string? TryReadPackageFamilyName(uint processId)
     {
         const uint queryLimitedInformation = 0x1000;
