@@ -168,14 +168,6 @@ public partial class MappingPage : UserControl
         Dispatcher.BeginInvoke(DispatcherPriority.Input, (Action)ReleaseFocus);
     }
 
-    private void OnSwitchTriggerClick(object sender, RoutedEventArgs e)
-    {
-        if (_mappingViewModel != null && sender is Button { Tag: ButtonTrigger trigger })
-        {
-            _mappingViewModel.SwitchEditingTrigger(trigger);
-        }
-    }
-
     private void OnCategoryButtonClick(object sender, RoutedEventArgs e)
     {
         if (_mappingViewModel != null && sender is Button { Tag: ButtonActionCategory category })

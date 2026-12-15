@@ -370,9 +370,21 @@ public partial class MappingViewModel : ObservableObject
             : trigger is ButtonTrigger.SingleClick or ButtonTrigger.LongPress);
     public bool CanClearEditingAction => !IsNativeKeyboardLocked;
 
-    public bool IsEditingSingleClick => EditingTrigger == ButtonTrigger.SingleClick;
-    public bool IsEditingDoubleClick => EditingTrigger == ButtonTrigger.DoubleClick;
-    public bool IsEditingLongPress => EditingTrigger == ButtonTrigger.LongPress;
+    public bool IsEditingSingleClick
+    {
+        get => EditingTrigger == ButtonTrigger.SingleClick;
+        set { if (value) SwitchEditingTrigger(ButtonTrigger.SingleClick); }
+    }
+    public bool IsEditingDoubleClick
+    {
+        get => EditingTrigger == ButtonTrigger.DoubleClick;
+        set { if (value) SwitchEditingTrigger(ButtonTrigger.DoubleClick); }
+    }
+    public bool IsEditingLongPress
+    {
+        get => EditingTrigger == ButtonTrigger.LongPress;
+        set { if (value) SwitchEditingTrigger(ButtonTrigger.LongPress); }
+    }
 
     public string EditingButtonDisplayName => EditingButton is { } b ? MappingItemViewModel.GetButtonDisplayName(b) : string.Empty;
     public string EditingTriggerDisplayName => EditingTrigger switch
