@@ -10,49 +10,37 @@
                 <TextBlock Text="{resources:Loc About_Subtitle}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,10,0,0"/>
             </StackPanel>
 
-            <!-- Hero Card -->
-            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,18">
-                <DockPanel LastChildFill="True">
-                    <Image Width="52" Height="52" Margin="0,0,18,0" DockPanel.Dock="Left" VerticalAlignment="Center">
-                        <Image.Source>
-                            <BitmapImage UriSource="pack://application:,,,/RemoteBuddy.App;component/Resources/app.png"
-                                         DecodePixelWidth="104"
-                                         CacheOption="OnLoad"/>
-                        </Image.Source>
-                    </Image>
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Remote Buddy (Windows)" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                    </StackPanel>
-                </DockPanel>
-            </Border>
-
-            <!-- Card 1: Version and Platform Info -->
+            <!-- Card 1: Brand, Version & Updates -->
             <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,18">
                 <StackPanel>
-                    <TextBlock Text="{resources:Loc About_VersionSection}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,14"/>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="140"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="{resources:Loc About_AppVersionLabel}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,3"/>
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding AppVersion}" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,3"/>
-
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="{resources:Loc About_ArchLabel}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,3"/>
-                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Architecture}" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,3"/>
-                    </Grid>
-
-                    <DockPanel Margin="0,14,0,0">
+                    <DockPanel LastChildFill="True">
                         <Button DockPanel.Dock="Right" Content="{resources:Loc About_CheckUpdates}" Command="{Binding CheckForUpdatesCommand}"
-                                Margin="12,0,0,0" Padding="12,6"/>
-                        <CheckBox Content="{resources:Loc About_ReceiveUpdates}" IsChecked="{Binding ReceiveUpdateNotifications, Mode=TwoWay}"
-                                  VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                Margin="12,0,0,0" Padding="14,7" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Image Width="52" Height="52" Margin="0,0,16,0" VerticalAlignment="Center">
+                                <Image.Source>
+                                    <BitmapImage UriSource="pack://application:,,,/RemoteBuddy.App;component/Resources/app.png"
+                                                 DecodePixelWidth="104"
+                                                 CacheOption="OnLoad"/>
+                                </Image.Source>
+                            </Image>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Remote Buddy (Windows)" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                    <TextBlock Text="{resources:Loc About_AppVersionLabel}" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,6,0"/>
+                                    <TextBlock Text="{Binding AppVersion}" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,14,0"/>
+                                    <TextBlock Text="·" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,14,0"/>
+                                    <TextBlock Text="{resources:Loc About_ArchLabel}" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,6,0"/>
+                                    <TextBlock Text="{Binding Architecture}" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
                     </DockPanel>
+
+                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,16,0,14"/>
+
+                    <CheckBox Content="{resources:Loc About_ReceiveUpdates}" IsChecked="{Binding ReceiveUpdateNotifications, Mode=TwoWay}"
+                              VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}"/>
 
                     <TextBlock Text="{Binding UpdateStatus}" Foreground="{DynamicResource SecondaryTextBrush}"
                                TextWrapping="Wrap" Margin="0,10,0,0"
