@@ -430,29 +430,146 @@
             </Grid>
 
             <!-- Step 7: Live Transcription Verification -->
-            <StackPanel x:Name="Step7Panel" Visibility="Collapsed">
-                <TextBlock Text="{resources:Loc Onboarding_Step7_Heading}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
-                <StackPanel Margin="0,0,0,12"
-                            Visibility="{Binding UsesUsbKeyboard, Converter={StaticResource BoolToVisibilityConverter}}">
-                    <TextBlock Text="{Binding UsbKeyboardDriver.StatusSummary}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
-                    <Button Content="{resources:Loc Warning_Action_OpenPermissions}" Margin="0,6,0,0" HorizontalAlignment="Left" Click="OnOpenPermissionsClick"/>
-                </StackPanel>
-                <TextBlock Text="{Binding TranscriptionInstructions}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14"/>
-                <TextBox Text="{Binding TranscriptionTestText, UpdateSourceTrigger=PropertyChanged}" IsKeyboardFocusWithinChanged="OnTranscriptionFocusChanged" Height="70" Background="{DynamicResource Palette_111}" Foreground="{DynamicResource Palette_FFF}" FontSize="14" Padding="10" TextWrapping="Wrap" Margin="0,0,0,14"/>
-                <CheckBox Content="{resources:Loc Onboarding_Step7_ExternalConfirm}" IsChecked="{Binding ConfirmExternalTranscription}"
-                          Visibility="{Binding CanConfirmExternalTranscription, Converter={StaticResource BoolToVisibilityConverter}}"
-                          Foreground="{DynamicResource Palette_FFF}" Margin="0,0,0,8"/>
-                <CheckBox Content="{resources:Loc Onboarding_Step7_VerifyConfirm}" IsChecked="{Binding IsTranscriptionVerified}" Foreground="{DynamicResource Palette_FFF}"/>
-                <TextBlock Text="{Binding VoiceVerificationReadiness}" Margin="0,12,0,0" TextWrapping="Wrap"
-                           Foreground="{DynamicResource SecondaryTextBrush}"/>
-                <WrapPanel Margin="0,10,0,0">
-                    <Button Content="{resources:Loc Onboarding_Step7_RecheckAudio}" Command="{Binding RefreshDriverStatusCommand}" Margin="0,0,8,0"/>
-                    <Button Content="{resources:Loc Onboarding_Step2_TestLoopback}" Command="{Binding TestCableLoopbackCommand}" Margin="0,0,8,0"/>
-                    <Button Content="{resources:Loc Onboarding_Step7_Help}" Command="{Binding OpenVoiceVerificationHelpCommand}"/>
-                </WrapPanel>
-                <TextBlock Text="{Binding CableLoopbackMessage}" Margin="0,8,0,0" TextWrapping="Wrap"
-                           Foreground="{DynamicResource SecondaryTextBrush}"/>
-            </StackPanel>
+            <Grid x:Name="Step7Panel" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.15*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="0.85*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Column: Test Box, Voice Press Cue & Confirmation -->
+                <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,6,0">
+                        <TextBlock Text="{resources:Loc Onboarding_Step7_Heading}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+
+                        <!-- Config Summary + Voice Press Cue -->
+                        <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="{Binding VerificationConfigSummary}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Palette_7BC3FF}" Margin="0,0,0,4" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding VerificationVoicePressHint}" FontSize="12" Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" LineHeight="17"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- USB Keyboard Notice if needed -->
+                        <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12"
+                                Visibility="{Binding UsesUsbKeyboard, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <DockPanel LastChildFill="True">
+                                <Button DockPanel.Dock="Right" Content="{resources:Loc Warning_Action_OpenPermissions}" Margin="10,0,0,0" Padding="10,4" VerticalAlignment="Center" Click="OnOpenPermissionsClick"/>
+                                <TextBlock Text="{Binding UsbKeyboardDriver.StatusSummary}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Border>
+
+                        <TextBlock Text="{Binding TranscriptionInstructions}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="18" Margin="0,0,0,10"/>
+                        <TextBox Text="{Binding TranscriptionTestText, UpdateSourceTrigger=PropertyChanged}" IsKeyboardFocusWithinChanged="OnTranscriptionFocusChanged"
+                                 Height="76" Background="{DynamicResource Palette_111}" Foreground="{DynamicResource Palette_FFF}"
+                                 FontSize="14" Padding="10" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,12"/>
+
+                        <CheckBox Content="{resources:Loc Onboarding_Step7_ExternalConfirm}" IsChecked="{Binding ConfirmExternalTranscription}"
+                                  Visibility="{Binding CanConfirmExternalTranscription, Converter={StaticResource BoolToVisibilityConverter}}"
+                                  Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,8"/>
+                        <CheckBox Content="{resources:Loc Onboarding_Step7_VerifyConfirm}" IsChecked="{Binding IsTranscriptionVerified}"
+                                  Foreground="{DynamicResource PrimaryTextBrush}"/>
+
+                        <TextBlock Text="{Binding VoiceVerificationReadiness}" Margin="0,10,0,0" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Palette_FFB347}" FontSize="12"
+                                   Visibility="{Binding VoiceVerificationReadiness, Converter={StaticResource StringToVisibilityConverter}}"/>
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button Content="{resources:Loc Onboarding_Step7_RecheckAudio}" Command="{Binding RefreshDriverStatusCommand}" Padding="10,5" Margin="0,0,8,4"/>
+                            <Button Content="{resources:Loc Onboarding_Step2_TestLoopback}" Command="{Binding TestCableLoopbackCommand}" Padding="10,5" Margin="0,0,8,4"/>
+                            <Button Content="{resources:Loc Onboarding_Step7_Help}" Command="{Binding OpenVoiceVerificationHelpCommand}" Padding="10,5" Margin="0,0,0,4"/>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding CableLoopbackMessage}" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   Visibility="{Binding CableLoopbackMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Right Column: Live Verification Checklist + Troubleshooting -->
+                <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,6,0" VerticalAlignment="Top">
+                        <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="{resources:Loc Onboarding_Step7_ChecklistTitle}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,12"/>
+
+                                <!-- Check 1: Shortcut Dispatched -->
+                                <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="10,9" Margin="0,0,0,8">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="18" Height="18" CornerRadius="9" Margin="0,0,10,0" VerticalAlignment="Center" BorderThickness="1.5">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_555555}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsShortcutCheckPassed}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource Palette_00CC66}"/>
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Palette_00CC66}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="✓" FontSize="10.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Visibility="{Binding IsShortcutCheckPassed, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        </Border>
+                                        <TextBlock Text="{resources:Loc Onboarding_Step7_Check_Shortcut}" FontSize="12.5" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Check 2: Audio Received -->
+                                <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="10,9" Margin="0,0,0,8">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="18" Height="18" CornerRadius="9" Margin="0,0,10,0" VerticalAlignment="Center" BorderThickness="1.5">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_555555}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsAudioCheckPassed}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource Palette_00CC66}"/>
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Palette_00CC66}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="✓" FontSize="10.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Visibility="{Binding IsAudioCheckPassed, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        </Border>
+                                        <TextBlock Text="{resources:Loc Onboarding_Step7_Check_Audio}" FontSize="12.5" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Check 3: Transcript Verified -->
+                                <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="10,9">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="18" Height="18" CornerRadius="9" Margin="0,0,10,0" VerticalAlignment="Center" BorderThickness="1.5">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_555555}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsTranscriptCheckPassed}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource Palette_00CC66}"/>
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Palette_00CC66}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="✓" FontSize="10.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Visibility="{Binding IsTranscriptCheckPassed, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        </Border>
+                                        <TextBlock Text="{resources:Loc Onboarding_Step7_Check_Transcript}" FontSize="12.5" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Troubleshooting Hint when Shortcut & Audio succeeded but no text appeared -->
+                        <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="12"
+                                Visibility="{Binding ShowNoTranscriptTroubleshootHint, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="{resources:Loc Onboarding_Step7_NoTextHint}" FontSize="12" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" LineHeight="17"/>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
 
             <!-- Step 8: Completion -->
             <StackPanel x:Name="Step8Panel" Visibility="Collapsed">

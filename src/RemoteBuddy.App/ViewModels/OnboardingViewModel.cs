@@ -289,6 +289,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     {
         _pendingSelectedDeviceAlias = ResolveSavedAlias(value);
         NotifyCompletionRemoteAliasChanged();
+        OnPropertyChanged(nameof(VerificationVoicePressHint));
     }
 
     [ObservableProperty]
@@ -386,6 +387,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(FixTriggerModeButtonText))]
     [NotifyPropertyChangedFor(nameof(SetupHeadingText))]
     [NotifyPropertyChangedFor(nameof(SetupStepItems))]
+    [NotifyPropertyChangedFor(nameof(VerificationConfigSummary))]
     private TargetInputTool _selectedTool;
 
     public string SelectedToolDisplayName => VoiceInputToolCatalog.Get(SelectedTool).GetDisplayName();
@@ -488,6 +490,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowFixedTriggerModeInfo))]
     [NotifyPropertyChangedFor(nameof(TriggerModeConflictMessage))]
     [NotifyPropertyChangedFor(nameof(SetupStepItems))]
+    [NotifyPropertyChangedFor(nameof(VerificationConfigSummary))]
     private VoiceTriggerMode _triggerMode;
 
     public bool IsHoldToTalk
@@ -523,6 +526,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(EffectiveShortcutDisplay))]
     [NotifyPropertyChangedFor(nameof(CurrentShortcutSummaryText))]
     [NotifyPropertyChangedFor(nameof(SetupStepItems))]
+    [NotifyPropertyChangedFor(nameof(VerificationConfigSummary))]
     private string _shortcutText = string.Empty;
 
     [ObservableProperty]
@@ -596,7 +600,51 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _confirmExternalTranscription;
 
-    partial void OnConfirmExternalTranscriptionChanged(bool value) => IsTranscriptionVerified = false;
+    partial void OnConfirmExternalTranscriptionChanged(bool value)
+    {
+        IsTranscriptionVerified = false;
+        NotifyVerificationChecklistChanged();
+    }
+
+    public string VerificationConfigSummary => AppLocalization.Format(
+        "Onboarding_Step7_ConfigSummaryFmt",
+        SelectedToolDisplayName,
+        EffectiveShortcutDisplay,
+        CurrentTriggerModeDisplay);
+
+    public string VerificationVoicePressHint
+    {
+        get
+        {
+            var device = SelectedDevice ?? _config.Current.Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
+            bool isSmartToggle = device != null &&
+                RemoteCatalog.Get(device.ModelType).Capabilities.SupportsSmartToggleVoiceMode &&
+                device.VoiceButtonMode == G9N9NVoiceButtonMode.SmartToggle;
+            return AppLocalization.Get(isSmartToggle
+                ? "Onboarding_Step7_PressCue_SmartToggle"
+                : "Onboarding_Step7_PressCue_Hold");
+        }
+    }
+
+    public bool IsShortcutCheckPassed => _verificationShortcutSent || _verificationSessionHadShortcut;
+    public bool IsAudioCheckPassed => _verificationAudioReceived || _verificationSessionHadAudio;
+    public bool IsTranscriptCheckPassed =>
+        _hasTranscriptionTextChangedThisRound ||
+        (CanConfirmExternalTranscription && ConfirmExternalTranscription && IsShortcutCheckPassed && IsAudioCheckPassed);
+    public bool ShowNoTranscriptTroubleshootHint =>
+        _hasVoiceTranscriptionSessionOccurred &&
+        _verificationSessionHadShortcut &&
+        _verificationSessionHadAudio &&
+        !_hasTranscriptionTextChangedThisRound &&
+        !ConfirmExternalTranscription;
+
+    private void NotifyVerificationChecklistChanged()
+    {
+        OnPropertyChanged(nameof(IsShortcutCheckPassed));
+        OnPropertyChanged(nameof(IsAudioCheckPassed));
+        OnPropertyChanged(nameof(IsTranscriptCheckPassed));
+        OnPropertyChanged(nameof(ShowNoTranscriptTroubleshootHint));
+    }
 
     [ObservableProperty]
     private string _validationError = string.Empty;
@@ -627,6 +675,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         _hasTranscriptionTextChangedThisRound = false;
         IsTranscriptionVerified = false;
         ValidationError = string.Empty;
+        NotifyVerificationChecklistChanged();
     }
 
     internal void RecordVoiceShortcutDispatch(bool succeeded, string? failureReason = null)
@@ -650,6 +699,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 : failureReason;
             ValidationError = _lastShortcutDispatchError;
         }
+        NotifyVerificationChecklistChanged();
     }
 
     private void ResetTranscriptionVerificationState(bool clearText)
@@ -668,6 +718,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         _verificationSessionHadShortcut = false;
         _lastShortcutDispatchError = null;
         IsTranscriptionVerified = false;
+        NotifyVerificationChecklistChanged();
     }
 
     internal InputToolConfig? ActiveVerificationInputTool =>
@@ -691,6 +742,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         if (_hasTranscriptionTextChangedThisRound != hasText)
             AppLogger.Info($"Transcription verification field: hasText={hasText}", "OnboardingViewModel");
         _hasTranscriptionTextChangedThisRound = hasText;
+        NotifyVerificationChecklistChanged();
     }
 
     public event Action? RequestClose;
@@ -815,6 +867,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     _loggedVerificationAudio = true;
                     _verificationAudioReceived = true;
                     AppLogger.Info($"Transcription verification received audio signal: addr=0x{addr:X12}", "OnboardingViewModel");
+                    NotifyVerificationChecklistChanged();
                 }
             }
 
@@ -846,6 +899,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 _verificationTrialActive = false;
                 _verificationAudioReceived = false;
                 _verificationShortcutSent = false;
+                NotifyVerificationChecklistChanged();
             }
 
             if (App.Current?.Dispatcher != null && !App.Current.Dispatcher.CheckAccess())
@@ -927,6 +981,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SetupHeadingText));
         OnPropertyChanged(nameof(CurrentShortcutSummaryText));
         OnPropertyChanged(nameof(SetupStepItems));
+        OnPropertyChanged(nameof(VerificationConfigSummary));
+        OnPropertyChanged(nameof(VerificationVoicePressHint));
         RefreshInputToolPresets();
         SyncShortcutOptionFromText(ShortcutText);
         UpdateConnectionStatusText();
