@@ -26,5 +26,5 @@ public sealed class DoubaoInputTool : VoiceInputToolDefinition
             ? "Onboarding_Setup_Doubao_2"
             : "Onboarding_Setup_Doubao_2_Tap"),
         AppLocalization.Get("Onboarding_Setup_Doubao_3"),
-        WizardMicrophoneSetup);
+        AppLocalization.Get("Onboarding_Setup_Doubao_4"));
 }
