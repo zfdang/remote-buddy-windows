@@ -144,10 +144,8 @@ public class RemoteCatalogTests
     }
 
     [Fact]
-    public void GoogleG9N9N_MappingCanvas_HasMonotonicLeaderLineOrderOnEachSide()
+    public void AllRemotes_MappingCanvas_HaveMonotonicLeaderLineOrderOnEachSide()
     {
-        var canvas = RemoteCatalog.Get(RemoteModelType.GoogleG9N9N).MappingCanvas;
-
         static List<(double TargetY, double AnchorY)> GetSidePoints(RemoteMappingCanvasSpec spec, RemoteMappingSide side)
         {
             var points = spec.ButtonPlacements
@@ -163,20 +161,23 @@ public class RemoteCatalogTests
             return points.OrderBy(p => p.TargetY).ToList();
         }
 
-        var leftPoints = GetSidePoints(canvas, RemoteMappingSide.Left);
-        Assert.NotEmpty(leftPoints);
-        for (int i = 1; i < leftPoints.Count; i++)
+        foreach (var def in RemoteCatalog.All)
         {
-            Assert.True(leftPoints[i - 1].TargetY < leftPoints[i].TargetY);
-            Assert.True(leftPoints[i - 1].AnchorY <= leftPoints[i].AnchorY);
-        }
-
-        var rightPoints = GetSidePoints(canvas, RemoteMappingSide.Right);
-        Assert.NotEmpty(rightPoints);
-        for (int i = 1; i < rightPoints.Count; i++)
-        {
-            Assert.True(rightPoints[i - 1].TargetY < rightPoints[i].TargetY);
-            Assert.True(rightPoints[i - 1].AnchorY < rightPoints[i].AnchorY);
+            var canvas = def.MappingCanvas;
+            foreach (var side in new[] { RemoteMappingSide.Left, RemoteMappingSide.Right })
+            {
+                var sidePoints = GetSidePoints(canvas, side);
+                Assert.NotEmpty(sidePoints);
+                for (int i = 1; i < sidePoints.Count; i++)
+                {
+                    Assert.True(
+                        sidePoints[i - 1].TargetY < sidePoints[i].TargetY,
+                        $"{def.ModelType} {side} TargetY is not strictly increasing at index {i}: {sidePoints[i - 1].TargetY} vs {sidePoints[i].TargetY}");
+                    Assert.True(
+                        sidePoints[i - 1].AnchorY <= sidePoints[i].AnchorY,
+                        $"{def.ModelType} {side} AnchorY reverses vertical order at index {i}: {sidePoints[i - 1].AnchorY} vs {sidePoints[i].AnchorY}");
+                }
+            }
         }
     }
 }
