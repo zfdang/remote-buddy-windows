@@ -106,13 +106,24 @@
             <!-- Presets Grid -->
             <StackPanel Margin="-7,0,-7,17">
                 <ItemsControl ItemsSource="{Binding StandardToolCards}" ItemTemplate="{StaticResource ToolCardTemplate}">
+                    <ItemsControl.ItemContainerStyle>
+                        <Style TargetType="ContentPresenter">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+                        </Style>
+                    </ItemsControl.ItemContainerStyle>
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <UniformGrid Columns="2"/>
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                 </ItemsControl>
-                <ItemsControl ItemsSource="{Binding FullWidthToolCards}" ItemTemplate="{StaticResource ToolCardTemplate}"/>
+                <ItemsControl ItemsSource="{Binding FullWidthToolCards}" ItemTemplate="{StaticResource ToolCardTemplate}">
+                    <ItemsControl.ItemContainerStyle>
+                        <Style TargetType="ContentPresenter">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+                        </Style>
+                    </ItemsControl.ItemContainerStyle>
+                </ItemsControl>
             </StackPanel>
 
         </StackPanel>

@@ -646,6 +646,8 @@ public sealed class IntegrationToolCardViewModel
     public string Description { get; init; } = string.Empty;
     public bool IsSelected { get; init; }
     public bool IsFullWidth { get; init; }
+
+    public override string ToString() => Title;
 }
 
 public partial class IntegrationsViewModel : ObservableObject
@@ -1887,6 +1889,8 @@ public partial class AppIntegrationItemViewModel : ObservableObject
         _isEnabled = isEnabled;
         _onChanged = onChanged;
     }
+
+    public override string ToString() => Name;
 
     partial void OnIsEnabledChanged(bool value)
     {

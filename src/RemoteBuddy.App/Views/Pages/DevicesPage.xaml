@@ -59,6 +59,11 @@
             <!-- Device Cards List -->
             <ItemsControl ItemsSource="{Binding DiscoveredDevices}"
                           Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}">
+                <ItemsControl.ItemContainerStyle>
+                    <Style TargetType="ContentPresenter">
+                        <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}"/>
+                    </Style>
+                </ItemsControl.ItemContainerStyle>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" Margin="0,0,0,12" Padding="16" CornerRadius="8">
@@ -158,6 +163,7 @@
                                             <ColumnDefinition Width="60"/>
                                         </Grid.ColumnDefinitions>
                                         <Slider Minimum="1.0" Maximum="15.8" Value="{Binding Gain, Mode=TwoWay}"
+                                                AutomationProperties.Name="{resources:Loc Devices_GainTitle}"
                                                 TickFrequency="1.0" IsSnapToTickEnabled="False" VerticalAlignment="Center"/>
                                         <TextBlock Grid.Column="1" Text="{Binding Gain, Converter={StaticResource GainToDbTextConverter}}"
                                                    FontFamily="Consolas" FontSize="13" Foreground="{DynamicResource Palette_00CC66}"

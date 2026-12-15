@@ -48,6 +48,7 @@
                             <Grid>
                                 <!-- Up -->
                                 <Button HorizontalAlignment="Center" VerticalAlignment="Top" Width="96" Height="56" Margin="0,10,0,0"
+                                        AutomationProperties.Name="{Binding PadUp.AccessibilityName}"
                                         Click="OnPadButtonClick" Tag="{Binding PadUp.Button}">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -69,6 +70,7 @@
 
                                 <!-- Down -->
                                 <Button HorizontalAlignment="Center" VerticalAlignment="Bottom" Width="96" Height="56" Margin="0,0,0,10"
+                                        AutomationProperties.Name="{Binding PadDown.AccessibilityName}"
                                         Click="OnPadButtonClick" Tag="{Binding PadDown.Button}">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -90,6 +92,7 @@
 
                                 <!-- Left -->
                                 <Button HorizontalAlignment="Left" VerticalAlignment="Center" Width="62" Height="78" Margin="8,0,0,0"
+                                        AutomationProperties.Name="{Binding PadLeft.AccessibilityName}"
                                         Click="OnPadButtonClick" Tag="{Binding PadLeft.Button}">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -111,6 +114,7 @@
 
                                 <!-- Right -->
                                 <Button HorizontalAlignment="Right" VerticalAlignment="Center" Width="62" Height="78" Margin="0,0,8,0"
+                                        AutomationProperties.Name="{Binding PadRight.AccessibilityName}"
                                         Click="OnPadButtonClick" Tag="{Binding PadRight.Button}">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -132,6 +136,7 @@
 
                                 <!-- Center OK -->
                                 <Button HorizontalAlignment="Center" VerticalAlignment="Center" Width="82" Height="82"
+                                        AutomationProperties.Name="{Binding PadOk.AccessibilityName}"
                                         Click="OnPadButtonClick" Tag="{Binding PadOk.Button}">
                                     <Button.Template>
                                         <ControlTemplate TargetType="Button">
@@ -169,6 +174,7 @@
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
                                         <Button Grid.Column="0" Margin="3" Padding="8,7" Click="OnPadButtonClick"
+                                                AutomationProperties.Name="{Binding Left.AccessibilityName}"
                                                 Tag="{Binding Left.Button}"
                                                 Visibility="{Binding HasLeft, Converter={StaticResource BoolToVisibilityConverter}}">
                                             <Button.Style>
@@ -189,6 +195,7 @@
                                             </StackPanel>
                                         </Button>
                                         <Button Grid.Column="1" Margin="3" Padding="8,7" Click="OnPadButtonClick"
+                                                AutomationProperties.Name="{Binding Right.AccessibilityName}"
                                                 Tag="{Binding Right.Button}"
                                                 Visibility="{Binding HasRight, Converter={StaticResource BoolToVisibilityConverter}}">
                                             <Button.Style>
@@ -268,9 +275,15 @@
 
                     <ScrollViewer Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
                         <ItemsControl ItemsSource="{Binding FilteredPhrases}">
+                            <ItemsControl.ItemContainerStyle>
+                                <Style TargetType="ContentPresenter">
+                                    <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
+                                </Style>
+                            </ItemsControl.ItemContainerStyle>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Button Margin="0,0,0,4" Padding="9,7" HorizontalContentAlignment="Stretch"
+                                            AutomationProperties.Name="{Binding Label}"
                                             Click="OnPhraseRowClick" Tag="{Binding Id}" ToolTip="{Binding Text}">
                                         <Button.Style>
                                             <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -318,10 +331,12 @@
 
                         <TextBlock Text="{resources:Loc CommonPhrases_LabelField}" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,6"/>
                         <TextBox Text="{Binding EditLabel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="{resources:Loc CommonPhrases_LabelField}"
                                  Padding="9,7" Margin="0,0,0,14"/>
 
                         <TextBlock Text="{resources:Loc CommonPhrases_TextField}" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,6"/>
                         <TextBox Text="{Binding EditText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="{resources:Loc CommonPhrases_TextField}"
                                  AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" Padding="9,7" Margin="0,0,0,6"/>
 
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,14">

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using RemoteBuddy.App.Resources;
@@ -29,6 +30,11 @@ public partial class RemoteAliasEditorWindow : Window
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        AliasTextBox.ApplyTemplate();
+        if (AliasTextBox.Template?.FindName("DeleteButton", AliasTextBox) is DependencyObject deleteButton)
+        {
+            AutomationProperties.SetName(deleteButton, AppLocalization.Get("Common_Clear"));
+        }
         AliasTextBox.Focus();
         AliasTextBox.SelectAll();
     }

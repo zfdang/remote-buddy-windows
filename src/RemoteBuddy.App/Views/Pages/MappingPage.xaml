@@ -65,6 +65,7 @@
                         <ComboBox x:Name="DeviceSelectorComboBox"
                                   ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" DisplayMemberPath="DisplayName"
                                   Width="185"
+                                  AutomationProperties.Name="{resources:Loc Mapping_RemoteLabel}"
                                   Focusable="False" IsTabStop="False"
                                   PreviewMouseDown="OnDeviceSelectorPreviewMouseDown"
                                   PreviewKeyDown="OnDeviceSelectorPreviewKeyDown"

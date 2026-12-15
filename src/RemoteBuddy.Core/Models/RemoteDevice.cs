@@ -50,6 +50,8 @@ public sealed record ButtonChannelPreference(
 
 public partial class RemoteDevice : ObservableObject
 {
+    public override string ToString() => DisplayName;
+
     public ConcurrentDictionary<RemoteButton, ButtonChannelPreference> PreferredButtonChannels { get; set; } = [];
 
     [ObservableProperty]

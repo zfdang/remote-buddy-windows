@@ -12,7 +12,10 @@ using RemoteBuddy.Core.Remotes;
 
 namespace RemoteBuddy.App.ViewModels;
 
-public sealed record CommonPhraseButtonBadge(RemoteButton Button, string ShortText);
+public sealed record CommonPhraseButtonBadge(RemoteButton Button, string ShortText)
+{
+    public override string ToString() => ShortText;
+}
 
 public sealed class CommonPhraseItemViewModel
 {
@@ -21,6 +24,8 @@ public sealed class CommonPhraseItemViewModel
     public string Text { get; init; } = string.Empty;
     public bool IsSelected { get; init; }
     public IReadOnlyList<CommonPhraseButtonBadge> AssignedBadges { get; init; } = [];
+
+    public override string ToString() => Label;
 }
 
 public sealed class CommonPhrasePositionItem
@@ -30,6 +35,8 @@ public sealed class CommonPhrasePositionItem
     public string AssignedLabel { get; init; } = string.Empty;
     public bool IsAssigned { get; init; }
     public bool IsSelected { get; init; }
+
+    public string AccessibilityName => $"{RemoteButtonMetadata.GetDisplayName(Button)}: {AssignedLabel}";
 }
 
 public sealed class CommonPhrasePositionRow
@@ -38,6 +45,9 @@ public sealed class CommonPhrasePositionRow
     public CommonPhrasePositionItem? Right { get; init; }
     public bool HasLeft => Left != null;
     public bool HasRight => Right != null;
+
+    public override string ToString() =>
+        string.Join(" / ", new[] { Left?.ShortTitle, Right?.ShortTitle }.Where(s => !string.IsNullOrEmpty(s)));
 }
 
 public partial class CommonPhrasesViewModel : ObservableObject
