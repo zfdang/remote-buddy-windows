@@ -114,14 +114,6 @@ public partial class CommonPhrasesPage : UserControl
         bool? picked = owner != null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
         if (picked != true || string.IsNullOrWhiteSpace(dialog.FileName)) return;
 
-        if (!ModalConfirmationDialog.ConfirmWarning(
-                this,
-                AppLocalization.Get("CommonPhrases_ImportHint"),
-                AppLocalization.Get("CommonPhrases_ImportDialogTitle")))
-        {
-            return;
-        }
-
         ((Button)sender).IsEnabled = false;
         try
         {
