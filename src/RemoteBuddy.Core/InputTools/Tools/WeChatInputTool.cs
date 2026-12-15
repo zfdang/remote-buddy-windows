@@ -14,6 +14,7 @@ public sealed class WeChatInputTool : VoiceInputToolDefinition
     public override string CardSummaryKey => "Integrations_WeChat_Summary";
     public override string DefaultShortcut => InputToolConfig.DefaultWeChatShortcut;
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.HoldToTalk;
+    public override IReadOnlyList<VoiceTriggerMode> SupportedTriggerModes => [VoiceTriggerMode.HoldToTalk];
 
     public override VoiceInputToolSetupSteps BuildSetupSteps(VoiceTriggerMode triggerMode) => new(
         AppLocalization.Get("Onboarding_Setup_WeChat_1"),

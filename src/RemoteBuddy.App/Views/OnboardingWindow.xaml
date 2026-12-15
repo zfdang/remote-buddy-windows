@@ -7,8 +7,9 @@
         xmlns:resources="clr-namespace:RemoteBuddy.App.Resources"
         mc:Ignorable="d"
         Title="{Binding WindowTitle}" Height="760" Width="960"
+        MinWidth="820" MinHeight="580"
         Icon="/Resources/app.ico"
-        ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
+        ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource PrimaryBackgroundBrush}">
     <Grid Margin="24">
         <Grid.RowDefinitions>

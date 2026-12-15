@@ -81,6 +81,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     public static IReadOnlyList<VoiceShortcutOption> VoiceShortcutOptions =>
     [
         new(AppLocalization.Get("Onboarding_ShortcutOpt_RAlt"), "RAlt"),
+        new(AppLocalization.Get("Onboarding_ShortcutOpt_RAltSpace"), "RAlt+Space"),
         new(AppLocalization.Get("Onboarding_ShortcutOpt_CtrlF5"), "Ctrl+F5"),
         new(AppLocalization.Get("Onboarding_ShortcutOpt_WinH"), "Win+H"),
         new(AppLocalization.Get("Onboarding_ShortcutOpt_CtrlAltV"), "Ctrl+Alt+V"),
@@ -505,13 +506,26 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     public bool IsHoldToTalk
     {
         get => TriggerMode == VoiceTriggerMode.HoldToTalk;
-        set { if (value) TriggerMode = VoiceTriggerMode.HoldToTalk; }
+        set => TriggerMode = value ? VoiceTriggerMode.HoldToTalk : VoiceTriggerMode.ClickToToggle;
     }
 
     public bool IsClickToToggle
     {
         get => TriggerMode == VoiceTriggerMode.ClickToToggle;
-        set { if (value) TriggerMode = VoiceTriggerMode.ClickToToggle; }
+        set => TriggerMode = value ? VoiceTriggerMode.ClickToToggle : VoiceTriggerMode.HoldToTalk;
+    }
+
+    partial void OnTriggerModeChanged(VoiceTriggerMode oldValue, VoiceTriggerMode newValue)
+    {
+        var definition = VoiceInputToolCatalog.Get(SelectedTool);
+        string oldDefault = definition.GetDefaultShortcut(oldValue);
+        string newDefault = definition.GetDefaultShortcut(newValue);
+        if (!string.Equals(oldDefault, newDefault, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(ShortcutText?.Trim(), oldDefault, StringComparison.OrdinalIgnoreCase))
+        {
+            ShortcutText = newDefault;
+            SyncShortcutOptionFromText(ShortcutText);
+        }
     }
 
     public string TranscriptionInstructions

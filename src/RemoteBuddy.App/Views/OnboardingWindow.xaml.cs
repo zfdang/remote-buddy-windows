@@ -21,6 +21,14 @@ public partial class OnboardingWindow : Window
     public OnboardingWindow()
     {
         InitializeComponent();
+        var workArea = SystemParameters.WorkArea;
+        if (workArea.Width > 0 && workArea.Height > 0)
+        {
+            double maxWidth = Math.Max(MinWidth, workArea.Width - 24);
+            double maxHeight = Math.Max(MinHeight, workArea.Height - 24);
+            if (Width > maxWidth) Width = maxWidth;
+            if (Height > maxHeight) Height = maxHeight;
+        }
         Loaded += OnLoaded;
         Closed += OnClosed;
     }

@@ -876,6 +876,7 @@
   "Onboarding_Loopback_Failed": "测试音播放或录音失败。请确认 VB-CABLE 可用，详细信息见应用日志。",
 
   "Onboarding_ShortcutOpt_RAlt": "右 Alt (RAlt) — 豆包输入法默认",
+  "Onboarding_ShortcutOpt_RAltSpace": "右 Alt + 空格 (RAlt+Space) — 豆包免按模式默认",
   "Onboarding_ShortcutOpt_CtrlF5": "Ctrl+F5 — 微信输入法默认",
   "Onboarding_ShortcutOpt_WinH": "Win+H — Windows 语音听写",
   "Onboarding_ShortcutOpt_CtrlAltV": "Ctrl+Alt+V — Typeless 预设",

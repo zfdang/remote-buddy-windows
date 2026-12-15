@@ -37,6 +37,7 @@ public abstract class VoiceInputToolDefinition
     public virtual bool IsFullWidthCard => false;
 
     public abstract string DefaultShortcut { get; }
+    public virtual string GetDefaultShortcut(VoiceTriggerMode triggerMode) => DefaultShortcut;
     public abstract VoiceTriggerMode DefaultTriggerMode { get; }
     public virtual IReadOnlyList<VoiceTriggerMode> SupportedTriggerModes =>
         [VoiceTriggerMode.HoldToTalk, VoiceTriggerMode.ClickToToggle];

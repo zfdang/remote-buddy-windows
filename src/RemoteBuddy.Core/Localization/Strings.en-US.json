@@ -876,6 +876,7 @@
   "Onboarding_Loopback_Failed": "Loopback tone playback or capture failed. Verify VB-CABLE is working and check the app log.",
 
   "Onboarding_ShortcutOpt_RAlt": "Right Alt (RAlt) — Doubao Default",
+  "Onboarding_ShortcutOpt_RAltSpace": "Right Alt + Space (RAlt+Space) — Doubao Hands-Free Default",
   "Onboarding_ShortcutOpt_CtrlF5": "Ctrl+F5 — WeChat Input Default",
   "Onboarding_ShortcutOpt_WinH": "Win+H — Windows Voice Typing",
   "Onboarding_ShortcutOpt_CtrlAltV": "Ctrl+Alt+V — Typeless Preset",
