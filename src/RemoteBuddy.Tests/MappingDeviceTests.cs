@@ -2,11 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Collections.Specialized;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Threading;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
+using RemoteBuddy.App.Views.Controls;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
+using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Remotes;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
@@ -892,5 +899,62 @@ public class MappingDeviceTests
         {
             if (File.Exists(path)) File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void RemoteMappingCanvasControl_SetsDistinctButtonCardAutomationNames()
+    {
+        Exception? threadEx = null;
+        string configPath = Path.Combine(Path.GetTempPath(), $"rb-canvas-a11y-{Guid.NewGuid():N}.json");
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var config = new ConfigService(configPath);
+                config.Update(c => c.Devices.Add(new RemoteDevice
+                {
+                    Id = "g9n9n-a11y",
+                    Name = "Chromecast Remote",
+                    ModelType = RemoteModelType.GoogleG9N9N
+                }));
+                var vm = new MappingViewModel(config);
+
+                var canvas = new RemoteMappingCanvasControl { DataContext = vm };
+                var rootCanvas = LogicalTreeHelper.FindLogicalNode(canvas, "RootCanvas") as Canvas;
+                Assert.NotNull(rootCanvas);
+
+                var cardNames = rootCanvas!.Children.OfType<Border>()
+                    .Select(AutomationProperties.GetName)
+                    .Where(name => !string.IsNullOrWhiteSpace(name))
+                    .ToList();
+
+                string voiceName = AppLocalization.Get("Onboarding_Key_Voice");
+                Assert.Single(cardNames, name => name == voiceName);
+
+                var placements = RemoteCatalog.Get(RemoteModelType.GoogleG9N9N).MappingCanvas.ButtonPlacements;
+                foreach (var placement in placements)
+                {
+                    Assert.Contains(MappingItemViewModel.GetButtonDisplayName(placement.Button), cardNames);
+                }
+
+                canvas.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent, canvas));
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+            finally
+            {
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (File.Exists(configPath)) File.Delete(configPath);
+        if (File.Exists(configPath + ".bak")) File.Delete(configPath + ".bak");
+
+        if (threadEx != null) throw threadEx;
     }
 }

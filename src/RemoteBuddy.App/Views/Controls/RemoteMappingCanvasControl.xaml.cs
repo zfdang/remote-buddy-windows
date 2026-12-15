@@ -273,7 +273,7 @@ public partial class RemoteMappingCanvasControl : UserControl
             BorderThickness = new Thickness(active || selected || hasOverride ? 1.5 : 1),
             Cursor = Cursors.Hand
         };
-        AutomationProperties.SetName(border, AppLocalization.Get("Onboarding_Key_Voice"));
+        AutomationProperties.SetName(border, MappingItemViewModel.GetButtonDisplayName(button));
         border.MouseLeftButtonDown += (_, _) => _vm?.SelectButton(button);
 
         var root = new StackPanel();
