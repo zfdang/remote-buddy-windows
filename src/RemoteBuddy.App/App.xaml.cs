@@ -182,7 +182,11 @@ public partial class App : Application
             onShowMainWindow: ShowOrRestoreMainWindow,
             onExitRequested: ExitApplication,
             onSystemSettingsChanged: OnSystemSettingsChanged,
-            onSystemShutdownDetected: () => _isSystemShutdown = true,
+            onSystemShutdownDetected: () =>
+            {
+                _isSystemShutdown = true;
+                _memoryManager?.CancelPendingTrim();
+            },
             onSystemShutdownConfirmed: () =>
             {
                 _isSystemShutdown = true;
@@ -314,6 +318,7 @@ public partial class App : Application
     private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e)
     {
         _isSystemShutdown = true;
+        _memoryManager?.CancelPendingTrim();
     }
 
     internal void ShowOrRestoreMainWindow()

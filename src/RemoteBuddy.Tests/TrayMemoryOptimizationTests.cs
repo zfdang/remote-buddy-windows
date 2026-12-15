@@ -186,6 +186,232 @@ public class TrayMemoryOptimizationTests
     }
 
     [Fact]
+    public void TrayMemoryManager_DefaultsUse15sStartupDelayAndExpectedBackoffSchedule()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(15), TrayMemoryManager.MinimizedStartupTrimDelay);
+        Assert.Equal(
+            [
+                TimeSpan.FromSeconds(5),
+                TimeSpan.FromSeconds(15),
+                TimeSpan.FromSeconds(30),
+                TimeSpan.FromSeconds(60)
+            ],
+            TrayMemoryManager.DefaultRetryBackoffDelays);
+    }
+
+    [Fact]
+    public void TrayMemoryManager_RetriesWithBackoffUntilIdleThenTrimsOnce()
+    {
+        int checkCount = 0;
+        int releaseCount = 0;
+        int trimCount = 0;
+        using var trimmed = new ManualResetEventSlim(false);
+        using var manager = new TrayMemoryManager(
+            canTrimNow: () => Interlocked.Increment(ref checkCount) >= 3,
+            releaseUiCaches: () => Interlocked.Increment(ref releaseCount),
+            compactAndTrim: () =>
+            {
+                Interlocked.Increment(ref trimCount);
+                trimmed.Set();
+            },
+            retryDelays:
+            [
+                TimeSpan.FromMilliseconds(30),
+                TimeSpan.FromMilliseconds(60),
+                TimeSpan.FromMilliseconds(120),
+                TimeSpan.FromMilliseconds(240)
+            ]);
+
+        manager.ScheduleTrim(TimeSpan.FromMilliseconds(20));
+
+        Assert.True(trimmed.Wait(TimeSpan.FromSeconds(3)), "Expected backoff retry to execute trim once idle.");
+        Thread.Sleep(150);
+
+        Assert.Equal(1, Volatile.Read(ref trimCount));
+        Assert.Equal(1, Volatile.Read(ref releaseCount));
+        Assert.Equal(4, Volatile.Read(ref checkCount));
+    }
+
+    [Fact]
+    public void TrayMemoryManager_StopsRetryingAfterConfiguredRetryLimit()
+    {
+        int checkCount = 0;
+        int releaseCount = 0;
+        int trimCount = 0;
+        using var exhausted = new ManualResetEventSlim(false);
+        using var manager = new TrayMemoryManager(
+            canTrimNow: () =>
+            {
+                if (Interlocked.Increment(ref checkCount) == 5)
+                {
+                    exhausted.Set();
+                }
+                return false;
+            },
+            releaseUiCaches: () => Interlocked.Increment(ref releaseCount),
+            compactAndTrim: () => Interlocked.Increment(ref trimCount),
+            retryDelays:
+            [
+                TimeSpan.FromMilliseconds(20),
+                TimeSpan.FromMilliseconds(30),
+                TimeSpan.FromMilliseconds(40),
+                TimeSpan.FromMilliseconds(50)
+            ]);
+
+        manager.ScheduleTrim(TimeSpan.FromMilliseconds(20));
+
+        Assert.True(exhausted.Wait(TimeSpan.FromSeconds(3)), "Expected initial attempt plus 4 retries.");
+        Thread.Sleep(200);
+
+        Assert.Equal(5, Volatile.Read(ref checkCount));
+        Assert.Equal(0, Volatile.Read(ref releaseCount));
+        Assert.Equal(0, Volatile.Read(ref trimCount));
+    }
+
+    [Fact]
+    public void TrayMemoryManager_CancelPendingTrimStopsBackoffRetries()
+    {
+        int checkCount = 0;
+        int trimCount = 0;
+        using var firstCheck = new ManualResetEventSlim(false);
+        using var manager = new TrayMemoryManager(
+            canTrimNow: () =>
+            {
+                Interlocked.Increment(ref checkCount);
+                firstCheck.Set();
+                return false;
+            },
+            releaseUiCaches: () => { },
+            compactAndTrim: () => Interlocked.Increment(ref trimCount),
+            retryDelays:
+            [
+                TimeSpan.FromMilliseconds(60),
+                TimeSpan.FromMilliseconds(80),
+                TimeSpan.FromMilliseconds(100),
+                TimeSpan.FromMilliseconds(120)
+            ]);
+
+        manager.ScheduleTrim(TimeSpan.FromMilliseconds(20));
+        Assert.True(firstCheck.Wait(TimeSpan.FromSeconds(3)));
+
+        manager.CancelPendingTrim();
+        Thread.Sleep(200);
+
+        Assert.Equal(1, Volatile.Read(ref checkCount));
+        Assert.Equal(0, Volatile.Read(ref trimCount));
+    }
+
+    [Fact]
+    public void TrayMemoryManager_NewScheduleResetsBackoffRetryBudget()
+    {
+        int checkCount = 0;
+        int trimCount = 0;
+        using var firstChainExhausted = new ManualResetEventSlim(false);
+        using var secondChainTrimmed = new ManualResetEventSlim(false);
+        using var manager = new TrayMemoryManager(
+            canTrimNow: () =>
+            {
+                int current = Interlocked.Increment(ref checkCount);
+                if (current == 3)
+                {
+                    firstChainExhausted.Set();
+                }
+                return current >= 5;
+            },
+            releaseUiCaches: () => { },
+            compactAndTrim: () =>
+            {
+                Interlocked.Increment(ref trimCount);
+                secondChainTrimmed.Set();
+            },
+            retryDelays:
+            [
+                TimeSpan.FromMilliseconds(20),
+                TimeSpan.FromMilliseconds(30)
+            ]);
+
+        manager.ScheduleTrim(TimeSpan.FromMilliseconds(20));
+        Assert.True(firstChainExhausted.Wait(TimeSpan.FromSeconds(3)));
+        Thread.Sleep(100);
+        Assert.Equal(3, Volatile.Read(ref checkCount));
+        Assert.Equal(0, Volatile.Read(ref trimCount));
+
+        manager.ScheduleTrim(TimeSpan.FromMilliseconds(20));
+        Assert.True(secondChainTrimmed.Wait(TimeSpan.FromSeconds(3)), "Expected fresh schedule to reset retry budget.");
+        Thread.Sleep(100);
+
+        Assert.Equal(1, Volatile.Read(ref trimCount));
+        Assert.Equal(6, Volatile.Read(ref checkCount));
+    }
+
+    [Fact]
+    public void TrayMemoryManager_WithDispatcher_RetriesWhenIdleStateChangesBeforeUiCallback()
+    {
+        Exception? threadEx = null;
+        int uiThreadId = 0;
+        int releaseThreadId = 0;
+        int trimThreadId = 0;
+        int checkCount = 0;
+        int releaseCount = 0;
+        int trimCount = 0;
+        using var trimmed = new ManualResetEventSlim(false);
+
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                uiThreadId = Environment.CurrentManagedThreadId;
+                var dispatcher = Dispatcher.CurrentDispatcher;
+                using var manager = new TrayMemoryManager(
+                    canTrimNow: () => Interlocked.Increment(ref checkCount) != 2,
+                    releaseUiCaches: () =>
+                    {
+                        Interlocked.Increment(ref releaseCount);
+                        Volatile.Write(ref releaseThreadId, Environment.CurrentManagedThreadId);
+                    },
+                    compactAndTrim: () =>
+                    {
+                        Interlocked.Increment(ref trimCount);
+                        Volatile.Write(ref trimThreadId, Environment.CurrentManagedThreadId);
+                        trimmed.Set();
+                        dispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
+                    },
+                    dispatcher: dispatcher,
+                    retryDelays:
+                    [
+                        TimeSpan.FromMilliseconds(30),
+                        TimeSpan.FromMilliseconds(60)
+                    ]);
+
+                manager.ScheduleTrim(TimeSpan.FromMilliseconds(20));
+
+                var watchdog = new DispatcherTimer(TimeSpan.FromSeconds(5), DispatcherPriority.Normal, (_, _) =>
+                {
+                    dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
+                }, dispatcher);
+                watchdog.Start();
+
+                Dispatcher.Run();
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (threadEx != null) throw threadEx;
+        Assert.True(trimmed.IsSet, "Expected Dispatcher backoff retry to complete.");
+        Assert.Equal(1, Volatile.Read(ref releaseCount));
+        Assert.Equal(1, Volatile.Read(ref trimCount));
+        Assert.Equal(uiThreadId, Volatile.Read(ref releaseThreadId));
+        Assert.NotEqual(0, Volatile.Read(ref trimThreadId));
+        Assert.NotEqual(uiThreadId, Volatile.Read(ref trimThreadId));
+    }
+
+    [Fact]
     public void MainViewModel_GatesAudioLevelUpdatesWhenMainWindowClosed()
     {
         string configPath = CreateTempConfigPath();

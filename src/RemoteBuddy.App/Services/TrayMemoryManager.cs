@@ -15,19 +15,28 @@ namespace RemoteBuddy.App.Services;
 /// </summary>
 internal sealed class TrayMemoryManager : IDisposable
 {
-    internal static readonly TimeSpan MinimizedStartupTrimDelay = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan MinimizedStartupTrimDelay = TimeSpan.FromSeconds(15);
     internal static readonly TimeSpan WindowClosedTrimDelay = TimeSpan.FromMilliseconds(1500);
     internal static readonly TimeSpan TransientWindowClosedTrimDelay = TimeSpan.FromSeconds(4);
+    internal static readonly TimeSpan[] DefaultRetryBackoffDelays =
+    [
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(15),
+        TimeSpan.FromSeconds(30),
+        TimeSpan.FromSeconds(60)
+    ];
 
     private readonly object _lock = new();
     private readonly Func<bool> _canTrimNow;
     private readonly Action _releaseUiCaches;
     private readonly Action _compactAndTrim;
     private readonly Dispatcher? _dispatcher;
+    private readonly TimeSpan[] _retryDelays;
     private readonly Timer _timer;
 
     private long _generation;
     private long _pendingGeneration;
+    private int _retryIndex;
     private int _isTrimming;
     private bool _disposed;
 
@@ -35,12 +44,14 @@ internal sealed class TrayMemoryManager : IDisposable
         Func<bool> canTrimNow,
         Action releaseUiCaches,
         Action? compactAndTrim = null,
-        Dispatcher? dispatcher = null)
+        Dispatcher? dispatcher = null,
+        IReadOnlyList<TimeSpan>? retryDelays = null)
     {
         _canTrimNow = canTrimNow ?? throw new ArgumentNullException(nameof(canTrimNow));
         _releaseUiCaches = releaseUiCaches ?? throw new ArgumentNullException(nameof(releaseUiCaches));
         _compactAndTrim = compactAndTrim ?? CompactHeapAndTrimWorkingSet;
         _dispatcher = dispatcher;
+        _retryDelays = retryDelays == null ? DefaultRetryBackoffDelays : [.. retryDelays];
         _timer = new Timer(OnTimerTick, null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -51,8 +62,8 @@ internal sealed class TrayMemoryManager : IDisposable
             if (_disposed) return;
             long gen = Interlocked.Increment(ref _generation);
             Volatile.Write(ref _pendingGeneration, gen);
-            int dueMs = delay <= TimeSpan.Zero ? 0 : (int)Math.Min(delay.TotalMilliseconds, int.MaxValue);
-            _timer.Change(dueMs, Timeout.Infinite);
+            _retryIndex = 0;
+            ChangeTimerLocked(delay);
         }
     }
 
@@ -62,7 +73,53 @@ internal sealed class TrayMemoryManager : IDisposable
         {
             if (_disposed) return;
             Interlocked.Increment(ref _generation);
+            _retryIndex = 0;
             _timer.Change(Timeout.Infinite, Timeout.Infinite);
+        }
+    }
+
+    private void ChangeTimerLocked(TimeSpan delay)
+    {
+        int dueMs = delay <= TimeSpan.Zero ? 0 : (int)Math.Min(delay.TotalMilliseconds, int.MaxValue);
+        _timer.Change(dueMs, Timeout.Infinite);
+    }
+
+    private void TryScheduleRetry(long gen)
+    {
+        TimeSpan scheduledDelay = default;
+        int attempt = 0;
+        bool scheduled = false;
+        bool exhausted = false;
+
+        lock (_lock)
+        {
+            if (_disposed || gen != Volatile.Read(ref _generation)) return;
+            if (_retryIndex >= _retryDelays.Length)
+            {
+                exhausted = true;
+            }
+            else
+            {
+                scheduledDelay = _retryDelays[_retryIndex];
+                _retryIndex++;
+                attempt = _retryIndex;
+                Volatile.Write(ref _pendingGeneration, gen);
+                ChangeTimerLocked(scheduledDelay);
+                scheduled = true;
+            }
+        }
+
+        if (scheduled)
+        {
+            AppLogger.Debug(
+                $"Tray idle memory trim deferred (not idle); retry {attempt}/{_retryDelays.Length} in {scheduledDelay.TotalSeconds:0.##}s.",
+                nameof(TrayMemoryManager));
+        }
+        else if (exhausted)
+        {
+            AppLogger.Debug(
+                $"Tray idle memory trim stopped after {_retryDelays.Length} retries (still not idle).",
+                nameof(TrayMemoryManager));
         }
     }
 
@@ -70,7 +127,11 @@ internal sealed class TrayMemoryManager : IDisposable
     {
         long gen = Volatile.Read(ref _pendingGeneration);
         if (_disposed || gen != Volatile.Read(ref _generation)) return;
-        if (Interlocked.CompareExchange(ref _isTrimming, 1, 0) != 0) return;
+        if (Interlocked.CompareExchange(ref _isTrimming, 1, 0) != 0)
+        {
+            TryScheduleRetry(gen);
+            return;
+        }
 
         int slotReleased = 0;
         void ReleaseTrimSlot()
@@ -82,9 +143,15 @@ internal sealed class TrayMemoryManager : IDisposable
         }
 
         bool handoffStarted = false;
+        bool shouldRetry = false;
         try
         {
-            if (_disposed || gen != Volatile.Read(ref _generation) || !_canTrimNow()) return;
+            if (_disposed || gen != Volatile.Read(ref _generation)) return;
+            if (!_canTrimNow())
+            {
+                shouldRetry = true;
+                return;
+            }
 
             if (_dispatcher != null && !_dispatcher.CheckAccess())
             {
@@ -93,12 +160,25 @@ internal sealed class TrayMemoryManager : IDisposable
                 var operation = _dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
                 {
                     bool compactQueued = false;
+                    bool retryAfterUiCheck = false;
                     try
                     {
-                        if (_disposed || gen != Volatile.Read(ref _generation) || !_canTrimNow()) return;
+                        if (_disposed || gen != Volatile.Read(ref _generation)) return;
+                        if (!_canTrimNow())
+                        {
+                            retryAfterUiCheck = true;
+                            return;
+                        }
+
                         _releaseUiCaches();
 
-                        if (_disposed || gen != Volatile.Read(ref _generation) || !_canTrimNow()) return;
+                        if (_disposed || gen != Volatile.Read(ref _generation)) return;
+                        if (!_canTrimNow())
+                        {
+                            retryAfterUiCheck = true;
+                            return;
+                        }
+
                         _ = Task.Run(() => RunCompactAndTrim(gen, ReleaseTrimSlot));
                         compactQueued = true;
                     }
@@ -111,6 +191,10 @@ internal sealed class TrayMemoryManager : IDisposable
                         if (!compactQueued)
                         {
                             ReleaseTrimSlot();
+                            if (retryAfterUiCheck)
+                            {
+                                TryScheduleRetry(gen);
+                            }
                         }
                     }
                 });
@@ -126,7 +210,12 @@ internal sealed class TrayMemoryManager : IDisposable
             }
 
             _releaseUiCaches();
-            if (_disposed || gen != Volatile.Read(ref _generation) || !_canTrimNow()) return;
+            if (_disposed || gen != Volatile.Read(ref _generation)) return;
+            if (!_canTrimNow())
+            {
+                shouldRetry = true;
+                return;
+            }
 
             _compactAndTrim();
         }
@@ -139,15 +228,26 @@ internal sealed class TrayMemoryManager : IDisposable
             if (!handoffStarted)
             {
                 ReleaseTrimSlot();
+                if (shouldRetry)
+                {
+                    TryScheduleRetry(gen);
+                }
             }
         }
     }
 
     private void RunCompactAndTrim(long gen, Action releaseTrimSlot)
     {
+        bool shouldRetry = false;
         try
         {
-            if (_disposed || gen != Volatile.Read(ref _generation) || !_canTrimNow()) return;
+            if (_disposed || gen != Volatile.Read(ref _generation)) return;
+            if (!_canTrimNow())
+            {
+                shouldRetry = true;
+                return;
+            }
+
             _compactAndTrim();
         }
         catch (Exception ex)
@@ -157,6 +257,10 @@ internal sealed class TrayMemoryManager : IDisposable
         finally
         {
             releaseTrimSlot();
+            if (shouldRetry)
+            {
+                TryScheduleRetry(gen);
+            }
         }
     }
 

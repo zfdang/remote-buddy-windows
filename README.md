@@ -20,9 +20,9 @@ Remote Buddy（遥控搭子）Windows 版把蓝牙电视遥控器变成 Windows 
 
 ---
 
-### 设备连接
+### 遥控器连接
 
-<img src="docs/screenshots/readme-devices.png" alt="Remote Buddy Windows 设备连接界面" width="680">
+<img src="docs/screenshots/readme-devices.png" alt="Remote Buddy Windows 遥控器连接界面" width="680">
 
 ---
 
