@@ -116,7 +116,7 @@
             </Border>
 
             <!-- Lightweight Tips Strip -->
-            <Border Background="{DynamicResource Palette_242018}" BorderBrush="{DynamicResource Palette_4A3E24}" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,18">
+            <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,18">
                 <StackPanel>
                     <DockPanel LastChildFill="True">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
@@ -144,7 +144,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Data="M 5.5,1 C 3.2,1 1.5,2.7 1.5,4.9 C 1.5,6.4 2.3,7.5 3.3,8.3 L 3.6,9.7 L 7.4,9.7 L 7.7,8.3 C 8.7,7.5 9.5,6.4 9.5,4.9 C 9.5,2.7 7.8,1 5.5,1 Z M 4,11.2 L 7,11.2"
-                                      Stroke="{DynamicResource Palette_FFB347}"
+                                      Stroke="{DynamicResource Palette_4DA6FF}"
                                       StrokeThickness="1.1"
                                       StrokeLineJoin="Round"
                                       StrokeStartLineCap="Round"
@@ -154,7 +154,7 @@
                                       Height="11"
                                       VerticalAlignment="Center"
                                       Margin="0,0,4,0"/>
-                                <TextBlock Text="{resources:Loc General_Tips_Title}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Palette_FFB347}" VerticalAlignment="Center"/>
+                                <TextBlock Text="{resources:Loc General_Tips_Title}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Palette_4DA6FF}" VerticalAlignment="Center"/>
                             </StackPanel>
                             <TextBlock Grid.Column="1" Text="·" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" Opacity="0.6" VerticalAlignment="Center" Margin="6,0"/>
                             <TextBlock Grid.Column="2" Text="{Binding CurrentTipTitle}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource PrimaryTextBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
@@ -165,16 +165,16 @@
             </Border>
 
             <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
-                    BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,0,0,18">
+                    BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,18">
                 <DockPanel LastChildFill="True">
-                    <ComboBox DockPanel.Dock="Right" Width="120" VerticalAlignment="Center" Margin="12,0,0,0"
+                    <ComboBox DockPanel.Dock="Right" Width="150" VerticalAlignment="Center" Margin="12,0,0,0"
                               AutomationProperties.Name="{resources:Loc General_VoiceAutoStop_Name}"
                               ItemsSource="{Binding VoiceAutoStopChoices}" DisplayMemberPath="Label" SelectedValuePath="Minutes"
                               SelectedValue="{Binding VoiceAutoStopMinutes, Mode=TwoWay}"/>
                     <StackPanel>
-                        <TextBlock Text="{resources:Loc General_VoiceAutoStop_Title}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                        <TextBlock Text="{resources:Loc General_VoiceAutoStop_Title}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
                         <TextBlock Text="{resources:Loc General_VoiceAutoStop_Desc}"
-                                   TextWrapping="Wrap"
+                                   FontSize="12" TextWrapping="Wrap"
                                    Margin="0,4,0,0" Foreground="{DynamicResource SecondaryTextBrush}"/>
                     </StackPanel>
                 </DockPanel>
@@ -201,11 +201,13 @@
                 </StackPanel>
             </Border>
 
-            <!-- Language -->
+            <!-- Preferences, Appearance & Window -->
             <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
-                    BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,18">
+                    BorderThickness="1" CornerRadius="8" Padding="20">
                 <StackPanel>
-                    <TextBlock Text="{resources:Loc Language_Title}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,14"/>
+                    <TextBlock Text="{resources:Loc General_Preferences_Title}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,14"/>
+
+                    <!-- Language -->
                     <DockPanel>
                         <ComboBox DockPanel.Dock="Right" Width="150" VerticalAlignment="Center" Margin="12,0,0,0"
                                   AutomationProperties.Name="{resources:Loc Language_AppLanguage}"
@@ -219,15 +221,12 @@
                             <TextBlock Text="{resources:Loc Language_Description}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                         </StackPanel>
                     </DockPanel>
-                </StackPanel>
-            </Border>
 
-            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
-                    BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,18">
-                <StackPanel>
-                    <TextBlock Text="{resources:Loc General_Appearance_Title}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,14"/>
+                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,14"/>
+
+                    <!-- Appearance -->
                     <DockPanel>
-                        <ComboBox DockPanel.Dock="Right" Width="150" Margin="12,0,0,0"
+                        <ComboBox DockPanel.Dock="Right" Width="150" VerticalAlignment="Center" Margin="12,0,0,0"
                                   AutomationProperties.Name="{resources:Loc General_ColorMode}"
                                   SelectedValuePath="Tag" SelectedValue="{Binding ColorMode, Mode=TwoWay}">
                             <ComboBoxItem Content="{resources:Loc General_ColorMode_System}" Tag="{x:Static models:ColorMode.System}"/>
@@ -236,15 +235,15 @@
                         </ComboBox>
                         <TextBlock Text="{resources:Loc General_ColorMode}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextBrush}"/>
                     </DockPanel>
-                </StackPanel>
-            </Border>
 
-            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
-                    BorderThickness="1" CornerRadius="8" Padding="20">
-                <StackPanel>
-                    <TextBlock Text="{resources:Loc General_Startup_Title}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,14"/>
-                    <CheckBox Content="{resources:Loc General_Startup_Launch}" IsChecked="{Binding LaunchAtStartup}" Foreground="{DynamicResource Palette_FFF}" Margin="0,0,0,14"/>
-                    <CheckBox Content="{resources:Loc General_Startup_Minimize}" IsChecked="{Binding MinimizeToTrayOnClose, Mode=TwoWay}" Foreground="{DynamicResource Palette_FFF}"/>
+                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,14"/>
+
+                    <!-- Startup & Window -->
+                    <StackPanel>
+                        <TextBlock Text="{resources:Loc General_Startup_Title}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+                        <CheckBox Content="{resources:Loc General_Startup_Launch}" IsChecked="{Binding LaunchAtStartup}" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+                        <CheckBox Content="{resources:Loc General_Startup_Minimize}" IsChecked="{Binding MinimizeToTrayOnClose, Mode=TwoWay}" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                    </StackPanel>
                 </StackPanel>
             </Border>
         </StackPanel>
