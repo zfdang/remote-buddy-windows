@@ -198,6 +198,7 @@
   "Env_Etw_Intro": "Prepares ETW at launch to supplement buttons not delivered by standard HID once a remote connects. Runs in a separate elevated worker if needed.",
   "Env_BthPort_Title": "BthPort Registry Settings",
   "Env_BthPort_Desc": "Allows ETW to receive complete remote button reports.",
+  "Env_BthPort_VerifyHint": "Press a directional or OK button on your remote to verify.",
   "Env_BthPort_NeedAdmin": "Registry is not configured yet. Restart Remote Buddy as administrator above first.",
   "Env_BthPort_RestartHint": "Restarting Bluetooth applies BthPort settings or attempts to restore button capture. Connected Bluetooth devices will disconnect briefly.",
   "Env_BthPort_RestartBtn": "Restart Bluetooth",
