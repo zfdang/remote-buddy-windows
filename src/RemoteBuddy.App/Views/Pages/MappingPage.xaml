@@ -48,28 +48,17 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Margin="0,0,16,0">
-                    <TextBlock Text="{resources:Loc Mapping_Title}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                    <TextBlock Text="{Binding DeviceNote}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap"/>
-                </StackPanel>
-                <StackPanel Grid.Column="1" HorizontalAlignment="Right">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,8">
-                        <Button Padding="10,4" Margin="0,0,10,0" VerticalAlignment="Center"
-                                Command="{Binding OpenCommonPhrasesCommand}"
-                                ToolTip="{resources:Loc Mapping_EditPhrasesTip}"
-                                AutomationProperties.Name="{resources:Loc Mapping_EditPhrases}">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="&#x270E;" FontSize="11.5" Margin="0,0,5,0" VerticalAlignment="Center"
-                                           Foreground="{DynamicResource PrimaryTextBrush}"/>
-                                <TextBlock Text="{resources:Loc Mapping_EditPhrases}" FontSize="12.5" VerticalAlignment="Center"
-                                           Foreground="{DynamicResource PrimaryTextBrush}"/>
-                            </StackPanel>
-                        </Button>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{resources:Loc Mapping_Title}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
                         <Button Style="{StaticResource HeaderLinkButtonStyle}" Content="{resources:Loc Mapping_FaqLink}"
-                                VerticalAlignment="Center"
+                                Margin="14,3,0,0" VerticalAlignment="Center"
                                 ToolTip="{Binding ButtonMappingFaqUrl}"
                                 Command="{Binding OpenFaqCommand}"
                                 AutomationProperties.Name="{resources:Loc Mapping_FaqName}"/>
                     </StackPanel>
+                    <TextBlock Text="{Binding DeviceNote}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" HorizontalAlignment="Right">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                                 Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}">
                         <TextBlock Text="{resources:Loc Mapping_RemoteLabel}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -88,6 +77,17 @@
                             </ComboBox.ItemContainerStyle>
                         </ComboBox>
                     </StackPanel>
+                    <Button Padding="10,4" Margin="0,8,0,0" HorizontalAlignment="Right"
+                            Command="{Binding OpenCommonPhrasesCommand}"
+                            ToolTip="{resources:Loc Mapping_EditPhrasesTip}"
+                            AutomationProperties.Name="{resources:Loc Mapping_EditPhrases}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#x270E;" FontSize="11.5" Margin="0,0,5,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource PrimaryTextBrush}"/>
+                            <TextBlock Text="{resources:Loc Mapping_EditPhrases}" FontSize="12.5" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource PrimaryTextBrush}"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>
