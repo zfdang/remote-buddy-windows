@@ -50,13 +50,19 @@ public sealed record VoiceToolPresetItemViewModel(
     string Summary = "",
     string ModeBadge = "",
     bool RequiresUsbKeyboard = false,
-    string UsbKeyboardBadge = "");
+    string UsbKeyboardBadge = "")
+{
+    public override string ToString() => Label;
+}
 
 public sealed record InputToolSetupStepViewModel(
     int Number,
     string Title,
     string Body,
-    string HighlightBadge = "");
+    string HighlightBadge = "")
+{
+    public override string ToString() => $"{Number}. {Title}";
+}
 
 public partial class OnboardingViewModel : ObservableObject, IDisposable
 {
