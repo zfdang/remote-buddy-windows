@@ -41,7 +41,7 @@
                 <StackPanel Grid.Column="0" Margin="0,0,16,0">
                     <TextBlock Text="{resources:Loc Integrations_Title}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
                     <TextBlock Text="{resources:Loc Integrations_Subtitle}"
-                               Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                               Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,10,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
                 <Button x:Name="HeaderFaqLinkButton"
                         Grid.Column="1"
