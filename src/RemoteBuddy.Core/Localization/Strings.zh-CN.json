@@ -244,8 +244,9 @@
   "Env_Bt_Restarting": "正在重启蓝牙适配器…",
   "Env_Bt_RestartFailed": "重启蓝牙适配器失败。",
 
-  "Devices_Title": "设备连接",
+  "Devices_Title": "遥控器连接",
   "Devices_Subtitle": "管理已添加的蓝牙遥控器",
+  "Devices_ProbeHint": "找不到或未适配的遥控器？可采集蓝牙与按键协议信息帮助我们适配。",
   "Devices_FaqLink": "硬件支持与选购推荐 (FAQ) ↗",
   "Devices_FaqName": "硬件支持与选购推荐 (FAQ)",
   "Devices_AddNew": "➕ 添加新设备",

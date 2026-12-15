@@ -246,6 +246,7 @@
 
   "Devices_Title": "Devices",
   "Devices_Subtitle": "Manage your paired Bluetooth remotes",
+  "Devices_ProbeHint": "Using an unsupported remote? Collect Bluetooth and button protocol diagnostics to help add support.",
   "Devices_FaqLink": "Supported Hardware & Buying Guide (FAQ) ↗",
   "Devices_FaqName": "Supported Hardware & Buying Guide (FAQ)",
   "Devices_AddNew": "➕ Add Device",

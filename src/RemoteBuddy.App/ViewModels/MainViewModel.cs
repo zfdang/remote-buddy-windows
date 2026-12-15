@@ -588,7 +588,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _rawInputReceiver.PhysicalVoiceKeyPressed += OnRawVoiceKey;
 
         GeneralVm = new GeneralViewModel(_configService, _bluetoothManager, mode => RequestOpenWizard?.Invoke(mode), Navigate);
-        DevicesVm = new DevicesViewModel(_configService, _bluetoothManager, mode => RequestOpenWizard?.Invoke(mode));
+        DevicesVm = new DevicesViewModel(
+            _configService,
+            _bluetoothManager,
+            mode => RequestOpenWizard?.Invoke(mode),
+            openNewRemoteProbe: () => RequestOpenNewRemoteProbe?.Invoke(null));
         MappingVm = new MappingViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode), Navigate, () => IsAdministratorForTest());
         CommonPhrasesVm = new CommonPhrasesViewModel(_commonPhraseStore, () => MappingVm.SelectedDevice?.ModelType, () => Navigate("Mapping"));
         DevicesVm.DevicesChanged += OnDevicesChanged;

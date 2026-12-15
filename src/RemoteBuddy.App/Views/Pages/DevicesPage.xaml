@@ -3,63 +3,62 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:converters="clr-namespace:RemoteBuddy.App.Converters"
              xmlns:resources="clr-namespace:RemoteBuddy.App.Resources">
-    <DockPanel>
-        <!-- Page Header -->
-        <Grid DockPanel.Dock="Top" Margin="0,0,0,20">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0" Margin="0,0,16,0">
-                <TextBlock Text="{resources:Loc Devices_Title}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                <TextBlock Text="{resources:Loc Devices_Subtitle}"
-                           Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,10,0,0" TextWrapping="Wrap"/>
-            </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="HeaderDeviceGuideLinkButton"
-                        Style="{StaticResource HeaderLinkButtonStyle}"
-                        Content="{resources:Loc Devices_FaqLink}"
-                        VerticalAlignment="Center"
-                        Margin="0,0,12,0"
-                        Command="{Binding OpenDeviceGuideCommand}"
-                        ToolTip="{Binding DevicesFaqUrl}"
-                        AutomationProperties.Name="{resources:Loc Devices_FaqName}"/>
-                <Button Foreground="White" Content="{resources:Loc Devices_AddNew}" Padding="14,8" Background="{DynamicResource Palette_007ACC}" VerticalAlignment="Center"
-                        Command="{Binding AddDeviceCommand}"/>
-            </StackPanel>
-        </Grid>
-
-        <!-- Connection Failure Banner -->
-        <Border DockPanel.Dock="Top" Background="{DynamicResource Palette_3D2E18}" BorderBrush="{DynamicResource Palette_8A5A1A}" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,14"
-                Visibility="{Binding HasConnectionFeedback, Converter={StaticResource BoolToVisibilityConverter}}">
-            <Grid>
+    <ScrollViewer Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,0,0,24">
+            <!-- Page Header -->
+            <Grid Margin="0,0,0,18">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Text="{Binding ConnectionFeedbackMessage}" Foreground="{DynamicResource Palette_FFD480}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
-                <Button Grid.Column="1" Content="✕" Padding="8,4" Background="Transparent" BorderBrush="{DynamicResource Palette_8A5A1A}" Foreground="{DynamicResource Palette_FFD480}" VerticalAlignment="Center"
-                        Command="{Binding DismissConnectionFeedbackCommand}"/>
+                <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                    <TextBlock Text="{resources:Loc Devices_Title}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                    <TextBlock Text="{resources:Loc Devices_Subtitle}"
+                               Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="HeaderDeviceGuideLinkButton"
+                            Style="{StaticResource HeaderLinkButtonStyle}"
+                            Content="{resources:Loc Devices_FaqLink}"
+                            VerticalAlignment="Center"
+                            Margin="0,0,12,0"
+                            Command="{Binding OpenDeviceGuideCommand}"
+                            ToolTip="{Binding DevicesFaqUrl}"
+                            AutomationProperties.Name="{resources:Loc Devices_FaqName}"/>
+                    <Button Foreground="White" Content="{resources:Loc Devices_AddNew}" Padding="14,8" Background="{DynamicResource Palette_007ACC}" VerticalAlignment="Center"
+                            Command="{Binding AddDeviceCommand}"/>
+                </StackPanel>
             </Grid>
-        </Border>
 
-        <!-- Device Cards List -->
-        <ScrollViewer Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
-            <StackPanel>
-                <!-- Empty State Card -->
-                <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" Margin="0,0,0,16" Padding="32" CornerRadius="8"
-                        Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
-                    <StackPanel HorizontalAlignment="Center">
-                        <TextBlock Text="🎮" FontSize="36" HorizontalAlignment="Center" Margin="0,0,0,12"/>
-                        <TextBlock Text="{resources:Loc Devices_EmptyTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" HorizontalAlignment="Center" Margin="0,0,0,6"/>
-                        <TextBlock Text="{resources:Loc Devices_EmptyDesc}" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center" Margin="0,0,0,18" TextAlignment="Center"/>
-                        <Button Foreground="White" Content="{resources:Loc Devices_EmptyBtn}" Padding="16,8" Background="{DynamicResource Palette_007ACC}" HorizontalAlignment="Center"
-                                Command="{Binding AddDeviceCommand}"/>
-                    </StackPanel>
-                </Border>
+            <!-- Connection Failure Banner -->
+            <Border Background="{DynamicResource Palette_3D2E18}" BorderBrush="{DynamicResource Palette_8A5A1A}" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,14"
+                    Visibility="{Binding HasConnectionFeedback, Converter={StaticResource BoolToVisibilityConverter}}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{Binding ConnectionFeedbackMessage}" Foreground="{DynamicResource Palette_FFD480}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                    <Button Grid.Column="1" Content="✕" Padding="8,4" Background="Transparent" BorderBrush="{DynamicResource Palette_8A5A1A}" Foreground="{DynamicResource Palette_FFD480}" VerticalAlignment="Center"
+                            Command="{Binding DismissConnectionFeedbackCommand}"/>
+                </Grid>
+            </Border>
 
-                <ItemsControl ItemsSource="{Binding DiscoveredDevices}"
-                              Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}">
+            <!-- Empty State Card -->
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" Margin="0,0,0,14" Padding="32" CornerRadius="8"
+                    Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock Text="🎮" FontSize="36" HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                    <TextBlock Text="{resources:Loc Devices_EmptyTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" HorizontalAlignment="Center" Margin="0,0,0,6"/>
+                    <TextBlock Text="{resources:Loc Devices_EmptyDesc}" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center" Margin="0,0,0,18" TextAlignment="Center"/>
+                    <Button Foreground="White" Content="{resources:Loc Devices_EmptyBtn}" Padding="16,8" Background="{DynamicResource Palette_007ACC}" HorizontalAlignment="Center"
+                            Command="{Binding AddDeviceCommand}"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Device Cards List -->
+            <ItemsControl ItemsSource="{Binding DiscoveredDevices}"
+                          Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" Margin="0,0,0,12" Padding="16" CornerRadius="8">
@@ -108,14 +107,14 @@
                                     </Border>
 
                                     <!-- Visual Remote Illustration -->
-                                    <Border Background="{DynamicResource Palette_1A1D20}" CornerRadius="10" BorderBrush="{DynamicResource Palette_333740}" BorderThickness="1" Height="128" Margin="0,0,0,10" Padding="6">
+                                    <Border Background="{DynamicResource Palette_1A1D20}" CornerRadius="10" BorderBrush="{DynamicResource Palette_333740}" BorderThickness="1" Height="112" Margin="0,0,0,8" Padding="6">
                                         <Image Source="{Binding IllustrationSource}" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
 
                                     <!-- Action Buttons aligned with macOS -->
                                     <!-- If Connected: Reconnect / Disconnect row, then Delete -->
                                     <StackPanel Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisibilityConverter}}">
-                                        <Grid Margin="0,0,0,8">
+                                        <Grid Margin="0,0,0,6">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="8"/>
@@ -125,22 +124,22 @@
                                                     ToolTip="{resources:Loc Devices_DisconnectTip}"
                                                     Command="{Binding DataContext.DisconnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                     CommandParameter="{Binding}"/>
-                                            <Button Foreground="White" Grid.Column="2" Content="{resources:Loc Devices_Reconnect}" Padding="6,6" Background="{DynamicResource Palette_007ACC}"
+                                            <Button Grid.Column="2" Content="{resources:Loc Devices_Reconnect}" Padding="6,6" Background="{DynamicResource Palette_333842}" BorderBrush="{DynamicResource Palette_4A5260}"
                                                     ToolTip="{resources:Loc Devices_ReconnectTip}"
                                                     Command="{Binding DataContext.ReconnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                     CommandParameter="{Binding}"/>
                                         </Grid>
-                                        <Button Content="{resources:Loc Devices_Remove}" Padding="12,6" Background="Transparent" BorderBrush="{DynamicResource Palette_663333}" Foreground="{DynamicResource Palette_FF6666}"
+                                        <Button Style="{StaticResource DangerOutlineButtonStyle}" Content="{resources:Loc Devices_Remove}" Padding="12,6" Margin="0,6,0,0"
                                                 Command="{Binding DataContext.RemoveDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding}"/>
                                     </StackPanel>
 
                                     <!-- If Disconnected: Connect, then Delete -->
                                     <StackPanel Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
-                                        <Button Foreground="White" Content="{resources:Loc Devices_Connect}" Margin="0,0,0,8" Padding="12,7" Background="{DynamicResource Palette_007ACC}"
+                                        <Button Foreground="White" Content="{resources:Loc Devices_Connect}" Margin="0,0,0,6" Padding="12,7" Background="{DynamicResource Palette_007ACC}"
                                                 Command="{Binding DataContext.ConnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding}"/>
-                                        <Button Content="{resources:Loc Devices_Remove}" Padding="12,6" Background="Transparent" BorderBrush="{DynamicResource Palette_663333}" Foreground="{DynamicResource Palette_FF6666}"
+                                        <Button Style="{StaticResource DangerOutlineButtonStyle}" Content="{resources:Loc Devices_Remove}" Padding="12,6" Margin="0,6,0,0"
                                                 Command="{Binding DataContext.RemoveDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding}"/>
                                     </StackPanel>
@@ -164,16 +163,16 @@
                                                    FontFamily="Consolas" FontSize="13" Foreground="{DynamicResource Palette_00CC66}"
                                                    HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                     </Grid>
-                                    <TextBlock Text="{resources:Loc Devices_GainDesc}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                    <TextBlock Text="{resources:Loc Devices_GainDesc}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
 
-                                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,0,0,10"/>
+                                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,0,0,8"/>
 
                                     <!-- Voice Button Mode Section -->
-                                    <Border Background="{DynamicResource Palette_22252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,10"
+                                    <Border Background="{DynamicResource Palette_22252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,8"
                                             Visibility="{Binding SupportsVoiceButtonMode, Converter={StaticResource BoolToVisibilityConverter}}">
                                         <StackPanel>
-                                            <TextBlock Text="{resources:Loc Devices_VoiceModeTitle}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,8"/>
-                                            <WrapPanel Margin="0,0,0,8">
+                                            <TextBlock Text="{resources:Loc Devices_VoiceModeTitle}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+                                            <WrapPanel Margin="0,0,0,6">
                                                 <RadioButton Content="{resources:Loc Devices_VoiceMode_SmartToggle}" IsChecked="{Binding IsSmartToggleMode}" GroupName="{Binding Id}"
                                                              Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" Margin="0,0,16,0"/>
                                                 <RadioButton Content="{resources:Loc Devices_VoiceMode_HoldToTalk}" IsChecked="{Binding IsHoldToTalkMode}" GroupName="{Binding Id}"
@@ -184,7 +183,7 @@
                                     </Border>
 
                                     <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
-                                            BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,10">
+                                            BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,8">
                                         <DockPanel>
                                             <TextBlock Text="{resources:Loc Devices_ButtonCaptureLabel}" FontSize="12" FontWeight="SemiBold" DockPanel.Dock="Left"
                                                        Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
@@ -194,7 +193,7 @@
                                     </Border>
 
                                     <!-- Hardware Usage Guide Section -->
-                                    <Border Background="{DynamicResource Palette_1F2328}" BorderBrush="{DynamicResource Palette_333740}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,10">
+                                    <Border Background="{DynamicResource Palette_1F2328}" BorderBrush="{DynamicResource Palette_333740}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
                                         <StackPanel>
                                             <TextBlock Text="{Binding UsageGuideTitle}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Palette_88CCFF}" Margin="0,0,0,6"/>
                                             <ItemsControl ItemsSource="{Binding UsageGuideSteps}">
@@ -207,7 +206,7 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,0,0,10"/>
+                                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,0,0,8"/>
 
                                     <TextBlock Text="{resources:Loc Devices_Details_Title}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,5"/>
                                     <StackPanel>
@@ -296,7 +295,16 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-            </StackPanel>
-        </ScrollViewer>
-    </DockPanel>
+
+            <!-- Detect New Remote Entry -->
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,4,0,0"
+                    Visibility="{Binding CanOpenNewRemoteProbe, Converter={StaticResource BoolToVisibilityConverter}}">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="{resources:Loc About_ProbeBtn}" Padding="14,7" Margin="16,0,0,0" VerticalAlignment="Center"
+                            Command="{Binding OpenNewRemoteProbeCommand}"/>
+                    <TextBlock Text="{resources:Loc Devices_ProbeHint}" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>

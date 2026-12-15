@@ -99,6 +99,7 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
     private readonly ConfigService _config;
     private readonly IBluetoothManager _bt;
     private readonly Action<WizardMode>? _openWizard;
+    private readonly Action? _openNewRemoteProbe;
     private readonly Action<RemoteDevice> _onDeviceDiscovered;
     private readonly Action<ulong, bool, string> _onConnectionChanged;
     private readonly object _gainSaveLock = new();
@@ -126,12 +127,18 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
     public event Action? DevicesChanged;
 
     public bool HasDevices => DiscoveredDevices.Count > 0;
+    public bool CanOpenNewRemoteProbe => _openNewRemoteProbe != null;
 
-    public DevicesViewModel(ConfigService config, IBluetoothManager bt, Action<WizardMode>? openWizard = null)
+    public DevicesViewModel(
+        ConfigService config,
+        IBluetoothManager bt,
+        Action<WizardMode>? openWizard = null,
+        Action? openNewRemoteProbe = null)
     {
         _config = config;
         _bt = bt;
         _openWizard = openWizard;
+        _openNewRemoteProbe = openNewRemoteProbe;
 
         foreach (var dev in _config.Current.Devices)
         {
@@ -433,6 +440,12 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
     public void AddDevice()
     {
         _openWizard?.Invoke(WizardMode.DeviceOnly);
+    }
+
+    [RelayCommand]
+    public void OpenNewRemoteProbe()
+    {
+        _openNewRemoteProbe?.Invoke();
     }
 
     [RelayCommand]
