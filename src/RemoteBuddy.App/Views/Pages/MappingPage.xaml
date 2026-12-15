@@ -541,8 +541,8 @@
                     <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="10" Padding="16,12"
                             Visibility="{Binding IsApplicationMapping, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
                         <DockPanel LastChildFill="True">
-                            <Button DockPanel.Dock="Right" Content="{resources:Loc Mapping_ResetAllBtn}" Padding="12,6" VerticalAlignment="Center"
-                                    Background="{DynamicResource Palette_382326}" BorderBrush="{DynamicResource Palette_D07578}" Foreground="{DynamicResource Palette_FFD0D0}"
+                            <Button DockPanel.Dock="Right" Style="{StaticResource DangerOutlineButtonStyle}"
+                                    Content="{resources:Loc Mapping_ResetAllBtn}" Padding="12,6" VerticalAlignment="Center"
                                     Click="ConfirmResetAllMappings"/>
                             <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                                 <TextBlock Text="{resources:Loc Mapping_ResetAllTitle}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>

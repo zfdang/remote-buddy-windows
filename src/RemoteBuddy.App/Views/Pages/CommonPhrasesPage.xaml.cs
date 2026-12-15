@@ -35,6 +35,15 @@ public partial class CommonPhrasesPage : UserControl
         }
     }
 
+    private void OnClearSearchClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is CommonPhrasesViewModel vm)
+        {
+            vm.SearchText = string.Empty;
+        }
+        SearchTextBox.Focus();
+    }
+
     private void OnDeletePhraseClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is not CommonPhrasesViewModel { CanDelete: true } vm) return;
@@ -63,6 +72,14 @@ public partial class CommonPhrasesPage : UserControl
         var owner = Window.GetWindow(this);
         bool? picked = owner != null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
         if (picked != true || string.IsNullOrWhiteSpace(dialog.FileName)) return;
+
+        if (!ModalConfirmationDialog.ConfirmWarning(
+                this,
+                AppLocalization.Get("CommonPhrases_ImportHint"),
+                AppLocalization.Get("CommonPhrases_ImportDialogTitle")))
+        {
+            return;
+        }
 
         ((Button)sender).IsEnabled = false;
         try
@@ -96,6 +113,14 @@ public partial class CommonPhrasesPage : UserControl
         var owner = Window.GetWindow(this);
         bool? picked = owner != null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
         if (picked != true || string.IsNullOrWhiteSpace(dialog.FileName)) return;
+
+        if (!ModalConfirmationDialog.ConfirmWarning(
+                this,
+                AppLocalization.Get("CommonPhrases_ImportHint"),
+                AppLocalization.Get("CommonPhrases_ImportDialogTitle")))
+        {
+            return;
+        }
 
         ((Button)sender).IsEnabled = false;
         try

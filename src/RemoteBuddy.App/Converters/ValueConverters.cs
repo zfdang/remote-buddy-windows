@@ -39,7 +39,12 @@ public sealed class StringToVisibilityConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        return string.IsNullOrWhiteSpace(value as string) ? Visibility.Collapsed : Visibility.Visible;
+        bool hasText = !string.IsNullOrWhiteSpace(value as string);
+        if (parameter is string s && s.Equals("Inverse", StringComparison.OrdinalIgnoreCase))
+        {
+            hasText = !hasText;
+        }
+        return hasText ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

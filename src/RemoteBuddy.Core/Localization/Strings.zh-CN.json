@@ -679,6 +679,8 @@
   "CommonPhrases_LibraryTitle": "常用语库",
   "CommonPhrases_New": "＋ 新增",
   "CommonPhrases_SearchTip": "搜索常用语",
+  "CommonPhrases_SearchPlaceholder": "搜索常用语...",
+  "CommonPhrases_SearchClear": "清除搜索",
   "CommonPhrases_MoveUp": "↑ 上移",
   "CommonPhrases_MoveDown": "↓ 下移",
   "CommonPhrases_EditorTitle": "编辑内容",

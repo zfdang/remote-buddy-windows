@@ -94,6 +94,19 @@
             </Style.Triggers>
         </Style>
 
+        <!-- Danger Outline Button Style -->
+        <Style x:Key="DangerOutlineButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Palette_663333}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Palette_FF6666}"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Palette_382326}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_D07578}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <!-- Header External Link Style -->
         <Style x:Key="HeaderLinkButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>

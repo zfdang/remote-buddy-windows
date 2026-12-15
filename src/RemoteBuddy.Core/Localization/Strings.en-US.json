@@ -679,6 +679,8 @@
   "CommonPhrases_LibraryTitle": "Phrase Library",
   "CommonPhrases_New": "＋ New",
   "CommonPhrases_SearchTip": "Search phrases",
+  "CommonPhrases_SearchPlaceholder": "Search phrases...",
+  "CommonPhrases_SearchClear": "Clear search",
   "CommonPhrases_MoveUp": "↑ Move Up",
   "CommonPhrases_MoveDown": "↓ Move Down",
   "CommonPhrases_EditorTitle": "Edit Phrase",
