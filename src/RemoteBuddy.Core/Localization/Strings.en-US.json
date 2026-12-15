@@ -28,6 +28,7 @@
 
   "Startup_AlreadyRunning_Title": "Remote Buddy",
   "Startup_AlreadyRunning_Message": "Another instance of Remote Buddy is already running. Please exit it and try again.",
+  "Startup_AlreadyRunning_Prompt": "Remote Buddy is already running. Would you like to show the existing window?\n\n(To run a different build or privilege level, choose No and exit the running instance first.)",
 
   "Banner_SaveFailed": "Failed to save settings. Changes only apply to this session.",
   "Banner_RetrySave": "Retry Save",

@@ -28,6 +28,7 @@
 
   "Startup_AlreadyRunning_Title": "Remote Buddy",
   "Startup_AlreadyRunning_Message": "已有程序在运行，请退出之后再运行。",
+  "Startup_AlreadyRunning_Prompt": "Remote Buddy 已在运行。是否直接显示当前主窗口？\n\n（如需切换为其他版本或权限运行，请选择“否”并先退出正在运行的实例。）",
 
   "Banner_SaveFailed": "设置保存失败。更改目前只在本次运行中生效。",
   "Banner_RetrySave": "重试保存",

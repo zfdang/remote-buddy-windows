@@ -82,14 +82,30 @@ public partial class App : Application
             AppLogger.Warn(
                 isAdministrator
                     ? "Remote Buddy is already running in this Windows session and could not be replaced by elevated launch. Showing warning dialog."
-                    : "Remote Buddy is already running in this Windows session; standard launch showing warning dialog.",
+                    : "Remote Buddy is already running in this Windows session; standard launch offering to activate existing window.",
                 "App");
             AppLocalization.SetLanguage(ConfigService.ReadLanguageSetting());
-            MessageBox.Show(
-                AppLocalization.Get("Startup_AlreadyRunning_Message"),
-                AppLocalization.Get("Startup_AlreadyRunning_Title"),
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+            if (!isAdministrator)
+            {
+                var promptResult = MessageBox.Show(
+                    AppLocalization.Get("Startup_AlreadyRunning_Prompt"),
+                    AppLocalization.Get("Startup_AlreadyRunning_Title"),
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Information);
+                if (promptResult == MessageBoxResult.Yes)
+                {
+                    bool signaled = SingleInstanceIpc.TrySignalShowWindowEvent(ShowWindowEventName);
+                    AppLogger.Info($"Duplicate standard launch requested activating existing window (signaled={signaled}).", "App");
+                }
+            }
+            else
+            {
+                MessageBox.Show(
+                    AppLocalization.Get("Startup_AlreadyRunning_Message"),
+                    AppLocalization.Get("Startup_AlreadyRunning_Title"),
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
             Shutdown(1);
             return;
         }
