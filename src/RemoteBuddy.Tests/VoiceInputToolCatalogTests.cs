@@ -241,4 +241,33 @@ public class VoiceInputToolCatalogTests
             if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }
     }
+
+    [Fact]
+    public void WeChatInputTool_BuildSetupSteps_MatchesWeChatSettingsUiAndUsesHoldToTalk()
+    {
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            var tool = VoiceInputToolCatalog.Get(TargetInputTool.WeChatInput);
+
+            AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+            var zhSteps = tool.BuildSetupSteps(VoiceTriggerMode.HoldToTalk);
+            Assert.Contains("按住说话", zhSteps.ModeInstruction);
+            Assert.Contains("启动语音输入", zhSteps.ModeInstruction);
+            Assert.Contains("按住说话", zhSteps.ShortcutInstruction);
+            Assert.Contains("快捷键全局生效", zhSteps.GlobalInstruction);
+            Assert.Contains("语音输入 → 麦克风", zhSteps.MicrophoneInstruction);
+            Assert.Contains("自动检测", zhSteps.MicrophoneInstruction);
+
+            AppLocalization.SetLanguage(AppLocalization.EnglishCode);
+            var enSteps = tool.BuildSetupSteps(VoiceTriggerMode.HoldToTalk);
+            Assert.Contains("Hold to Talk", enSteps.ModeInstruction);
+            Assert.Contains("Global Shortcut", enSteps.GlobalInstruction);
+            Assert.Contains("Auto Detect", enSteps.MicrophoneInstruction);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
 }

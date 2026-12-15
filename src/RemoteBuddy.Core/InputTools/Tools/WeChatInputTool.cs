@@ -19,5 +19,5 @@ public sealed class WeChatInputTool : VoiceInputToolDefinition
         AppLocalization.Get("Onboarding_Setup_WeChat_1"),
         AppLocalization.Get("Onboarding_Setup_WeChat_2"),
         AppLocalization.Get("Onboarding_Setup_WeChat_3"),
-        WizardMicrophoneSetup);
+        AppLocalization.Get("Onboarding_Setup_WeChat_4"));
 }
