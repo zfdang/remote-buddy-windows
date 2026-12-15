@@ -7,6 +7,7 @@ using RemoteBuddy.App.Converters;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
+using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Platform.Windows.Audio;
 using RemoteBuddy.Platform.Windows.Input;
@@ -1450,8 +1451,10 @@ public class ConvertersAndViewModelTests
     public void Step7LiveChecklist_TracksShortcutAudioTranscriptAndTroubleshootHint()
     {
         string path = Path.Combine(Path.GetTempPath(), $"rb-step7-check-{Guid.NewGuid():N}.json");
+        string previousLanguage = AppLocalization.LanguageSetting;
         try
         {
+            AppLocalization.SetLanguage(AppLocalization.ChineseCode);
             var config = new ConfigService(path);
             var bt = new DummyBluetoothManager();
             using var vm = new OnboardingViewModel(config, bt, WizardMode.Integration);
@@ -1485,6 +1488,7 @@ public class ConvertersAndViewModelTests
         }
         finally
         {
+            AppLocalization.SetLanguage(previousLanguage);
             if (File.Exists(path)) File.Delete(path);
         }
     }
