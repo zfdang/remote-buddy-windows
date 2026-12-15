@@ -14,11 +14,14 @@ public sealed class WeChatInputTool : VoiceInputToolDefinition
     public override string CardSummaryKey => "Integrations_WeChat_Summary";
     public override string DefaultShortcut => InputToolConfig.DefaultWeChatShortcut;
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.HoldToTalk;
-    public override IReadOnlyList<VoiceTriggerMode> SupportedTriggerModes => [VoiceTriggerMode.HoldToTalk];
 
     public override VoiceInputToolSetupSteps BuildSetupSteps(VoiceTriggerMode triggerMode) => new(
-        AppLocalization.Get("Onboarding_Setup_WeChat_1"),
-        AppLocalization.Get("Onboarding_Setup_WeChat_2"),
+        AppLocalization.Get(triggerMode == VoiceTriggerMode.HoldToTalk
+            ? "Onboarding_Setup_WeChat_1"
+            : "Onboarding_Setup_WeChat_1_Tap"),
+        AppLocalization.Get(triggerMode == VoiceTriggerMode.HoldToTalk
+            ? "Onboarding_Setup_WeChat_2"
+            : "Onboarding_Setup_WeChat_2_Tap"),
         AppLocalization.Get("Onboarding_Setup_WeChat_3"),
         AppLocalization.Get("Onboarding_Setup_WeChat_4"));
 }

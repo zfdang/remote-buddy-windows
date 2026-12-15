@@ -84,10 +84,10 @@ public class VoiceInputToolCatalogTests
         Assert.Equal(VoiceTriggerMode.HoldToTalk, VoiceInputToolCatalog.Get(TargetInputTool.WisprFlow).DefaultTriggerMode);
 
         Assert.Equal([VoiceTriggerMode.HoldToTalk, VoiceTriggerMode.ClickToToggle], VoiceInputToolCatalog.Get(TargetInputTool.DoubaoInput).SupportedTriggerModes);
-        Assert.Equal([VoiceTriggerMode.HoldToTalk], VoiceInputToolCatalog.Get(TargetInputTool.WeChatInput).SupportedTriggerModes);
+        Assert.Equal([VoiceTriggerMode.HoldToTalk, VoiceTriggerMode.ClickToToggle], VoiceInputToolCatalog.Get(TargetInputTool.WeChatInput).SupportedTriggerModes);
         Assert.Equal([VoiceTriggerMode.ClickToToggle], VoiceInputToolCatalog.Get(TargetInputTool.Typeless).SupportedTriggerModes);
         Assert.Equal([VoiceTriggerMode.ClickToToggle], VoiceInputToolCatalog.Get(TargetInputTool.WindowsDictation).SupportedTriggerModes);
-        Assert.False(VoiceInputToolCatalog.Get(TargetInputTool.WeChatInput).SupportsBothTriggerModes);
+        Assert.True(VoiceInputToolCatalog.Get(TargetInputTool.WeChatInput).SupportsBothTriggerModes);
         Assert.True(VoiceInputToolCatalog.Get(TargetInputTool.DoubaoInput).SupportsBothTriggerModes);
         Assert.False(VoiceInputToolCatalog.Get(TargetInputTool.Typeless).SupportsBothTriggerModes);
     }
@@ -211,11 +211,20 @@ public class VoiceInputToolCatalogTests
             wizard.IsClickToToggle = false;
             Assert.Equal("F2", wizard.ShortcutText);
 
-            // WeChat locks trigger mode to HoldToTalk so users aren't offered tap mode.
+            // WeChat recommends HoldToTalk by default, while allowing users to opt into ClickToToggle.
             wizard.ApplyPreset(nameof(TargetInputTool.WeChatInput));
             Assert.Equal(VoiceTriggerMode.HoldToTalk, wizard.TriggerMode);
-            Assert.False(wizard.CanChangeTriggerMode);
-            Assert.True(wizard.ShowFixedTriggerModeInfo);
+            Assert.True(wizard.CanChangeTriggerMode);
+            Assert.False(wizard.ShowFixedTriggerModeInfo);
+            Assert.Contains("按住说话", wizard.SetupStepItems[0].Body);
+
+            wizard.IsClickToToggle = true;
+            Assert.False(wizard.IsTriggerModeIncompatible);
+            Assert.Contains("启动语音输入", wizard.SetupStepItems[0].Body);
+
+            wizard.IsClickToToggle = false;
+            Assert.Equal(VoiceTriggerMode.HoldToTalk, wizard.TriggerMode);
+            Assert.Contains("按住说话", wizard.SetupStepItems[0].Body);
 
             wizard.ApplyPreset(nameof(TargetInputTool.DoubaoInput));
             wizard.IsClickToToggle = true;
@@ -365,11 +374,19 @@ public class VoiceInputToolCatalogTests
             Assert.Contains("语音输入 → 麦克风", zhSteps.MicrophoneInstruction);
             Assert.Contains("自动检测", zhSteps.MicrophoneInstruction);
 
+            var zhTapSteps = tool.BuildSetupSteps(VoiceTriggerMode.ClickToToggle);
+            Assert.Contains("启动语音输入", zhTapSteps.ModeInstruction);
+            Assert.Contains("启动语音输入", zhTapSteps.ShortcutInstruction);
+
             AppLocalization.SetLanguage(AppLocalization.EnglishCode);
             var enSteps = tool.BuildSetupSteps(VoiceTriggerMode.HoldToTalk);
             Assert.Contains("Hold to Talk", enSteps.ModeInstruction);
             Assert.Contains("Global Shortcut", enSteps.GlobalInstruction);
             Assert.Contains("Auto Detect", enSteps.MicrophoneInstruction);
+
+            var enTapSteps = tool.BuildSetupSteps(VoiceTriggerMode.ClickToToggle);
+            Assert.Contains("Start Voice Input", enTapSteps.ModeInstruction);
+            Assert.Contains("Start Voice Input", enTapSteps.ShortcutInstruction);
         }
         finally
         {
