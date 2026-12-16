@@ -260,10 +260,6 @@ internal static class WindowsApplicationLauncher
 
         string executable = Path.GetFullPath(profile.ExecutablePath);
         string? trimmedArgs = string.IsNullOrWhiteSpace(arguments) ? null : arguments.Trim();
-        if (trimmedArgs != null)
-        {
-            return launch(executable, trimmedArgs, showFailure);
-        }
 
         string processName = Path.GetFileNameWithoutExtension(executable);
         nint window = (findRunningWindow ?? FindRunningWindow)([processName], executable);
@@ -275,7 +271,7 @@ internal static class WindowsApplicationLauncher
                 return false;
             }
         }
-        else if (!launch(executable, null, showFailure))
+        else if (!launch(executable, trimmedArgs, showFailure))
         {
             return false;
         }

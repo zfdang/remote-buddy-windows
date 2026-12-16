@@ -95,27 +95,53 @@ public sealed class WindowsApplicationLauncherTests
     }
 
     [Fact]
-    public void CustomApplicationWithArgumentsSkipsWindowActivationAndForwardsTrimmedArguments()
+    public void CustomApplicationWithArgumentsActivatesRunningWindowInsteadOfRelaunching()
     {
-        string tempExe = Path.Combine(Path.GetTempPath(), $"rb-args-test-{Guid.NewGuid():N}.exe");
+        string tempExe = Path.Combine(Path.GetTempPath(), $"rb-args-activate-{Guid.NewGuid():N}.exe");
+        File.WriteAllBytes(tempExe, []);
+        try
+        {
+            var profile = new CustomApplicationProfile { ExecutablePath = tempExe };
+            bool launchCalled = false;
+            nint activatedHandle = 0;
+
+            bool accepted = WindowsApplicationLauncher.LaunchOrActivateCustom(
+                profile,
+                "  /id AudioPlaybackDiagnostic  ",
+                (_, _, _) => { launchCalled = true; return true; },
+                findRunningWindow: (_, _) => 1234,
+                activateWindow: hwnd => { activatedHandle = hwnd; return true; });
+
+            Assert.True(accepted);
+            Assert.False(launchCalled);
+            Assert.Equal((nint)1234, activatedHandle);
+        }
+        finally
+        {
+            if (File.Exists(tempExe)) File.Delete(tempExe);
+        }
+    }
+
+    [Fact]
+    public void CustomApplicationWithArgumentsForwardsTrimmedArgumentsWhenNotRunning()
+    {
+        string tempExe = Path.Combine(Path.GetTempPath(), $"rb-args-launch-{Guid.NewGuid():N}.exe");
         File.WriteAllBytes(tempExe, []);
         try
         {
             var profile = new CustomApplicationProfile { ExecutablePath = tempExe };
             string? launchedPath = null;
             string? launchedArgs = null;
-            bool findCalled = false;
             bool activateCalled = false;
 
             bool accepted = WindowsApplicationLauncher.LaunchOrActivateCustom(
                 profile,
                 "  /id AudioPlaybackDiagnostic  ",
                 (path, args, _) => { launchedPath = path; launchedArgs = args; return true; },
-                findRunningWindow: (_, _) => { findCalled = true; return 1234; },
+                findRunningWindow: (_, _) => 0,
                 activateWindow: _ => { activateCalled = true; return true; });
 
             Assert.True(accepted);
-            Assert.False(findCalled);
             Assert.False(activateCalled);
             Assert.Equal(Path.GetFullPath(tempExe), launchedPath);
             Assert.Equal("/id AudioPlaybackDiagnostic", launchedArgs);
@@ -127,26 +153,26 @@ public sealed class WindowsApplicationLauncherTests
     }
 
     [Fact]
-    public void CustomApplicationWithWhitespaceArgumentsStillActivatesRunningWindow()
+    public void CustomApplicationWithWhitespaceArgumentsPassesNullArgumentsWhenNotRunning()
     {
         string tempExe = Path.Combine(Path.GetTempPath(), $"rb-noargs-test-{Guid.NewGuid():N}.exe");
         File.WriteAllBytes(tempExe, []);
         try
         {
             var profile = new CustomApplicationProfile { ExecutablePath = tempExe };
-            bool launchCalled = false;
-            nint activatedHandle = 0;
+            string? launchedPath = null;
+            string? launchedArgs = "unexpected";
 
             bool accepted = WindowsApplicationLauncher.LaunchOrActivateCustom(
                 profile,
                 "   ",
-                (_, _, _) => { launchCalled = true; return true; },
-                findRunningWindow: (_, _) => 4321,
-                activateWindow: hwnd => { activatedHandle = hwnd; return true; });
+                (path, args, _) => { launchedPath = path; launchedArgs = args; return true; },
+                findRunningWindow: (_, _) => 0,
+                activateWindow: _ => true);
 
             Assert.True(accepted);
-            Assert.False(launchCalled);
-            Assert.Equal((nint)4321, activatedHandle);
+            Assert.Equal(Path.GetFullPath(tempExe), launchedPath);
+            Assert.Null(launchedArgs);
         }
         finally
         {

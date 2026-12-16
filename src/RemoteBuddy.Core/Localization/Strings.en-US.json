@@ -504,7 +504,7 @@
   "Mapping_TargetAppLabel": "Target Application",
   "Mapping_CustomAppArgsToggle": "Launch Arguments (Optional)",
   "Mapping_CustomAppArgsTip": "e.g. /id AudioPlaybackDiagnostic or --profile-directory=\"Default\"",
-  "Mapping_CustomAppArgsHelp": "Optional. For example: /id AudioPlaybackDiagnostic. When arguments are set, the app is launched directly with those arguments instead of switching to an existing window.",
+  "Mapping_CustomAppArgsHelp": "Optional. For example: /id AudioPlaybackDiagnostic. Passed when starting a new instance; if the app is already running, it switches to the existing window instead.",
   "Mapping_DeleteCustomAppTip": "Remove this app configuration",
   "Mapping_DeleteCustomAppConfirmTitle": "Remove Custom App?",
   "Mapping_DeleteCustomAppConfirmMsg": "Remove custom app “{0}”? Any button mappings referencing this app will no longer be able to open it.",
