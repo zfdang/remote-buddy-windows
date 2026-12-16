@@ -4,6 +4,7 @@
 param(
     [Parameter(Mandatory)] [string]$Package,
     [Parameter(Mandatory)] [string]$ExtractTo,
+    [string]$ExpectedExeHash,
     [switch]$TestNormalStartup
 )
 
@@ -16,6 +17,10 @@ Expand-Archive -LiteralPath $Package -DestinationPath $ExtractTo
 $exe = Join-Path $ExtractTo 'RemoteBuddy.App.exe'
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) {
     throw 'The final Windows ZIP does not contain RemoteBuddy.App.exe.'
+}
+
+if ($ExpectedExeHash -and (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $ExpectedExeHash) {
+    throw 'The packaged executable differs from the staged executable.'
 }
 
 $requiredNotices = @(
