@@ -1007,8 +1007,21 @@ public class MappingDeviceTests
             Assert.False(vm.HasCustomApplicationArgumentsInput);
             Assert.Null(vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).Arguments);
 
-            // Re-set arguments, then switch to a packaged UWP/MSIX app: hides editor and clears arguments
+            // Re-set arguments, re-selecting the same desktop app preserves them
             vm.CustomApplicationArgumentsInput = "/id AudioPlaybackDiagnostic";
+            string msdtProfileId = vm.SelectedCustomApplication!.Id;
+            vm.SelectCustomApplication(msdtProfileId);
+            Assert.Equal("/id AudioPlaybackDiagnostic", vm.CustomApplicationArgumentsInput);
+
+            // Switching to another desktop app clears stale arguments and collapses the section
+            vm.AddCustomApplication(@"C:\Windows\System32\notepad.exe");
+            Assert.True(vm.CanEditCustomApplicationArguments);
+            Assert.False(vm.IsCustomApplicationArgumentsExpanded);
+            Assert.Equal(string.Empty, vm.CustomApplicationArgumentsInput);
+            Assert.Null(vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).Arguments);
+
+            // Re-set arguments, then switch to a packaged UWP/MSIX app: hides editor and clears arguments
+            vm.CustomApplicationArgumentsInput = "/A";
             vm.AddCustomApplication(
                 @"C:\Program Files\WindowsApps\Vendor.Editor_1.0.0.0_x64__abcd123456789\Editor.exe",
                 applicationUserModelId: "Vendor.Editor_abcd123456789!Editor",

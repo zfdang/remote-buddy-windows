@@ -123,6 +123,35 @@ public sealed class WindowsApplicationLauncherTests
     }
 
     [Fact]
+    public void CustomApplicationWithArgumentsReturnsFalseWithoutRelaunchingWhenActivationFails()
+    {
+        string tempExe = Path.Combine(Path.GetTempPath(), $"rb-args-activate-fail-{Guid.NewGuid():N}.exe");
+        File.WriteAllBytes(tempExe, []);
+        try
+        {
+            var profile = new CustomApplicationProfile { ExecutablePath = tempExe };
+            bool launchCalled = false;
+            var failures = new List<string>();
+
+            bool accepted = WindowsApplicationLauncher.LaunchOrActivateCustom(
+                profile,
+                "/id AudioPlaybackDiagnostic",
+                (_, _, _) => { launchCalled = true; return true; },
+                failures.Add,
+                findRunningWindow: (_, _) => 1234,
+                activateWindow: _ => false);
+
+            Assert.False(accepted);
+            Assert.False(launchCalled);
+            Assert.Single(failures);
+        }
+        finally
+        {
+            if (File.Exists(tempExe)) File.Delete(tempExe);
+        }
+    }
+
+    [Fact]
     public void CustomApplicationWithArgumentsForwardsTrimmedArgumentsWhenNotRunning()
     {
         string tempExe = Path.Combine(Path.GetTempPath(), $"rb-args-launch-{Guid.NewGuid():N}.exe");

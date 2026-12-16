@@ -941,9 +941,10 @@ public partial class MappingViewModel : ObservableObject
         var targetProfile = _config.Current.CustomApplications
             .FirstOrDefault(a => string.Equals(a.Id, profileId, StringComparison.Ordinal));
         var next = gesture.Configured.Clone();
+        bool switchedProfile = !string.Equals(next.ApplicationProfileId, profileId, StringComparison.Ordinal);
         next.Action = ButtonAction.OpenCustomApplication;
         next.ApplicationProfileId = profileId;
-        if (targetProfile?.ApplicationUserModelId != null)
+        if (switchedProfile || targetProfile?.ApplicationUserModelId != null)
         {
             next.Arguments = null;
         }
