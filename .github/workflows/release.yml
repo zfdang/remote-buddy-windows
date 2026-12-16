@@ -20,6 +20,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 30
     outputs:
+      signpath_artifact_id: ${{ steps.signpath_input.outputs.artifact-id }}
       tag: ${{ steps.version.outputs.RELEASE_TAG }}
       package_version: ${{ steps.version.outputs.RELEASE_PACKAGE_VERSION }}
     steps:
@@ -115,6 +116,53 @@ jobs:
           name: Windows-release-x64
           path: dist/release/*
           if-no-files-found: error
+
+      - name: Upload unsigned executable for SignPath
+        if: github.repository == 'zfdang/remote-buddy-windows' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        id: signpath_input
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signpath-input-${{ github.run_attempt }}
+          path: dist/publish/win-x64/RemoteBuddy.App.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  # Test certificates are self-signed. Never pass this job's output to publish.
+  test-signing:
+    if: github.repository == 'zfdang/remote-buddy-windows' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Sign the Windows executable with the SignPath test certificate
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: remote-buddy-windows
+          signing-policy-slug: test-signing
+          artifact-configuration-slug: github-actions-zip
+          github-artifact-id: ${{ needs.build.outputs.signpath_artifact_id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Verify Authenticode with the pinned test certificate
+        shell: bash
+        env:
+          TEST_THUMBPRINT: 90D0538F081938D81A979757C0599CCE7CD12869
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends osslsigncode
+          exe=signed/RemoteBuddy.App.exe
+          osslsigncode extract-signature -pem -in "$exe" -out signature.pem
+          openssl pkcs7 -in signature.pem -print_certs -out certificates.pem
+          # Trust only for this invocation and require the exact test signer.
+          osslsigncode verify -CAfile certificates.pem -require-leaf-hash "sha1:$TEST_THUMBPRINT" -in "$exe"
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

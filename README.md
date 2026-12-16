@@ -200,6 +200,10 @@ dotnet test RemoteBuddy.sln -c Release
 
 发布包通过 GitHub Actions 工作流使用 `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true` 生成免安装 `.zip` 压缩包（附带 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`）。同一 Release 的 `_source.zip` 包含应用、HIDMaestro SDK、usbip-win2 驱动及其固定 vcpkg 子模块的对应源码。包内清单记录对应提交、源码与二进制包的 SHA-256。发布工作流固定 .NET SDK 补丁版本，解压最终 ZIP 并验证 EXE 可启动和退出。同一标签只接受提交及附件摘要均一致的重跑。Windows 10 验收可在支持的实体机或虚拟机上运行 `scripts/Test-WindowsReleasePackage.ps1 -Package <ZIP> -ExtractTo <新目录>`。
 
+当前公开 Release 中的 `RemoteBuddy.App.exe` 仍未签名。主仓库每次推送到 `main` 或手动运行 Windows 构建时，独立的 `test-signing` 作业会通过 [SignPath](https://docs.signpath.io/trusted-build-systems/github) 测试证书签署同一份 EXE 的副本，验证 Authenticode 签名和签名证书指纹。该副本仅用于验证，不进入公开发布包。PR 构建跳过签名。
+
+维护者需在 GitHub Actions 配置仓库 Secret `SIGNPATH_API_TOKEN` 和变量 `SIGNPATH_ORGANIZATION_ID`。SignPath 项目 `remote-buddy-windows` 使用 `test-signing` 策略和 `github-actions-zip` 配置，签名目标为 ZIP 根目录下的 `RemoteBuddy.App.exe`。轮换测试证书时，请核对 SignPath 控制台中的指纹并更新工作流的 `TEST_THUMBPRINT`。
+
 ---
 
 升级 .NET SDK 时，如果 Windows Desktop 运行时版本跟着改变，请将对应上游 WPF 版本的 `THIRD-PARTY-NOTICES.TXT` 添加到 `licenses/dotnet-wpf/<运行时版本>/`，并更新第三方声明中的来源。缺少对应版本的声明时，自包含发布会停止并提示路径。
