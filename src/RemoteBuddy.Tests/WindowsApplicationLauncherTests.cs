@@ -93,4 +93,136 @@ public sealed class WindowsApplicationLauncherTests
         Assert.False(accepted);
         Assert.Empty(launchedTargets);
     }
+
+    [Fact]
+    public void CustomApplicationWithArgumentsSkipsWindowActivationAndForwardsTrimmedArguments()
+    {
+        string tempExe = Path.Combine(Path.GetTempPath(), $"rb-args-test-{Guid.NewGuid():N}.exe");
+        File.WriteAllBytes(tempExe, []);
+        try
+        {
+            var profile = new CustomApplicationProfile { ExecutablePath = tempExe };
+            string? launchedPath = null;
+            string? launchedArgs = null;
+            bool findCalled = false;
+            bool activateCalled = false;
+
+            bool accepted = WindowsApplicationLauncher.LaunchOrActivateCustom(
+                profile,
+                "  /id AudioPlaybackDiagnostic  ",
+                (path, args, _) => { launchedPath = path; launchedArgs = args; return true; },
+                findRunningWindow: (_, _) => { findCalled = true; return 1234; },
+                activateWindow: _ => { activateCalled = true; return true; });
+
+            Assert.True(accepted);
+            Assert.False(findCalled);
+            Assert.False(activateCalled);
+            Assert.Equal(Path.GetFullPath(tempExe), launchedPath);
+            Assert.Equal("/id AudioPlaybackDiagnostic", launchedArgs);
+        }
+        finally
+        {
+            if (File.Exists(tempExe)) File.Delete(tempExe);
+        }
+    }
+
+    [Fact]
+    public void CustomApplicationWithWhitespaceArgumentsStillActivatesRunningWindow()
+    {
+        string tempExe = Path.Combine(Path.GetTempPath(), $"rb-noargs-test-{Guid.NewGuid():N}.exe");
+        File.WriteAllBytes(tempExe, []);
+        try
+        {
+            var profile = new CustomApplicationProfile { ExecutablePath = tempExe };
+            bool launchCalled = false;
+            nint activatedHandle = 0;
+
+            bool accepted = WindowsApplicationLauncher.LaunchOrActivateCustom(
+                profile,
+                "   ",
+                (_, _, _) => { launchCalled = true; return true; },
+                findRunningWindow: (_, _) => 4321,
+                activateWindow: hwnd => { activatedHandle = hwnd; return true; });
+
+            Assert.True(accepted);
+            Assert.False(launchCalled);
+            Assert.Equal((nint)4321, activatedHandle);
+        }
+        finally
+        {
+            if (File.Exists(tempExe)) File.Delete(tempExe);
+        }
+    }
+
+    [Fact]
+    public void PackagedApplicationIgnoresLaunchArguments()
+    {
+        var profile = new CustomApplicationProfile
+        {
+            ApplicationUserModelId = "Vendor.Editor_abcd123456789!Editor",
+            ExecutablePath = @"C:\Program Files\WindowsApps\Vendor.Editor_1.0.0.0_x64__abcd123456789\Editor.exe"
+        };
+        string? launchedPath = null;
+        string? launchedArgs = "unexpected";
+
+        bool accepted = WindowsApplicationLauncher.LaunchOrActivateCustom(
+            profile,
+            "/id AudioPlaybackDiagnostic",
+            (path, args, _) => { launchedPath = path; launchedArgs = args; return true; });
+
+        Assert.True(accepted);
+        Assert.Equal(@"shell:AppsFolder\Vendor.Editor_abcd123456789!Editor", launchedPath);
+        Assert.Null(launchedArgs);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ShellTargetWithArgumentsUsesOnlyTheLauncherForCurrentElevation(bool isElevated)
+    {
+        const string target = @"C:\Windows\System32\msdt.exe";
+        const string arguments = "/id AudioPlaybackDiagnostic";
+        var explorerCalls = new List<(string Target, string? Arguments)>();
+        var directCalls = new List<(string Target, string? Arguments)>();
+
+        bool accepted = WindowsApplicationLauncher.TryOpenShellTarget(
+            target,
+            arguments,
+            "launch test target",
+            () => isElevated,
+            (file, args) => explorerCalls.Add((file, args)),
+            (file, args) => directCalls.Add((file, args)));
+
+        Assert.True(accepted);
+        if (isElevated)
+        {
+            Assert.Equal([(target, arguments)], explorerCalls);
+            Assert.Empty(directCalls);
+        }
+        else
+        {
+            Assert.Empty(explorerCalls);
+            Assert.Equal([(target, arguments)], directCalls);
+        }
+    }
+
+    [Fact]
+    public void ExplorerFailureWithArgumentsDoesNotFallBackToDirectLaunch()
+    {
+        var directCalls = new List<(string Target, string? Arguments)>();
+        var failures = new List<string>();
+
+        bool accepted = WindowsApplicationLauncher.TryOpenShellTarget(
+            @"C:\Windows\System32\msdt.exe",
+            "/id AudioPlaybackDiagnostic",
+            "launch test target",
+            () => true,
+            (_, _) => throw new InvalidOperationException("Desktop Shell is unavailable."),
+            (file, args) => directCalls.Add((file, args)),
+            failures.Add);
+
+        Assert.False(accepted);
+        Assert.Empty(directCalls);
+        Assert.Equal("Desktop Shell is unavailable.", Assert.Single(failures));
+    }
 }

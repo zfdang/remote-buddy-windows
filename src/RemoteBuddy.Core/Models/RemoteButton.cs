@@ -135,7 +135,7 @@ public class ButtonMapping
         }
 
         if (configured.Action == ButtonAction.RepeatSingleClick &&
-            (trigger != ButtonTrigger.LongPress || single.Action == ButtonAction.OpenUrl))
+            (trigger != ButtonTrigger.LongPress || !ButtonActionCatalog.CanRepeatOnHold(single)))
         {
             return ConfiguredButtonAction.Disabled;
         }

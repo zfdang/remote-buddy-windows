@@ -207,7 +207,13 @@ internal static class WindowsApplicationLauncher
     public static bool LaunchOrActivateCustom(
         CustomApplicationProfile? profile,
         Action<string>? showFailure = null) =>
-        LaunchOrActivateCustom(profile, OpenApplicationTarget, showFailure);
+        LaunchOrActivateCustom(profile, arguments: null, showFailure);
+
+    public static bool LaunchOrActivateCustom(
+        CustomApplicationProfile? profile,
+        string? arguments,
+        Action<string>? showFailure = null) =>
+        LaunchOrActivateCustom(profile, arguments, OpenApplicationTarget, showFailure);
 
     internal static bool IsValidPackagedApplicationId(string? appId) =>
         !string.IsNullOrEmpty(appId) && appId.Length <= 130 &&
@@ -217,7 +223,16 @@ internal static class WindowsApplicationLauncher
     internal static bool LaunchOrActivateCustom(
         CustomApplicationProfile? profile,
         Func<string, Action<string>, bool> launch,
-        Action<string>? showFailure = null)
+        Action<string>? showFailure = null) =>
+        LaunchOrActivateCustom(profile, arguments: null, (target, _, onFailure) => launch(target, onFailure), showFailure);
+
+    internal static bool LaunchOrActivateCustom(
+        CustomApplicationProfile? profile,
+        string? arguments,
+        Func<string, string?, Action<string>, bool> launch,
+        Action<string>? showFailure = null,
+        Func<string[], string?, nint>? findRunningWindow = null,
+        Func<nint, bool>? activateWindow = null)
     {
         showFailure ??= reason => ActionFeedback.ReportFailure(AppLocalization.Get("Service_Launch_OpenCustomApp"), reason);
         if (profile?.ApplicationUserModelId is { } appId)
@@ -228,7 +243,7 @@ internal static class WindowsApplicationLauncher
                 return false;
             }
 
-            return launch($@"shell:AppsFolder\{appId}", showFailure);
+            return launch($@"shell:AppsFolder\{appId}", null, showFailure);
         }
 
         if (profile == null || string.IsNullOrWhiteSpace(profile.ExecutablePath))
@@ -244,17 +259,23 @@ internal static class WindowsApplicationLauncher
         }
 
         string executable = Path.GetFullPath(profile.ExecutablePath);
+        string? trimmedArgs = string.IsNullOrWhiteSpace(arguments) ? null : arguments.Trim();
+        if (trimmedArgs != null)
+        {
+            return launch(executable, trimmedArgs, showFailure);
+        }
+
         string processName = Path.GetFileNameWithoutExtension(executable);
-        nint window = FindRunningWindow([processName], executable);
+        nint window = (findRunningWindow ?? FindRunningWindow)([processName], executable);
         if (window != 0)
         {
-            if (!ActivateWindow(window))
+            if (!(activateWindow ?? ActivateWindow)(window))
             {
                 showFailure(AppLocalization.Get("Service_Launch_FocusAppFailed"));
                 return false;
             }
         }
-        else if (!launch(executable, showFailure))
+        else if (!launch(executable, null, showFailure))
         {
             return false;
         }
@@ -271,19 +292,27 @@ internal static class WindowsApplicationLauncher
             return false;
         }
 
-        return OpenShellTarget(uri.AbsoluteUri, $"open URL '{uri.Scheme}'", showFailure);
+        return OpenShellTarget(uri.AbsoluteUri, arguments: null, $"open URL '{uri.Scheme}'", showFailure);
     }
 
     private static bool OpenApplicationTarget(string filePath, Action<string>? showFailure = null) =>
-        OpenShellTarget(filePath, $"launch '{filePath}'",
+        OpenApplicationTarget(filePath, arguments: null, showFailure);
+
+    private static bool OpenApplicationTarget(string filePath, string? arguments, Action<string>? showFailure = null) =>
+        OpenShellTarget(filePath, arguments, $"launch '{filePath}'",
             showFailure ?? (reason => ActionFeedback.ReportFailure(AppLocalization.Get("Service_Launch_OpenApp"), reason)));
 
-    private static bool OpenShellTarget(string target, string operation, Action<string> showFailure) => TryOpenShellTarget(
+    private static bool OpenShellTarget(string target, string? arguments, string operation, Action<string> showFailure) => TryOpenShellTarget(
         target,
+        arguments,
         operation,
         ExplorerShellLauncher.IsCurrentProcessElevated,
         ExplorerShellLauncher.Open,
-        static target => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose(),
+        static (file, args) => Process.Start(new ProcessStartInfo(file)
+        {
+            Arguments = args ?? string.Empty,
+            UseShellExecute = true
+        })?.Dispose(),
         showFailure);
 
     internal static bool TryOpenShellTarget(
@@ -292,14 +321,31 @@ internal static class WindowsApplicationLauncher
         Func<bool> isElevated,
         Action<string> openViaExplorer,
         Action<string> openDirectly,
+        Action<string>? showFailure = null) =>
+        TryOpenShellTarget(
+            target,
+            arguments: null,
+            operation,
+            isElevated,
+            (file, _) => openViaExplorer(file),
+            (file, _) => openDirectly(file),
+            showFailure);
+
+    internal static bool TryOpenShellTarget(
+        string target,
+        string? arguments,
+        string operation,
+        Func<bool> isElevated,
+        Action<string, string?> openViaExplorer,
+        Action<string, string?> openDirectly,
         Action<string>? showFailure = null)
     {
         try
         {
             if (isElevated())
-                openViaExplorer(target);
+                openViaExplorer(target, arguments);
             else
-                openDirectly(target);
+                openDirectly(target, arguments);
 
             return true;
         }

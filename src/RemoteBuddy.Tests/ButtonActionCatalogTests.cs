@@ -174,4 +174,69 @@ public sealed class ButtonActionCatalogTests
         Assert.Equal("系统原生键盘输入（不叠加自定义动作）",
             ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, passthrough, passthrough, detailed: true, modelType: modelType));
     }
+
+    [Fact]
+    public void ConfiguredButtonAction_ArgumentsNormalizeCloneEqualityAndHoldRepeatRules()
+    {
+        var withArgs = new ConfiguredButtonAction
+        {
+            Action = ButtonAction.OpenCustomApplication,
+            ApplicationProfileId = "app1",
+            Arguments = "  /id AudioPlaybackDiagnostic  "
+        };
+        withArgs.Normalize();
+        Assert.Equal("/id AudioPlaybackDiagnostic", withArgs.Arguments);
+
+        var cloned = withArgs.Clone();
+        Assert.Equal(withArgs, cloned);
+        Assert.Equal(withArgs.GetHashCode(), cloned.GetHashCode());
+
+        var differentArgs = withArgs.Clone();
+        differentArgs.Arguments = "/id NetworkDiagnosticsWeb";
+        Assert.NotEqual(withArgs, differentArgs);
+
+        var whitespaceArgs = new ConfiguredButtonAction
+        {
+            Action = ButtonAction.OpenCustomApplication,
+            ApplicationProfileId = "app1",
+            Arguments = "   "
+        };
+        whitespaceArgs.Normalize();
+        Assert.Null(whitespaceArgs.Arguments);
+
+        var nonCustomApp = new ConfiguredButtonAction
+        {
+            Action = ButtonAction.OpenUrl,
+            Url = "https://example.com",
+            Arguments = "/id AudioPlaybackDiagnostic"
+        };
+        nonCustomApp.Normalize();
+        Assert.Null(nonCustomApp.Arguments);
+        Assert.Null(nonCustomApp.Clone().Arguments);
+
+        // Hold-repeat is allowed for OpenCustomApplication without arguments, blocked when arguments are set
+        var withoutArgs = new ConfiguredButtonAction
+        {
+            Action = ButtonAction.OpenCustomApplication,
+            ApplicationProfileId = "app1"
+        };
+        Assert.True(ButtonActionCatalog.CanRepeatOnHold(withoutArgs));
+        Assert.False(ButtonActionCatalog.CanRepeatOnHold(withArgs));
+
+        var mappingWithArgs = new ButtonMapping
+        {
+            Button = RemoteButton.YouTube,
+            SingleClick = withArgs,
+            LongPress = new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick }
+        };
+        Assert.Equal(ButtonAction.Disabled, mappingWithArgs.GetEffectiveAction(ButtonTrigger.LongPress).Action);
+
+        var mappingWithoutArgs = new ButtonMapping
+        {
+            Button = RemoteButton.YouTube,
+            SingleClick = withoutArgs,
+            LongPress = new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick }
+        };
+        Assert.Equal(ButtonAction.RepeatSingleClick, mappingWithoutArgs.GetEffectiveAction(ButtonTrigger.LongPress).Action);
+    }
 }

@@ -955,4 +955,73 @@ public class MappingDeviceTests
 
         if (threadEx != null) throw threadEx;
     }
+
+    [Fact]
+    public void CustomApplicationArguments_CollapsedByDefault_PersistsForDesktop_AndHidesForPackagedApp()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-custom-app-args-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                Name = "G9N9N",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+
+            var vm = new MappingViewModel(config);
+            vm.BeginEdit(RemoteButton.YouTube, ButtonTrigger.SingleClick);
+            vm.SelectCategory(ButtonActionCategory.Applications);
+            vm.SelectAction(ButtonAction.OpenCustomApplication);
+
+            // Desktop custom app: can edit arguments, collapsed by default
+            vm.AddCustomApplication(@"C:\Windows\System32\msdt.exe");
+            Assert.True(vm.CanEditCustomApplicationArguments);
+            Assert.False(vm.IsCustomApplicationArgumentsExpanded);
+            Assert.False(vm.HasCustomApplicationArgumentsInput);
+
+            // Typing arguments persists trimmed value to config
+            vm.CustomApplicationArgumentsInput = "  /id AudioPlaybackDiagnostic  ";
+            Assert.True(vm.HasCustomApplicationArgumentsInput);
+            var reloaded = new ConfigService(path).Current.Devices.Single().Mappings
+                .Single(m => m.Button == RemoteButton.YouTube).GetConfiguredAction(ButtonTrigger.SingleClick);
+            Assert.Equal("/id AudioPlaybackDiagnostic", reloaded.Arguments);
+
+            // Long-press hold-repeat warns when SingleClick custom app has arguments
+            vm.BeginEdit(RemoteButton.YouTube, ButtonTrigger.LongPress);
+            vm.SelectHoldRepeat();
+            Assert.True(vm.ShowRepeatNeedsClickWarning);
+
+            // Reopening SingleClick auto-expands arguments section when non-empty
+            vm.BeginEdit(RemoteButton.YouTube, ButtonTrigger.SingleClick);
+            Assert.True(vm.IsCustomApplicationArgumentsExpanded);
+            Assert.Equal("/id AudioPlaybackDiagnostic", vm.CustomApplicationArgumentsInput);
+
+            // Clear button resets arguments
+            vm.ClearCustomApplicationArgumentsCommand.Execute(null);
+            Assert.Equal(string.Empty, vm.CustomApplicationArgumentsInput);
+            Assert.False(vm.HasCustomApplicationArgumentsInput);
+            Assert.Null(vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).Arguments);
+
+            // Re-set arguments, then switch to a packaged UWP/MSIX app: hides editor and clears arguments
+            vm.CustomApplicationArgumentsInput = "/id AudioPlaybackDiagnostic";
+            vm.AddCustomApplication(
+                @"C:\Program Files\WindowsApps\Vendor.Editor_1.0.0.0_x64__abcd123456789\Editor.exe",
+                applicationUserModelId: "Vendor.Editor_abcd123456789!Editor",
+                catalogName: "Packaged Editor");
+            Assert.False(vm.CanEditCustomApplicationArguments);
+            Assert.False(vm.IsCustomApplicationArgumentsExpanded);
+            Assert.Equal(string.Empty, vm.CustomApplicationArgumentsInput);
+            Assert.Null(vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).Arguments);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
 }

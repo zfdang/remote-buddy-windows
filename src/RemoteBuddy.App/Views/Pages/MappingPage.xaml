@@ -555,6 +555,62 @@
 
                                         <StackPanel Visibility="{Binding HasSelectedCustomApplication, Converter={StaticResource BoolToVisibilityConverter}}">
                                             <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,4,0,10"/>
+
+                                            <!-- Optional Launch Arguments (collapsed by default, hidden for UWP/MSIX apps) -->
+                                            <StackPanel Margin="0,0,0,10"
+                                                        Visibility="{Binding CanEditCustomApplicationArguments, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <ToggleButton IsChecked="{Binding IsCustomApplicationArgumentsExpanded, Mode=TwoWay}"
+                                                              HorizontalAlignment="Left"
+                                                              Cursor="Hand"
+                                                              Background="Transparent"
+                                                              BorderThickness="0"
+                                                              Padding="2,2"
+                                                              FocusVisualStyle="{x:Null}">
+                                                    <ToggleButton.Template>
+                                                        <ControlTemplate TargetType="ToggleButton">
+                                                            <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                                                                <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                                                            </Border>
+                                                        </ControlTemplate>
+                                                    </ToggleButton.Template>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock FontSize="11.5" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                                   Foreground="{DynamicResource SecondaryTextBrush}">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Text" Value="▸"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsCustomApplicationArgumentsExpanded}" Value="True">
+                                                                            <Setter Property="Text" Value="▾"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                        <TextBlock Text="{resources:Loc Mapping_CustomAppArgsToggle}"
+                                                                   FontSize="12.5" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                                                   VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </ToggleButton>
+
+                                                <StackPanel Margin="0,6,0,0"
+                                                            Visibility="{Binding IsCustomApplicationArgumentsExpanded, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <DockPanel LastChildFill="True">
+                                                        <Button DockPanel.Dock="Right" Content="{resources:Loc Common_Clear}" Padding="10,5" Margin="8,0,0,0"
+                                                                IsEnabled="{Binding HasCustomApplicationArgumentsInput}"
+                                                                Command="{Binding ClearCustomApplicationArgumentsCommand}"/>
+                                                        <TextBox Text="{Binding CustomApplicationArgumentsInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                 Padding="8,5"
+                                                                 ToolTip="{resources:Loc Mapping_CustomAppArgsTip}"
+                                                                 AutomationProperties.Name="{resources:Loc Mapping_CustomAppArgsToggle}"/>
+                                                    </DockPanel>
+                                                    <TextBlock Text="{resources:Loc Mapping_CustomAppArgsHelp}"
+                                                               FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"
+                                                               Margin="0,5,0,0" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </StackPanel>
+
                                             <DockPanel LastChildFill="False">
                                                 <Button Foreground="White" DockPanel.Dock="Right" Content="{resources:Loc Mapping_TestOpen}" Padding="12,5" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
                                                         Command="{Binding TestCustomApplicationCommand}"/>

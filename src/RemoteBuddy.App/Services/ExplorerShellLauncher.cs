@@ -28,7 +28,7 @@ internal static class ExplorerShellLauncher
         return IsElevated(identity.AccessToken);
     }
 
-    public static void Open(string target)
+    public static void Open(string target, string? arguments = null)
     {
         // Mapping actions and their test buttons run on the WPF STA thread.
         if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
@@ -58,7 +58,7 @@ internal static class ExplorerShellLauncher
             view = ((IShellBrowser)browser).QueryActiveShellView();
             background = view.GetItemObject(ViewBackground, in DispatchInterface);
             shell = ((IShellFolderViewDual)background).Application;
-            ((IShellDispatch2)shell).ShellExecute(target, "", "", "", ShowNormal);
+            ((IShellDispatch2)shell).ShellExecute(target, arguments ?? "", "", "", ShowNormal);
         }
         finally
         {

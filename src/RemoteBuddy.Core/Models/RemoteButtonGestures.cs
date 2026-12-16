@@ -38,7 +38,7 @@ public sealed class RemoteButtonGestures
         public string? ApplicationScope { get; } = applicationScope;
         public bool Repeats =>
             LongPress.Action == ButtonAction.RepeatSingleClick &&
-            ButtonActionCatalog.CanRepeatOnHold(SingleClick.Action);
+            ButtonActionCatalog.CanRepeatOnHold(SingleClick);
         public bool HasLongPress => LongPress.Action is not (ButtonAction.Disabled or ButtonAction.RepeatSingleClick);
         public bool HasDoubleClick => DoubleClick.Action is not (ButtonAction.Disabled or ButtonAction.RepeatSingleClick);
 

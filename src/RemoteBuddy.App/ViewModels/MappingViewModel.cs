@@ -107,6 +107,16 @@ public partial class MappingGestureViewModel : ObservableObject
         }
     }
 
+    public string Arguments
+    {
+        get => _configured.Arguments ?? string.Empty;
+        set
+        {
+            _configured.Arguments = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            Commit();
+        }
+    }
+
     private string _shortcutValidationError = string.Empty;
     public string ShortcutValidationError
     {
@@ -172,7 +182,7 @@ public partial class MappingGestureViewModel : ObservableObject
     private bool HasConfiguredSingleClick()
     {
         var single = _mapping.GetConfiguredAction(ButtonTrigger.SingleClick);
-        return ButtonActionCatalog.CanRepeatOnHold(single.Action);
+        return ButtonActionCatalog.CanRepeatOnHold(single);
     }
 
     private void Commit()
@@ -184,6 +194,7 @@ public partial class MappingGestureViewModel : ObservableObject
         OnPropertyChanged(nameof(Text));
         OnPropertyChanged(nameof(Url));
         OnPropertyChanged(nameof(ApplicationProfileId));
+        OnPropertyChanged(nameof(Arguments));
         OnPropertyChanged(nameof(IsConfigured));
         OnPropertyChanged(nameof(DisplaySummary));
         OnPropertyChanged(nameof(ShowRepeatNeedsClickWarning));
@@ -328,6 +339,13 @@ public partial class MappingViewModel : ObservableObject
     [ObservableProperty]
     private string _snippetInput = string.Empty;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCustomApplicationArgumentsInput))]
+    private string _customApplicationArgumentsInput = string.Empty;
+
+    [ObservableProperty]
+    private bool _isCustomApplicationArgumentsExpanded;
+
     public ObservableCollection<CategoryFilterItemViewModel> VisibleCategories { get; } = new();
     public ObservableCollection<ActionOptionViewModel> VisibleActionOptions { get; } = new();
     public ObservableCollection<CustomApplicationItemViewModel> CustomApplications { get; } = new();
@@ -407,7 +425,7 @@ public partial class MappingViewModel : ObservableObject
     public bool ShowRepeatNeedsClickWarning =>
         IsHoldRepeatSelected &&
         EditingButton is { } btn &&
-        !ButtonActionCatalog.CanRepeatOnHold(GetConfiguredAction(btn, ButtonTrigger.SingleClick).Action);
+        !ButtonActionCatalog.CanRepeatOnHold(GetConfiguredAction(btn, ButtonTrigger.SingleClick));
 
     public bool ShowCategoryGrid => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked;
     public int ActionGridColumns => SelectedCategory == ButtonActionCategory.DirectPassthrough ? 1 : 3;
@@ -468,6 +486,8 @@ public partial class MappingViewModel : ObservableObject
             : null;
 
     public bool HasSelectedCustomApplication => SelectedCustomApplication != null;
+    public bool CanEditCustomApplicationArguments => SelectedCustomApplication is { ApplicationUserModelId: null };
+    public bool HasCustomApplicationArgumentsInput => !string.IsNullOrWhiteSpace(CustomApplicationArgumentsInput);
 
     public string TriggerTimingHint => EditingTrigger switch
     {
@@ -637,6 +657,17 @@ public partial class MappingViewModel : ObservableObject
         {
             var next = gesture.Configured.Clone();
             next.Text = string.IsNullOrEmpty(value) ? null : value;
+            gesture.SetConfigured(next);
+        }
+    }
+
+    partial void OnCustomApplicationArgumentsInputChanged(string value)
+    {
+        if (_isSyncingSubEditorInputs) return;
+        if (GetEditingGesture() is { } gesture && gesture.Action == ButtonAction.OpenCustomApplication)
+        {
+            var next = gesture.Configured.Clone();
+            next.Arguments = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
             gesture.SetConfigured(next);
         }
     }
@@ -907,15 +938,26 @@ public partial class MappingViewModel : ObservableObject
     public void SelectCustomApplication(string profileId)
     {
         if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        var targetProfile = _config.Current.CustomApplications
+            .FirstOrDefault(a => string.Equals(a.Id, profileId, StringComparison.Ordinal));
         var next = gesture.Configured.Clone();
         next.Action = ButtonAction.OpenCustomApplication;
         next.ApplicationProfileId = profileId;
+        if (targetProfile?.ApplicationUserModelId != null)
+        {
+            next.Arguments = null;
+        }
         gesture.SetConfigured(next);
         SyncSubEditorInputs(next);
         RefreshEditorCollections();
         NotifyEditorProperties();
     }
 
+    [RelayCommand]
+    public void ClearCustomApplicationArguments()
+    {
+        CustomApplicationArgumentsInput = string.Empty;
+    }
 
     [RelayCommand]
     public void DeleteCustomApplication(string profileId)
@@ -925,7 +967,9 @@ public partial class MappingViewModel : ObservableObject
         {
             var next = gesture.Configured.Clone();
             next.ApplicationProfileId = null;
+            next.Arguments = null;
             gesture.SetConfigured(next);
+            SyncSubEditorInputs(next);
         }
         RefreshEditorCollections();
         NotifyEditorProperties();
@@ -936,7 +980,7 @@ public partial class MappingViewModel : ObservableObject
     {
         if (SelectedCustomApplication is { } profile)
         {
-            WindowsApplicationLauncher.LaunchOrActivateCustom(profile);
+            WindowsApplicationLauncher.LaunchOrActivateCustom(profile, EditingConfiguredAction.Arguments);
         }
     }
 
@@ -1294,6 +1338,10 @@ public partial class MappingViewModel : ObservableObject
             OnPropertyChanged(nameof(ShowInvalidUrlHint));
 
             SnippetInput = configured.Text ?? string.Empty;
+
+            CustomApplicationArgumentsInput = configured.Arguments ?? string.Empty;
+            IsCustomApplicationArgumentsExpanded = !string.IsNullOrWhiteSpace(configured.Arguments);
+            OnPropertyChanged(nameof(HasCustomApplicationArgumentsInput));
         }
         finally
         {
@@ -1401,6 +1449,8 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(HasCustomShortcutValue));
         OnPropertyChanged(nameof(SelectedCustomApplication));
         OnPropertyChanged(nameof(HasSelectedCustomApplication));
+        OnPropertyChanged(nameof(CanEditCustomApplicationArguments));
+        OnPropertyChanged(nameof(HasCustomApplicationArgumentsInput));
         OnPropertyChanged(nameof(TriggerTimingHint));
         OnPropertyChanged(nameof(IsTriggerTimingWarning));
         OnPropertyChanged(nameof(HasTriggerTimingHint));

@@ -140,6 +140,8 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
     public string? Text { get; set; }
     public string? Url { get; set; }
     public string? ApplicationProfileId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Arguments { get; set; }
 
     [JsonIgnore]
     public bool UsesUsbIpKeyboard =>
@@ -157,6 +159,15 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         {
             DeliveryMode = ShortcutDeliveryMode.Standard;
         }
+
+        if (Action != ButtonAction.OpenCustomApplication || string.IsNullOrWhiteSpace(Arguments))
+        {
+            Arguments = null;
+        }
+        else
+        {
+            Arguments = Arguments.Trim();
+        }
     }
 
     public ConfiguredButtonAction Clone() => new()
@@ -170,7 +181,10 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
             : ShortcutDeliveryMode.Standard,
         Text = Text,
         Url = Url,
-        ApplicationProfileId = ApplicationProfileId
+        ApplicationProfileId = ApplicationProfileId,
+        Arguments = Action == ButtonAction.OpenCustomApplication && !string.IsNullOrWhiteSpace(Arguments)
+            ? Arguments.Trim()
+            : null
     };
 
     public bool Equals(ConfiguredButtonAction? other) =>
@@ -180,12 +194,13 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         DeliveryMode == other.DeliveryMode &&
         Text == other.Text &&
         Url == other.Url &&
-        ApplicationProfileId == other.ApplicationProfileId;
+        ApplicationProfileId == other.ApplicationProfileId &&
+        Arguments == other.Arguments;
 
     public override bool Equals(object? obj) => Equals(obj as ConfiguredButtonAction);
 
     public override int GetHashCode() =>
-        HashCode.Combine(Action, Shortcut, DeliveryMode, Text, Url, ApplicationProfileId);
+        HashCode.Combine(Action, Shortcut, DeliveryMode, Text, Url, ApplicationProfileId, Arguments);
 }
 
 public static class CustomActionUrlPolicy
@@ -306,6 +321,12 @@ public static class ButtonActionCatalog
 
     public static bool CanRepeatOnHold(ButtonAction action) =>
         action is not (ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough or ButtonAction.TemporaryVoiceShortcut);
+
+    public static bool CanRepeatOnHold(ConfiguredButtonAction configured) =>
+        configured is not null &&
+        CanRepeatOnHold(configured.Action) &&
+        !(configured.Action == ButtonAction.OpenCustomApplication &&
+          !string.IsNullOrWhiteSpace(configured.Arguments));
 
     public static bool ShowsSuccessFeedback(ButtonAction action) => action is not (
         ButtonAction.Disabled or

@@ -3322,7 +3322,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             case ButtonAction.OpenCustomApplication:
                 var profile = _configService.Current.CustomApplications.FirstOrDefault(a =>
                     string.Equals(a.Id, assignment.ApplicationProfileId, StringComparison.Ordinal));
-                LogDispatch("open custom application", WindowsApplicationLauncher.LaunchOrActivateCustom(profile, ReportLauncherFailure));
+                bool hasArgs = !string.IsNullOrWhiteSpace(assignment.Arguments);
+                LogDispatch("open custom application",
+                    WindowsApplicationLauncher.LaunchOrActivateCustom(profile, assignment.Arguments, ReportLauncherFailure),
+                    $", hasArgs={hasArgs}");
                 break;
 
             default:
