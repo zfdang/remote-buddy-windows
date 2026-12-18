@@ -35,6 +35,7 @@ public class MappingDeviceTests
                 Assert.Equal(ButtonAction.Disabled, mapping.GetConfiguredAction(t).Action));
         }
         Assert.Equal(ButtonAction.Escape, rc003.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.DeleteLine, rc003.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
         Assert.Equal(ButtonAction.TaskView, rc003.Single(m => m.Button == RemoteButton.Home).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.DoesNotContain(rc003, m => m.Button == RemoteButton.Menu);
         Assert.Equal(ButtonAction.PlayPause, rc003.Single(m => m.Button == RemoteButton.LiveTv).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
@@ -46,11 +47,16 @@ public class MappingDeviceTests
         Assert.Equal(ButtonAction.PlayPause, g9n9n.Single(m => m.Button == RemoteButton.Input).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.VolumeMute, g9n9n.Single(m => m.Button == RemoteButton.Mute).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.CommandReturn, g9n9n.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.DeleteLine, g9n9n.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
         var gy3le = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleGY3LE);
         Assert.Equal(14, gy3le.Count);
         Assert.Equal(ButtonAction.PlayPause, gy3le.Single(m => m.Button == RemoteButton.Custom).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.DeleteLine, gy3le.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
         Assert.DoesNotContain(gy3le, m => m.Button == RemoteButton.Input);
+
+        var ztka = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleZTKAIR57);
+        Assert.Equal(ButtonAction.DeleteLine, ztka.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
     }
 
     [Theory]
@@ -72,6 +78,7 @@ public class MappingDeviceTests
         ];
         Assert.Equal(expected.Order().ToArray(), repeatButtons);
         Assert.Equal(ButtonAction.CommandReturn, mappings.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.DeleteLine, mappings.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
     }
 
     [Theory]
@@ -90,6 +97,7 @@ public class MappingDeviceTests
         RemoteButton[] expected = [RemoteButton.Power, RemoteButton.VolumeUp, RemoteButton.VolumeDown];
         Assert.Equal(expected.Order().ToArray(), repeatButtons);
         Assert.Equal(ButtonAction.Disabled, mappings.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.DeleteLine, mappings.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
     }
 
     [Fact]
@@ -100,6 +108,7 @@ public class MappingDeviceTests
 
         Assert.Equal(ButtonAction.DeleteBackward, mappings.Single(m => m.Button == RemoteButton.Power).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.Escape, mappings.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.DeleteLine, mappings.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
         Assert.Equal(ButtonAction.TaskView, mappings.Single(m => m.Button == RemoteButton.Home).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.DoesNotContain(mappings, m => m.Button == RemoteButton.Menu);
         Assert.Equal(ButtonAction.VolumeUp, mappings.Single(m => m.Button == RemoteButton.VolumeUp).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
@@ -107,6 +116,44 @@ public class MappingDeviceTests
         Assert.Equal(ButtonAction.VolumeMute, mappings.Single(m => m.Button == RemoteButton.Mute).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
 
         Assert.DoesNotContain(mappings, m => m.Button is RemoteButton.Ok or RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right);
+    }
+
+    [Fact]
+    public void BackLongPressDefault_RestoresToDeleteLine_WhilePreservingExplicitOverride()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-back-hold-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9-back-hold",
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+
+            var vm = new MappingViewModel(config);
+            Assert.Equal(ButtonAction.DeleteLine, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.LongPress).Action);
+
+            vm.BeginEdit(RemoteButton.Back, ButtonTrigger.LongPress);
+            vm.ClearEditingAction();
+            Assert.Equal(ButtonAction.Disabled, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.LongPress).Action);
+
+            var reloaded = new ConfigService(path).Current.Devices.Single().Mappings
+                .Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress);
+            Assert.Equal(ButtonAction.Disabled, reloaded.Action);
+
+            vm.RestoreDefaultAction();
+            Assert.Equal(ButtonAction.DeleteLine, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.LongPress).Action);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
     }
 
     [Fact]

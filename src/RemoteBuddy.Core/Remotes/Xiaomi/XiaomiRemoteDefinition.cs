@@ -77,7 +77,7 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
         AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.Right, ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.Down, ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape);
+        AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, ButtonAction.DeleteLine);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView);
         AddDefaultMapping(list, RemoteButton.VolumeDown, ButtonAction.VolumeDown);

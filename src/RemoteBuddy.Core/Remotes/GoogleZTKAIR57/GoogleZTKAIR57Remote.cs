@@ -120,7 +120,7 @@ public sealed class GoogleZTKAIR57Remote : RemoteDefinitionBase
         AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.ReturnKey, ButtonAction.CommandReturn);
         AddDefaultMapping(list, RemoteButton.Right, ButtonAction.ArrowRight);
         AddDefaultMapping(list, RemoteButton.Down, ButtonAction.ArrowDown);
-        AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape);
+        AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, ButtonAction.DeleteLine);
         AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.VolumeDown, ButtonAction.VolumeDown);
