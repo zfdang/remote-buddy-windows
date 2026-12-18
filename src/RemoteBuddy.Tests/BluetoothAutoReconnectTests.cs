@@ -568,6 +568,35 @@ public class BluetoothAutoReconnectTests
         }
     }
 
+    private static async Task<RemoteConnectionDisplayState> WaitForStateAsync(
+        BluetoothAutoReconnectCoordinator coordinator,
+        ulong address,
+        RemoteConnectionDisplayState expected,
+        int timeoutMs = 2000)
+    {
+        if (coordinator.GetDeviceState(address) == expected) return expected;
+        var tcs = new TaskCompletionSource<RemoteConnectionDisplayState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Handler(ulong addr, RemoteConnectionDisplayState state)
+        {
+            if (addr == address && state == expected)
+            {
+                tcs.TrySetResult(state);
+            }
+        }
+
+        coordinator.DeviceStateChanged += Handler;
+        try
+        {
+            if (coordinator.GetDeviceState(address) == expected) return expected;
+            var completed = await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs));
+            return completed == tcs.Task ? await tcs.Task : coordinator.GetDeviceState(address);
+        }
+        finally
+        {
+            coordinator.DeviceStateChanged -= Handler;
+        }
+    }
+
     [Fact]
     public async Task Coordinator_TransitionsAcrossConnectingConnectedSleepingFailedAndDisconnected()
     {
@@ -600,18 +629,15 @@ public class BluetoothAutoReconnectTests
         // Explicit connect when OS is offline transitions Connecting -> Sleeping.
         osConnected = false;
         Assert.False(await coordinator.ConnectAsync(addr));
-        Assert.Equal(RemoteConnectionDisplayState.Sleeping, coordinator.GetDeviceState(addr));
+        Assert.Equal(RemoteConnectionDisplayState.Sleeping,
+            await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.Sleeping));
         Assert.Contains(RemoteConnectionDisplayState.Connecting, observed);
-        Assert.Equal(RemoteConnectionDisplayState.Sleeping, observed[^1]);
 
         // Explicit connect when OS is online but all retries fail transitions to ConnectionFailed.
         osConnected = true;
         Assert.False(await coordinator.ConnectAsync(addr));
-        for (int i = 0; i < 40 && coordinator.GetDeviceState(addr) != RemoteConnectionDisplayState.ConnectionFailed; i++)
-        {
-            await Task.Delay(5);
-        }
-        Assert.Equal(RemoteConnectionDisplayState.ConnectionFailed, coordinator.GetDeviceState(addr));
+        Assert.Equal(RemoteConnectionDisplayState.ConnectionFailed,
+            await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.ConnectionFailed));
 
         // Subsequent successful connect transitions to Connected.
         shouldSucceed = true;
@@ -622,6 +648,15 @@ public class BluetoothAutoReconnectTests
         ready = false;
         coordinator.MarkUserDisconnected(addr);
         Assert.Equal(RemoteConnectionDisplayState.Disconnected, coordinator.GetDeviceState(addr));
+
+        // OnOsDeviceConnected when device is already ready still emits Connected notification.
+        coordinator.SetTargets([]);
+        coordinator.SetTargets([addr]);
+        observed.Clear();
+        ready = true;
+        coordinator.OnOsDeviceConnected(addr, "watcher");
+        Assert.Equal(RemoteConnectionDisplayState.Connected, coordinator.GetDeviceState(addr));
+        Assert.Contains(RemoteConnectionDisplayState.Connected, observed);
     }
 
     [Fact]
@@ -641,7 +676,11 @@ public class BluetoothAutoReconnectTests
             config.Current.Devices.Add(dev);
 
             var bt = new RecordingBluetoothManager();
+            bt.DisplayStates[dev.BluetoothAddress] = RemoteConnectionDisplayState.Sleeping;
             using var vm = new MainViewModel(config, bt);
+
+            // Constructor initializes device card state from current manager state.
+            Assert.Equal(RemoteConnectionDisplayState.Sleeping, dev.ConnectionDisplayState);
 
             bt.SetDisplayState(dev.BluetoothAddress, RemoteConnectionDisplayState.Connecting);
             Assert.Equal(RemoteConnectionDisplayState.Connecting, dev.ConnectionDisplayState);
@@ -689,21 +728,20 @@ public class BluetoothAutoReconnectTests
 
         // Silent automatic reconnect before any button/voice activity exhausts into WaitingForWake.
         coordinator.OnOsDeviceConnected(addr, "watcher");
-        for (int i = 0; i < 40 && coordinator.GetDeviceState(addr) != RemoteConnectionDisplayState.WaitingForWake; i++)
-        {
-            await Task.Delay(5);
-        }
-        Assert.Equal(RemoteConnectionDisplayState.WaitingForWake, coordinator.GetDeviceState(addr));
+        Assert.Equal(RemoteConnectionDisplayState.WaitingForWake,
+            await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.WaitingForWake));
 
         // Observing remote activity clears WaitingForWake and makes subsequent failures surface ConnectionFailed.
         coordinator.NotifyRemoteActivity(addr);
         Assert.Equal(RemoteConnectionDisplayState.Disconnected, coordinator.GetDeviceState(addr));
 
         coordinator.OnOsDeviceConnected(addr, "watcher");
-        for (int i = 0; i < 40 && coordinator.GetDeviceState(addr) != RemoteConnectionDisplayState.ConnectionFailed; i++)
-        {
-            await Task.Delay(5);
-        }
-        Assert.Equal(RemoteConnectionDisplayState.ConnectionFailed, coordinator.GetDeviceState(addr));
+        Assert.Equal(RemoteConnectionDisplayState.ConnectionFailed,
+            await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.ConnectionFailed));
+
+        // System resume resets prior session activity so post-resume silent exhaustion shows WaitingForWake again.
+        coordinator.NotifySystemResume();
+        Assert.Equal(RemoteConnectionDisplayState.WaitingForWake,
+            await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.WaitingForWake));
     }
 }

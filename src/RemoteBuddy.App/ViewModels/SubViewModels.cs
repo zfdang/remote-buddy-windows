@@ -145,6 +145,7 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
         {
             dev.PropertyChanged += OnDevicePropertyChanged;
             dev.IsConnected = _bt.IsDeviceReady(dev.BluetoothAddress);
+            dev.ConnectionDisplayState = _bt.GetDeviceConnectionState(dev.BluetoothAddress);
 
             if (string.IsNullOrEmpty(dev.HidDevicePath) && dev.BluetoothAddress != 0)
             {
@@ -542,9 +543,11 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
             device.ConnectionDisplayState = currentState == RemoteConnectionDisplayState.Disconnected
                 ? RemoteConnectionDisplayState.ConnectionFailed
                 : currentState;
-            ConnectionFeedbackMessage = string.IsNullOrWhiteSpace(errorMessage)
-                ? AppLocalization.Format("Devices_ConnectFailed_Default", device.DisplayName)
-                : AppLocalization.Format("Devices_ConnectFailed_Error", device.DisplayName, errorMessage);
+            ConnectionFeedbackMessage = !string.IsNullOrWhiteSpace(errorMessage)
+                ? AppLocalization.Format("Devices_ConnectFailed_Error", device.DisplayName, errorMessage)
+                : (device.ShowConnectionFailedGuidance
+                    ? string.Empty
+                    : AppLocalization.Format("Devices_ConnectFailed_Default", device.DisplayName));
             string logDetail = string.IsNullOrWhiteSpace(errorMessage)
                 ? "voice service not ready"
                 : errorMessage;
