@@ -112,4 +112,24 @@ public static class RemoteDeviceNamePolicy
 
     public static string PreferredDisplayName(string? customName, string? systemName, string? modelDisplayName) =>
         NormalizeAlias(customName) ?? ResolveDefaultDisplayName(systemName, modelDisplayName);
+
+    public static List<T> PrioritizeConnected<T>(IEnumerable<T> items, Func<T, bool> isConnected)
+    {
+        List<T> connected = [];
+        List<T> disconnected = [];
+        foreach (var item in items)
+        {
+            if (isConnected(item))
+            {
+                connected.Add(item);
+            }
+            else
+            {
+                disconnected.Add(item);
+            }
+        }
+
+        connected.AddRange(disconnected);
+        return connected;
+    }
 }

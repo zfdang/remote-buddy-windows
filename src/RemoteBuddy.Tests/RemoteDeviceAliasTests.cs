@@ -265,6 +265,70 @@ public class RemoteDeviceAliasTests : IDisposable
     }
 
     [Fact]
+    public void PrioritizeConnected_OrdersConnectedRemotesFirst_PreservingRelativeOrderAndMappingSelection()
+    {
+        string configPath = Path.Combine(_tempDir, "config-sort.json");
+        var config = new ConfigService(configPath);
+        var devA = new RemoteDevice
+        {
+            Id = "DEV_A",
+            BluetoothAddress = 0x200000000001,
+            Name = "Remote A",
+            ModelType = RemoteModelType.XiaomiRC003
+        };
+        var devB = new RemoteDevice
+        {
+            Id = "DEV_B",
+            BluetoothAddress = 0x200000000002,
+            Name = "Remote B",
+            ModelType = RemoteModelType.GoogleG9N9N
+        };
+        var devC = new RemoteDevice
+        {
+            Id = "DEV_C",
+            BluetoothAddress = 0x200000000003,
+            Name = "Remote C",
+            ModelType = RemoteModelType.T1Remote
+        };
+        config.Current.Devices.AddRange([devA, devB, devC]);
+        config.Current.SelectedDeviceId = devA.Id;
+
+        var policySorted = RemoteDeviceNamePolicy.PrioritizeConnected(
+            [devA, devB, devC],
+            d => d.Id == "DEV_C");
+        Assert.Equal(["DEV_C", "DEV_A", "DEV_B"], policySorted.Select(d => d.Id).ToArray());
+
+        using var bt = new AliasTestBluetoothManager
+        {
+            IsConnected = true,
+            IsReady = true,
+            ConnectedDeviceAddress = devB.BluetoothAddress,
+            ConnectedDeviceName = devB.Name
+        };
+
+        using var mainVm = new MainViewModel(config, bt);
+        Assert.Equal(["DEV_B", "DEV_A", "DEV_C"], mainVm.DevicesVm.DiscoveredDevices.Select(d => d.Id).ToArray());
+        Assert.Equal(["DEV_B", "DEV_A", "DEV_C"], mainVm.MappingVm.Devices.Select(d => d.Id).ToArray());
+        Assert.Same(devA, mainVm.MappingVm.SelectedDevice);
+
+        // Switching connection to DEV_C moves DEV_C to the top.
+        bt.ConnectedDeviceAddress = devC.BluetoothAddress;
+        bt.ConnectedDeviceName = devC.Name;
+        bt.RaiseConnectionStatusChanged(devC.BluetoothAddress, true, devC.Name);
+        Assert.Equal(["DEV_C", "DEV_A", "DEV_B"], mainVm.DevicesVm.DiscoveredDevices.Select(d => d.Id).ToArray());
+        Assert.Equal(["DEV_C", "DEV_A", "DEV_B"], mainVm.MappingVm.Devices.Select(d => d.Id).ToArray());
+        Assert.Same(devC, mainVm.MappingVm.SelectedDevice);
+
+        // Disconnecting DEV_C restores original relative order.
+        bt.IsConnected = false;
+        bt.IsReady = false;
+        bt.ConnectedDeviceAddress = 0;
+        bt.RaiseConnectionStatusChanged(devC.BluetoothAddress, false, devC.Name);
+        Assert.Equal(["DEV_A", "DEV_B", "DEV_C"], mainVm.DevicesVm.DiscoveredDevices.Select(d => d.Id).ToArray());
+        Assert.Equal(["DEV_A", "DEV_B", "DEV_C"], mainVm.MappingVm.Devices.Select(d => d.Id).ToArray());
+    }
+
+    [Fact]
     public void OnboardingViewModel_StagesAndPersistsCompletionAliasAtomically()
     {
         string configPath = Path.Combine(_tempDir, "config-onboarding.json");

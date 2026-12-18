@@ -1095,13 +1095,17 @@ public partial class MappingViewModel : ObservableObject
         }
     }
 
+    public void SyncDeviceOrder() => SyncDevicesCollection();
+
     private void SyncDevicesCollection()
     {
         if (_isSyncingDevices) return;
         _isSyncingDevices = true;
         try
         {
-            var desired = ConfigService.DeduplicateDevices(_config.Current.Devices, _config.Current.SelectedDeviceId);
+            var desired = RemoteDeviceNamePolicy.PrioritizeConnected(
+                ConfigService.DeduplicateDevices(_config.Current.Devices, _config.Current.SelectedDeviceId),
+                d => d.IsConnected);
             var configuredIds = desired.Select(d => d.Id).ToHashSet();
 
             foreach (var staleId in _drafts.Keys.Where(id => !configuredIds.Contains(id)).ToArray())

@@ -1794,6 +1794,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
         }
         DevicesVm.Reload();
+        MappingVm.SyncDeviceOrder();
         RefreshInputSources();
     });
 

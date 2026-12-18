@@ -157,7 +157,10 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
                     dev.HidCaptureStatus = AppLocalization.Get("Devices_HidStatus_Ready");
                 }
             }
+        }
 
+        foreach (var dev in RemoteDeviceNamePolicy.PrioritizeConnected(_config.Current.Devices, d => d.IsConnected))
+        {
             DiscoveredDevices.Add(dev);
         }
 
@@ -200,6 +203,7 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
                 {
                     dev.IsConnected = _bt.IsDeviceReady(dev.BluetoothAddress);
                 }
+                SortDiscoveredDevicesInPlace();
                 var connectedDev = DiscoveredDevices.FirstOrDefault(d => d.IsConnected);
                 if (connectedDev != null)
                 {
@@ -260,7 +264,10 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
                         dev.HidCaptureStatus = AppLocalization.Get("Devices_HidStatus_Ready");
                     }
                 }
+            }
 
+            foreach (var dev in RemoteDeviceNamePolicy.PrioritizeConnected(_config.Current.Devices, d => d.IsConnected))
+            {
                 DiscoveredDevices.Add(dev);
             }
             SelectedDevice = DiscoveredDevices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
@@ -496,6 +503,10 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
                 Reload();
                 DevicesChanged?.Invoke();
             }
+            else
+            {
+                SortDiscoveredDevicesInPlace();
+            }
         }
         else
         {
@@ -526,6 +537,20 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
         if (device == null) return;
         _bt.DisconnectDevice(device.BluetoothAddress);
         device.IsConnected = false;
+        SortDiscoveredDevicesInPlace();
+    }
+
+    private void SortDiscoveredDevicesInPlace()
+    {
+        var ordered = RemoteDeviceNamePolicy.PrioritizeConnected(DiscoveredDevices, d => d.IsConnected);
+        for (int targetIndex = 0; targetIndex < ordered.Count; targetIndex++)
+        {
+            int currentIndex = DiscoveredDevices.IndexOf(ordered[targetIndex]);
+            if (currentIndex >= 0 && currentIndex != targetIndex)
+            {
+                DiscoveredDevices.Move(currentIndex, targetIndex);
+            }
+        }
     }
 
     [RelayCommand]
