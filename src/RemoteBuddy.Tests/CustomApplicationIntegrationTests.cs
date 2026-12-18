@@ -721,7 +721,7 @@ public class CustomApplicationIntegrationTests
         Assert.True(CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(CustomIntegrationUiaMatcher.ControlTypeEdit, false, "Message"));
         Assert.True(CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(CustomIntegrationUiaMatcher.ControlTypeCustom, false, "Composer"));
         Assert.True(CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(50033, false, "Canvas"));
-        Assert.True(CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(null, false, null));
+        Assert.True(CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(null, false, (string?)null));
     }
 
     [Fact]
