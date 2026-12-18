@@ -177,6 +177,22 @@
                                         </StackPanel>
                                     </Border>
 
+                                    <!-- Waiting For Wake Inline Hint -->
+                                    <Border Background="{Binding ConnectionBadgeBackground, Converter={StaticResource ThemeBrushConverter}}"
+                                            BorderBrush="{Binding ConnectionBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}"
+                                            BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,14"
+                                            Visibility="{Binding ShowWaitingForWakeGuidance, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <StackPanel>
+                                            <TextBlock Text="{resources:Loc Devices_WakeHint_Title}" FontSize="13" FontWeight="SemiBold"
+                                                       Foreground="{Binding ConnectionBadgeTextColor, Converter={StaticResource ThemeBrushConverter}}" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{resources:Loc Devices_WakeHint_Desc}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                                            <Button Content="{resources:Loc Devices_Recovery_RetryBtn}" HorizontalAlignment="Left" Padding="10,4" FontSize="12"
+                                                    Foreground="White" Background="{DynamicResource Palette_007ACC}"
+                                                    Command="{Binding DataContext.ConnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </StackPanel>
+                                    </Border>
+
                                     <!-- Microphone Gain -->
                                     <TextBlock Text="{resources:Loc Devices_GainTitle}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
                                     <Grid Margin="0,0,0,8">

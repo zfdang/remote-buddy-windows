@@ -82,6 +82,7 @@ public interface IBluetoothManager : IDisposable
     void SetAutoReconnectTargets(IEnumerable<ulong> addresses) { }
     void NotifySystemResume() { }
     void NotifyHidDeviceArrival(ulong? address = null) { }
+    void NotifyRemoteActivity(ulong address) { }
     Task<bool> StartVoiceSessionAsync(ulong address) => address == ConnectedDeviceAddress ? StartVoiceSessionAsync() : Task.FromResult(false);
     Task<bool> StopVoiceSessionAsync(ulong address) => address == ConnectedDeviceAddress ? StopVoiceSessionAsync() : Task.FromResult(false);
     void ResetVoiceState() { }

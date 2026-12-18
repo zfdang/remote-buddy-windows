@@ -33,6 +33,7 @@ public enum RemoteConnectionDisplayState
     Connecting,
     Connected,
     Sleeping,
+    WaitingForWake,
     ConnectionFailed
 }
 
@@ -110,6 +111,7 @@ public partial class RemoteDevice : ObservableObject
     [NotifyPropertyChangedFor(nameof(ConnectionBadgeBackground))]
     [NotifyPropertyChangedFor(nameof(ConnectionBadgeBorderColor))]
     [NotifyPropertyChangedFor(nameof(ShowConnectionFailedGuidance))]
+    [NotifyPropertyChangedFor(nameof(ShowWaitingForWakeGuidance))]
     private RemoteConnectionDisplayState _connectionDisplayState;
 
     partial void OnIsConnectedChanged(bool value)
@@ -130,6 +132,7 @@ public partial class RemoteDevice : ObservableObject
         RemoteConnectionDisplayState.Connected => AppLocalization.Get("Common_Connected"),
         RemoteConnectionDisplayState.Connecting => AppLocalization.Get("Common_Connecting"),
         RemoteConnectionDisplayState.Sleeping => AppLocalization.Get("Common_Sleeping"),
+        RemoteConnectionDisplayState.WaitingForWake => AppLocalization.Get("Common_WaitingForWake"),
         RemoteConnectionDisplayState.ConnectionFailed => AppLocalization.Get("Common_ConnectionFailed"),
         _ => AppLocalization.Get("Common_Disconnected")
     };
@@ -139,7 +142,7 @@ public partial class RemoteDevice : ObservableObject
     {
         RemoteConnectionDisplayState.Connected => "#00CC66",
         RemoteConnectionDisplayState.Connecting => "#88CCFF",
-        RemoteConnectionDisplayState.Sleeping => "#FFAA33",
+        RemoteConnectionDisplayState.Sleeping or RemoteConnectionDisplayState.WaitingForWake => "#FFAA33",
         RemoteConnectionDisplayState.ConnectionFailed => "#FF6666",
         _ => "#888888"
     };
@@ -149,7 +152,7 @@ public partial class RemoteDevice : ObservableObject
     {
         RemoteConnectionDisplayState.Connected => "#44FF88",
         RemoteConnectionDisplayState.Connecting => "#88CCFF",
-        RemoteConnectionDisplayState.Sleeping => "#FFB347",
+        RemoteConnectionDisplayState.Sleeping or RemoteConnectionDisplayState.WaitingForWake => "#FFB347",
         RemoteConnectionDisplayState.ConnectionFailed => "#FF6666",
         _ => "#AAB1BE"
     };
@@ -159,7 +162,7 @@ public partial class RemoteDevice : ObservableObject
     {
         RemoteConnectionDisplayState.Connected => "#1C3827",
         RemoteConnectionDisplayState.Connecting => "#1E2836",
-        RemoteConnectionDisplayState.Sleeping => "#3D2E18",
+        RemoteConnectionDisplayState.Sleeping or RemoteConnectionDisplayState.WaitingForWake => "#3D2E18",
         RemoteConnectionDisplayState.ConnectionFailed => "#3D1818",
         _ => "#25272B"
     };
@@ -169,13 +172,16 @@ public partial class RemoteDevice : ObservableObject
     {
         RemoteConnectionDisplayState.Connected => "#2D6A42",
         RemoteConnectionDisplayState.Connecting => "#385373",
-        RemoteConnectionDisplayState.Sleeping => "#8A5A1A",
+        RemoteConnectionDisplayState.Sleeping or RemoteConnectionDisplayState.WaitingForWake => "#8A5A1A",
         RemoteConnectionDisplayState.ConnectionFailed => "#8A2D2D",
         _ => "#3E4249"
     };
 
     [JsonIgnore]
     public bool ShowConnectionFailedGuidance => ConnectionDisplayState == RemoteConnectionDisplayState.ConnectionFailed;
+
+    [JsonIgnore]
+    public bool ShowWaitingForWakeGuidance => ConnectionDisplayState == RemoteConnectionDisplayState.WaitingForWake;
 
     [ObservableProperty]
     [property: JsonIgnore]
@@ -404,6 +410,7 @@ public partial class RemoteDevice : ObservableObject
         OnPropertyChanged(nameof(ConnectionDisplayState));
         OnPropertyChanged(nameof(ConnectionStatusText));
         OnPropertyChanged(nameof(ShowConnectionFailedGuidance));
+        OnPropertyChanged(nameof(ShowWaitingForWakeGuidance));
         OnPropertyChanged(nameof(BatteryLevel));
         OnPropertyChanged(nameof(HardwareInformation));
         OnPropertyChanged(nameof(DisplayHardwareInformation));

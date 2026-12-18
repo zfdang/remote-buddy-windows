@@ -24,6 +24,9 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
         public bool SuppressedByUser;
         public bool LastFailureOccurred;
         public bool IsSleeping;
+        public bool WaitingForWake;
+        public bool CanWaitForWake;
+        public bool HasObservedActivity;
         public RemoteConnectionDisplayState LastNotifiedState;
         public int RetryAttempt;
         public long OperationVersion;
@@ -97,6 +100,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
         }
         if (state.SuppressedByUser) return RemoteConnectionDisplayState.Disconnected;
         if (state.LastFailureOccurred) return RemoteConnectionDisplayState.ConnectionFailed;
+        if (state.WaitingForWake) return RemoteConnectionDisplayState.WaitingForWake;
         if (state.IsSleeping) return RemoteConnectionDisplayState.Sleeping;
         return RemoteConnectionDisplayState.Disconnected;
     }
@@ -139,6 +143,8 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                     state.IsTarget = false;
                     state.LastFailureOccurred = false;
                     state.IsSleeping = false;
+                    state.WaitingForWake = false;
+                    state.CanWaitForWake = false;
                     state.OperationVersion = ++_nextOperationVersion;
                     state.OsStateVersion++;
                     _pendingHidArrivalAddresses.Remove(addr);
@@ -187,6 +193,8 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             state.SuppressedByUser = true;
             state.LastFailureOccurred = false;
             state.IsSleeping = false;
+            state.WaitingForWake = false;
+            state.CanWaitForWake = false;
             state.RetryAttempt = 0;
             state.OperationVersion = ++_nextOperationVersion;
             state.OsStateVersion++;
@@ -219,6 +227,8 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             state.SuppressedByUser = false;
             state.LastFailureOccurred = false;
             state.IsSleeping = false;
+            state.WaitingForWake = false;
+            state.CanWaitForWake = false;
             state.RetryAttempt = 0;
             state.OperationVersion = ++_nextOperationVersion;
             state.OsStateVersion++;
@@ -269,6 +279,8 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             state.SuppressedByUser = false;
             state.LastFailureOccurred = false;
             state.IsSleeping = false;
+            state.WaitingForWake = false;
+            state.CanWaitForWake = false;
             state.RetryAttempt = 0;
             retryCts = DetachCts(ref state.RetryCts);
             probeCts = DetachCts(ref state.DisconnectProbeCts);
@@ -287,7 +299,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             else
             {
                 startedState = state;
-                startedTcs = PrepareConnectLocked(address, state, reason: "explicit", notifications);
+                startedTcs = PrepareConnectLocked(address, state, isUserInitiated: true, reason: "explicit", notifications);
                 activeConnect = startedTcs.Task;
             }
         }
@@ -337,7 +349,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             else
             {
                 startedState = state;
-                startedTcs = PrepareConnectLocked(address, state, reason: "explicit", notifications);
+                startedTcs = PrepareConnectLocked(address, state, isUserInitiated: true, reason: "explicit", notifications);
                 nextConnect = startedTcs.Task;
             }
         }
@@ -372,6 +384,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             {
                 state.LastFailureOccurred = false;
                 state.IsSleeping = false;
+                state.WaitingForWake = false;
                 RecordStateChangeLocked(address, state, notifications);
                 return;
             }
@@ -386,7 +399,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             }
 
             startedState = state;
-            startedTcs = PrepareConnectLocked(address, state, reason, notifications);
+            startedTcs = PrepareConnectLocked(address, state, isUserInitiated: false, reason, notifications);
         }
 
         CancelAndDispose(retryCts);
@@ -413,6 +426,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             state.OsStateVersion++;
             state.IsSleeping = !state.SuppressedByUser && state.IsTarget;
             state.LastFailureOccurred = false;
+            state.WaitingForWake = false;
             _pendingHidArrivalAddresses.Remove(address);
             retryCts = DetachCts(ref state.RetryCts);
             probeCts = DetachCts(ref state.DisconnectProbeCts);
@@ -442,6 +456,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                 state.RetryAttempt = 0;
                 state.LastFailureOccurred = false;
                 state.IsSleeping = false;
+                state.WaitingForWake = false;
                 oldRetryCts = DetachCts(ref state.RetryCts);
                 oldProbeCts = DetachCts(ref state.DisconnectProbeCts);
             }
@@ -449,6 +464,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             {
                 state.LastFailureOccurred = false;
                 state.IsSleeping = false;
+                state.WaitingForWake = false;
                 oldProbeCts = DetachCts(ref state.DisconnectProbeCts);
                 newProbeCts = new CancellationTokenSource();
                 state.DisconnectProbeCts = newProbeCts;
@@ -579,9 +595,28 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
         return true;
     }
 
+    public void NotifyRemoteActivity(ulong address)
+    {
+        if (address == 0) return;
+        var notifications = new List<(ulong Address, RemoteConnectionDisplayState State)>();
+        lock (_lock)
+        {
+            if (_disposed || !_targets.TryGetValue(address, out var state)) return;
+            state.HasObservedActivity = true;
+            state.CanWaitForWake = false;
+            if (state.WaitingForWake)
+            {
+                state.WaitingForWake = false;
+                RecordStateChangeLocked(address, state, notifications);
+            }
+        }
+        NotifyStateChanges(notifications);
+    }
+
     private TaskCompletionSource<bool> PrepareConnectLocked(
         ulong address,
         TargetState state,
+        bool isUserInitiated,
         string reason,
         List<(ulong Address, RemoteConnectionDisplayState State)> notifications)
     {
@@ -589,6 +624,15 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         state.LastFailureOccurred = false;
         state.IsSleeping = false;
+        state.WaitingForWake = false;
+        if (isUserInitiated)
+        {
+            state.CanWaitForWake = false;
+        }
+        else if (reason != "retry")
+        {
+            state.CanWaitForWake = !state.HasObservedActivity;
+        }
         state.InFlightConnect = tcs.Task;
         state.InFlightInvalidated = false;
         RecordStateChangeLocked(address, state, notifications);
@@ -638,6 +682,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                 {
                     state.LastFailureOccurred = false;
                     state.IsSleeping = false;
+                    state.WaitingForWake = false;
                     RecordStateChangeLocked(address, state, notifications);
                     _targets.Remove(address);
                 }
@@ -647,6 +692,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                 state.RetryAttempt = 0;
                 state.LastFailureOccurred = false;
                 state.IsSleeping = false;
+                state.WaitingForWake = false;
                 RecordStateChangeLocked(address, state, notifications);
             }
             else if (!state.SuppressedByUser && state.RetryAttempt < RetryDelaysMs.Length && isCurrentTask)
@@ -659,7 +705,16 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             {
                 if (!state.SuppressedByUser && isCurrentTask)
                 {
-                    state.LastFailureOccurred = true;
+                    if (!isUserInitiated && state.CanWaitForWake)
+                    {
+                        state.WaitingForWake = true;
+                        state.LastFailureOccurred = false;
+                    }
+                    else
+                    {
+                        state.LastFailureOccurred = true;
+                        state.WaitingForWake = false;
+                    }
                     state.IsSleeping = false;
                 }
                 RecordStateChangeLocked(address, state, notifications);
@@ -947,7 +1002,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             }
 
             startedState = state;
-            startedTcs = PrepareConnectLocked(address, state, reason, notifications);
+            startedTcs = PrepareConnectLocked(address, state, isUserInitiated: false, reason, notifications);
         }
 
         NotifyStateChanges(notifications);

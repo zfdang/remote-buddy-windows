@@ -1786,9 +1786,10 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
 
     private static int GetRemoteStatePriority(RemoteConnectionDisplayState state) => state switch
     {
-        RemoteConnectionDisplayState.Connected => 4,
-        RemoteConnectionDisplayState.Connecting => 3,
-        RemoteConnectionDisplayState.ConnectionFailed => 2,
+        RemoteConnectionDisplayState.Connected => 5,
+        RemoteConnectionDisplayState.Connecting => 4,
+        RemoteConnectionDisplayState.ConnectionFailed => 3,
+        RemoteConnectionDisplayState.WaitingForWake => 2,
         RemoteConnectionDisplayState.Sleeping => 1,
         _ => 0
     };
@@ -1799,6 +1800,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
         RemoteConnectionDisplayState.Connected => AppLocalization.Get("Common_Connected"),
         RemoteConnectionDisplayState.Connecting => AppLocalization.Get("Common_Connecting"),
         RemoteConnectionDisplayState.Sleeping => AppLocalization.Get("Common_Sleeping"),
+        RemoteConnectionDisplayState.WaitingForWake => AppLocalization.Get("Common_WaitingForWake"),
         RemoteConnectionDisplayState.ConnectionFailed => AppLocalization.Get("Common_ConnectionFailed"),
         _ => AppLocalization.Get("Common_Disconnected")
     };
@@ -1840,6 +1842,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
                 {
                     RemoteConnectionDisplayState.Connecting => AppLocalization.Get("General_Remote_Connecting"),
                     RemoteConnectionDisplayState.Sleeping => AppLocalization.Get("General_Remote_Sleeping"),
+                    RemoteConnectionDisplayState.WaitingForWake => AppLocalization.Get("General_Remote_WaitingForWake"),
                     RemoteConnectionDisplayState.ConnectionFailed => AppLocalization.Get("General_Remote_Failed"),
                     _ => AppLocalization.Get("General_Remote_None")
                 };

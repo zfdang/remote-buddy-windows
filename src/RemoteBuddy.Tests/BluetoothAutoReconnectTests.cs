@@ -660,10 +660,50 @@ public class BluetoothAutoReconnectTests
             Assert.Equal("#FF6666", vm.SidebarConnectionDotColor);
             Assert.Equal(RemoteConnectionDisplayState.ConnectionFailed, vm.GeneralVm.AggregateRemoteState);
             Assert.True(dev.ShowConnectionFailedGuidance);
+            Assert.False(dev.ShowWaitingForWakeGuidance);
+
+            bt.SetDisplayState(dev.BluetoothAddress, RemoteConnectionDisplayState.WaitingForWake);
+            Assert.Equal(RemoteConnectionDisplayState.WaitingForWake, dev.ConnectionDisplayState);
+            Assert.Equal("#FFAA33", vm.SidebarConnectionDotColor);
+            Assert.Equal(RemoteConnectionDisplayState.WaitingForWake, vm.GeneralVm.AggregateRemoteState);
+            Assert.False(dev.ShowConnectionFailedGuidance);
+            Assert.True(dev.ShowWaitingForWakeGuidance);
         }
         finally
         {
             if (File.Exists(path)) File.Delete(path);
         }
+    }
+
+    [Fact]
+    public async Task Coordinator_SilentAutoRetryExhaustionTransitionsToWaitingForWakeUntilActivityObserved()
+    {
+        const ulong addr = 0xAA0000000033;
+        using var coordinator = new BluetoothAutoReconnectCoordinator(
+            isDeviceReady: _ => false,
+            isDeviceOsConnectedAsync: _ => Task.FromResult(true),
+            connectImplAsync: _ => Task.FromResult(false),
+            delayAsync: (_, _) => Task.CompletedTask);
+
+        coordinator.SetTargets([addr]);
+
+        // Silent automatic reconnect before any button/voice activity exhausts into WaitingForWake.
+        coordinator.OnOsDeviceConnected(addr, "watcher");
+        for (int i = 0; i < 40 && coordinator.GetDeviceState(addr) != RemoteConnectionDisplayState.WaitingForWake; i++)
+        {
+            await Task.Delay(5);
+        }
+        Assert.Equal(RemoteConnectionDisplayState.WaitingForWake, coordinator.GetDeviceState(addr));
+
+        // Observing remote activity clears WaitingForWake and makes subsequent failures surface ConnectionFailed.
+        coordinator.NotifyRemoteActivity(addr);
+        Assert.Equal(RemoteConnectionDisplayState.Disconnected, coordinator.GetDeviceState(addr));
+
+        coordinator.OnOsDeviceConnected(addr, "watcher");
+        for (int i = 0; i < 40 && coordinator.GetDeviceState(addr) != RemoteConnectionDisplayState.ConnectionFailed; i++)
+        {
+            await Task.Delay(5);
+        }
+        Assert.Equal(RemoteConnectionDisplayState.ConnectionFailed, coordinator.GetDeviceState(addr));
     }
 }

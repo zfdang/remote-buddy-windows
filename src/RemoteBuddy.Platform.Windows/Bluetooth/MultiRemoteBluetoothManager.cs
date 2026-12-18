@@ -260,6 +260,12 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
         _autoReconnect.NotifyHidDeviceArrival(address);
     }
 
+    public void NotifyRemoteActivity(ulong address)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        _autoReconnect.NotifyRemoteActivity(address);
+    }
+
     public void RemoveDevice(ulong address)
     {
         _autoReconnect.RemoveTarget(address);

@@ -1831,6 +1831,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void OnVoiceSessionStarted(ulong address)
     {
         ulong owner = address != 0 ? address : _bluetoothManager.VoiceDeviceAddress;
+        if (owner != 0)
+        {
+            _bluetoothManager.NotifyRemoteActivity(owner);
+        }
         Action? releaseAudio = _bluetoothManager.CaptureVoiceAudioRelease(owner);
         long token;
         lock (_voiceLifecycleLock)
@@ -2030,6 +2034,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         ulong resolved = address != 0 ? address :
             (_bluetoothManager.VoiceDeviceAddress != 0 ? _bluetoothManager.VoiceDeviceAddress : _bluetoothManager.ConnectedDeviceAddress);
+        if (resolved != 0)
+        {
+            _bluetoothManager.NotifyRemoteActivity(resolved);
+        }
         RunOnUi(() =>
         {
             var device = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == resolved);
@@ -2326,6 +2334,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             LogButtonRoute("unknown device");
             return;
         }
+        _bluetoothManager.NotifyRemoteActivity(address);
         if (isDown && button is not (RemoteButton.Voice or RemoteButton.None))
             RecordOrdinaryButton(sourceDevice, button, source);
 
@@ -3661,9 +3670,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private static int GetSidebarStatePriority(RemoteConnectionDisplayState state) => state switch
     {
-        RemoteConnectionDisplayState.Connected => 4,
-        RemoteConnectionDisplayState.Connecting => 3,
-        RemoteConnectionDisplayState.ConnectionFailed => 2,
+        RemoteConnectionDisplayState.Connected => 5,
+        RemoteConnectionDisplayState.Connecting => 4,
+        RemoteConnectionDisplayState.ConnectionFailed => 3,
+        RemoteConnectionDisplayState.WaitingForWake => 2,
         RemoteConnectionDisplayState.Sleeping => 1,
         _ => 0
     };
@@ -3689,6 +3699,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 RemoteConnectionDisplayState.Connecting => AppLocalization.Get("Sidebar_Connecting"),
                 RemoteConnectionDisplayState.ConnectionFailed => AppLocalization.Get("Sidebar_ConnectionFailed"),
+                RemoteConnectionDisplayState.WaitingForWake => AppLocalization.Get("Sidebar_WaitingForWake"),
                 RemoteConnectionDisplayState.Sleeping => AppLocalization.Get("Sidebar_Sleeping"),
                 _ => AppLocalization.Get("Sidebar_NoDevice")
             };
@@ -3696,7 +3707,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 RemoteConnectionDisplayState.Connecting => "#88CCFF",
                 RemoteConnectionDisplayState.ConnectionFailed => "#FF6666",
-                RemoteConnectionDisplayState.Sleeping => "#FFAA33",
+                RemoteConnectionDisplayState.WaitingForWake or RemoteConnectionDisplayState.Sleeping => "#FFAA33",
                 _ => "#888888"
             };
         }
