@@ -679,8 +679,9 @@ public class BluetoothAutoReconnectTests
             bt.DisplayStates[dev.BluetoothAddress] = RemoteConnectionDisplayState.Sleeping;
             using var vm = new MainViewModel(config, bt);
 
-            // Constructor initializes device card state from current manager state.
+            // Constructor initializes device card and sidebar state from current manager state.
             Assert.Equal(RemoteConnectionDisplayState.Sleeping, dev.ConnectionDisplayState);
+            Assert.Equal("#FFAA33", vm.SidebarConnectionDotColor);
 
             bt.SetDisplayState(dev.BluetoothAddress, RemoteConnectionDisplayState.Connecting);
             Assert.Equal(RemoteConnectionDisplayState.Connecting, dev.ConnectionDisplayState);
@@ -743,5 +744,79 @@ public class BluetoothAutoReconnectTests
         coordinator.NotifySystemResume();
         Assert.Equal(RemoteConnectionDisplayState.WaitingForWake,
             await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.WaitingForWake));
+    }
+
+    [Fact]
+    public async Task Coordinator_InvalidatedConnectOnRemove_AndPendingOsCheckInterruption_DoNotStickOrReportFailure()
+    {
+        // 1. Removing a target while an explicit ConnectAsync is in flight stays Disconnected after the invalidated attempt fails.
+        const ulong addr1 = 0xAA0000000044;
+        var firstConnectGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (var coordinator = new BluetoothAutoReconnectCoordinator(
+            isDeviceReady: _ => false,
+            isDeviceOsConnectedAsync: _ => Task.FromResult(true),
+            connectImplAsync: _ => firstConnectGate.Task,
+            delayAsync: (_, _) => Task.CompletedTask))
+        {
+            coordinator.SetTargets([addr1]);
+            var connectTask = coordinator.ConnectAsync(addr1);
+            Assert.Equal(RemoteConnectionDisplayState.Connecting, coordinator.GetDeviceState(addr1));
+
+            coordinator.RemoveTarget(addr1);
+            Assert.Equal(RemoteConnectionDisplayState.Disconnected, coordinator.GetDeviceState(addr1));
+
+            firstConnectGate.SetResult(false);
+            Assert.False(await connectTask);
+            Assert.Equal(RemoteConnectionDisplayState.Disconnected, coordinator.GetDeviceState(addr1));
+        }
+
+        // 2. MarkUserDisconnected during a pending post-failure OS check clears Connecting immediately and stays Disconnected.
+        const ulong addr2 = 0xAA0000000055;
+        var osCheckEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var osCheckGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (var coordinator = new BluetoothAutoReconnectCoordinator(
+            isDeviceReady: _ => false,
+            isDeviceOsConnectedAsync: async _ =>
+            {
+                osCheckEntered.TrySetResult(true);
+                return await osCheckGate.Task;
+            },
+            connectImplAsync: _ => Task.FromResult(false),
+            delayAsync: (_, _) => Task.CompletedTask))
+        {
+            coordinator.SetTargets([addr2]);
+            var connectTask = coordinator.ConnectAsync(addr2);
+            await osCheckEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(RemoteConnectionDisplayState.Connecting, coordinator.GetDeviceState(addr2));
+
+            coordinator.MarkUserDisconnected(addr2);
+            Assert.Equal(RemoteConnectionDisplayState.Disconnected, coordinator.GetDeviceState(addr2));
+
+            osCheckGate.SetResult(true);
+            Assert.False(await connectTask);
+            await Task.Delay(30);
+            Assert.Equal(RemoteConnectionDisplayState.Disconnected, coordinator.GetDeviceState(addr2));
+        }
+
+        // 3. NotifySystemResume clears stale ConnectionFailed when the remote is offline after resume.
+        const ulong addr3 = 0xAA0000000066;
+        bool osConnected3 = true;
+        using (var coordinator = new BluetoothAutoReconnectCoordinator(
+            isDeviceReady: _ => false,
+            isDeviceOsConnectedAsync: _ => Task.FromResult(osConnected3),
+            connectImplAsync: _ => Task.FromResult(false),
+            delayAsync: (_, _) => Task.CompletedTask))
+        {
+            coordinator.SetTargets([addr3]);
+            Assert.False(await coordinator.ConnectAsync(addr3));
+            Assert.Equal(RemoteConnectionDisplayState.ConnectionFailed,
+                await WaitForStateAsync(coordinator, addr3, RemoteConnectionDisplayState.ConnectionFailed));
+
+            osConnected3 = false;
+            coordinator.NotifySystemResume();
+            Assert.Equal(RemoteConnectionDisplayState.Disconnected, coordinator.GetDeviceState(addr3));
+            await Task.Delay(50);
+            Assert.Equal(RemoteConnectionDisplayState.Disconnected, coordinator.GetDeviceState(addr3));
+        }
     }
 }

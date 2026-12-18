@@ -237,6 +237,10 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
                 {
                     dev.ConnectionDisplayState = state;
                 }
+                if (state == RemoteConnectionDisplayState.Connected)
+                {
+                    ConnectionFeedbackMessage = string.Empty;
+                }
             }
 
             if (App.Current?.Dispatcher != null && !App.Current.Dispatcher.CheckAccess())
@@ -543,11 +547,9 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
             device.ConnectionDisplayState = currentState == RemoteConnectionDisplayState.Disconnected
                 ? RemoteConnectionDisplayState.ConnectionFailed
                 : currentState;
-            ConnectionFeedbackMessage = !string.IsNullOrWhiteSpace(errorMessage)
-                ? AppLocalization.Format("Devices_ConnectFailed_Error", device.DisplayName, errorMessage)
-                : (device.ShowConnectionFailedGuidance
-                    ? string.Empty
-                    : AppLocalization.Format("Devices_ConnectFailed_Default", device.DisplayName));
+            ConnectionFeedbackMessage = string.IsNullOrWhiteSpace(errorMessage)
+                ? AppLocalization.Format("Devices_ConnectFailed_Default", device.DisplayName)
+                : AppLocalization.Format("Devices_ConnectFailed_Error", device.DisplayName, errorMessage);
             string logDetail = string.IsNullOrWhiteSpace(errorMessage)
                 ? "voice service not ready"
                 : errorMessage;
@@ -578,7 +580,13 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
 
     private void SortDiscoveredDevicesInPlace()
     {
-        var ordered = RemoteDeviceNamePolicy.PrioritizeConnected(DiscoveredDevices, d => d.IsConnected);
+        var current = new HashSet<RemoteDevice>(DiscoveredDevices);
+        var canonical = _config.Current.Devices.Where(current.Contains).ToList();
+        foreach (var dev in DiscoveredDevices)
+        {
+            if (!canonical.Contains(dev)) canonical.Add(dev);
+        }
+        var ordered = RemoteDeviceNamePolicy.PrioritizeConnected(canonical, d => d.IsConnected);
         for (int targetIndex = 0; targetIndex < ordered.Count; targetIndex++)
         {
             int currentIndex = DiscoveredDevices.IndexOf(ordered[targetIndex]);
@@ -1777,7 +1785,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             foreach (var dev in _config.Current.Devices)
             {
                 var state = _bt.GetDeviceConnectionState(dev.BluetoothAddress);
-                if (state == RemoteConnectionDisplayState.Connected) return state;
+                if (state == RemoteConnectionDisplayState.Connected) continue;
                 if (GetRemoteStatePriority(state) > GetRemoteStatePriority(best))
                 {
                     best = state;
@@ -1866,7 +1874,19 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
         }
     }
 
-    internal void RefreshRemoteSummary() => OnPropertyChanged(nameof(RemoteSummary));
+    internal void RefreshRemoteStatus()
+    {
+        OnPropertyChanged(nameof(AggregateRemoteState));
+        OnPropertyChanged(nameof(RemoteReady));
+        OnPropertyChanged(nameof(RemoteStatusText));
+        OnPropertyChanged(nameof(RemoteStatusBrush));
+        OnPropertyChanged(nameof(RemoteBadgeBackground));
+        OnPropertyChanged(nameof(RemoteBorderBrush));
+        OnPropertyChanged(nameof(RemoteIcon));
+        OnPropertyChanged(nameof(RemoteSummary));
+    }
+
+    internal void RefreshRemoteSummary() => RefreshRemoteStatus();
 
     public bool IntegrationReady => !string.IsNullOrEmpty(_config.Current.InputTool.Shortcut);
     public string IntegrationStatusText => AppLocalization.Get(IntegrationReady ? "Common_Configured" : "Common_Unconfigured");
@@ -1968,14 +1988,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
 
         NotifyPermissionsSummaryChanged();
 
-        OnPropertyChanged(nameof(AggregateRemoteState));
-        OnPropertyChanged(nameof(RemoteReady));
-        OnPropertyChanged(nameof(RemoteStatusText));
-        OnPropertyChanged(nameof(RemoteStatusBrush));
-        OnPropertyChanged(nameof(RemoteBadgeBackground));
-        OnPropertyChanged(nameof(RemoteBorderBrush));
-        OnPropertyChanged(nameof(RemoteIcon));
-        OnPropertyChanged(nameof(RemoteSummary));
+        RefreshRemoteStatus();
 
         OnPropertyChanged(nameof(IntegrationReady));
         OnPropertyChanged(nameof(IntegrationStatusText));

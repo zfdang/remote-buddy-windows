@@ -658,6 +658,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _chromecastButtonReceiver.StatusChanged += OnEtwStatusChanged;
         _configService.SaveFailureChanged += OnSettingsSaveFailureChanged;
         AppLocalization.LanguageChanged += OnAppLocalizationChanged;
+        UpdateConnectedDeviceName(_bluetoothManager.IsConnected, _bluetoothManager.ConnectedDeviceName);
     }
 
     private void OnAppLocalizationChanged() => RunOnUi(RefreshLocalization);
@@ -746,7 +747,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         UpdateUsbKeyboardRequirement();
         RefreshInputSources();
         RefreshConnectedDeviceName();
-        GeneralVm.RefreshRemoteSummary();
+        GeneralVm.RefreshRemoteStatus();
     }
 
     internal void RefreshConnectedDeviceName() =>
@@ -3689,6 +3690,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             foreach (var dev in KnownRemotes())
             {
                 var state = _bluetoothManager.GetDeviceConnectionState(dev.BluetoothAddress);
+                if (state == RemoteConnectionDisplayState.Connected) continue;
                 if (GetSidebarStatePriority(state) > GetSidebarStatePriority(aggregate))
                 {
                     aggregate = state;

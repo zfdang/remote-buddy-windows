@@ -27,7 +27,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
         public bool WaitingForWake;
         public bool CanWaitForWake;
         public bool HasObservedActivity;
-        public int PendingOsChecks;
+        public long PendingOsCheckId;
         public RemoteConnectionDisplayState LastNotifiedState;
         public int RetryAttempt;
         public long OperationVersion;
@@ -48,6 +48,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
     private readonly HashSet<ulong> _pendingHidArrivalAddresses = [];
     private bool _pendingHidArrivalAll;
     private long _nextOperationVersion;
+    private long _nextOsCheckId;
     private CancellationTokenSource? _resumeSweepCts;
     private CancellationTokenSource? _hidArrivalCts;
     private long _lastHidArrivalProbeMs;
@@ -92,15 +93,23 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
     private RemoteConnectionDisplayState ComputeDeviceStateLocked(ulong address, TargetState? state)
     {
         if (_isDeviceReady(address)) return RemoteConnectionDisplayState.Connected;
-        if (state == null) return RemoteConnectionDisplayState.Disconnected;
-        if ((state.InFlightConnect is { IsCompleted: false } && !state.InFlightInvalidated) ||
-            state.PendingOsChecks > 0 ||
+        if (state == null || state.SuppressedByUser) return RemoteConnectionDisplayState.Disconnected;
+        if (state.InFlightConnect is { IsCompleted: false } && !state.InFlightInvalidated)
+        {
+            return RemoteConnectionDisplayState.Connecting;
+        }
+        if (!state.IsTarget)
+        {
+            return state.LastFailureOccurred
+                ? RemoteConnectionDisplayState.ConnectionFailed
+                : RemoteConnectionDisplayState.Disconnected;
+        }
+        if (state.PendingOsCheckId != 0 ||
             state.RetryCts != null ||
             state.DisconnectProbeCts != null)
         {
             return RemoteConnectionDisplayState.Connecting;
         }
-        if (state.SuppressedByUser) return RemoteConnectionDisplayState.Disconnected;
         if (state.LastFailureOccurred) return RemoteConnectionDisplayState.ConnectionFailed;
         if (state.WaitingForWake) return RemoteConnectionDisplayState.WaitingForWake;
         if (state.IsSleeping) return RemoteConnectionDisplayState.Sleeping;
@@ -148,6 +157,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                     state.WaitingForWake = false;
                     state.CanWaitForWake = false;
                     state.HasObservedActivity = false;
+                    state.PendingOsCheckId = 0;
                     state.OperationVersion = ++_nextOperationVersion;
                     state.OsStateVersion++;
                     _pendingHidArrivalAddresses.Remove(addr);
@@ -199,6 +209,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             state.WaitingForWake = false;
             state.CanWaitForWake = false;
             state.HasObservedActivity = false;
+            state.PendingOsCheckId = 0;
             state.RetryAttempt = 0;
             state.OperationVersion = ++_nextOperationVersion;
             state.OsStateVersion++;
@@ -234,6 +245,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             state.WaitingForWake = false;
             state.CanWaitForWake = false;
             state.HasObservedActivity = false;
+            state.PendingOsCheckId = 0;
             state.RetryAttempt = 0;
             state.OperationVersion = ++_nextOperationVersion;
             state.OsStateVersion++;
@@ -286,6 +298,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             state.IsSleeping = false;
             state.WaitingForWake = false;
             state.CanWaitForWake = false;
+            state.PendingOsCheckId = 0;
             state.RetryAttempt = 0;
             retryCts = DetachCts(ref state.RetryCts);
             probeCts = DetachCts(ref state.DisconnectProbeCts);
@@ -390,11 +403,13 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                 state.LastFailureOccurred = false;
                 state.IsSleeping = false;
                 state.WaitingForWake = false;
+                state.PendingOsCheckId = 0;
                 RecordStateChangeLocked(address, state, notifications);
             }
             else
             {
                 state.RetryAttempt = 0;
+                state.PendingOsCheckId = 0;
                 retryCts = DetachCts(ref state.RetryCts);
                 probeCts = DetachCts(ref state.DisconnectProbeCts);
 
@@ -431,6 +446,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             state.IsSleeping = !state.SuppressedByUser && state.IsTarget;
             state.LastFailureOccurred = false;
             state.WaitingForWake = false;
+            state.PendingOsCheckId = 0;
             _pendingHidArrivalAddresses.Remove(address);
             retryCts = DetachCts(ref state.RetryCts);
             probeCts = DetachCts(ref state.DisconnectProbeCts);
@@ -461,6 +477,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                 state.LastFailureOccurred = false;
                 state.IsSleeping = false;
                 state.WaitingForWake = false;
+                state.PendingOsCheckId = 0;
                 oldRetryCts = DetachCts(ref state.RetryCts);
                 oldProbeCts = DetachCts(ref state.DisconnectProbeCts);
             }
@@ -469,6 +486,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                 state.LastFailureOccurred = false;
                 state.IsSleeping = false;
                 state.WaitingForWake = false;
+                state.PendingOsCheckId = 0;
                 oldProbeCts = DetachCts(ref state.DisconnectProbeCts);
                 newProbeCts = new CancellationTokenSource();
                 state.DisconnectProbeCts = newProbeCts;
@@ -492,19 +510,23 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
         CancellationTokenSource? oldSweepCts = null;
         CancellationTokenSource? newSweepCts = null;
         var toCancel = new List<CancellationTokenSource?>();
+        var notifications = new List<(ulong Address, RemoteConnectionDisplayState State)>();
 
         lock (_lock)
         {
             if (_disposed) return;
 
             bool anyEligible = false;
-            foreach (var state in _targets.Values)
+            foreach (var (addr, state) in _targets)
             {
                 if (!state.IsTarget || state.SuppressedByUser) continue;
                 anyEligible = true;
                 state.RetryAttempt = 0;
                 state.HasObservedActivity = false;
+                state.LastFailureOccurred = false;
+                state.PendingOsCheckId = 0;
                 toCancel.Add(DetachCts(ref state.RetryCts));
+                RecordStateChangeLocked(addr, state, notifications);
             }
 
             oldSweepCts = DetachCts(ref _resumeSweepCts);
@@ -517,6 +539,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
 
         CancelAndDispose(oldSweepCts);
         CancelAndDisposeAll(toCancel);
+        NotifyStateChanges(notifications);
 
         if (newSweepCts != null)
         {
@@ -660,6 +683,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
         CancellationTokenSource? retryCts = null;
         int retryDelayMs = 0;
         bool shouldCheckOsForRetry = false;
+        long osCheckId = 0;
         long capturedOpVersion = 0;
         long capturedOsVersion = 0;
         var notifications = new List<(ulong Address, RemoteConnectionDisplayState State)>();
@@ -669,6 +693,8 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             lock (_lock)
             {
                 bool isCurrentTask = ReferenceEquals(state.InFlightConnect, tcs.Task);
+                bool wasInvalidated = isCurrentTask && state.InFlightInvalidated;
+                bool isActiveCurrentTask = isCurrentTask && !wasInvalidated;
                 if (isCurrentTask)
                 {
                     state.InFlightConnect = null;
@@ -684,7 +710,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                 }
                 else if (!state.IsTarget)
                 {
-                    if (isUserInitiated && !ok && !_isDeviceReady(address) && !state.SuppressedByUser && isCurrentTask)
+                    if (isUserInitiated && !ok && !_isDeviceReady(address) && !state.SuppressedByUser && isActiveCurrentTask)
                     {
                         state.LastFailureOccurred = true;
                         state.IsSleeping = false;
@@ -708,16 +734,17 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                     state.WaitingForWake = false;
                     RecordStateChangeLocked(address, state, notifications);
                 }
-                else if (!state.SuppressedByUser && state.RetryAttempt < RetryDelaysMs.Length && isCurrentTask)
+                else if (!state.SuppressedByUser && state.RetryAttempt < RetryDelaysMs.Length && isActiveCurrentTask)
                 {
                     shouldCheckOsForRetry = true;
-                    state.PendingOsChecks++;
+                    osCheckId = ++_nextOsCheckId;
+                    state.PendingOsCheckId = osCheckId;
                     capturedOpVersion = state.OperationVersion;
                     capturedOsVersion = state.OsStateVersion;
                 }
                 else
                 {
-                    if (!state.SuppressedByUser && isCurrentTask)
+                    if (!state.SuppressedByUser && isActiveCurrentTask)
                     {
                         if (!isUserInitiated && state.CanWaitForWake)
                         {
@@ -756,36 +783,42 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
 
         CancellationTokenSource? oldRetryCts = null;
         var postCheckNotifications = new List<(ulong Address, RemoteConnectionDisplayState State)>();
-        bool scheduledRetry = false;
 
         lock (_lock)
         {
-            state.PendingOsChecks = Math.Max(0, state.PendingOsChecks - 1);
-
-            if (!osConnected)
+            bool isTrackedState = _targets.TryGetValue(address, out var current) && ReferenceEquals(current, state);
+            if (state.PendingOsCheckId == osCheckId)
             {
-                if (!_disposed && state.IsTarget && !state.SuppressedByUser && !_isDeviceReady(address) &&
-                    state.OperationVersion == capturedOpVersion && state.OsStateVersion == capturedOsVersion &&
-                    state.InFlightConnect is not { IsCompleted: false } &&
-                    state.RetryCts == null && state.DisconnectProbeCts == null)
+                state.PendingOsCheckId = 0;
+            }
+
+            if (isTrackedState)
+            {
+                if (!osConnected)
                 {
-                    state.IsSleeping = true;
-                    state.LastFailureOccurred = false;
+                    if (!_disposed && state.IsTarget && !state.SuppressedByUser && !_isDeviceReady(address) &&
+                        state.OperationVersion == capturedOpVersion && state.OsStateVersion == capturedOsVersion &&
+                        state.InFlightConnect is not { IsCompleted: false } &&
+                        state.RetryCts == null && state.DisconnectProbeCts == null)
+                    {
+                        state.IsSleeping = true;
+                        state.LastFailureOccurred = false;
+                        state.WaitingForWake = false;
+                    }
                 }
-            }
-            else if (!_disposed && state.IsTarget && !state.SuppressedByUser && !_isDeviceReady(address) &&
-                     state.OperationVersion == capturedOpVersion && state.OsStateVersion == capturedOsVersion &&
-                     state.InFlightConnect is not { IsCompleted: false } &&
-                     state.RetryAttempt < RetryDelaysMs.Length)
-            {
-                retryDelayMs = RetryDelaysMs[state.RetryAttempt++];
-                oldRetryCts = DetachCts(ref state.RetryCts);
-                retryCts = new CancellationTokenSource();
-                state.RetryCts = retryCts;
-                scheduledRetry = true;
-            }
+                else if (!_disposed && state.IsTarget && !state.SuppressedByUser && !_isDeviceReady(address) &&
+                         state.OperationVersion == capturedOpVersion && state.OsStateVersion == capturedOsVersion &&
+                         state.InFlightConnect is not { IsCompleted: false } &&
+                         state.RetryAttempt < RetryDelaysMs.Length)
+                {
+                    retryDelayMs = RetryDelaysMs[state.RetryAttempt++];
+                    oldRetryCts = DetachCts(ref state.RetryCts);
+                    retryCts = new CancellationTokenSource();
+                    state.RetryCts = retryCts;
+                }
 
-            RecordStateChangeLocked(address, state, postCheckNotifications);
+                RecordStateChangeLocked(address, state, postCheckNotifications);
+            }
         }
 
         CancelAndDispose(oldRetryCts);
@@ -796,7 +829,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             AppLogger.Debug($"0x{address:X12} is disconnected at OS Bluetooth level; waiting for online event", "BluetoothManager");
             return;
         }
-        if (!scheduledRetry) return;
+        if (retryCts == null) return;
         AppLogger.Info(
             $"0x{address:X12} is OS-connected after {(isUserInitiated ? "explicit" : "auto")} ConnectAsync failure; scheduling retry in {retryDelayMs}ms",
             "BluetoothManager");
@@ -806,55 +839,76 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
     private async Task RunRetryAfterDelayAsync(ulong address, TargetState state, int delayMs, CancellationTokenSource cts)
     {
         CancellationToken token = cts.Token;
+        bool proceed = false;
         try
         {
             await _delayAsync(delayMs, token).ConfigureAwait(false);
-            if (token.IsCancellationRequested) return;
+            proceed = !token.IsCancellationRequested;
         }
         catch (OperationCanceledException)
         {
-            return;
         }
         finally
         {
+            var notifications = new List<(ulong Address, RemoteConnectionDisplayState State)>();
             lock (_lock)
             {
                 if (ReferenceEquals(state.RetryCts, cts))
                 {
                     state.RetryCts = null;
                 }
+                if (!proceed && _targets.TryGetValue(address, out var current) && ReferenceEquals(current, state))
+                {
+                    RecordStateChangeLocked(address, state, notifications);
+                }
             }
             try { cts.Dispose(); } catch { }
+            NotifyStateChanges(notifications);
         }
 
-        await ProbeAndConnectTargetAsync(address, reason: "retry", respectRetryBudget: false).ConfigureAwait(false);
+        if (proceed)
+        {
+            await ProbeAndConnectTargetAsync(address, reason: "retry", respectRetryBudget: false).ConfigureAwait(false);
+        }
     }
 
     private async Task RunDisconnectProbeAsync(ulong address, CancellationTokenSource cts)
     {
         CancellationToken token = cts.Token;
+        bool proceed = false;
         try
         {
             await _delayAsync(DisconnectProbeDelayMs, token).ConfigureAwait(false);
-            if (token.IsCancellationRequested) return;
+            proceed = !token.IsCancellationRequested;
         }
         catch (OperationCanceledException)
         {
-            return;
         }
         finally
         {
+            var notifications = new List<(ulong Address, RemoteConnectionDisplayState State)>();
             lock (_lock)
             {
-                if (_targets.TryGetValue(address, out var state) && ReferenceEquals(state.DisconnectProbeCts, cts))
+                if (_targets.TryGetValue(address, out var state))
                 {
-                    state.DisconnectProbeCts = null;
+                    if (ReferenceEquals(state.DisconnectProbeCts, cts))
+                    {
+                        state.DisconnectProbeCts = null;
+                    }
+                    if (!proceed)
+                    {
+                        RecordStateChangeLocked(address, state, notifications);
+                    }
                 }
             }
             try { cts.Dispose(); } catch { }
+            NotifyStateChanges(notifications);
         }
 
-        await ProbeAndConnectTargetAsync(address, reason: "disconnect_probe", respectRetryBudget: false).ConfigureAwait(false);
+        if (proceed)
+        {
+            await ProbeAndConnectTargetAsync(address, reason: "disconnect_probe", respectRetryBudget: false).ConfigureAwait(false);
+        }
     }
 
     private async Task RunResumeSweepAsync(CancellationTokenSource cts)
@@ -963,17 +1017,43 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
     {
         long capturedOpVersion;
         long capturedOsVersion;
+        long osCheckId = 0;
+        var earlyNotifications = new List<(ulong Address, RemoteConnectionDisplayState State)>();
+        bool shouldProbe = false;
 
         lock (_lock)
         {
-            if (_disposed || !_targets.TryGetValue(address, out var state) ||
-                !IsAutoConnectCandidateLocked(address, state, respectRetryBudget))
+            if (_disposed || !_targets.TryGetValue(address, out var state))
             {
                 return;
             }
 
-            capturedOpVersion = state.OperationVersion;
-            capturedOsVersion = state.OsStateVersion;
+            if (!IsAutoConnectCandidateLocked(address, state, respectRetryBudget))
+            {
+                if (reason is "disconnect_probe" or "retry")
+                {
+                    RecordStateChangeLocked(address, state, earlyNotifications);
+                }
+                capturedOpVersion = 0;
+                capturedOsVersion = 0;
+            }
+            else
+            {
+                shouldProbe = true;
+                capturedOpVersion = state.OperationVersion;
+                capturedOsVersion = state.OsStateVersion;
+                if (reason is "disconnect_probe" or "retry")
+                {
+                    osCheckId = ++_nextOsCheckId;
+                    state.PendingOsCheckId = osCheckId;
+                }
+            }
+        }
+
+        if (!shouldProbe)
+        {
+            NotifyStateChanges(earlyNotifications);
+            return;
         }
 
         bool osConnected;
@@ -986,46 +1066,49 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             osConnected = false;
         }
 
-        if (!osConnected)
-        {
-            if (reason is "disconnect_probe" or "retry")
-            {
-                var sleepNotifications = new List<(ulong Address, RemoteConnectionDisplayState State)>();
-                lock (_lock)
-                {
-                    if (!_disposed && _targets.TryGetValue(address, out var state) &&
-                        state.IsTarget && !state.SuppressedByUser && !_isDeviceReady(address) &&
-                        state.OperationVersion == capturedOpVersion &&
-                        state.OsStateVersion == capturedOsVersion &&
-                        state.InFlightConnect is not { IsCompleted: false } &&
-                        state.RetryCts == null && state.DisconnectProbeCts == null)
-                    {
-                        state.IsSleeping = true;
-                        state.LastFailureOccurred = false;
-                        RecordStateChangeLocked(address, state, sleepNotifications);
-                    }
-                }
-                NotifyStateChanges(sleepNotifications);
-            }
-            return;
-        }
-
         TargetState? startedState = null;
         TaskCompletionSource<bool>? startedTcs = null;
         var notifications = new List<(ulong Address, RemoteConnectionDisplayState State)>();
 
         lock (_lock)
         {
-            if (_disposed || !_targets.TryGetValue(address, out var state) ||
-                state.OperationVersion != capturedOpVersion ||
-                state.OsStateVersion != capturedOsVersion ||
-                !IsAutoConnectCandidateLocked(address, state, respectRetryBudget))
+            if (!_targets.TryGetValue(address, out var state))
             {
                 return;
             }
 
-            startedState = state;
-            startedTcs = PrepareConnectLocked(address, state, isUserInitiated: false, reason, notifications);
+            if (osCheckId != 0 && state.PendingOsCheckId == osCheckId)
+            {
+                state.PendingOsCheckId = 0;
+            }
+
+            if (!osConnected)
+            {
+                if (reason is "disconnect_probe" or "retry" &&
+                    !_disposed && state.IsTarget && !state.SuppressedByUser && !_isDeviceReady(address) &&
+                    state.OperationVersion == capturedOpVersion &&
+                    state.OsStateVersion == capturedOsVersion &&
+                    state.InFlightConnect is not { IsCompleted: false } &&
+                    state.RetryCts == null && state.DisconnectProbeCts == null)
+                {
+                    state.IsSleeping = true;
+                    state.LastFailureOccurred = false;
+                    state.WaitingForWake = false;
+                }
+                RecordStateChangeLocked(address, state, notifications);
+            }
+            else if (!_disposed &&
+                     state.OperationVersion == capturedOpVersion &&
+                     state.OsStateVersion == capturedOsVersion &&
+                     IsAutoConnectCandidateLocked(address, state, respectRetryBudget))
+            {
+                startedState = state;
+                startedTcs = PrepareConnectLocked(address, state, isUserInitiated: false, reason, notifications);
+            }
+            else
+            {
+                RecordStateChangeLocked(address, state, notifications);
+            }
         }
 
         NotifyStateChanges(notifications);
@@ -1071,6 +1154,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             foreach (var state in _targets.Values)
             {
                 state.IsTarget = false;
+                state.PendingOsCheckId = 0;
                 state.OperationVersion = ++_nextOperationVersion;
                 state.OsStateVersion++;
                 toCancel.Add(DetachCts(ref state.RetryCts));

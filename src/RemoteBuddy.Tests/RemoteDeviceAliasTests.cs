@@ -326,6 +326,20 @@ public class RemoteDeviceAliasTests : IDisposable
         bt.RaiseConnectionStatusChanged(devC.BluetoothAddress, false, devC.Name);
         Assert.Equal(["DEV_A", "DEV_B", "DEV_C"], mainVm.DevicesVm.DiscoveredDevices.Select(d => d.Id).ToArray());
         Assert.Equal(["DEV_A", "DEV_B", "DEV_C"], mainVm.MappingVm.Devices.Select(d => d.Id).ToArray());
+
+        // Direct DisconnectDevice via SortDiscoveredDevicesInPlace also restores canonical config order without Reload().
+        bt.IsConnected = true;
+        bt.IsReady = true;
+        bt.ConnectedDeviceAddress = devB.BluetoothAddress;
+        bt.ConnectedDeviceName = devB.Name;
+        bt.RaiseConnectionStatusChanged(devB.BluetoothAddress, true, devB.Name);
+        Assert.Equal(["DEV_B", "DEV_A", "DEV_C"], mainVm.DevicesVm.DiscoveredDevices.Select(d => d.Id).ToArray());
+
+        bt.IsConnected = false;
+        bt.IsReady = false;
+        bt.ConnectedDeviceAddress = 0;
+        mainVm.DevicesVm.DisconnectDevice(devB);
+        Assert.Equal(["DEV_A", "DEV_B", "DEV_C"], mainVm.DevicesVm.DiscoveredDevices.Select(d => d.Id).ToArray());
     }
 
     [Fact]
