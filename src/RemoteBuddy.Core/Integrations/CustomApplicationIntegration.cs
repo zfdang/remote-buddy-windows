@@ -14,6 +14,15 @@ public enum CustomIntegrationTargetKind
 
 public sealed record NormalizedAccessibilityFrame(double X, double Y, double Width, double Height)
 {
+    [JsonIgnore]
+    public bool IsValid =>
+        double.IsFinite(X) &&
+        double.IsFinite(Y) &&
+        double.IsFinite(Width) &&
+        double.IsFinite(Height) &&
+        Width > 0 &&
+        Height > 0;
+
     public double ManhattanDistance(NormalizedAccessibilityFrame other) =>
         Math.Abs(X - other.X) +
         Math.Abs(Y - other.Y) +
@@ -54,9 +63,9 @@ public sealed class CustomIntegrationUiaTarget
 
     [JsonIgnore]
     public bool HasOwnSemanticFingerprint =>
-        !string.IsNullOrWhiteSpace(AutomationId) ||
-        !string.IsNullOrWhiteSpace(HelpText) ||
-        !string.IsNullOrWhiteSpace(Name) ||
+        !string.IsNullOrEmpty(AppIntegrationCatalog.Normalize(AutomationId ?? string.Empty)) ||
+        !string.IsNullOrEmpty(AppIntegrationCatalog.Normalize(HelpText ?? string.Empty)) ||
+        !string.IsNullOrEmpty(AppIntegrationCatalog.Normalize(Name ?? string.Empty)) ||
         !string.IsNullOrWhiteSpace(ClassName) ||
         !string.IsNullOrWhiteSpace(AriaRole);
 
@@ -85,7 +94,7 @@ public sealed class CustomIntegrationUiaTarget
         AriaRole = AriaRole,
         Context = Context,
         AncestorControlTypes = AncestorControlTypes != null ? new List<int>(AncestorControlTypes) : new(),
-        NormalizedFrame = NormalizedFrame
+        NormalizedFrame = NormalizedFrame is { IsValid: true } f ? f : null
     };
 
     private static string? FirstNonEmpty(params string?[] values)
@@ -106,6 +115,14 @@ public sealed class CustomIntegrationCoordinateTarget
     public double BottomInset { get; set; }
     public double MinimumWindowWidth { get; set; } = 120;
     public double MinimumWindowHeight { get; set; } = 120;
+
+    [JsonIgnore]
+    public bool IsValid =>
+        double.IsFinite(HorizontalRatio) &&
+        double.IsFinite(VerticalRatio) &&
+        double.IsFinite(BottomInset) &&
+        double.IsFinite(MinimumWindowWidth) &&
+        double.IsFinite(MinimumWindowHeight);
 
     public static CustomIntegrationCoordinateTarget? FromClick(
         int clickX, int clickY,
@@ -136,6 +153,9 @@ public sealed class CustomIntegrationCoordinateTarget
     {
         x = 0;
         y = 0;
+        if (!IsValid)
+            return false;
+
         int winWidth = winRight - winLeft;
         int winHeight = winBottom - winTop;
         if (winWidth < MinimumWindowWidth || winHeight < MinimumWindowHeight || winWidth <= 4 || winHeight <= 4)
@@ -182,7 +202,7 @@ public sealed class CustomIntegrationInputTarget
     public bool IsValid => Kind switch
     {
         CustomIntegrationTargetKind.UiAutomation => UiAutomation != null,
-        CustomIntegrationTargetKind.WindowCoordinate => Coordinate != null,
+        CustomIntegrationTargetKind.WindowCoordinate => Coordinate is { IsValid: true },
         _ => false
     };
 
@@ -190,7 +210,7 @@ public sealed class CustomIntegrationInputTarget
     {
         Kind = Kind,
         UiAutomation = UiAutomation?.Clone(),
-        Coordinate = Coordinate?.Clone(),
+        Coordinate = Coordinate is { IsValid: true } c ? c.Clone() : null,
         CapturedAtUtc = CapturedAtUtc
     };
 }
@@ -215,10 +235,9 @@ public sealed class CustomApplicationIntegration
     public bool MatchesApplication(string? processName, string? executablePath, string? packageFamilyName)
     {
         if (!string.IsNullOrWhiteSpace(PackageFamilyName) &&
-            !string.IsNullOrWhiteSpace(packageFamilyName) &&
-            string.Equals(PackageFamilyName.Trim(), packageFamilyName.Trim(), StringComparison.OrdinalIgnoreCase))
+            !string.IsNullOrWhiteSpace(packageFamilyName))
         {
-            return true;
+            return string.Equals(PackageFamilyName.Trim(), packageFamilyName.Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
         if (!string.IsNullOrWhiteSpace(ExecutablePath) &&
@@ -469,8 +488,13 @@ public sealed record CustomIntegrationUiaCandidate(
 
 public static class CustomIntegrationUiaMatcher
 {
+    public const int ControlTypeButton = 50000;
+    public const int ControlTypeCheckBox = 50002;
     public const int ControlTypeComboBox = 50003;
     public const int ControlTypeEdit = 50004;
+    public const int ControlTypeHyperlink = 50005;
+    public const int ControlTypeMenuItem = 50011;
+    public const int ControlTypeRadioButton = 50013;
     public const int ControlTypeCustom = 50025;
     public const int ControlTypeDocument = 50030;
 
@@ -542,6 +566,9 @@ public static class CustomIntegrationUiaMatcher
         if (isPassword)
             return false;
 
+        if (controlType is ControlTypeButton or ControlTypeCheckBox or ControlTypeHyperlink or ControlTypeMenuItem or ControlTypeRadioButton)
+            return false;
+
         if (ContainsSensitiveTerms(labels))
             return false;
 
@@ -601,7 +628,7 @@ public static class CustomIntegrationUiaMatcher
             return false;
         }
 
-        if (target.NormalizedFrame == null || normalizedFrame == null)
+        if (target.NormalizedFrame is not { IsValid: true } || normalizedFrame is not { IsValid: true })
             return false;
 
         return target.NormalizedFrame.ManhattanDistance(normalizedFrame) < 0.30;
@@ -681,7 +708,7 @@ public static class CustomIntegrationUiaMatcher
             score += (int)Math.Round(ComputeTokenSimilarity(target.Context, candidate.Context) * 180.0);
             score += (int)Math.Round(ComputeAncestorSimilarity(target.AncestorControlTypes, candidate.AncestorControlTypes) * 80.0);
 
-            if (target.NormalizedFrame != null && candidate.NormalizedFrame != null)
+            if (target.NormalizedFrame is { IsValid: true } && candidate.NormalizedFrame is { IsValid: true })
             {
                 double dist = target.NormalizedFrame.ManhattanDistance(candidate.NormalizedFrame);
                 if (dist < 1.0)
@@ -700,7 +727,7 @@ public static class CustomIntegrationUiaMatcher
                 return null;
             }
 
-            if (target.NormalizedFrame == null || candidate.NormalizedFrame == null)
+            if (target.NormalizedFrame is not { IsValid: true } || candidate.NormalizedFrame is not { IsValid: true })
                 return null;
 
             double dist = target.NormalizedFrame.ManhattanDistance(candidate.NormalizedFrame);

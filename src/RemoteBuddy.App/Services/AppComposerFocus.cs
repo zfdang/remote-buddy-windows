@@ -784,8 +784,17 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         for (int attempt = 0; attempt < 4; attempt++)
         {
             if (checkTarget() is { } afterClick) return afterClick;
-            if (composer.CurrentHasKeyboardFocus != 0 || FocusIsWithin(uia, composer) ||
-                HasEditableFocus(uia, candidateCacheRequest, out _))
+            bool confirmed = false;
+            try
+            {
+                confirmed = composer.CurrentHasKeyboardFocus != 0 || FocusIsWithin(uia, composer);
+            }
+            catch (COMException)
+            {
+                // Re-rendered DOM element may go stale after click; fall back to focused-element check.
+            }
+
+            if (confirmed || HasEditableFocus(uia, candidateCacheRequest, out _))
             {
                 focusMethod = "clickFallback";
                 return AppFocusResult.ComposerFocused;
@@ -899,12 +908,18 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         }
     }
 
+    internal static string GetComposerCacheKey(AppFocusTarget target) =>
+        target.CustomIntegration is { } custom
+            ? $"custom:{custom.Id}:{custom.Target?.CapturedAtUtc.UtcTicks ?? 0}"
+            : target.IntegrationId;
+
     private bool TryGetCachedComposer(AppFocusTarget target, out IUIAutomationElement? element)
     {
+        string cacheKey = GetComposerCacheKey(target);
         lock (_cacheLock)
         {
             if (_composerCache.TryGetValue((target.Window, target.ProcessId), out var entry) &&
-                string.Equals(entry.IntegrationId, target.IntegrationId, StringComparison.Ordinal))
+                string.Equals(entry.IntegrationId, cacheKey, StringComparison.Ordinal))
             {
                 element = entry.Element;
                 return true;
@@ -916,13 +931,14 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
 
     private void StoreCachedComposer(AppFocusTarget target, IUIAutomationElement element)
     {
+        string cacheKey = GetComposerCacheKey(target);
         lock (_cacheLock)
         {
             if (_composerCache.Count >= MaxCachedWindows)
             {
                 _composerCache.Clear();
             }
-            _composerCache[(target.Window, target.ProcessId)] = (element, target.IntegrationId);
+            _composerCache[(target.Window, target.ProcessId)] = (element, cacheKey);
         }
     }
 
@@ -936,7 +952,7 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
 
     private void CacheExistingFocusIfComposer(AppFocusTarget target, IUIAutomationElement? focusedElement)
     {
-        if (focusedElement == null) return;
+        if (focusedElement == null || target.CustomIntegration != null) return;
         try
         {
             if ((uint)focusedElement.CachedProcessId != target.ProcessId || focusedElement.CachedIsPassword != 0)

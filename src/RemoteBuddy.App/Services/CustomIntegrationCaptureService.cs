@@ -54,7 +54,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
             $"Custom integration capture start: app={integration.DisplayName}, proc={integration.ProcessName}",
             "CustomIntegrationCapture");
 
-        if (!WindowsApplicationLauncher.LaunchOrActivateCustom(integration.ToApplicationProfile(), showFailure: _ => { }))
+        if (!WindowsApplicationLauncher.LaunchOrActivateCustomIntegration(integration, showFailure: _ => { }))
         {
             AppLogger.Info(
                 $"Custom integration capture launch failed: app={integration.DisplayName}",
@@ -116,9 +116,16 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
                                     }
 
                                     // Allow target application to receive the click and update focus.
-                                    await Task.Delay(90).ConfigureAwait(false);
+                                    await Task.Delay(90, timeoutCts.Token).ConfigureAwait(false);
+                                    if (tcs.Task.IsCompleted)
+                                        return;
+
                                     var result = InspectClickedInput(clickX, clickY, topWindow, pid, integration);
                                     tcs.TrySetResult(result);
+                                }
+                                catch (OperationCanceledException)
+                                {
+                                    // Cancellation or timeout already completed tcs.
                                 }
                                 catch (Exception ex)
                                 {
@@ -168,26 +175,47 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
         }
         finally
         {
-            await dispatcher.InvokeAsync(() =>
+            if (!dispatcher.HasShutdownStarted && !dispatcher.HasShutdownFinished)
             {
-                if (mouseHook != 0)
+                try
                 {
-                    UnhookWindowsHookEx(mouseHook);
-                    mouseHook = 0;
+                    await dispatcher.InvokeAsync(CleanupCaptureUiAndHooks);
                 }
-                if (keyboardHook != 0)
+                catch (TaskCanceledException)
                 {
-                    UnhookWindowsHookEx(keyboardHook);
-                    keyboardHook = 0;
+                    CleanupHooksDirectly();
                 }
-                if (overlay != null)
-                {
-                    try { overlay.Close(); } catch { }
-                    overlay = null;
-                }
-            });
+            }
+            else
+            {
+                CleanupHooksDirectly();
+            }
             GC.KeepAlive(mouseProc);
             GC.KeepAlive(keyboardProc);
+        }
+
+        void CleanupCaptureUiAndHooks()
+        {
+            CleanupHooksDirectly();
+            if (overlay != null)
+            {
+                try { overlay.Close(); } catch { }
+                overlay = null;
+            }
+        }
+
+        void CleanupHooksDirectly()
+        {
+            if (mouseHook != 0)
+            {
+                UnhookWindowsHookEx(mouseHook);
+                mouseHook = 0;
+            }
+            if (keyboardHook != 0)
+            {
+                UnhookWindowsHookEx(keyboardHook);
+                keyboardHook = 0;
+            }
         }
     }
 
@@ -333,6 +361,20 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
         return new CustomIntegrationCaptureResult(CustomIntegrationCaptureStatus.Cancelled);
     }
 
+    internal static bool ContainsPointWithMargin(
+        int left, int top, int right, int bottom,
+        int x, int y,
+        int marginPx = 12)
+    {
+        if (right <= left || bottom <= top)
+            return false;
+
+        return x >= left - marginPx &&
+               x <= right + marginPx &&
+               y >= top - marginPx &&
+               y <= bottom + marginPx;
+    }
+
     private static IUIAutomationElement? TryFindCapturedElement(
         IUIAutomation uia,
         IUIAutomationTreeWalker walker,
@@ -340,15 +382,20 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
         int clickY,
         uint processId)
     {
-        // Prefer the element that actually received keyboard focus from the click if it is in the target process.
+        // Prefer the element that actually received keyboard focus from the click if it is in the target process
+        // and its bounds contain the clicked point (so stale focus elsewhere never overrides what the user clicked).
         try
         {
             var focused = uia.GetFocusedElement();
             if (focused != null && (uint)focused.CurrentProcessId == processId)
             {
+                var bounds = focused.CurrentBoundingRectangle;
                 int type = focused.CurrentControlType;
-                if (IsCapturedElementEditable(focused, type))
+                if (ContainsPointWithMargin(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom, clickX, clickY) &&
+                    IsCapturedElementEditable(focused, type))
+                {
                     return focused;
+                }
             }
         }
         catch (COMException) { }
@@ -360,6 +407,9 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
             var current = hit;
             for (int depth = 0; current != null && depth < 5; depth++)
             {
+                if ((uint)current.CurrentProcessId != processId)
+                    break;
+
                 int type = current.CurrentControlType;
                 if (IsCapturedElementEditable(current, type))
                     return current;
@@ -367,7 +417,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
                     break;
                 current = walker.GetParentElement(current);
             }
-            return hit;
+            return hit != null && (uint)hit.CurrentProcessId == processId ? hit : null;
         }
         catch (COMException)
         {

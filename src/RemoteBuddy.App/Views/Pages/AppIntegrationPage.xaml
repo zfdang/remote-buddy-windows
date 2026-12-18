@@ -28,8 +28,8 @@
                        FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,16"/>
 
             <!-- Dismissible Notice Banner -->
-            <Border Background="{Binding NoticeBackground}"
-                    BorderBrush="{Binding NoticeBorder}"
+            <Border Background="{Binding NoticeBackground, Converter={StaticResource ThemeBrushConverter}}"
+                    BorderBrush="{Binding NoticeBorder, Converter={StaticResource ThemeBrushConverter}}"
                     BorderThickness="1"
                     CornerRadius="8"
                     Padding="14,10"
@@ -44,12 +44,12 @@
                             FontSize="12"
                             Background="Transparent"
                             BorderThickness="0"
-                            Foreground="{Binding NoticeForeground}"
+                            Foreground="{Binding NoticeForeground, Converter={StaticResource ThemeBrushConverter}}"
                             Command="{Binding DismissNoticeCommand}"
                             AutomationProperties.Name="{resources:Loc Common_Close}"/>
                     <TextBlock Text="{Binding NoticeMessage}"
                                FontSize="12.5"
-                               Foreground="{Binding NoticeForeground}"
+                               Foreground="{Binding NoticeForeground, Converter={StaticResource ThemeBrushConverter}}"
                                TextWrapping="Wrap"
                                VerticalAlignment="Center"/>
                 </DockPanel>
@@ -145,11 +145,11 @@
                                     <StackPanel VerticalAlignment="Center">
                                         <WrapPanel Orientation="Horizontal" Margin="0,0,0,3">
                                             <TextBlock Text="{Binding DisplayName}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                            <Border Background="#2A2442" BorderBrush="#524685" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="0,0,6,0" VerticalAlignment="Center">
-                                                <TextBlock Text="{resources:Loc AppInt_Custom_Badge}" FontSize="11" Foreground="#C4B5FD"/>
+                                            <Border Background="{DynamicResource Palette_372951}" BorderBrush="{DynamicResource Palette_AB94FF}" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="0,0,6,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{resources:Loc AppInt_Custom_Badge}" FontSize="11" Foreground="{DynamicResource Palette_AB94FF}"/>
                                             </Border>
-                                            <Border Background="{Binding TargetTypeBadgeBackground}" BorderBrush="{Binding TargetTypeBadgeBorder}" BorderThickness="1" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding TargetTypeBadgeText}" FontSize="11" Foreground="{Binding TargetTypeBadgeForeground}"/>
+                                            <Border Background="{Binding TargetTypeBadgeBackground, Converter={StaticResource ThemeBrushConverter}}" BorderBrush="{Binding TargetTypeBadgeBorder, Converter={StaticResource ThemeBrushConverter}}" BorderThickness="1" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding TargetTypeBadgeText}" FontSize="11" Foreground="{Binding TargetTypeBadgeForeground, Converter={StaticResource ThemeBrushConverter}}"/>
                                             </Border>
                                         </WrapPanel>
                                         <TextBlock Text="{Binding TargetDescription}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
@@ -158,7 +158,7 @@
 
                                 <!-- Test status line -->
                                 <TextBlock Text="{Binding TestStatusText}"
-                                           Foreground="{Binding TestStatusColor}"
+                                           Foreground="{Binding TestStatusColor, Converter={StaticResource ThemeBrushConverter}}"
                                            FontSize="12"
                                            TextWrapping="Wrap"
                                            Margin="0,6,0,0"

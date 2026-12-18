@@ -12,6 +12,7 @@ namespace RemoteBuddy.App.Services;
 internal sealed partial class AppComposerFocus
 {
     private const int MaxCustomCandidates = 180;
+    private const int LeadingCustomCandidatesWhenTruncated = 60;
     private const int MaxCustomAncestorDepth = 6;
 
     public async Task<AppFocusResult> TestFocusCustomIntegrationAsync(
@@ -25,7 +26,7 @@ internal sealed partial class AppComposerFocus
             $"Custom integration test start: app={integration.DisplayName}, proc={integration.ProcessName}, kind={integration.Target?.Kind}",
             "AppComposerFocus");
 
-        if (!WindowsApplicationLauncher.LaunchOrActivateCustom(integration.ToApplicationProfile(), showFailure: _ => { }))
+        if (!WindowsApplicationLauncher.LaunchOrActivateCustomIntegration(integration, showFailure: _ => { }))
         {
             AppLogger.Info(
                 $"Custom integration test failed to launch/activate: app={integration.DisplayName}",
@@ -35,10 +36,9 @@ internal sealed partial class AppComposerFocus
 
         AppFocusTarget? matchedTarget = null;
         var deadline = Stopwatch.StartNew();
-        while (deadline.Elapsed < TimeSpan.FromMilliseconds(2500))
+        while (deadline.Elapsed < TimeSpan.FromMilliseconds(4000))
         {
-            if (cancellationToken.IsCancellationRequested)
-                return AppFocusResult.TimedOut;
+            cancellationToken.ThrowIfCancellationRequested();
 
             nint window = GetForegroundWindow();
             if (window != 0 &&
@@ -167,22 +167,26 @@ internal sealed partial class AppComposerFocus
         var condition = BuildCustomTargetCondition(uia, uiaTarget.ControlType);
         var elements = root.FindAllBuildCache(UiaIds.TreeScopeDescendants, condition, customCacheRequest);
 
-        int count = Math.Min(elements.Length, MaxCustomCandidates);
+        int total = elements?.Length ?? 0;
+        var indices = BuildCandidateScanIndices(total, MaxCustomCandidates);
         var matchedElements = new List<IUIAutomationElement>();
         var candidates = new List<CustomIntegrationUiaCandidate>();
         var walker = uia.ControlViewWalker;
         int ancestorWalks = 0;
 
-        for (int i = 0; i < count; i++)
+        foreach (int i in indices)
         {
             if (checkTarget() is { } duringScan)
                 return duringScan;
 
-            var el = elements.GetElement(i);
+            var el = elements!.GetElement(i);
             int controlType = el.CachedControlType;
             bool isEnabled = el.CachedIsEnabled != 0;
             bool isOffscreen = el.CachedIsOffscreen != 0;
             bool isPassword = el.CachedIsPassword != 0;
+            if (IsReadOnlyCached(el))
+                continue;
+
             string? automationId = el.CachedAutomationId;
             string? name = el.CachedName;
             string? helpText = el.CachedHelpText;
@@ -235,13 +239,12 @@ internal sealed partial class AppComposerFocus
         if (bestIndex < 0)
         {
             AppLogger.Info(
-                $"Custom integration UIA search unmatched: app={custom.DisplayName}, scanned={count}, prefiltered={ancestorWalks}, targetType={uiaTarget.ControlType}, elapsedMs={elapsed.ElapsedMilliseconds}",
+                $"Custom integration UIA search unmatched: app={custom.DisplayName}, scanned={indices.Count}, total={total}, prefiltered={ancestorWalks}, targetType={uiaTarget.ControlType}, elapsedMs={elapsed.ElapsedMilliseconds}",
                 "AppComposerFocus");
             return AppFocusResult.ComposerUnavailable;
         }
 
         var winner = matchedElements[bestIndex];
-        StoreCachedComposer(target, winner);
         var focusResult = TryFocusElement(
             uia,
             standardCacheRequest,
@@ -251,6 +254,10 @@ internal sealed partial class AppComposerFocus
             out string focusMethod,
             allowClickFallbackForAnyEditable: true,
             skipExistingInputCheck: skipExistingInputCheck);
+        if (focusResult is AppFocusResult.ComposerFocused or AppFocusResult.ExistingInput)
+        {
+            StoreCachedComposer(target, winner);
+        }
 
         AppLogger.Info(
             $"Custom integration UIA focus: app={custom.DisplayName}, score={bestScore}, method={focusMethod}, result={focusResult}, elapsedMs={elapsed.ElapsedMilliseconds}",
@@ -313,7 +320,7 @@ internal sealed partial class AppComposerFocus
                 return true;
             },
             sendClick: SendSyntheticLeftClickPreservingCursor,
-            hasEditableFocus: () => HasEditableFocus(uia, standardCacheRequest, out _),
+            hasEditableFocus: () => HasEditableFocus(uia, standardCacheRequest, out _) || HasCustomAriaEditableFocus(uia),
             isTargetForeground: () => IsForeground(target),
             sleepMs: Thread.Sleep);
     }
@@ -411,7 +418,88 @@ internal sealed partial class AppComposerFocus
         var typeCond = uia.CreatePropertyCondition(UiaIds.PropertyControlType, controlType);
         var enabledCond = uia.CreatePropertyCondition(UiaIds.PropertyIsEnabled, true);
         var onscreenCond = uia.CreatePropertyCondition(UiaIds.PropertyIsOffscreen, false);
+        if (controlType is UiaIds.ControlTypeCustom or UiaIds.ControlTypeDocument)
+        {
+            var focusableCond = uia.CreatePropertyCondition(UiaIds.PropertyIsKeyboardFocusable, true);
+            return uia.CreateAndConditionFromArray([typeCond, enabledCond, onscreenCond, focusableCond]);
+        }
         return uia.CreateAndConditionFromArray([typeCond, enabledCond, onscreenCond]);
+    }
+
+    internal static IReadOnlyList<int> BuildCandidateScanIndices(int total, int maxCandidates)
+    {
+        if (total <= 0 || maxCandidates <= 0)
+            return [];
+
+        if (total <= maxCandidates)
+        {
+            var all = new int[total];
+            for (int i = 0; i < total; i++)
+                all[i] = i;
+            return all;
+        }
+
+        int headCount = Math.Min(LeadingCustomCandidatesWhenTruncated, maxCandidates);
+        int tailCount = maxCandidates - headCount;
+        int tailStart = Math.Max(headCount, total - tailCount);
+        var indices = new List<int>(headCount + (total - tailStart));
+        for (int i = 0; i < headCount; i++)
+            indices.Add(i);
+        for (int i = tailStart; i < total; i++)
+            indices.Add(i);
+        return indices;
+    }
+
+    private static bool IsReadOnlyCached(IUIAutomationElement element)
+    {
+        try
+        {
+            if (element.GetCachedPattern(UiaIds.PatternValue) is IUIAutomationValuePattern value)
+                return value.CachedIsReadOnly != 0;
+        }
+        catch (COMException)
+        {
+            // Ignore providers without ValuePattern.
+        }
+        return false;
+    }
+
+    private static bool HasCustomAriaEditableFocus(IUIAutomation uia)
+    {
+        try
+        {
+            var focused = uia.GetFocusedElement();
+            if (focused == null || focused.CurrentIsEnabled == 0 || focused.CurrentIsPassword != 0)
+                return false;
+
+            int controlType = focused.CurrentControlType;
+            if (controlType == UiaIds.ControlTypeComboBox)
+            {
+                if (focused.GetCurrentPattern(UiaIds.PatternValue) is IUIAutomationValuePattern value &&
+                    value.CurrentIsReadOnly != 0)
+                {
+                    return false;
+                }
+                return true;
+            }
+
+            if (controlType is UiaIds.ControlTypeCustom or UiaIds.ControlTypeDocument)
+            {
+                if (focused.CurrentIsKeyboardFocusable == 0)
+                    return false;
+
+                string? ariaRole = focused.CurrentAriaRole?.Trim();
+                return !string.IsNullOrEmpty(ariaRole) &&
+                       (string.Equals(ariaRole, "textbox", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(ariaRole, "searchbox", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(ariaRole, "combobox", StringComparison.OrdinalIgnoreCase));
+            }
+        }
+        catch (COMException)
+        {
+            // Ignore transient UIA failures during focus verification.
+        }
+        return false;
     }
 
     internal static (List<int> AncestorControlTypes, string? Context) ReadCustomAncestorContext(

@@ -25,6 +25,7 @@ public partial class CustomIntegrationCaptureOverlayWindow : Window
 
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
+        Closed += (_, _) => CancelRequested?.Invoke();
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)

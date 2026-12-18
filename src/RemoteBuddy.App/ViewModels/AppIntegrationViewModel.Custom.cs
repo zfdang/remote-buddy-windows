@@ -89,7 +89,7 @@ public partial class CustomAppIntegrationItemViewModel : ObservableObject
         ? "#3D2E18"
         : Model.Target!.Kind == CustomIntegrationTargetKind.UiAutomation
             ? "#1C3827"
-            : "#1B314A";
+            : "#1B3C5E";
 
     public string TargetTypeBadgeBorder => !HasTarget
         ? "#8A5A1A"
@@ -97,27 +97,32 @@ public partial class CustomAppIntegrationItemViewModel : ObservableObject
             ? "#2D6A42"
             : "#2F5987";
 
+    private string TargetIdentifier =>
+        !string.IsNullOrWhiteSpace(ProcessName)
+            ? ProcessName
+            : Model.PackageFamilyName ?? DisplayName;
+
     public string TargetDescription
     {
         get
         {
             if (!HasTarget)
-                return AppLocalization.Format("AppInt_Custom_Desc_Unrecorded", ProcessName);
+                return AppLocalization.Format("AppInt_Custom_Desc_Unrecorded", TargetIdentifier);
 
             if (Model.Target!.Kind == CustomIntegrationTargetKind.UiAutomation &&
                 Model.Target.UiAutomation is { } uia)
             {
-                return AppLocalization.Format("AppInt_Custom_Desc_Uia", uia.SummaryLabel, ProcessName);
+                return AppLocalization.Format("AppInt_Custom_Desc_Uia", uia.SummaryLabel, TargetIdentifier);
             }
 
             if (Model.Target.Coordinate is { } coord)
             {
                 int xPct = (int)Math.Round(coord.HorizontalRatio * 100);
                 int yPct = (int)Math.Round(coord.VerticalRatio * 100);
-                return AppLocalization.Format("AppInt_Custom_Desc_Coord", xPct, yPct, ProcessName);
+                return AppLocalization.Format("AppInt_Custom_Desc_Coord", xPct, yPct, TargetIdentifier);
             }
 
-            return ProcessName;
+            return TargetIdentifier;
         }
     }
 
@@ -204,8 +209,11 @@ public partial class AppIntegrationViewModel
 
     internal void LoadCustomIntegrations()
     {
+        CancelActiveCustomOperations();
         CustomApplications.Clear();
-        var items = CustomApplicationIntegrationPolicy.Sanitize(_config.Current.CustomAppIntegrations);
+        var items = CustomApplicationIntegrationPolicy.Sanitize(
+            _config.Current.CustomAppIntegrations,
+            _config.Current.AppIntegrations);
         foreach (var model in items)
         {
             CustomApplications.Add(new CustomAppIntegrationItemViewModel(model, OnCustomItemEnabledToggled));
@@ -228,17 +236,32 @@ public partial class AppIntegrationViewModel
         string? packageFamilyName = null,
         string? applicationUserModelId = null)
     {
+        string? exePath = string.IsNullOrWhiteSpace(executablePath) ? null : executablePath.Trim();
         string resolvedProcess = CustomApplicationIntegrationPolicy.NormalizeProcessName(processName);
-        if (string.IsNullOrEmpty(resolvedProcess) && !string.IsNullOrWhiteSpace(executablePath))
-            resolvedProcess = CustomApplicationIntegrationPolicy.NormalizeProcessName(Path.GetFileNameWithoutExtension(executablePath));
+        if (string.IsNullOrEmpty(resolvedProcess) && !string.IsNullOrEmpty(exePath))
+            resolvedProcess = CustomApplicationIntegrationPolicy.NormalizeProcessName(Path.GetFileNameWithoutExtension(exePath));
 
-        if (string.IsNullOrEmpty(resolvedProcess) && string.IsNullOrWhiteSpace(packageFamilyName))
+        string? resolvedPfn = string.IsNullOrWhiteSpace(packageFamilyName) ? null : packageFamilyName.Trim();
+        if (!string.IsNullOrEmpty(exePath))
+        {
+            string? derivedPfn = RemoteBuddy.Core.Models.ApplicationButtonProfile.GetPackageFamilyNameFromPath(exePath);
+            if (string.IsNullOrEmpty(resolvedPfn) && derivedPfn != null)
+            {
+                resolvedPfn = derivedPfn;
+            }
+            else if (resolvedPfn != null && resolvedPfn.Contains("__", StringComparison.Ordinal) && derivedPfn != null)
+            {
+                resolvedPfn = derivedPfn;
+            }
+        }
+
+        if (string.IsNullOrEmpty(resolvedProcess) && string.IsNullOrEmpty(resolvedPfn))
         {
             SetNotice(AppLocalization.Get("AppInt_Notice_InvalidApp"), AppIntegrationNoticeTone.Warning);
             return false;
         }
 
-        if (CustomApplicationIntegrationPolicy.IsRemoteBuddyProcess(resolvedProcess, executablePath))
+        if (CustomApplicationIntegrationPolicy.IsRemoteBuddyProcess(resolvedProcess, exePath))
         {
             SetNotice(AppLocalization.Get("AppInt_Notice_CannotAddSelf"), AppIntegrationNoticeTone.Warning);
             return false;
@@ -246,7 +269,7 @@ public partial class AppIntegrationViewModel
 
         if (CustomApplicationIntegrationPolicy.IsBlockedByEnabledBuiltIn(
                 resolvedProcess,
-                executablePath,
+                exePath,
                 _config.Current.AppIntegrations,
                 out var blockingBuiltIn) &&
             blockingBuiltIn != null)
@@ -257,26 +280,26 @@ public partial class AppIntegrationViewModel
             return false;
         }
 
+        string resolvedName = string.IsNullOrWhiteSpace(displayName)
+            ? (!string.IsNullOrEmpty(resolvedProcess) ? resolvedProcess : resolvedPfn!)
+            : displayName.Trim();
+
         if (CustomApplications.Any(existing =>
-                existing.Model.MatchesApplication(resolvedProcess, executablePath, packageFamilyName)))
+                existing.Model.MatchesApplication(resolvedProcess, exePath, resolvedPfn)))
         {
             SetNotice(
-                AppLocalization.Format("AppInt_Notice_AlreadyAdded", displayName),
+                AppLocalization.Format("AppInt_Notice_AlreadyAdded", resolvedName),
                 AppIntegrationNoticeTone.Info);
             return false;
         }
-
-        string resolvedName = string.IsNullOrWhiteSpace(displayName)
-            ? (!string.IsNullOrEmpty(resolvedProcess) ? resolvedProcess : packageFamilyName!)
-            : displayName.Trim();
 
         var created = new CustomApplicationIntegration
         {
             Id = Guid.NewGuid().ToString("N"),
             DisplayName = resolvedName,
             ProcessName = resolvedProcess,
-            ExecutablePath = string.IsNullOrWhiteSpace(executablePath) ? null : executablePath.Trim(),
-            PackageFamilyName = string.IsNullOrWhiteSpace(packageFamilyName) ? null : packageFamilyName.Trim(),
+            ExecutablePath = exePath,
+            PackageFamilyName = resolvedPfn,
             ApplicationUserModelId = string.IsNullOrWhiteSpace(applicationUserModelId) ? null : applicationUserModelId.Trim(),
             IsEnabled = false,
             Target = null
@@ -336,7 +359,10 @@ public partial class AppIntegrationViewModel
         foreach (var custom in CustomApplications)
         {
             if (custom.IsEnabled &&
-                CustomApplicationIntegrationPolicy.FindMatchingBuiltIn(custom.Model)?.Id == builtIn.Id)
+                string.Equals(
+                    CustomApplicationIntegrationPolicy.FindMatchingBuiltIn(custom.Model)?.Id,
+                    builtIn.Id,
+                    StringComparison.OrdinalIgnoreCase))
             {
                 custom.SetEnabledWithoutCallback(false);
                 disabledItem = custom;
@@ -389,26 +415,39 @@ public partial class AppIntegrationViewModel
         try
         {
             var result = await _captureService.CaptureAsync(item.Model.Clone(), cts.Token);
+            if (!CustomApplications.Contains(item))
+                return;
+
             switch (result.Status)
             {
                 case CustomIntegrationCaptureStatus.SuccessUiAutomation when result.Target != null:
-                    item.Model.Target = result.Target.Clone();
-                    item.SetEnabledWithoutCallback(true);
-                    item.RefreshDisplay();
-                    SaveCustomIntegrations();
-                    SetNotice(
-                        AppLocalization.Format("AppInt_Notice_RecordSuccessUia", item.DisplayName),
-                        AppIntegrationNoticeTone.Success);
-                    break;
-
                 case CustomIntegrationCaptureStatus.SuccessWindowCoordinate when result.Target != null:
                     item.Model.Target = result.Target.Clone();
-                    item.SetEnabledWithoutCallback(true);
-                    item.RefreshDisplay();
-                    SaveCustomIntegrations();
-                    SetNotice(
-                        AppLocalization.Format("AppInt_Notice_RecordSuccessCoord", item.DisplayName),
-                        AppIntegrationNoticeTone.Success);
+                    if (CustomApplicationIntegrationPolicy.IsBlockedByEnabledBuiltIn(
+                            item.Model,
+                            _config.Current.AppIntegrations,
+                            out var nowBlocking) &&
+                        nowBlocking != null)
+                    {
+                        item.SetEnabledWithoutCallback(false);
+                        item.RefreshDisplay();
+                        SaveCustomIntegrations();
+                        SetNotice(
+                            AppLocalization.Format("AppInt_Notice_BuiltInEnabled", nowBlocking.GetDisplayName()),
+                            AppIntegrationNoticeTone.Warning);
+                    }
+                    else
+                    {
+                        item.SetEnabledWithoutCallback(true);
+                        item.RefreshDisplay();
+                        SaveCustomIntegrations();
+                        string successKey = result.Status == CustomIntegrationCaptureStatus.SuccessUiAutomation
+                            ? "AppInt_Notice_RecordSuccessUia"
+                            : "AppInt_Notice_RecordSuccessCoord";
+                        SetNotice(
+                            AppLocalization.Format(successKey, item.DisplayName),
+                            AppIntegrationNoticeTone.Success);
+                    }
                     break;
 
                 case CustomIntegrationCaptureStatus.SensitiveFieldBlocked:
@@ -432,12 +471,15 @@ public partial class AppIntegrationViewModel
         }
         catch (OperationCanceledException)
         {
-            SetNotice(AppLocalization.Get("AppInt_Notice_RecordCancelled"), AppIntegrationNoticeTone.Info);
+            if (CustomApplications.Contains(item))
+            {
+                SetNotice(AppLocalization.Get("AppInt_Notice_RecordCancelled"), AppIntegrationNoticeTone.Info);
+            }
         }
         finally
         {
             item.IsRecording = false;
-            IsRecordingAny = false;
+            IsRecordingAny = CustomApplications.Any(app => app.IsRecording);
             if (ReferenceEquals(_activeOperationCts, cts))
             {
                 _activeOperationCts = null;
@@ -550,7 +592,7 @@ public partial class AppIntegrationViewModel
         var snapshot = CustomApplications.Select(item => item.Model.Clone()).ToList();
         _config.Update(cfg =>
         {
-            cfg.CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(snapshot);
+            cfg.CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(snapshot, cfg.AppIntegrations);
         });
         SettingsChanged?.Invoke();
     }

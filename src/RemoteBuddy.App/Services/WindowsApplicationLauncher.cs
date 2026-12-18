@@ -209,6 +209,58 @@ internal static class WindowsApplicationLauncher
         Action<string>? showFailure = null) =>
         LaunchOrActivateCustom(profile, arguments: null, showFailure);
 
+    internal static bool LaunchOrActivateCustomIntegration(
+        CustomApplicationIntegration integration,
+        Action<string>? showFailure = null)
+    {
+        ArgumentNullException.ThrowIfNull(integration);
+
+        Process[] processes;
+        try
+        {
+            processes = Process.GetProcesses();
+        }
+        catch
+        {
+            processes = [];
+        }
+
+        try
+        {
+            int selfPid = Environment.ProcessId;
+            foreach (var process in processes)
+            {
+                try
+                {
+                    if (process.Id == selfPid)
+                        continue;
+
+                    nint window = process.MainWindowHandle;
+                    if (window == 0)
+                        continue;
+
+                    uint pid = (uint)process.Id;
+                    string procName = process.ProcessName;
+                    string? exePath = ForegroundApplication.ReadExecutablePath(pid);
+                    string? pfn = ForegroundApplication.TryReadPackageFamilyName(pid);
+                    if (integration.MatchesApplication(procName, exePath, pfn) && ActivateWindow(window))
+                        return true;
+                }
+                catch
+                {
+                    // Ignore inaccessible or exiting processes.
+                }
+            }
+        }
+        finally
+        {
+            foreach (var process in processes)
+                process.Dispose();
+        }
+
+        return LaunchOrActivateCustom(integration.ToApplicationProfile(), showFailure);
+    }
+
     public static bool LaunchOrActivateCustom(
         CustomApplicationProfile? profile,
         string? arguments,

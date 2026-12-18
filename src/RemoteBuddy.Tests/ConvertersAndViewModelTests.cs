@@ -1308,6 +1308,7 @@ public class ConvertersAndViewModelTests
                         ["BorderColorBrush"] = System.Windows.Media.Brushes.DarkGray,
                         ["StringToVisibilityConverter"] = new StringToVisibilityConverter(),
                         ["BoolToVisibilityConverter"] = new BoolToVisibilityConverter(),
+                        ["ThemeBrushConverter"] = new RemoteBuddy.App.Resources.ThemeBrushConverter(),
                         ["BoolToBrushConverter"] = new BoolToBrushConverter(),
                         ["BoolToConnectionTextConverter"] = new BoolToConnectionTextConverter(),
                         ["EqualValueToVisibilityConverter"] = new EqualValueToVisibilityConverter(),

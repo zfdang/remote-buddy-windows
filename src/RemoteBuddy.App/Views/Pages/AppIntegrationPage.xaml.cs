@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -14,6 +15,8 @@ namespace RemoteBuddy.App.Views.Pages;
 
 public partial class AppIntegrationPage : UserControl
 {
+    private bool _isLoadingAppsMenu;
+
     public AppIntegrationPage() : this(null)
     {
     }
@@ -27,12 +30,38 @@ public partial class AppIntegrationPage : UserControl
         InitializeComponent();
     }
 
-    private void OnAddCustomAppClick(object sender, RoutedEventArgs e)
+    private async void OnAddCustomAppClick(object sender, RoutedEventArgs e)
     {
-        if (DataContext is not AppIntegrationViewModel vm || sender is not Button button)
+        if (_isLoadingAppsMenu || DataContext is not AppIntegrationViewModel vm || sender is not Button button)
             return;
 
-        var menu = new ContextMenu();
+        IReadOnlyList<InstalledApplication> installed;
+        if (InstalledApplicationCatalog.HasCachedEntries)
+        {
+            installed = InstalledApplicationCatalog.GetInstalledApplications();
+        }
+        else
+        {
+            _isLoadingAppsMenu = true;
+            button.IsEnabled = false;
+            try
+            {
+                installed = await Task.Run(() => InstalledApplicationCatalog.GetInstalledApplications());
+            }
+            finally
+            {
+                button.IsEnabled = true;
+                _isLoadingAppsMenu = false;
+            }
+        }
+
+        if (!IsLoaded || !ReferenceEquals(DataContext, vm))
+            return;
+
+        var menu = new ContextMenu
+        {
+            MaxHeight = 420
+        };
 
         var browseItem = new MenuItem
         {
@@ -41,7 +70,6 @@ public partial class AppIntegrationPage : UserControl
         browseItem.Click += (_, _) => BrowseExecutableForCustomApp(vm);
         menu.Items.Add(browseItem);
 
-        var installed = InstalledApplicationCatalog.GetInstalledApplications();
         menu.Items.Add(new Separator());
 
         var headerItem = new MenuItem
@@ -65,7 +93,7 @@ public partial class AppIntegrationPage : UserControl
             {
                 var appItem = new MenuItem
                 {
-                    Header = app.DisplayName,
+                    Header = app.DisplayName.Replace("_", "__"),
                     ToolTip = app.ExecutablePath
                 };
                 var capturedApp = app;
@@ -108,7 +136,44 @@ public partial class AppIntegrationPage : UserControl
         string executablePath = dialog.FileName;
         string processName = Path.GetFileNameWithoutExtension(executablePath);
         string? pfn = InstalledApplicationCatalog.TryGetPackageFamilyName(executablePath);
-        vm.AddCustomApp(processName, processName, executablePath, pfn, applicationUserModelId: null);
+        string? aumid = pfn != null ? TryResolvePackagedAumid(executablePath, pfn) : null;
+        vm.AddCustomApp(processName, processName, executablePath, pfn, aumid);
+    }
+
+    private static string? TryResolvePackagedAumid(string executablePath, string pfn)
+    {
+        if (InstalledApplicationCatalog.HasCachedEntries)
+        {
+            var match = InstalledApplicationCatalog.GetInstalledApplications().FirstOrDefault(app =>
+                !string.IsNullOrEmpty(app.ApplicationUserModelId) &&
+                (string.Equals(app.ExecutablePath, executablePath, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(app.PackageFamilyName, pfn, StringComparison.OrdinalIgnoreCase)));
+            if (match != null)
+                return match.ApplicationUserModelId;
+        }
+
+        foreach (var process in Process.GetProcesses())
+        {
+            using (process)
+            {
+                try
+                {
+                    uint pid = (uint)process.Id;
+                    if (string.Equals(ForegroundApplication.TryReadPackageFamilyName(pid), pfn, StringComparison.OrdinalIgnoreCase))
+                    {
+                        string? aumid = ForegroundApplication.TryReadApplicationUserModelId(pid);
+                        if (!string.IsNullOrWhiteSpace(aumid))
+                            return aumid;
+                    }
+                }
+                catch
+                {
+                    // Ignore inaccessible processes.
+                }
+            }
+        }
+
+        return null;
     }
 
     private void OnDeleteCustomAppClick(object sender, RoutedEventArgs e)

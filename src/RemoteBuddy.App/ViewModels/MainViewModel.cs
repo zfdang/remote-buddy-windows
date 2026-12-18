@@ -3172,7 +3172,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
             .Select(kv => kv.Key)
             .Concat(cfg.CustomAppIntegrations
                 .Where(c => c.IsActive)
-                .Select(c => $"custom:{c.ProcessName}"))
+                .Select(c =>
+                {
+                    string ident = !string.IsNullOrEmpty(c.ProcessName)
+                        ? c.ProcessName
+                        : c.PackageFamilyName ?? c.DisplayName;
+                    string kind = c.Target?.Kind == CustomIntegrationTargetKind.WindowCoordinate ? "coord" : "uia";
+                    return $"custom:{ident}({kind})";
+                }))
             .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         int appProfileCount = known.Values.Sum(d => d.ApplicationButtonProfiles.Count);

@@ -658,4 +658,225 @@ public class CustomApplicationIntegrationTests
             AppLocalization.SetLanguage(previousLanguage);
         }
     }
+
+    [Fact]
+    public void CustomApplicationIntegration_PfnMismatchOverridesProcessNameAndRejectsNonFiniteGeometry()
+    {
+        var app = new CustomApplicationIntegration
+        {
+            Id = "store-app",
+            DisplayName = "Store App A",
+            ProcessName = "ApplicationFrameHost",
+            PackageFamilyName = "Vendor.AppA_12345"
+        };
+
+        Assert.True(app.MatchesApplication("ApplicationFrameHost", null, "Vendor.AppA_12345"));
+        Assert.False(app.MatchesApplication("ApplicationFrameHost", null, "Vendor.AppB_99999"));
+
+        var uiaPunctuationOnly = new CustomIntegrationUiaTarget
+        {
+            ControlType = CustomIntegrationUiaMatcher.ControlTypeEdit,
+            AutomationId = "---",
+            Name = "   ...  ",
+            HelpText = "()",
+            NormalizedFrame = new NormalizedAccessibilityFrame(0.1, 0.8, 0.8, 0.1)
+        };
+        Assert.False(uiaPunctuationOnly.HasOwnSemanticFingerprint);
+
+        var nanCoord = new CustomIntegrationCoordinateTarget
+        {
+            HorizontalRatio = double.NaN,
+            VerticalRatio = 0.9,
+            BottomInset = 40
+        };
+        Assert.False(nanCoord.IsValid);
+        Assert.False(nanCoord.TryComputeFocusPoint(0, 0, 1000, 800, out _, out _));
+
+        var infCoord = new CustomIntegrationCoordinateTarget
+        {
+            HorizontalRatio = 0.5,
+            VerticalRatio = double.PositiveInfinity,
+            BottomInset = 40
+        };
+        Assert.False(infCoord.IsValid);
+        Assert.False(infCoord.TryComputeFocusPoint(0, 0, 1000, 800, out _, out _));
+
+        var invalidTarget = new CustomIntegrationInputTarget
+        {
+            Kind = CustomIntegrationTargetKind.WindowCoordinate,
+            Coordinate = nanCoord
+        };
+        Assert.False(invalidTarget.IsValid);
+    }
+
+    [Fact]
+    public void UiaMatcher_PermitsCoordinateFallbackClick_RejectsNonInputInteractiveControls()
+    {
+        Assert.False(CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(CustomIntegrationUiaMatcher.ControlTypeButton, false, "Send"));
+        Assert.False(CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(CustomIntegrationUiaMatcher.ControlTypeCheckBox, false, "Remember"));
+        Assert.False(CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(CustomIntegrationUiaMatcher.ControlTypeHyperlink, false, "Docs"));
+        Assert.False(CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(CustomIntegrationUiaMatcher.ControlTypeMenuItem, false, "Copy"));
+        Assert.False(CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(CustomIntegrationUiaMatcher.ControlTypeRadioButton, false, "Mode"));
+
+        Assert.True(CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(CustomIntegrationUiaMatcher.ControlTypeEdit, false, "Message"));
+        Assert.True(CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(CustomIntegrationUiaMatcher.ControlTypeCustom, false, "Composer"));
+        Assert.True(CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(50033, false, "Canvas"));
+        Assert.True(CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(null, false, null));
+    }
+
+    [Fact]
+    public void FocusAndCaptureHelpers_VerifyCacheKeyScanIndicesAndBoundsMargin()
+    {
+        var t1 = new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero);
+        var t2 = t1.AddSeconds(5);
+
+        var custom1 = new CustomApplicationIntegration
+        {
+            Id = "slack",
+            ProcessName = "slack",
+            IsEnabled = true,
+            Target = new CustomIntegrationInputTarget
+            {
+                Kind = CustomIntegrationTargetKind.UiAutomation,
+                UiAutomation = new CustomIntegrationUiaTarget { ControlType = CustomIntegrationUiaMatcher.ControlTypeEdit },
+                CapturedAtUtc = t1
+            }
+        };
+        var custom2 = custom1.Clone();
+        custom2.Target!.CapturedAtUtc = t2;
+
+        string k1 = AppComposerFocus.GetComposerCacheKey(new AppFocusTarget(1, 100, "custom:slack", custom1));
+        string k2 = AppComposerFocus.GetComposerCacheKey(new AppFocusTarget(1, 100, "custom:slack", custom2));
+        string builtInKey = AppComposerFocus.GetComposerCacheKey(new AppFocusTarget(1, 100, "wechat"));
+        Assert.NotEqual(k1, k2);
+        Assert.NotEqual(k1, builtInKey);
+
+        var smallIndices = AppComposerFocus.BuildCandidateScanIndices(5, 180);
+        Assert.Equal([0, 1, 2, 3, 4], smallIndices);
+
+        var truncatedIndices = AppComposerFocus.BuildCandidateScanIndices(300, 180);
+        Assert.Equal(180, truncatedIndices.Count);
+        Assert.Contains(0, truncatedIndices);
+        Assert.Contains(59, truncatedIndices);
+        Assert.Contains(180, truncatedIndices);
+        Assert.Contains(299, truncatedIndices);
+
+        Assert.True(CustomIntegrationCaptureService.ContainsPointWithMargin(100, 100, 300, 140, 200, 120));
+        Assert.True(CustomIntegrationCaptureService.ContainsPointWithMargin(100, 100, 300, 140, 92, 100, marginPx: 12));
+        Assert.False(CustomIntegrationCaptureService.ContainsPointWithMargin(100, 100, 300, 140, 50, 120, marginPx: 12));
+        Assert.False(CustomIntegrationCaptureService.ContainsPointWithMargin(100, 100, 100, 140, 100, 120));
+    }
+
+    [Fact]
+    public async Task ViewModel_GuardsInFlightCaptureConflictRemovalConcurrencyAndReloadSanitization()
+    {
+        string path = CreateTempConfigPath();
+        try
+        {
+            var config = new ConfigService(path);
+            var validCoordTarget = new CustomIntegrationInputTarget
+            {
+                Kind = CustomIntegrationTargetKind.WindowCoordinate,
+                Coordinate = new CustomIntegrationCoordinateTarget { HorizontalRatio = 0.5, VerticalRatio = 0.9 }
+            };
+
+            // Pre-populate conflicting enabled built-in + enabled custom integration; LoadIntegrations must sanitize it.
+            config.Update(cfg =>
+            {
+                cfg.AppIntegrations["wechat"] = true;
+                cfg.CustomAppIntegrations =
+                [
+                    new CustomApplicationIntegration
+                    {
+                        Id = "custom-wechat",
+                        DisplayName = "WeChat Custom",
+                        ProcessName = "WeChat",
+                        IsEnabled = true,
+                        Target = validCoordTarget
+                    }
+                ];
+            });
+
+            var firstCaptureStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var firstCaptureGate = new TaskCompletionSource<CustomIntegrationCaptureResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            using var vm = new AppIntegrationViewModel(
+                config,
+                new FakeCaptureService((_, _) =>
+                {
+                    firstCaptureStarted.TrySetResult();
+                    return firstCaptureGate.Task;
+                }),
+                (_, _) => Task.FromResult(AppFocusResult.ComposerFocused));
+
+            Assert.Single(vm.CustomApplications);
+            Assert.False(vm.CustomApplications[0].IsEnabled);
+
+            // Turn built-in WeChat off, start recording custom WeChat, then re-enable built-in WeChat mid-flight.
+            var builtInWeChat = vm.Applications.First(a => a.Id == "wechat");
+            builtInWeChat.IsEnabled = false;
+            var customWeChat = vm.CustomApplications[0];
+            var recordWeChatTask = vm.RecordCustomIntegrationAsync(customWeChat);
+            await firstCaptureStarted.Task;
+
+            builtInWeChat.IsEnabled = true;
+            firstCaptureGate.SetResult(new CustomIntegrationCaptureResult(
+                CustomIntegrationCaptureStatus.SuccessWindowCoordinate,
+                validCoordTarget));
+            await recordWeChatTask;
+
+            Assert.False(customWeChat.IsEnabled);
+            Assert.False(config.Current.CustomAppIntegrations[0].IsEnabled);
+            Assert.Equal(AppIntegrationNoticeTone.Warning, vm.NoticeTone);
+
+            // Concurrency + in-flight removal test.
+            var secondCaptureStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var secondCaptureGate = new TaskCompletionSource<CustomIntegrationCaptureResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int captureCall = 0;
+
+            using var vm2 = new AppIntegrationViewModel(
+                config,
+                new FakeCaptureService((_, ct) =>
+                {
+                    int call = Interlocked.Increment(ref captureCall);
+                    if (call == 1)
+                    {
+                        var tcs = new TaskCompletionSource<CustomIntegrationCaptureResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+                        ct.Register(() => tcs.TrySetCanceled(ct));
+                        secondCaptureStarted.TrySetResult();
+                        return tcs.Task;
+                    }
+                    return secondCaptureGate.Task;
+                }),
+                (_, _) => Task.FromResult(AppFocusResult.ComposerFocused));
+
+            Assert.True(vm2.AddCustomApp("Notion", "Notion", @"C:\Notion\Notion.exe"));
+            Assert.True(vm2.AddCustomApp("Linear", "Linear", @"C:\Linear\Linear.exe"));
+            var notion = vm2.CustomApplications.First(a => a.ProcessName == "Notion");
+            var linear = vm2.CustomApplications.First(a => a.ProcessName == "Linear");
+
+            // Starting recording on item B while item A is recording keeps IsRecordingAny == true.
+            var taskA = vm2.RecordCustomIntegrationAsync(notion);
+            await secondCaptureStarted.Task;
+            var taskB = vm2.RecordCustomIntegrationAsync(linear);
+            await taskA;
+            Assert.True(vm2.IsRecordingAny);
+            Assert.True(linear.IsRecording);
+
+            // Removing item B while recording is in-flight keeps item B removed and sets no success notice.
+            vm2.RemoveCustomIntegration(linear);
+            vm2.DismissNotice();
+            secondCaptureGate.SetResult(new CustomIntegrationCaptureResult(
+                CustomIntegrationCaptureStatus.SuccessWindowCoordinate,
+                validCoordTarget));
+            await taskB;
+            Assert.DoesNotContain(linear, vm2.CustomApplications);
+            Assert.False(vm2.HasNotice);
+            Assert.False(vm2.IsRecordingAny);
+        }
+        finally
+        {
+            CleanupConfigPath(path);
+        }
+    }
 }
