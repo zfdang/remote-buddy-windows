@@ -75,7 +75,7 @@ internal sealed partial class AppComposerFocus
 
         await Task.Delay(120, cancellationToken).ConfigureAwait(false);
         EvictCachedComposer(target);
-        return await FocusAsync(target, () => true, cancellationToken).ConfigureAwait(false);
+        return await FocusAsync(target, () => true, cancellationToken, skipExistingInputCheck: true).ConfigureAwait(false);
     }
 
     private AppFocusResult FocusCustomIntegration(
@@ -84,7 +84,8 @@ internal sealed partial class AppComposerFocus
         AppFocusTarget target,
         CustomApplicationIntegration custom,
         Func<AppFocusResult?> checkTarget,
-        Stopwatch elapsed)
+        Stopwatch elapsed,
+        bool skipExistingInputCheck = false)
     {
         var inputTarget = custom.Target;
         if (inputTarget == null || !inputTarget.IsValid)
@@ -93,7 +94,7 @@ internal sealed partial class AppComposerFocus
         if (inputTarget.Kind == CustomIntegrationTargetKind.UiAutomation &&
             inputTarget.UiAutomation is { } uiaTarget)
         {
-            if (TryFocusCachedComposer(uia, standardCacheRequest, target, checkTarget, elapsed) is { } cachedResult)
+            if (TryFocusCachedComposer(uia, standardCacheRequest, target, checkTarget, elapsed, skipExistingInputCheck) is { } cachedResult)
                 return cachedResult;
 
             var uiaResult = FocusCustomByUiAutomation(
@@ -103,7 +104,8 @@ internal sealed partial class AppComposerFocus
                 custom,
                 uiaTarget,
                 checkTarget,
-                elapsed);
+                elapsed,
+                skipExistingInputCheck);
 
             if (uiaResult is AppFocusResult.ComposerFocused or AppFocusResult.ExistingInput or
                 AppFocusResult.ForegroundChanged or AppFocusResult.TimedOut)
@@ -154,7 +156,8 @@ internal sealed partial class AppComposerFocus
         CustomApplicationIntegration custom,
         CustomIntegrationUiaTarget uiaTarget,
         Func<AppFocusResult?> checkTarget,
-        Stopwatch elapsed)
+        Stopwatch elapsed,
+        bool skipExistingInputCheck = false)
     {
         if (!GetWindowRect(target.Window, out var windowRect))
             return AppFocusResult.ComposerUnavailable;
@@ -165,36 +168,63 @@ internal sealed partial class AppComposerFocus
         var elements = root.FindAllBuildCache(UiaIds.TreeScopeDescendants, condition, customCacheRequest);
 
         int count = Math.Min(elements.Length, MaxCustomCandidates);
-        var matchedElements = new List<IUIAutomationElement>(count);
-        var candidates = new List<CustomIntegrationUiaCandidate>(count);
+        var matchedElements = new List<IUIAutomationElement>();
+        var candidates = new List<CustomIntegrationUiaCandidate>();
         var walker = uia.ControlViewWalker;
+        int ancestorWalks = 0;
 
         for (int i = 0; i < count; i++)
         {
-            if (!IsForeground(target))
-                return AppFocusResult.ForegroundChanged;
+            if (checkTarget() is { } duringScan)
+                return duringScan;
 
             var el = elements.GetElement(i);
+            int controlType = el.CachedControlType;
+            bool isEnabled = el.CachedIsEnabled != 0;
+            bool isOffscreen = el.CachedIsOffscreen != 0;
+            bool isPassword = el.CachedIsPassword != 0;
+            string? automationId = el.CachedAutomationId;
+            string? name = el.CachedName;
+            string? helpText = el.CachedHelpText;
+            string? className = el.CachedClassName;
+            string? ariaRole = el.CachedAriaRole;
             var bounds = el.CachedBoundingRectangle;
             var frame = NormalizedAccessibilityFrame.TryFromBounds(
                 bounds.Left, bounds.Top, bounds.Right, bounds.Bottom,
                 windowRect.Left, windowRect.Top, windowRect.Right, windowRect.Bottom);
 
+            if (!CustomIntegrationUiaMatcher.PassesCachedPreFilter(
+                    uiaTarget,
+                    controlType,
+                    automationId,
+                    name,
+                    helpText,
+                    className,
+                    ariaRole,
+                    frame,
+                    isEnabled,
+                    isOffscreen,
+                    isPassword))
+            {
+                continue;
+            }
+
+            ancestorWalks++;
             var (ancestors, context) = ReadCustomAncestorContext(walker, el, MaxCustomAncestorDepth);
             candidates.Add(new CustomIntegrationUiaCandidate(
-                ControlType: el.CachedControlType,
+                ControlType: controlType,
                 LocalizedControlType: el.CachedLocalizedControlType,
-                AutomationId: el.CachedAutomationId,
-                Name: el.CachedName,
-                HelpText: el.CachedHelpText,
-                ClassName: el.CachedClassName,
-                AriaRole: el.CachedAriaRole,
+                AutomationId: automationId,
+                Name: name,
+                HelpText: helpText,
+                ClassName: className,
+                AriaRole: ariaRole,
                 Context: context,
                 AncestorControlTypes: ancestors,
                 NormalizedFrame: frame,
-                IsEnabled: el.CachedIsEnabled != 0,
-                IsOffscreen: el.CachedIsOffscreen != 0,
-                IsPassword: el.CachedIsPassword != 0));
+                IsEnabled: isEnabled,
+                IsOffscreen: isOffscreen,
+                IsPassword: isPassword));
             matchedElements.Add(el);
         }
 
@@ -205,7 +235,7 @@ internal sealed partial class AppComposerFocus
         if (bestIndex < 0)
         {
             AppLogger.Info(
-                $"Custom integration UIA search unmatched: app={custom.DisplayName}, scanned={count}, targetType={uiaTarget.ControlType}, elapsedMs={elapsed.ElapsedMilliseconds}",
+                $"Custom integration UIA search unmatched: app={custom.DisplayName}, scanned={count}, prefiltered={ancestorWalks}, targetType={uiaTarget.ControlType}, elapsedMs={elapsed.ElapsedMilliseconds}",
                 "AppComposerFocus");
             return AppFocusResult.ComposerUnavailable;
         }
@@ -219,7 +249,8 @@ internal sealed partial class AppComposerFocus
             winner,
             checkTarget,
             out string focusMethod,
-            allowClickFallbackForAnyEditable: true);
+            allowClickFallbackForAnyEditable: true,
+            skipExistingInputCheck: skipExistingInputCheck);
 
         AppLogger.Info(
             $"Custom integration UIA focus: app={custom.DisplayName}, score={bestScore}, method={focusMethod}, result={focusResult}, elapsedMs={elapsed.ElapsedMilliseconds}",

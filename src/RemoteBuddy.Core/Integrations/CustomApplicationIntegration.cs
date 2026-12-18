@@ -246,7 +246,6 @@ public sealed class CustomApplicationIntegration
         Id = Id,
         DisplayName = DisplayName,
         ExecutablePath = ExecutablePath ?? string.Empty,
-        PackageFamilyName = PackageFamilyName,
         ApplicationUserModelId = ApplicationUserModelId
     };
 
@@ -392,8 +391,6 @@ public static class CustomApplicationIntegrationPolicy
         if (items == null)
             return result;
 
-        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
         foreach (var raw in items)
         {
             if (raw == null)
@@ -424,11 +421,7 @@ public static class CustomApplicationIntegrationPolicy
             if (IsRemoteBuddyProcess(procName, exePath))
                 continue;
 
-            string identityKey = !string.IsNullOrEmpty(pfn)
-                ? "pfn:" + pfn
-                : (!string.IsNullOrEmpty(exePath) ? "exe:" + exePath : "proc:" + procName);
-
-            if (!seenKeys.Add(identityKey))
+            if (result.Any(existing => existing.MatchesApplication(procName, exePath, pfn)))
                 continue;
 
             string displayName = string.IsNullOrWhiteSpace(raw.DisplayName)
@@ -549,6 +542,64 @@ public static class CustomIntegrationUiaMatcher
 
         // Reject obvious non-input sensitive or excluded elements if labeled.
         return true;
+    }
+
+    /// <summary>
+    /// Fast pre-filter using only cached element properties (no live ancestor COM walk).
+    /// Returns false if <see cref="ScoreCandidate"/> is guaranteed to return null.
+    /// </summary>
+    public static bool PassesCachedPreFilter(
+        CustomIntegrationUiaTarget target,
+        int controlType,
+        string? automationId,
+        string? name,
+        string? helpText,
+        string? className,
+        string? ariaRole,
+        NormalizedAccessibilityFrame? normalizedFrame,
+        bool isEnabled,
+        bool isOffscreen,
+        bool isPassword)
+    {
+        if (!isEnabled || isOffscreen || isPassword)
+            return false;
+
+        if (controlType != target.ControlType)
+            return false;
+
+        if (ContainsSensitiveTerms(automationId, name, helpText, ariaRole))
+            return false;
+
+        string targetAutoId = AppIntegrationCatalog.Normalize(target.AutomationId ?? string.Empty);
+        string candidateAutoId = AppIntegrationCatalog.Normalize(automationId ?? string.Empty);
+        if (!string.IsNullOrEmpty(targetAutoId) &&
+            !string.IsNullOrEmpty(candidateAutoId) &&
+            !string.Equals(targetAutoId, candidateAutoId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (target.HasOwnSemanticFingerprint)
+        {
+            bool hasOwnMatch =
+                (!string.IsNullOrEmpty(targetAutoId) && string.Equals(targetAutoId, candidateAutoId, StringComparison.Ordinal)) ||
+                NormalizedEquals(target.HelpText, helpText) ||
+                NormalizedEquals(target.Name, name) ||
+                ExactTrimmedEquals(target.ClassName, className) ||
+                ExactTrimmedEquals(target.AriaRole, ariaRole);
+            return hasOwnMatch;
+        }
+
+        if (AppIntegrationCatalog.IsExcluded(candidateAutoId) ||
+            AppIntegrationCatalog.IsExcluded(AppIntegrationCatalog.Normalize(name ?? string.Empty)))
+        {
+            return false;
+        }
+
+        if (target.NormalizedFrame == null || normalizedFrame == null)
+            return false;
+
+        return target.NormalizedFrame.ManhattanDistance(normalizedFrame) < 0.30;
     }
 
     public static int? ScoreCandidate(

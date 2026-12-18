@@ -106,6 +106,19 @@ public class CustomApplicationIntegrationTests
         var passwordCandidate = exactCandidate with { IsPassword = true };
         var sensitiveNameCandidate = exactCandidate with { AutomationId = null, Name = "Enter password" };
 
+        Assert.True(CustomIntegrationUiaMatcher.PassesCachedPreFilter(
+            target, exactCandidate.ControlType, exactCandidate.AutomationId, exactCandidate.Name,
+            exactCandidate.HelpText, exactCandidate.ClassName, exactCandidate.AriaRole,
+            exactCandidate.NormalizedFrame, exactCandidate.IsEnabled, exactCandidate.IsOffscreen, exactCandidate.IsPassword));
+        Assert.False(CustomIntegrationUiaMatcher.PassesCachedPreFilter(
+            target, wrongAutoIdCandidate.ControlType, wrongAutoIdCandidate.AutomationId, wrongAutoIdCandidate.Name,
+            wrongAutoIdCandidate.HelpText, wrongAutoIdCandidate.ClassName, wrongAutoIdCandidate.AriaRole,
+            wrongAutoIdCandidate.NormalizedFrame, wrongAutoIdCandidate.IsEnabled, wrongAutoIdCandidate.IsOffscreen, wrongAutoIdCandidate.IsPassword));
+        Assert.False(CustomIntegrationUiaMatcher.PassesCachedPreFilter(
+            target, passwordCandidate.ControlType, passwordCandidate.AutomationId, passwordCandidate.Name,
+            passwordCandidate.HelpText, passwordCandidate.ClassName, passwordCandidate.AriaRole,
+            passwordCandidate.NormalizedFrame, passwordCandidate.IsEnabled, passwordCandidate.IsOffscreen, passwordCandidate.IsPassword));
+
         Assert.NotNull(CustomIntegrationUiaMatcher.ScoreCandidate(target, exactCandidate));
         Assert.Null(CustomIntegrationUiaMatcher.ScoreCandidate(target, wrongAutoIdCandidate));
         Assert.Null(CustomIntegrationUiaMatcher.ScoreCandidate(target, passwordCandidate));
@@ -216,6 +229,7 @@ public class CustomApplicationIntegrationTests
             {
                 DisplayName = "Slack",
                 ProcessName = "slack.exe",
+                ExecutablePath = @"C:\Users\User\AppData\Local\slack\app-1\slack.exe",
                 IsEnabled = true,
                 Target = null // No target -> must be forced disabled
             },
@@ -223,6 +237,7 @@ public class CustomApplicationIntegrationTests
             {
                 DisplayName = "Slack Duplicate",
                 ProcessName = "SLACK",
+                ExecutablePath = @"C:\Users\User\AppData\Local\slack\app-2\slack.exe",
                 IsEnabled = true,
                 Target = validTarget
             },

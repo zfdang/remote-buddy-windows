@@ -103,26 +103,29 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
                         var hookStruct = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
                         int clickX = hookStruct.pt.X;
                         int clickY = hookStruct.pt.Y;
-                        if (TryMatchTargetWindowAtPoint(clickX, clickY, integration, out nint topWindow, out uint pid))
+                        if (Interlocked.CompareExchange(ref inspecting, 1, 0) == 0)
                         {
-                            if (Interlocked.CompareExchange(ref inspecting, 1, 0) == 0)
+                            _ = Task.Run(async () =>
                             {
-                                _ = Task.Run(async () =>
+                                try
                                 {
-                                    try
+                                    if (!TryMatchTargetWindowAtPoint(clickX, clickY, integration, out nint topWindow, out uint pid))
                                     {
-                                        // Allow target application to receive the click and update focus.
-                                        await Task.Delay(90).ConfigureAwait(false);
-                                        var result = InspectClickedInput(clickX, clickY, topWindow, pid, integration);
-                                        tcs.TrySetResult(result);
+                                        Volatile.Write(ref inspecting, 0);
+                                        return;
                                     }
-                                    catch (Exception ex)
-                                    {
-                                        AppLogger.Warn($"Custom integration capture inspect failed: {ex.Message}", "CustomIntegrationCapture");
-                                        tcs.TrySetResult(new CustomIntegrationCaptureResult(CustomIntegrationCaptureStatus.Cancelled));
-                                    }
-                                });
-                            }
+
+                                    // Allow target application to receive the click and update focus.
+                                    await Task.Delay(90).ConfigureAwait(false);
+                                    var result = InspectClickedInput(clickX, clickY, topWindow, pid, integration);
+                                    tcs.TrySetResult(result);
+                                }
+                                catch (Exception ex)
+                                {
+                                    AppLogger.Warn($"Custom integration capture inspect failed: {ex.Message}", "CustomIntegrationCapture");
+                                    tcs.TrySetResult(new CustomIntegrationCaptureResult(CustomIntegrationCaptureStatus.Cancelled));
+                                }
+                            });
                         }
                     }
                     return CallNextHookEx(mouseHook, nCode, wParam, lParam);
@@ -272,7 +275,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
                     return new CustomIntegrationCaptureResult(CustomIntegrationCaptureStatus.SensitiveFieldBlocked);
                 }
 
-                if (CustomIntegrationUiaMatcher.IsEditableControlType(controlType))
+                if (IsCapturedElementEditable(element, controlType))
                 {
                     var frame = NormalizedAccessibilityFrame.TryFromBounds(
                         bounds.Left, bounds.Top, bounds.Right, bounds.Bottom,
@@ -338,7 +341,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
             if (focused != null && (uint)focused.CurrentProcessId == processId)
             {
                 int type = focused.CurrentControlType;
-                if (CustomIntegrationUiaMatcher.IsEditableControlType(type))
+                if (IsCapturedElementEditable(focused, type))
                     return focused;
             }
         }
@@ -352,7 +355,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
             for (int depth = 0; current != null && depth < 5; depth++)
             {
                 int type = current.CurrentControlType;
-                if (CustomIntegrationUiaMatcher.IsEditableControlType(type))
+                if (IsCapturedElementEditable(current, type))
                     return current;
                 if (type == UiaIds.ControlTypeWindow)
                     break;
@@ -364,6 +367,44 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
         {
             return null;
         }
+    }
+
+    private static bool IsCapturedElementEditable(IUIAutomationElement element, int controlType)
+    {
+        if (!CustomIntegrationUiaMatcher.IsEditableControlType(controlType))
+            return false;
+
+        bool hasValuePattern = false;
+        bool isReadOnly = false;
+        try
+        {
+            if (element.GetCurrentPattern(UiaIds.PatternValue) is IUIAutomationValuePattern value)
+            {
+                hasValuePattern = true;
+                isReadOnly = value.CurrentIsReadOnly != 0;
+            }
+        }
+        catch (COMException) { }
+
+        if (controlType is CustomIntegrationUiaMatcher.ControlTypeEdit or CustomIntegrationUiaMatcher.ControlTypeComboBox)
+            return !hasValuePattern || !isReadOnly;
+
+        // Document and Custom wrappers (e.g., Chromium/Electron panes) must be keyboard-focusable
+        // and either expose a writable ValuePattern or declare an input ARIA role.
+        bool isKeyboardFocusable = false;
+        try { isKeyboardFocusable = element.CurrentIsKeyboardFocusable != 0; } catch (COMException) { }
+        if (!isKeyboardFocusable)
+            return false;
+
+        if (hasValuePattern)
+            return !isReadOnly;
+
+        string? ariaRole = null;
+        try { ariaRole = NullIfBlank(element.CurrentAriaRole); } catch (COMException) { }
+        return ariaRole != null &&
+               (string.Equals(ariaRole, "textbox", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(ariaRole, "searchbox", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(ariaRole, "combobox", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string? NullIfBlank(string? value) =>

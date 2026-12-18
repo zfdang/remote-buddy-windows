@@ -126,7 +126,14 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         GetWindowThreadProcessId(target.Window, out uint processId) != 0 &&
         processId == target.ProcessId;
 
-    public Task<AppFocusResult> FocusAsync(AppFocusTarget target, Func<bool> isVoiceLive, CancellationToken cancellationToken)
+    public Task<AppFocusResult> FocusAsync(AppFocusTarget target, Func<bool> isVoiceLive, CancellationToken cancellationToken) =>
+        FocusAsync(target, isVoiceLive, cancellationToken, skipExistingInputCheck: false);
+
+    internal Task<AppFocusResult> FocusAsync(
+        AppFocusTarget target,
+        Func<bool> isVoiceLive,
+        CancellationToken cancellationToken,
+        bool skipExistingInputCheck)
     {
         if (Interlocked.CompareExchange(ref _findingComposer, 1, 0) != 0)
             return Task.FromResult(AppFocusResult.ComposerUnavailable);
@@ -137,7 +144,7 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         {
             try
             {
-                return Focus(target, isVoiceLive, cancellationToken);
+                return Focus(target, isVoiceLive, cancellationToken, skipExistingInputCheck);
             }
             catch (Exception ex) when (ex is COMException or InvalidOperationException or
                 UnauthorizedAccessException or ArgumentException)
@@ -165,7 +172,11 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         int Width,
         int Bottom);
 
-    private AppFocusResult Focus(AppFocusTarget target, Func<bool> isVoiceLive, CancellationToken cancellationToken)
+    private AppFocusResult Focus(
+        AppFocusTarget target,
+        Func<bool> isVoiceLive,
+        CancellationToken cancellationToken,
+        bool skipExistingInputCheck = false)
     {
         var elapsed = Stopwatch.StartNew();
         AppFocusResult? CheckTarget()
@@ -179,7 +190,7 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
 
         var uia = _uia.Value;
         var candidateCacheRequest = CreateCandidateCacheRequest(uia);
-        if (HasEditableFocus(uia, candidateCacheRequest, out var existingFocus))
+        if (!skipExistingInputCheck && HasEditableFocus(uia, candidateCacheRequest, out var existingFocus))
         {
             CacheExistingFocusIfComposer(target, existingFocus);
             return AppFocusResult.ExistingInput;
@@ -187,7 +198,14 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
 
         if (target.CustomIntegration is { } customIntegration)
         {
-            return FocusCustomIntegration(uia, candidateCacheRequest, target, customIntegration, CheckTarget, elapsed);
+            return FocusCustomIntegration(
+                uia,
+                candidateCacheRequest,
+                target,
+                customIntegration,
+                CheckTarget,
+                elapsed,
+                skipExistingInputCheck);
         }
 
         if (TryFocusCachedComposer(uia, candidateCacheRequest, target, CheckTarget, elapsed) is { } cachedResult)
@@ -630,7 +648,8 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         IUIAutomationCacheRequest candidateCacheRequest,
         AppFocusTarget target,
         Func<AppFocusResult?> checkTarget,
-        Stopwatch elapsed)
+        Stopwatch elapsed,
+        bool skipExistingInputCheck = false)
     {
         if (!TryGetCachedComposer(target, out var cached) || cached == null)
             return null;
@@ -657,7 +676,15 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
                 return beforeFocus;
             }
 
-            var focusResult = TryFocusElement(uia, candidateCacheRequest, target, updated, checkTarget, out string focusMethod);
+            var focusResult = TryFocusElement(
+                uia,
+                candidateCacheRequest,
+                target,
+                updated,
+                checkTarget,
+                out string focusMethod,
+                allowClickFallbackForAnyEditable: target.CustomIntegration != null,
+                skipExistingInputCheck: skipExistingInputCheck);
             if (focusResult is AppFocusResult.ComposerFocused or AppFocusResult.ExistingInput)
             {
                 AppLogger.Info(
@@ -697,11 +724,12 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         IUIAutomationElement composer,
         Func<AppFocusResult?> checkTarget,
         out string focusMethod,
-        bool allowClickFallbackForAnyEditable = false)
+        bool allowClickFallbackForAnyEditable = false,
+        bool skipExistingInputCheck = false)
     {
         focusMethod = "none";
         if (checkTarget() is { } beforeFocus) return beforeFocus;
-        if (HasEditableFocus(uia, candidateCacheRequest, out _))
+        if (!skipExistingInputCheck && HasEditableFocus(uia, candidateCacheRequest, out _))
         {
             focusMethod = "existingInput";
             return AppFocusResult.ExistingInput;
@@ -742,7 +770,7 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
             return AppFocusResult.ComposerUnavailable;
 
         if (checkTarget() is { } beforeSendClick) return beforeSendClick;
-        if (HasEditableFocus(uia, candidateCacheRequest, out _))
+        if (!skipExistingInputCheck && HasEditableFocus(uia, candidateCacheRequest, out _))
         {
             focusMethod = "existingInput";
             return AppFocusResult.ExistingInput;

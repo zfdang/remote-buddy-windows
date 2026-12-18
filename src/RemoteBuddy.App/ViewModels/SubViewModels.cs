@@ -2270,27 +2270,20 @@ public partial class AppIntegrationViewModel : ObservableObject, IDisposable
         _suppressBuiltInSave = true;
         try
         {
-            foreach (var custom in CustomApplications)
-            {
-                if (custom.HasTarget &&
-                    !CustomApplicationIntegrationPolicy.IsBlockedByEnabledBuiltIn(
-                        custom.Model,
-                        _config.Current.AppIntegrations,
-                        out _))
-                {
-                    custom.SetEnabledWithoutCallback(true);
-                }
-            }
-
             foreach (var app in Applications)
             {
-                bool shadowedByActiveCustom = AppIntegrationCatalog.TryGetById(app.Id, out var def) &&
-                    CustomApplications.Any(c =>
-                        c.Model.IsActive &&
-                        CustomApplicationIntegrationPolicy.FindMatchingBuiltIn(c.Model)?.Id == def.Id);
-                if (!shadowedByActiveCustom)
+                app.IsEnabled = true;
+            }
+
+            foreach (var custom in CustomApplications)
+            {
+                if (CustomApplicationIntegrationPolicy.FindMatchingBuiltIn(custom.Model) != null)
                 {
-                    app.IsEnabled = true;
+                    custom.SetEnabledWithoutCallback(false);
+                }
+                else if (custom.HasTarget)
+                {
+                    custom.SetEnabledWithoutCallback(true);
                 }
             }
         }
