@@ -489,6 +489,9 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
     public void OpenDeviceGuide() => OpenUrlAction(AppLinks.DevicesFaqUrl);
 
     [RelayCommand]
+    public void OpenBluetoothSettings() => OpenUrlAction("ms-settings:bluetooth");
+
+    [RelayCommand]
     public void DismissConnectionFeedback() => ConnectionFeedbackMessage = string.Empty;
 
     [RelayCommand]

@@ -317,6 +317,7 @@
   "Devices_Recovery_FailedTitle": "无法连接到遥控器",
   "Devices_Recovery_FailedSteps": "请确认遥控器电量充足且未被其他设备占用，按任意键唤醒后点击重新连接；若仍失败，可在 Windows 蓝牙设置中移除并重新配对。",
   "Devices_Recovery_RetryBtn": "重新连接",
+  "Devices_Recovery_OpenBluetoothBtn": "打开蓝牙设置",
   "Devices_WakeHint_Title": "等待遥控器唤醒",
   "Devices_WakeHint_Desc": "后台自动重连未检测到遥控器响应，请按遥控器任意键唤醒（必要时点击重新连接）。",
   "Devices_ConnectFailed_Error": "连接「{0}」失败：{1}",

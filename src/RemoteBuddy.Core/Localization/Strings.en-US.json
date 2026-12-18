@@ -317,6 +317,7 @@
   "Devices_Recovery_FailedTitle": "Unable to connect to remote",
   "Devices_Recovery_FailedSteps": "Check that the remote has battery and is not connected to another host, press any button to wake it, then try reconnecting. If it still fails, remove and re-pair it in Windows Bluetooth settings.",
   "Devices_Recovery_RetryBtn": "Reconnect",
+  "Devices_Recovery_OpenBluetoothBtn": "Open Bluetooth Settings",
   "Devices_WakeHint_Title": "Waiting for remote to wake",
   "Devices_WakeHint_Desc": "Automatic background retries did not hear from the remote. Press any button on the remote to wake it, or click Reconnect.",
   "Devices_ConnectFailed_Error": "Failed to connect to \"{0}\": {1}",

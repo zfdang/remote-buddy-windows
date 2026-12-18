@@ -106,10 +106,14 @@ public partial class RemoteDevice : ObservableObject
     [ObservableProperty]
     [property: JsonIgnore]
     [NotifyPropertyChangedFor(nameof(ConnectionStatusText))]
+    [NotifyPropertyChangedFor(nameof(ConnectionStatusIcon))]
     [NotifyPropertyChangedFor(nameof(ConnectionDotColor))]
     [NotifyPropertyChangedFor(nameof(ConnectionBadgeTextColor))]
     [NotifyPropertyChangedFor(nameof(ConnectionBadgeBackground))]
     [NotifyPropertyChangedFor(nameof(ConnectionBadgeBorderColor))]
+    [NotifyPropertyChangedFor(nameof(PrimaryActionBackground))]
+    [NotifyPropertyChangedFor(nameof(PrimaryActionBorderColor))]
+    [NotifyPropertyChangedFor(nameof(PrimaryActionForeground))]
     [NotifyPropertyChangedFor(nameof(ShowConnectionFailedGuidance))]
     [NotifyPropertyChangedFor(nameof(ShowWaitingForWakeGuidance))]
     private RemoteConnectionDisplayState _connectionDisplayState;
@@ -138,11 +142,20 @@ public partial class RemoteDevice : ObservableObject
     };
 
     [JsonIgnore]
+    public string ConnectionStatusIcon => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.Connected => "✓",
+        RemoteConnectionDisplayState.Connecting => "…",
+        RemoteConnectionDisplayState.Sleeping or RemoteConnectionDisplayState.WaitingForWake => "☾",
+        RemoteConnectionDisplayState.ConnectionFailed => "⚠",
+        _ => "○"
+    };
+
+    [JsonIgnore]
     public string ConnectionDotColor => ConnectionDisplayState switch
     {
         RemoteConnectionDisplayState.Connected => "#00CC66",
         RemoteConnectionDisplayState.Connecting => "#88CCFF",
-        RemoteConnectionDisplayState.Sleeping or RemoteConnectionDisplayState.WaitingForWake => "#FFAA33",
         RemoteConnectionDisplayState.ConnectionFailed => "#FF6666",
         _ => "#888888"
     };
@@ -152,7 +165,6 @@ public partial class RemoteDevice : ObservableObject
     {
         RemoteConnectionDisplayState.Connected => "#44FF88",
         RemoteConnectionDisplayState.Connecting => "#88CCFF",
-        RemoteConnectionDisplayState.Sleeping or RemoteConnectionDisplayState.WaitingForWake => "#FFB347",
         RemoteConnectionDisplayState.ConnectionFailed => "#FF6666",
         _ => "#AAB1BE"
     };
@@ -162,7 +174,6 @@ public partial class RemoteDevice : ObservableObject
     {
         RemoteConnectionDisplayState.Connected => "#1C3827",
         RemoteConnectionDisplayState.Connecting => "#1E2836",
-        RemoteConnectionDisplayState.Sleeping or RemoteConnectionDisplayState.WaitingForWake => "#3D2E18",
         RemoteConnectionDisplayState.ConnectionFailed => "#3D1818",
         _ => "#25272B"
     };
@@ -172,9 +183,32 @@ public partial class RemoteDevice : ObservableObject
     {
         RemoteConnectionDisplayState.Connected => "#2D6A42",
         RemoteConnectionDisplayState.Connecting => "#385373",
-        RemoteConnectionDisplayState.Sleeping or RemoteConnectionDisplayState.WaitingForWake => "#8A5A1A",
         RemoteConnectionDisplayState.ConnectionFailed => "#8A2D2D",
         _ => "#3E4249"
+    };
+
+    [JsonIgnore]
+    public string PrimaryActionBackground => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.ConnectionFailed => "#3D1818",
+        RemoteConnectionDisplayState.Disconnected => "#1B3C5E",
+        _ => "#333842"
+    };
+
+    [JsonIgnore]
+    public string PrimaryActionBorderColor => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.ConnectionFailed => "#8A2D2D",
+        RemoteConnectionDisplayState.Disconnected => "#2F5987",
+        _ => "#4A5260"
+    };
+
+    [JsonIgnore]
+    public string PrimaryActionForeground => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.ConnectionFailed => "#FF6666",
+        RemoteConnectionDisplayState.Disconnected => "#4DA6FF",
+        _ => "#FFFFFF"
     };
 
     [JsonIgnore]
@@ -185,7 +219,11 @@ public partial class RemoteDevice : ObservableObject
 
     [ObservableProperty]
     [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(HasBatteryLevel))]
     private int _batteryLevel = -1;
+
+    [JsonIgnore]
+    public bool HasBatteryLevel => BatteryLevel >= 0;
 
     private static readonly RemoteDeviceInformation EmptyHardwareInformation = new(0);
 

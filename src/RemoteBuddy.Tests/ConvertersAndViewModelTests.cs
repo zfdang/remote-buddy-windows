@@ -1492,4 +1492,55 @@ public class ConvertersAndViewModelTests
             if (File.Exists(path)) File.Delete(path);
         }
     }
+
+    [Fact]
+    public void DevicesViewModel_OpenBluetoothSettings_LaunchesSystemBluetoothUri()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-bt-settings-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new DummyBluetoothManager();
+            var opened = new List<string>();
+            using var vm = new DevicesViewModel(config, bt) { OpenUrlAction = opened.Add };
+
+            vm.OpenBluetoothSettingsCommand.Execute(null);
+
+            Assert.Equal(["ms-settings:bluetooth"], opened);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void RemoteDevice_StatePresentationAndBatteryVisibility_ReflectConnectionState()
+    {
+        var dev = new RemoteDevice { Id = "dev-ui", Name = "Chromecast Remote" };
+        Assert.False(dev.HasBatteryLevel);
+        Assert.Equal("○", dev.ConnectionStatusIcon);
+        Assert.Equal("#1B3C5E", dev.PrimaryActionBackground);
+
+        dev.BatteryLevel = 85;
+        Assert.True(dev.HasBatteryLevel);
+
+        dev.ConnectionDisplayState = RemoteConnectionDisplayState.Connected;
+        Assert.Equal("✓", dev.ConnectionStatusIcon);
+        Assert.Equal("#1C3827", dev.ConnectionBadgeBackground);
+
+        dev.ConnectionDisplayState = RemoteConnectionDisplayState.WaitingForWake;
+        Assert.Equal("☾", dev.ConnectionStatusIcon);
+        Assert.Equal("#25272B", dev.ConnectionBadgeBackground);
+        Assert.Equal("#333842", dev.PrimaryActionBackground);
+        Assert.True(dev.ShowWaitingForWakeGuidance);
+        Assert.False(dev.ShowConnectionFailedGuidance);
+
+        dev.ConnectionDisplayState = RemoteConnectionDisplayState.ConnectionFailed;
+        Assert.Equal("⚠", dev.ConnectionStatusIcon);
+        Assert.Equal("#3D1818", dev.ConnectionBadgeBackground);
+        Assert.Equal("#3D1818", dev.PrimaryActionBackground);
+        Assert.True(dev.ShowConnectionFailedGuidance);
+        Assert.False(dev.ShowWaitingForWakeGuidance);
+    }
 }

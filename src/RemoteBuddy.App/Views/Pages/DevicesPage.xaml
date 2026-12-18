@@ -66,91 +66,113 @@
                 </ItemsControl.ItemContainerStyle>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" Margin="0,0,0,12" Padding="16" CornerRadius="8">
+                        <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" Margin="0,0,0,12" Padding="18" CornerRadius="10">
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="220"/>
+                                    <ColumnDefinition Width="232"/>
                                     <ColumnDefinition Width="1"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
 
-                                <!-- Left Column: Device Identity & Action Buttons -->
+                                <!-- Left Column: Unified Showcase Layout (Photo Stage -> Frameless Identity -> Actions) -->
                                 <StackPanel Grid.Column="0" Margin="0,0,20,0">
-                                    <!-- Device Header Box -->
-                                    <Border Background="{DynamicResource Palette_252A30}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,12">
-                                        <StackPanel>
-                                            <DockPanel>
-                                                <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                         Fill="{Binding ConnectionDotColor, Converter={StaticResource ThemeBrushConverter}}"/>
-                                                <Button DockPanel.Dock="Right"
-                                                        Style="{StaticResource AliasEditIconButtonStyle}"
-                                                        Margin="6,0,0,0"
-                                                        Tag="{Binding}"
-                                                        Click="OnEditAliasClick"
-                                                        ToolTip="{resources:Loc RemoteAlias_Edit}"
-                                                        AutomationProperties.Name="{Binding EditAliasAccessibilityName}"/>
-                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="14"
-                                                           Foreground="{DynamicResource PrimaryTextBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
-                                                    <TextBlock.ToolTip>
-                                                        <StackPanel>
-                                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"/>
-                                                            <TextBlock Text="{Binding CardSubtitleToolTip}"/>
-                                                            <TextBlock Text="{Binding ConnectionStatusText}"/>
-                                                        </StackPanel>
-                                                    </TextBlock.ToolTip>
-                                                </TextBlock>
-                                            </DockPanel>
-                                            <DockPanel Margin="16,4,0,0">
-                                                <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
-                                                           Text="{Binding BatteryLevel, Converter={StaticResource BatteryLevelDisplayConverter}}"
-                                                           FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" ToolTip="{resources:Loc Devices_BatteryTooltip}"/>
-                                                <TextBlock Text="{Binding CardSubtitle}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"
-                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                                           ToolTip="{Binding CardSubtitleToolTip}"/>
-                                            </DockPanel>
-                                            <Border Margin="16,6,0,0" Padding="8,2" CornerRadius="10" BorderThickness="1" HorizontalAlignment="Left"
-                                                    Background="{Binding ConnectionBadgeBackground, Converter={StaticResource ThemeBrushConverter}}"
-                                                    BorderBrush="{Binding ConnectionBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}">
-                                                <TextBlock Text="{Binding ConnectionStatusText}" FontSize="11" FontWeight="SemiBold"
-                                                           Foreground="{Binding ConnectionBadgeTextColor, Converter={StaticResource ThemeBrushConverter}}"/>
-                                            </Border>
-                                        </StackPanel>
-                                    </Border>
-
-                                    <!-- Visual Remote Illustration -->
-                                    <Border Background="{DynamicResource Palette_1A1D20}" CornerRadius="10" BorderBrush="{DynamicResource Palette_333740}" BorderThickness="1" Height="112" Margin="0,0,0,8" Padding="6">
+                                    <!-- Remote Photo Stage -->
+                                    <Border Background="{DynamicResource Palette_1A1D20}" CornerRadius="12" BorderBrush="{DynamicResource Palette_333740}" BorderThickness="1" Height="156" Padding="12" Margin="0,0,0,12">
                                         <Image Source="{Binding IllustrationSource}" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
 
-                                    <!-- Action Buttons aligned with macOS -->
-                                    <!-- If Connected: Reconnect / Disconnect row, then Delete -->
+                                    <!-- Frameless Centered Identity Header -->
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="15"
+                                                       Foreground="{DynamicResource PrimaryTextBrush}" TextTrimming="CharacterEllipsis"
+                                                       MaxWidth="188" VerticalAlignment="Center">
+                                                <TextBlock.ToolTip>
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="{Binding CardSubtitleToolTip}"/>
+                                                        <TextBlock Text="{Binding ConnectionStatusText}"/>
+                                                    </StackPanel>
+                                                </TextBlock.ToolTip>
+                                            </TextBlock>
+                                            <Button Style="{StaticResource AliasEditIconButtonStyle}"
+                                                    Margin="4,0,0,0"
+                                                    Tag="{Binding}"
+                                                    Click="OnEditAliasClick"
+                                                    ToolTip="{resources:Loc RemoteAlias_Edit}"
+                                                    AutomationProperties.Name="{Binding EditAliasAccessibilityName}"/>
+                                        </StackPanel>
+
+                                        <TextBlock Text="{Binding CardSubtitle}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"
+                                                   HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="212" Margin="0,3,0,0"
+                                                   ToolTip="{Binding CardSubtitleToolTip}"/>
+
+                                        <!-- Centered Status Pill + Battery Row -->
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
+                                            <Border Padding="8,3" CornerRadius="10" BorderThickness="1"
+                                                    Background="{Binding ConnectionBadgeBackground, Converter={StaticResource ThemeBrushConverter}}"
+                                                    BorderBrush="{Binding ConnectionBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding ConnectionStatusIcon}" FontSize="11" FontWeight="SemiBold" Margin="0,0,4,0"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{Binding ConnectionBadgeTextColor, Converter={StaticResource ThemeBrushConverter}}"/>
+                                                    <TextBlock Text="{Binding ConnectionStatusText}" FontSize="11" FontWeight="SemiBold"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{Binding ConnectionBadgeTextColor, Converter={StaticResource ThemeBrushConverter}}"/>
+                                                </StackPanel>
+                                            </Border>
+
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                        ToolTip="{resources:Loc Devices_BatteryTooltip}"
+                                                        Visibility="{Binding HasBatteryLevel, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <TextBlock Text="🔋" FontSize="11" VerticalAlignment="Center" Margin="0,0,3,0"
+                                                           Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                                <TextBlock Text="{Binding BatteryLevel, Converter={StaticResource BatteryLevelDisplayConverter}}"
+                                                           FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,14,0,12"/>
+
+                                    <!-- State-Aware Action Buttons -->
+                                    <!-- Connected: Subtle Disconnect / Reconnect row, then subtle Remove -->
                                     <StackPanel Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisibilityConverter}}">
-                                        <Grid Margin="0,0,0,6">
+                                        <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="8"/>
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
-                                            <Button Grid.Column="0" Content="{resources:Loc Devices_Disconnect}" Padding="6,6" Background="{DynamicResource Palette_333842}" BorderBrush="{DynamicResource Palette_4A5260}"
+                                            <Button Grid.Column="0" Content="{resources:Loc Devices_Disconnect}" FontSize="12" Padding="6,6"
+                                                    Background="{DynamicResource Palette_333842}" BorderBrush="{DynamicResource Palette_4A5260}"
+                                                    Foreground="{DynamicResource PrimaryTextBrush}"
                                                     ToolTip="{resources:Loc Devices_DisconnectTip}"
                                                     Command="{Binding DataContext.DisconnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                     CommandParameter="{Binding}"/>
-                                            <Button Grid.Column="2" Content="{resources:Loc Devices_Reconnect}" Padding="6,6" Background="{DynamicResource Palette_333842}" BorderBrush="{DynamicResource Palette_4A5260}"
+                                            <Button Grid.Column="2" Content="{resources:Loc Devices_Reconnect}" FontSize="12" Padding="6,6"
+                                                    Background="{DynamicResource Palette_333842}" BorderBrush="{DynamicResource Palette_4A5260}"
+                                                    Foreground="{DynamicResource PrimaryTextBrush}"
                                                     ToolTip="{resources:Loc Devices_ReconnectTip}"
                                                     Command="{Binding DataContext.ReconnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                     CommandParameter="{Binding}"/>
                                         </Grid>
-                                        <Button Style="{StaticResource DangerOutlineButtonStyle}" Content="{resources:Loc Devices_Remove}" Padding="12,6" Margin="0,6,0,0"
+                                        <Button Style="{DynamicResource SubtleDestructiveButtonStyle}" Content="{resources:Loc Devices_Remove}"
+                                                HorizontalAlignment="Center" Margin="0,8,0,0"
                                                 Command="{Binding DataContext.RemoveDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding}"/>
                                     </StackPanel>
 
-                                    <!-- If Disconnected: Connect, then Delete -->
+                                    <!-- Disconnected / Sleeping / WaitingForWake / Failed: State-aware Connect, then subtle Remove -->
                                     <StackPanel Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
-                                        <Button Foreground="White" Content="{resources:Loc Devices_Connect}" Margin="0,0,0,6" Padding="12,7" Background="{DynamicResource Palette_007ACC}"
+                                        <Button Content="{resources:Loc Devices_Connect}" FontSize="12" FontWeight="Medium" Padding="10,7"
+                                                Background="{Binding PrimaryActionBackground, Converter={StaticResource ThemeBrushConverter}}"
+                                                BorderBrush="{Binding PrimaryActionBorderColor, Converter={StaticResource ThemeBrushConverter}}"
+                                                Foreground="{Binding PrimaryActionForeground, Converter={StaticResource ThemeBrushConverter}}"
                                                 Command="{Binding DataContext.ConnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding}"/>
-                                        <Button Style="{StaticResource DangerOutlineButtonStyle}" Content="{resources:Loc Devices_Remove}" Padding="12,6" Margin="0,6,0,0"
+                                        <Button Style="{DynamicResource SubtleDestructiveButtonStyle}" Content="{resources:Loc Devices_Remove}"
+                                                HorizontalAlignment="Center" Margin="0,8,0,0"
                                                 Command="{Binding DataContext.RemoveDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding}"/>
                                     </StackPanel>
@@ -159,180 +181,191 @@
                                 <!-- Divider -->
                                 <Border Grid.Column="1" Background="{DynamicResource BorderColorBrush}"/>
 
-                                <!-- Right Column: Audio Gain & Device Details -->
+                                <!-- Right Column: Notices -> Audio Card -> Hardware Card -> Usage Guide -->
                                 <StackPanel Grid.Column="2" Margin="22,0,0,0">
                                     <!-- Connection Failed Inline Recovery Guidance -->
-                                    <Border Background="{Binding ConnectionBadgeBackground, Converter={StaticResource ThemeBrushConverter}}"
-                                            BorderBrush="{Binding ConnectionBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}"
-                                            BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,14"
+                                    <Border Background="{DynamicResource Palette_3D1818}"
+                                            BorderBrush="{DynamicResource Palette_8A2D2D}"
+                                            BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,12"
                                             Visibility="{Binding ShowConnectionFailedGuidance, Converter={StaticResource BoolToVisibilityConverter}}">
                                         <StackPanel>
-                                            <TextBlock Text="{resources:Loc Devices_Recovery_FailedTitle}" FontSize="13" FontWeight="SemiBold"
-                                                       Foreground="{Binding ConnectionBadgeTextColor, Converter={StaticResource ThemeBrushConverter}}" TextWrapping="Wrap"/>
-                                            <TextBlock Text="{resources:Loc Devices_Recovery_FailedSteps}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,8"/>
-                                            <Button Content="{resources:Loc Devices_Recovery_RetryBtn}" HorizontalAlignment="Left" Padding="10,4" FontSize="12"
-                                                    Foreground="White" Background="{DynamicResource Palette_007ACC}"
-                                                    Command="{Binding DataContext.ConnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                    CommandParameter="{Binding}"/>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="⚠" FontSize="13" Foreground="{DynamicResource Palette_FF6666}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                <TextBlock Text="{resources:Loc Devices_Recovery_FailedTitle}" FontSize="13" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Palette_FF6666}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{resources:Loc Devices_Recovery_FailedSteps}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,5,0,10"/>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button Content="{resources:Loc Devices_Recovery_RetryBtn}" Padding="10,5" FontSize="12"
+                                                        Foreground="White" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_007ACC}"
+                                                        Command="{Binding DataContext.ConnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                        CommandParameter="{Binding}"/>
+                                                <Button Content="{resources:Loc Devices_Recovery_OpenBluetoothBtn}" Padding="10,5" FontSize="12" Margin="8,0,0,0"
+                                                        Background="{DynamicResource Palette_333842}" BorderBrush="{DynamicResource Palette_4A5260}"
+                                                        Foreground="{DynamicResource PrimaryTextBrush}"
+                                                        Command="{Binding DataContext.OpenBluetoothSettingsCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
+                                            </StackPanel>
                                         </StackPanel>
                                     </Border>
 
-                                    <!-- Waiting For Wake Inline Hint -->
-                                    <Border Background="{Binding ConnectionBadgeBackground, Converter={StaticResource ThemeBrushConverter}}"
-                                            BorderBrush="{Binding ConnectionBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}"
-                                            BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,14"
+                                    <!-- Waiting For Wake Inline Hint (calm neutral card, matching macOS) -->
+                                    <Border Background="{DynamicResource Palette_25272B}"
+                                            BorderBrush="{DynamicResource Palette_3E4249}"
+                                            BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,12"
                                             Visibility="{Binding ShowWaitingForWakeGuidance, Converter={StaticResource BoolToVisibilityConverter}}">
                                         <StackPanel>
-                                            <TextBlock Text="{resources:Loc Devices_WakeHint_Title}" FontSize="13" FontWeight="SemiBold"
-                                                       Foreground="{Binding ConnectionBadgeTextColor, Converter={StaticResource ThemeBrushConverter}}" TextWrapping="Wrap"/>
-                                            <TextBlock Text="{resources:Loc Devices_WakeHint_Desc}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,8"/>
-                                            <Button Content="{resources:Loc Devices_Recovery_RetryBtn}" HorizontalAlignment="Left" Padding="10,4" FontSize="12"
-                                                    Foreground="White" Background="{DynamicResource Palette_007ACC}"
-                                                    Command="{Binding DataContext.ConnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                    CommandParameter="{Binding}"/>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="☾" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                <TextBlock Text="{resources:Loc Devices_WakeHint_Title}" FontSize="13" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{resources:Loc Devices_WakeHint_Desc}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,5,0,0"/>
                                         </StackPanel>
                                     </Border>
 
-                                    <!-- Microphone Gain -->
-                                    <TextBlock Text="{resources:Loc Devices_GainTitle}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
-                                    <Grid Margin="0,0,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="60"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Slider Minimum="1.0" Maximum="15.8" Value="{Binding Gain, Mode=TwoWay}"
-                                                AutomationProperties.Name="{resources:Loc Devices_GainTitle}"
-                                                TickFrequency="1.0" IsSnapToTickEnabled="False" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="1" Text="{Binding Gain, Converter={StaticResource GainToDbTextConverter}}"
-                                                   FontFamily="Consolas" FontSize="13" Foreground="{DynamicResource Palette_00CC66}"
-                                                   HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                    </Grid>
-                                    <TextBlock Text="{resources:Loc Devices_GainDesc}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
-
-                                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,0,0,8"/>
-
-                                    <!-- Voice Button Mode Section -->
-                                    <Border Background="{DynamicResource Palette_22252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,8"
-                                            Visibility="{Binding SupportsVoiceButtonMode, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <!-- Unified Audio Settings Card (Gain + Voice Button Mode) -->
+                                    <Border Background="{DynamicResource Palette_22252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,12">
                                         <StackPanel>
-                                            <TextBlock Text="{resources:Loc Devices_VoiceModeTitle}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
-                                            <WrapPanel Margin="0,0,0,6">
-                                                <RadioButton Content="{resources:Loc Devices_VoiceMode_SmartToggle}" IsChecked="{Binding IsSmartToggleMode}" GroupName="{Binding Id}"
-                                                             Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" Margin="0,0,16,0"/>
-                                                <RadioButton Content="{resources:Loc Devices_VoiceMode_HoldToTalk}" IsChecked="{Binding IsHoldToTalkMode}" GroupName="{Binding Id}"
-                                                             Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
-                                            </WrapPanel>
-                                            <TextBlock Text="{Binding VoiceModeHelp}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                                            <!-- Microphone Gain -->
+                                            <TextBlock Text="{resources:Loc Devices_GainTitle}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+                                            <Grid Margin="0,0,0,6">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="60"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Slider Minimum="1.0" Maximum="15.8" Value="{Binding Gain, Mode=TwoWay}"
+                                                        AutomationProperties.Name="{resources:Loc Devices_GainTitle}"
+                                                        TickFrequency="1.0" IsSnapToTickEnabled="False" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Gain, Converter={StaticResource GainToDbTextConverter}}"
+                                                           FontFamily="Consolas" FontSize="13" Foreground="{DynamicResource Palette_00CC66}"
+                                                           HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                            </Grid>
+                                            <TextBlock Text="{resources:Loc Devices_GainDesc}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+
+                                            <!-- Voice Button Mode (optional per remote) -->
+                                            <StackPanel Visibility="{Binding SupportsVoiceButtonMode, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,12,0,12"/>
+                                                <TextBlock Text="{resources:Loc Devices_VoiceModeTitle}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+                                                <WrapPanel Margin="0,0,0,6">
+                                                    <RadioButton Content="{resources:Loc Devices_VoiceMode_SmartToggle}" IsChecked="{Binding IsSmartToggleMode}" GroupName="{Binding Id}"
+                                                                 Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                                                    <RadioButton Content="{resources:Loc Devices_VoiceMode_HoldToTalk}" IsChecked="{Binding IsHoldToTalkMode}" GroupName="{Binding Id}"
+                                                                 Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                                                </WrapPanel>
+                                                <TextBlock Text="{Binding VoiceModeHelp}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                                            </StackPanel>
                                         </StackPanel>
                                     </Border>
 
-                                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
-                                            BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,8">
-                                        <DockPanel>
-                                            <TextBlock Text="{resources:Loc Devices_ButtonCaptureLabel}" FontSize="12" FontWeight="SemiBold" DockPanel.Dock="Left"
-                                                       Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="{Binding OrdinaryButtonCaptureSummary}" TextWrapping="Wrap" FontSize="12"
-                                                       Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
-                                        </DockPanel>
+                                    <!-- Unified Hardware Details & Button Capture Card -->
+                                    <Border Background="{DynamicResource Palette_22252A}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <StackPanel.Resources>
+                                                <Style x:Key="DetailCell" TargetType="DockPanel">
+                                                    <Setter Property="Margin" Value="0,0,10,4"/>
+                                                </Style>
+                                                <Style x:Key="DetailLabel" TargetType="TextBlock">
+                                                    <Setter Property="FontSize" Value="12"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                                    <Setter Property="DockPanel.Dock" Value="Left"/>
+                                                    <Setter Property="MinWidth" Value="66"/>
+                                                    <Setter Property="MaxWidth" Value="132"/>
+                                                    <Setter Property="TextWrapping" Value="Wrap"/>
+                                                </Style>
+                                                <Style x:Key="DetailValue" TargetType="TextBlock">
+                                                    <Setter Property="FontSize" Value="12"/>
+                                                    <Setter Property="FontWeight" Value="Medium"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+                                                    <Setter Property="TextWrapping" Value="Wrap"/>
+                                                </Style>
+                                                <Style x:Key="DetailGroup" TargetType="TextBlock">
+                                                    <Setter Property="FontSize" Value="12.5"/>
+                                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                                    <Setter Property="Margin" Value="0,6,0,4"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+                                                </Style>
+                                            </StackPanel.Resources>
+
+                                            <TextBlock Text="{resources:Loc Devices_Details_Identity}" Style="{StaticResource DetailGroup}" Margin="0,0,0,4"/>
+                                            <UniformGrid Columns="2">
+                                                <DockPanel Style="{StaticResource DetailCell}">
+                                                    <TextBlock Text="{resources:Loc Devices_Details_Model}" Style="{StaticResource DetailLabel}"/>
+                                                    <TextBlock Text="{Binding DisplayHardwareInformation.ModelNumber, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
+                                                </DockPanel>
+                                                <DockPanel Style="{StaticResource DetailCell}">
+                                                    <TextBlock Text="{resources:Loc Devices_Details_Manufacturer}" Style="{StaticResource DetailLabel}"/>
+                                                    <TextBlock Text="{Binding DisplayHardwareInformation.ManufacturerName, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
+                                                </DockPanel>
+                                                <DockPanel Style="{StaticResource DetailCell}">
+                                                    <TextBlock Text="{resources:Loc Devices_Details_VidPid}" Style="{StaticResource DetailLabel}"/>
+                                                    <TextBlock Text="{Binding DisplayHardwareInformation.VendorProductId, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
+                                                </DockPanel>
+                                                <DockPanel Style="{StaticResource DetailCell}">
+                                                    <TextBlock Text="{resources:Loc Devices_Details_BtAddr}" Style="{StaticResource DetailLabel}"/>
+                                                    <TextBlock Text="{Binding FormattedAddress}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
+                                                </DockPanel>
+                                            </UniformGrid>
+
+                                            <TextBlock Text="{resources:Loc Devices_Details_Versions}" Style="{StaticResource DetailGroup}"/>
+                                            <UniformGrid Columns="2">
+                                                <DockPanel Style="{StaticResource DetailCell}">
+                                                    <TextBlock Text="{resources:Loc Devices_Details_Firmware}" Style="{StaticResource DetailLabel}"/>
+                                                    <TextBlock Text="{Binding DisplayHardwareInformation.FirmwareRevision, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
+                                                </DockPanel>
+                                                <DockPanel Style="{StaticResource DetailCell}">
+                                                    <TextBlock Text="{resources:Loc Devices_Details_Hardware}" Style="{StaticResource DetailLabel}"/>
+                                                    <TextBlock Text="{Binding DisplayHardwareInformation.HardwareRevision, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
+                                                </DockPanel>
+                                                <DockPanel Style="{StaticResource DetailCell}">
+                                                    <TextBlock Text="{resources:Loc Devices_Details_Software}" Style="{StaticResource DetailLabel}"/>
+                                                    <TextBlock Text="{Binding DisplayHardwareInformation.SoftwareRevision, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
+                                                </DockPanel>
+                                                <DockPanel Style="{StaticResource DetailCell}">
+                                                    <TextBlock Text="{resources:Loc Devices_Details_HidVer}" Style="{StaticResource DetailLabel}"/>
+                                                    <TextBlock Text="{Binding DisplayHardwareInformation.HidVersionText, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
+                                                </DockPanel>
+                                            </UniformGrid>
+
+                                            <TextBlock Text="{resources:Loc Devices_Details_Audio}" Style="{StaticResource DetailGroup}"/>
+                                            <UniformGrid Columns="2">
+                                                <DockPanel Style="{StaticResource DetailCell}">
+                                                    <TextBlock Text="{resources:Loc Devices_Details_VoiceProto}" Style="{StaticResource DetailLabel}"/>
+                                                    <TextBlock Text="{Binding DisplayHardwareInformation.VoiceProtocol, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
+                                                </DockPanel>
+                                                <DockPanel Style="{StaticResource DetailCell}">
+                                                    <TextBlock Text="{resources:Loc Devices_Details_AudioFormat}" Style="{StaticResource DetailLabel}"/>
+                                                    <TextBlock Text="{Binding DisplayHardwareInformation.AudioFormat, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
+                                                </DockPanel>
+                                                <DockPanel Style="{StaticResource DetailCell}">
+                                                    <TextBlock Text="{resources:Loc Devices_Details_FrameSize}" Style="{StaticResource DetailLabel}"/>
+                                                    <TextBlock Text="{Binding DisplayHardwareInformation.AudioFrameSize, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
+                                                </DockPanel>
+                                            </UniformGrid>
+
+                                            <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,8,0,8"/>
+
+                                            <DockPanel>
+                                                <TextBlock Text="{resources:Loc Devices_ButtonCaptureLabel}" FontSize="12" DockPanel.Dock="Left"
+                                                           Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding OrdinaryButtonCaptureSummary}" TextWrapping="Wrap" FontSize="12" FontWeight="Medium"
+                                                           Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                        </StackPanel>
                                     </Border>
 
                                     <!-- Hardware Usage Guide Section -->
-                                    <Border Background="{DynamicResource Palette_1F2328}" BorderBrush="{DynamicResource Palette_333740}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+                                    <Border Background="{DynamicResource Palette_1F2328}" BorderBrush="{DynamicResource Palette_333740}" BorderThickness="1" CornerRadius="8" Padding="12,10">
                                         <StackPanel>
                                             <TextBlock Text="{Binding UsageGuideTitle}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Palette_88CCFF}" Margin="0,0,0,6"/>
                                             <ItemsControl ItemsSource="{Binding UsageGuideSteps}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
-                                                        <TextBlock Text="{Binding}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                                        <TextBlock Text="{Binding}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
                                         </StackPanel>
                                     </Border>
-
-                                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,0,0,8"/>
-
-                                    <TextBlock Text="{resources:Loc Devices_Details_Title}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,5"/>
-                                    <StackPanel>
-                                        <StackPanel.Resources>
-                                            <Style x:Key="DetailCell" TargetType="DockPanel">
-                                                <Setter Property="Margin" Value="0,0,10,3"/>
-                                            </Style>
-                                            <Style x:Key="DetailLabel" TargetType="TextBlock">
-                                                <Setter Property="FontSize" Value="12"/>
-                                                <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-                                                <Setter Property="DockPanel.Dock" Value="Left"/>
-                                                <Setter Property="MinWidth" Value="66"/>
-                                                <Setter Property="MaxWidth" Value="132"/>
-                                                <Setter Property="TextWrapping" Value="Wrap"/>
-                                            </Style>
-                                            <Style x:Key="DetailValue" TargetType="TextBlock">
-                                                <Setter Property="FontSize" Value="12"/>
-                                                <Setter Property="FontWeight" Value="Medium"/>
-                                                <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
-                                                <Setter Property="TextWrapping" Value="Wrap"/>
-                                            </Style>
-                                            <Style x:Key="DetailGroup" TargetType="TextBlock">
-                                                <Setter Property="FontSize" Value="12"/>
-                                                <Setter Property="FontWeight" Value="SemiBold"/>
-                                                <Setter Property="Margin" Value="0,3,0,3"/>
-                                                <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
-                                            </Style>
-                                        </StackPanel.Resources>
-                                        <TextBlock Text="{resources:Loc Devices_Details_Identity}" Style="{StaticResource DetailGroup}"/>
-                                        <UniformGrid Columns="2">
-                                            <DockPanel Style="{StaticResource DetailCell}">
-                                                <TextBlock Text="{resources:Loc Devices_Details_Model}" Style="{StaticResource DetailLabel}"/>
-                                                <TextBlock Text="{Binding DisplayHardwareInformation.ModelNumber, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
-                                            </DockPanel>
-                                            <DockPanel Style="{StaticResource DetailCell}">
-                                                <TextBlock Text="{resources:Loc Devices_Details_Manufacturer}" Style="{StaticResource DetailLabel}"/>
-                                                <TextBlock Text="{Binding DisplayHardwareInformation.ManufacturerName, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
-                                            </DockPanel>
-                                            <DockPanel Style="{StaticResource DetailCell}">
-                                                <TextBlock Text="{resources:Loc Devices_Details_VidPid}" Style="{StaticResource DetailLabel}"/>
-                                                <TextBlock Text="{Binding DisplayHardwareInformation.VendorProductId, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
-                                            </DockPanel>
-                                            <DockPanel Style="{StaticResource DetailCell}">
-                                                <TextBlock Text="{resources:Loc Devices_Details_BtAddr}" Style="{StaticResource DetailLabel}"/>
-                                                <TextBlock Text="{Binding FormattedAddress}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
-                                            </DockPanel>
-                                        </UniformGrid>
-                                        <TextBlock Text="{resources:Loc Devices_Details_Versions}" Style="{StaticResource DetailGroup}"/>
-                                        <UniformGrid Columns="2">
-                                            <DockPanel Style="{StaticResource DetailCell}">
-                                                <TextBlock Text="{resources:Loc Devices_Details_Firmware}" Style="{StaticResource DetailLabel}"/>
-                                                <TextBlock Text="{Binding DisplayHardwareInformation.FirmwareRevision, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
-                                            </DockPanel>
-                                            <DockPanel Style="{StaticResource DetailCell}">
-                                                <TextBlock Text="{resources:Loc Devices_Details_Hardware}" Style="{StaticResource DetailLabel}"/>
-                                                <TextBlock Text="{Binding DisplayHardwareInformation.HardwareRevision, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
-                                            </DockPanel>
-                                            <DockPanel Style="{StaticResource DetailCell}">
-                                                <TextBlock Text="{resources:Loc Devices_Details_Software}" Style="{StaticResource DetailLabel}"/>
-                                                <TextBlock Text="{Binding DisplayHardwareInformation.SoftwareRevision, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
-                                            </DockPanel>
-                                            <DockPanel Style="{StaticResource DetailCell}">
-                                                <TextBlock Text="{resources:Loc Devices_Details_HidVer}" Style="{StaticResource DetailLabel}"/>
-                                                <TextBlock Text="{Binding DisplayHardwareInformation.HidVersionText, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
-                                            </DockPanel>
-                                        </UniformGrid>
-                                        <TextBlock Text="{resources:Loc Devices_Details_Audio}" Style="{StaticResource DetailGroup}"/>
-                                        <UniformGrid Columns="2">
-                                            <DockPanel Style="{StaticResource DetailCell}">
-                                                <TextBlock Text="{resources:Loc Devices_Details_VoiceProto}" Style="{StaticResource DetailLabel}"/>
-                                                <TextBlock Text="{Binding DisplayHardwareInformation.VoiceProtocol, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
-                                            </DockPanel>
-                                            <DockPanel Style="{StaticResource DetailCell}">
-                                                <TextBlock Text="{resources:Loc Devices_Details_AudioFormat}" Style="{StaticResource DetailLabel}"/>
-                                                <TextBlock Text="{Binding DisplayHardwareInformation.AudioFormat, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
-                                            </DockPanel>
-                                            <DockPanel Style="{StaticResource DetailCell}">
-                                                <TextBlock Text="{resources:Loc Devices_Details_FrameSize}" Style="{StaticResource DetailLabel}"/>
-                                                <TextBlock Text="{Binding DisplayHardwareInformation.AudioFrameSize, Converter={StaticResource NotReadFallbackConverter}}" Style="{StaticResource DetailValue}"/>
-                                            </DockPanel>
-                                        </UniformGrid>
-                                    </StackPanel>
                                 </StackPanel>
                             </Grid>
                         </Border>
