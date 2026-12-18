@@ -1521,18 +1521,36 @@ public class ConvertersAndViewModelTests
         Assert.False(dev.HasBatteryLevel);
         Assert.Equal("○", dev.ConnectionStatusIcon);
         Assert.Equal("#1B3C5E", dev.PrimaryActionBackground);
+        Assert.Equal("#2F5987", dev.PrimaryActionBorderColor);
+        Assert.Equal("#82C4FF", dev.PrimaryActionForeground);
 
         dev.BatteryLevel = 85;
         Assert.True(dev.HasBatteryLevel);
+
+        dev.ConnectionDisplayState = RemoteConnectionDisplayState.Connecting;
+        Assert.Equal("…", dev.ConnectionStatusIcon);
+        Assert.Equal("#1E2836", dev.ConnectionBadgeBackground);
+        Assert.Equal("#333842", dev.PrimaryActionBackground);
+        Assert.Equal("#4A5260", dev.PrimaryActionBorderColor);
+        Assert.Equal("#FFFFFF", dev.PrimaryActionForeground);
 
         dev.ConnectionDisplayState = RemoteConnectionDisplayState.Connected;
         Assert.Equal("✓", dev.ConnectionStatusIcon);
         Assert.Equal("#1C3827", dev.ConnectionBadgeBackground);
 
+        dev.ConnectionDisplayState = RemoteConnectionDisplayState.Sleeping;
+        Assert.Equal("☾", dev.ConnectionStatusIcon);
+        Assert.Equal("#25272B", dev.ConnectionBadgeBackground);
+        Assert.Equal("#333842", dev.PrimaryActionBackground);
+        Assert.False(dev.ShowWaitingForWakeGuidance);
+        Assert.False(dev.ShowConnectionFailedGuidance);
+
         dev.ConnectionDisplayState = RemoteConnectionDisplayState.WaitingForWake;
         Assert.Equal("☾", dev.ConnectionStatusIcon);
         Assert.Equal("#25272B", dev.ConnectionBadgeBackground);
         Assert.Equal("#333842", dev.PrimaryActionBackground);
+        Assert.Equal("#4A5260", dev.PrimaryActionBorderColor);
+        Assert.Equal("#FFFFFF", dev.PrimaryActionForeground);
         Assert.True(dev.ShowWaitingForWakeGuidance);
         Assert.False(dev.ShowConnectionFailedGuidance);
 
@@ -1540,6 +1558,8 @@ public class ConvertersAndViewModelTests
         Assert.Equal("⚠", dev.ConnectionStatusIcon);
         Assert.Equal("#3D1818", dev.ConnectionBadgeBackground);
         Assert.Equal("#3D1818", dev.PrimaryActionBackground);
+        Assert.Equal("#8A2D2D", dev.PrimaryActionBorderColor);
+        Assert.Equal("#FF6666", dev.PrimaryActionForeground);
         Assert.True(dev.ShowConnectionFailedGuidance);
         Assert.False(dev.ShowWaitingForWakeGuidance);
     }

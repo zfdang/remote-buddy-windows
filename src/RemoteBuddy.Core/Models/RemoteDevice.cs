@@ -107,7 +107,6 @@ public partial class RemoteDevice : ObservableObject
     [property: JsonIgnore]
     [NotifyPropertyChangedFor(nameof(ConnectionStatusText))]
     [NotifyPropertyChangedFor(nameof(ConnectionStatusIcon))]
-    [NotifyPropertyChangedFor(nameof(ConnectionDotColor))]
     [NotifyPropertyChangedFor(nameof(ConnectionBadgeTextColor))]
     [NotifyPropertyChangedFor(nameof(ConnectionBadgeBackground))]
     [NotifyPropertyChangedFor(nameof(ConnectionBadgeBorderColor))]
@@ -149,15 +148,6 @@ public partial class RemoteDevice : ObservableObject
         RemoteConnectionDisplayState.Sleeping or RemoteConnectionDisplayState.WaitingForWake => "☾",
         RemoteConnectionDisplayState.ConnectionFailed => "⚠",
         _ => "○"
-    };
-
-    [JsonIgnore]
-    public string ConnectionDotColor => ConnectionDisplayState switch
-    {
-        RemoteConnectionDisplayState.Connected => "#00CC66",
-        RemoteConnectionDisplayState.Connecting => "#88CCFF",
-        RemoteConnectionDisplayState.ConnectionFailed => "#FF6666",
-        _ => "#888888"
     };
 
     [JsonIgnore]
@@ -207,7 +197,7 @@ public partial class RemoteDevice : ObservableObject
     public string PrimaryActionForeground => ConnectionDisplayState switch
     {
         RemoteConnectionDisplayState.ConnectionFailed => "#FF6666",
-        RemoteConnectionDisplayState.Disconnected => "#4DA6FF",
+        RemoteConnectionDisplayState.Disconnected => "#82C4FF",
         _ => "#FFFFFF"
     };
 
