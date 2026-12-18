@@ -42,7 +42,7 @@
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
                             <Ellipse Width="8" Height="8" Margin="0,0,8,0"
-                                     Fill="{Binding IsConnected, Converter={StaticResource BoolToBrushConverter}}"/>
+                                     Fill="{Binding SidebarConnectionDotColor, Converter={StaticResource ThemeBrushConverter}}"/>
                             <TextBlock Text="{Binding ConnectedDeviceName}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource PrimaryTextBrush}" TextTrimming="CharacterEllipsis" MaxWidth="150"/>
                         </StackPanel>
                         <TextBlock Text="{resources:Loc Sidebar_MicLevel}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,4"/>

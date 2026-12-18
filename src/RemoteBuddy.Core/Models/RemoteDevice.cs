@@ -27,6 +27,15 @@ public enum G9N9NVoiceButtonMode
     SmartToggle = 1
 }
 
+public enum RemoteConnectionDisplayState
+{
+    Disconnected = 0,
+    Connecting,
+    Connected,
+    Sleeping,
+    ConnectionFailed
+}
+
 public enum OrdinaryButtonCaptureStatus
 {
     Unverified,
@@ -92,6 +101,81 @@ public partial class RemoteDevice : ObservableObject
     [ObservableProperty]
     [property: JsonIgnore]
     private bool _isConnected;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(ConnectionStatusText))]
+    [NotifyPropertyChangedFor(nameof(ConnectionDotColor))]
+    [NotifyPropertyChangedFor(nameof(ConnectionBadgeTextColor))]
+    [NotifyPropertyChangedFor(nameof(ConnectionBadgeBackground))]
+    [NotifyPropertyChangedFor(nameof(ConnectionBadgeBorderColor))]
+    [NotifyPropertyChangedFor(nameof(ShowConnectionFailedGuidance))]
+    private RemoteConnectionDisplayState _connectionDisplayState;
+
+    partial void OnIsConnectedChanged(bool value)
+    {
+        if (value)
+        {
+            ConnectionDisplayState = RemoteConnectionDisplayState.Connected;
+        }
+        else if (ConnectionDisplayState == RemoteConnectionDisplayState.Connected)
+        {
+            ConnectionDisplayState = RemoteConnectionDisplayState.Disconnected;
+        }
+    }
+
+    [JsonIgnore]
+    public string ConnectionStatusText => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.Connected => AppLocalization.Get("Common_Connected"),
+        RemoteConnectionDisplayState.Connecting => AppLocalization.Get("Common_Connecting"),
+        RemoteConnectionDisplayState.Sleeping => AppLocalization.Get("Common_Sleeping"),
+        RemoteConnectionDisplayState.ConnectionFailed => AppLocalization.Get("Common_ConnectionFailed"),
+        _ => AppLocalization.Get("Common_Disconnected")
+    };
+
+    [JsonIgnore]
+    public string ConnectionDotColor => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.Connected => "#00CC66",
+        RemoteConnectionDisplayState.Connecting => "#88CCFF",
+        RemoteConnectionDisplayState.Sleeping => "#FFAA33",
+        RemoteConnectionDisplayState.ConnectionFailed => "#FF6666",
+        _ => "#888888"
+    };
+
+    [JsonIgnore]
+    public string ConnectionBadgeTextColor => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.Connected => "#44FF88",
+        RemoteConnectionDisplayState.Connecting => "#88CCFF",
+        RemoteConnectionDisplayState.Sleeping => "#FFB347",
+        RemoteConnectionDisplayState.ConnectionFailed => "#FF6666",
+        _ => "#AAB1BE"
+    };
+
+    [JsonIgnore]
+    public string ConnectionBadgeBackground => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.Connected => "#1C3827",
+        RemoteConnectionDisplayState.Connecting => "#1E2836",
+        RemoteConnectionDisplayState.Sleeping => "#3D2E18",
+        RemoteConnectionDisplayState.ConnectionFailed => "#3D1818",
+        _ => "#25272B"
+    };
+
+    [JsonIgnore]
+    public string ConnectionBadgeBorderColor => ConnectionDisplayState switch
+    {
+        RemoteConnectionDisplayState.Connected => "#2D6A42",
+        RemoteConnectionDisplayState.Connecting => "#385373",
+        RemoteConnectionDisplayState.Sleeping => "#8A5A1A",
+        RemoteConnectionDisplayState.ConnectionFailed => "#8A2D2D",
+        _ => "#3E4249"
+    };
+
+    [JsonIgnore]
+    public bool ShowConnectionFailedGuidance => ConnectionDisplayState == RemoteConnectionDisplayState.ConnectionFailed;
 
     [ObservableProperty]
     [property: JsonIgnore]
@@ -317,6 +401,9 @@ public partial class RemoteDevice : ObservableObject
         OnPropertyChanged(nameof(UsageGuideSteps));
         OnPropertyChanged(nameof(VoiceModeHelp));
         OnPropertyChanged(nameof(IsConnected));
+        OnPropertyChanged(nameof(ConnectionDisplayState));
+        OnPropertyChanged(nameof(ConnectionStatusText));
+        OnPropertyChanged(nameof(ShowConnectionFailedGuidance));
         OnPropertyChanged(nameof(BatteryLevel));
         OnPropertyChanged(nameof(HardwareInformation));
         OnPropertyChanged(nameof(DisplayHardwareInformation));

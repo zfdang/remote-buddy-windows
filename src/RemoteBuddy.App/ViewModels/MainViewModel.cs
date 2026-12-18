@@ -366,6 +366,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private string _connectedDeviceName = AppLocalization.Get("Sidebar_NoDevice");
 
     [ObservableProperty]
+    private string _sidebarConnectionDotColor = "#888888";
+
+    [ObservableProperty]
     private float _currentAudioLevel = 0f;
 
     [ObservableProperty]
@@ -638,6 +641,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _rawInputReceiver.DeviceModelResolver = ResolveRawModelType;
 
         _bluetoothManager.ConnectionStatusChanged += OnConnectionStatusChanged;
+        _bluetoothManager.ConnectionDisplayStateChanged += OnConnectionDisplayStateChanged;
         _bluetoothManager.AudioLevelChanged += OnAudioLevelChanged;
         _bluetoothManager.VoiceSessionStarted += OnVoiceSessionStarted;
         _bluetoothManager.VoiceSessionEnded += OnVoiceSessionEnded;
@@ -1701,6 +1705,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         RunOnUi(() => HandleDeviceButton(address, button, isDown, InputSource.Gatt));
     }
+
+    private void OnConnectionDisplayStateChanged(ulong address, RemoteConnectionDisplayState state) => RunOnUi(() =>
+    {
+        UpdateConnectedDeviceName(_bluetoothManager.IsConnected, _bluetoothManager.ConnectedDeviceName);
+    });
 
     private void OnConnectionStatusChanged(ulong address, bool connected, string name) => RunOnUi(() =>
     {
@@ -3650,6 +3659,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ActivePageName = pageName;
     }
 
+    private static int GetSidebarStatePriority(RemoteConnectionDisplayState state) => state switch
+    {
+        RemoteConnectionDisplayState.Connected => 4,
+        RemoteConnectionDisplayState.Connecting => 3,
+        RemoteConnectionDisplayState.ConnectionFailed => 2,
+        RemoteConnectionDisplayState.Sleeping => 1,
+        _ => 0
+    };
+
     private (bool AnyConnected, IReadOnlyCollection<ulong> ConnectedAddresses) UpdateConnectedDeviceName(bool connected, string name)
     {
         bool anyConnected = _bluetoothManager.IsConnected;
@@ -3657,19 +3675,46 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var connectedAddresses = _bluetoothManager.ConnectedDeviceAddresses;
         if (!anyConnected)
         {
-            ConnectedDeviceName = AppLocalization.Get("Sidebar_NoDevice");
-        }
-        else if (connectedAddresses.Count > 1)
-        {
-            ConnectedDeviceName = AppLocalization.Format("Sidebar_MultiDevices", connectedAddresses.Count);
+            var aggregate = RemoteConnectionDisplayState.Disconnected;
+            foreach (var dev in KnownRemotes())
+            {
+                var state = _bluetoothManager.GetDeviceConnectionState(dev.BluetoothAddress);
+                if (GetSidebarStatePriority(state) > GetSidebarStatePriority(aggregate))
+                {
+                    aggregate = state;
+                }
+            }
+
+            ConnectedDeviceName = aggregate switch
+            {
+                RemoteConnectionDisplayState.Connecting => AppLocalization.Get("Sidebar_Connecting"),
+                RemoteConnectionDisplayState.ConnectionFailed => AppLocalization.Get("Sidebar_ConnectionFailed"),
+                RemoteConnectionDisplayState.Sleeping => AppLocalization.Get("Sidebar_Sleeping"),
+                _ => AppLocalization.Get("Sidebar_NoDevice")
+            };
+            SidebarConnectionDotColor = aggregate switch
+            {
+                RemoteConnectionDisplayState.Connecting => "#88CCFF",
+                RemoteConnectionDisplayState.ConnectionFailed => "#FF6666",
+                RemoteConnectionDisplayState.Sleeping => "#FFAA33",
+                _ => "#888888"
+            };
         }
         else
         {
-            ulong activeAddr = connectedAddresses.FirstOrDefault();
-            var activeDev = activeAddr != 0 ? KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == activeAddr) : null;
-            ConnectedDeviceName = !string.IsNullOrEmpty(activeDev?.DisplayName) ? activeDev.DisplayName :
-                (!string.IsNullOrEmpty(_bluetoothManager.ConnectedDeviceName) ? _bluetoothManager.ConnectedDeviceName :
-                (connected && !string.IsNullOrEmpty(name) ? name : AppLocalization.Get("Sidebar_ConnectedFallback")));
+            SidebarConnectionDotColor = "#00CC66";
+            if (connectedAddresses.Count > 1)
+            {
+                ConnectedDeviceName = AppLocalization.Format("Sidebar_MultiDevices", connectedAddresses.Count);
+            }
+            else
+            {
+                ulong activeAddr = connectedAddresses.FirstOrDefault();
+                var activeDev = activeAddr != 0 ? KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == activeAddr) : null;
+                ConnectedDeviceName = !string.IsNullOrEmpty(activeDev?.DisplayName) ? activeDev.DisplayName :
+                    (!string.IsNullOrEmpty(_bluetoothManager.ConnectedDeviceName) ? _bluetoothManager.ConnectedDeviceName :
+                    (connected && !string.IsNullOrEmpty(name) ? name : AppLocalization.Get("Sidebar_ConnectedFallback")));
+            }
         }
         return (anyConnected, connectedAddresses);
     }
@@ -3680,6 +3725,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AppLocalization.LanguageChanged -= OnAppLocalizationChanged;
         _configService.SaveFailureChanged -= OnSettingsSaveFailureChanged;
         _bluetoothManager.ConnectionStatusChanged -= OnConnectionStatusChanged;
+        _bluetoothManager.ConnectionDisplayStateChanged -= OnConnectionDisplayStateChanged;
         _bluetoothManager.AudioLevelChanged -= OnAudioLevelChanged;
         _bluetoothManager.VoiceSessionStarted -= OnVoiceSessionStarted;
         _bluetoothManager.VoiceSessionEnded -= OnVoiceSessionEnded;

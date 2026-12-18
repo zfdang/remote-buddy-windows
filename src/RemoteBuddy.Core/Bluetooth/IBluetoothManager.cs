@@ -37,6 +37,7 @@ public interface IBluetoothManager : IDisposable
 
     event Action<RemoteDevice>? DeviceDiscovered;
     event Action<ulong, bool, string>? ConnectionStatusChanged;
+    event Action<ulong, RemoteConnectionDisplayState>? ConnectionDisplayStateChanged { add { } remove { } }
     event Action<ulong>? ConnectedDeviceInformationChanged;
     event Action<ulong>? BatteryLevelChanged { add { } remove { } }
     event Action<ulong, float>? AudioLevelChanged;
@@ -61,6 +62,8 @@ public interface IBluetoothManager : IDisposable
     Action? CaptureVoiceAudioRelease(ulong address) => null;
     IReadOnlyCollection<ulong> ConnectedDeviceAddresses => IsConnected && ConnectedDeviceAddress != 0 ? [ConnectedDeviceAddress] : [];
     bool IsDeviceReady(ulong address) => IsReady && IsConnected && address != 0 && address == ConnectedDeviceAddress;
+    RemoteConnectionDisplayState GetDeviceConnectionState(ulong address) =>
+        IsDeviceReady(address) ? RemoteConnectionDisplayState.Connected : RemoteConnectionDisplayState.Disconnected;
     Guid? GetDeviceContainerId(ulong address) => address == ConnectedDeviceAddress ? ConnectedDeviceContainerId : null;
     RemoteDeviceInformation? GetDeviceInformation(ulong address) => ConnectedDeviceInformation?.BluetoothAddress == address ? ConnectedDeviceInformation : null;
     // -1 means the remote has not reported a battery level on the current connection.
