@@ -14,7 +14,7 @@
 | **小米遥控器 (`RC001` 等同系)** | VID `2717` | BLE GATT ATVV（`AB5E0001`） | Raw Input + Xiaomi HID/ETW 解析 | 协议共享实现，**Windows 真机验收待补** |
 | **G9N9N — 8 字节索引批次 (`0x0110`)** | `18D1:9450`（ATT 句柄 `0x0029`） | BLE GATT ATVV（`0x08 -> MIC_OPEN -> 0x04`） | BthPort ETW 解析 8 字节索引 `[code, 0..0]`（命中 `0x0029` 后自动锁定） | **已在 Windows 11 真机验证** |
 | **G9N9N — 规范 Report 1 两字节/三字节批次 (`0x0110 / FW 26.2`)** | `18D1:9450`，`HID 0x0110` / 固件 `26.2` | 同上 ATVV 语音链路 | BthPort ETW 解析 2 字节索引 `[code, slot2]` 与含 ID 3 字节 `[0x01, code, slot2]`（均解码首键 `code`） | 协议实现并通过单元测试，**对应批次 Windows 真机验收待补** |
-| **G9N9N — 1 字节短包批次 (`A0 / FW 26.7` 含 `26.7-JP`, `0x0110 / FW 26.0`)** | `18D1:9450`，硬件 `PVT/MP`，如句柄 `0x0046` | 同上 ATVV 语音链路（`ATT MTU 247`） | BthPort ETW 直接解析 1 字节索引 `[code]` 与 `[0x00]` 松开（以及 2 字节 `[c1, c2]`，解码首键 `c1`） | 协议实现并通过单元测试，**对应批次 Windows 真机验收待补** |
+| **G9N9N — 1 字节短包批次 (`A0 / FW 26.7` 含 `26.7-JP`、`26.7-GLOBAL`, `0x0110 / FW 26.0`)** | `18D1:9450`，硬件 `PVT/MP`，如句柄 `0x0046` | ATVV 语音链路（`ATT MTU 247`）；`26.7-GLOBAL` 实测**拒绝主机主动 `MIC_OPEN`（回 `0C 0F FF`）**，不支持智能切换免提 | BthPort ETW 直接解析 1 字节索引 `[code]` 与 `[0x00]` 松开（以及 2 字节 `[c1, c2]`，解码首键 `c1`） | `26.7-GLOBAL` 已收 Probe（[#169](https://github.com/zfdang/remote-buddy-windows/issues/169)）：**不支持主动开麦、兼容性差，不推荐购买**；仅按住说话可用 |
 | **G9N9N — 韩国产 `A3 / FW 26.0` 直发 `AudioStart` 批次 (`0x0110`)** | `18D1:9450`，`DIS 2A24=A3`，固件 `26.0`，硬件 `CR PVT/MP`，`HID 0x0110`（见 [#118](https://github.com/zfdang/remote-buddy-windows/issues/118)） | BLE GATT ATVV v1.0（`frame_size=240` / 16 kHz，**不发 `0x08` 直接发送 `0x04 03 02 <sid> -> 0x00 02`**；主机 `0x0C 00 -> 0x04 00 02 00` 正常） | BthPort ETW 在 `attr=0x0046` 实测 1 字节载荷（如主页 `0A` / 松开 `00`），按 1 字节索引解析 | 智能切换双路径已适配并通过单元测试，**全键与智能切换真机验收待补** |
 | **G9N9N — `HID 0x011B` Report 2 批次** | `18D1:9450`，`HID 0x011B`（DIS `HID_MOUSE`，固件 `0.0.1`，见 [#344](https://github.com/zfdang/remote-buddy/issues/344)） | 同上 ATVV 语音链路 | BthPort ETW 解析 2 字节/3 字节小端 Consumer Usage（及含 ID `0x02` 3 字节） | **已在 Windows 11 真机验证**（按键映射 + 语音链路，报文见下文） |
 | **Google `GY3LE`** | 同系候选名称识别 | BLE GATT ATVV | 按 G9N9N 同系列规则解析 | **Windows 真机验收待补** |
@@ -58,6 +58,17 @@
 - **两个常见 Windows 枚举误判**：
   1. **`0x1812` 显示 0 特征**：由 Windows HOGP 驱动独占所致，第三方枚举返回空或 `AccessDenied` 属正常现象，不代表设备没有 HID；Remote Buddy 仅读取服务级 `StartHandle` 计算 `hidRange`，不依赖枚举 `0x1812` 内部特征。
   2. **`AB5E0001` 枚举 0 特征或全服务为空**：常见原因是 Windows 蓝牙绑定/GATT 缓存损坏（重新配对可恢复，应用亦会在缓存失败时自动以 `BluetoothCacheMode.Uncached` 重试）、另一程序占用该服务，或遥控器处于休眠/断链状态。
+
+### Windows 11（26300）`A0 / 26.7-GLOBAL` 实测 Probe 记录（[#169](https://github.com/zfdang/remote-buddy-windows/issues/169)）
+
+用户随 [#169](https://github.com/zfdang/remote-buddy-windows/issues/169) 提交的完整 Probe 日志（`probe_schema=2`，应用版本 `v26-12-18.382`，Windows 11 Build `26300` x64，管理员权限）揭示该国际版固件存在明确的硬件/固件协议限制：
+
+- **DIS 与 PnP 身份**：广播名 `Chromecast Remote`，`2A29=Google Inc.`，`2A24=A0`，`2A26=26.7`，`2A27=PVT/MP`，`2A28=26.7-GLOBAL`，`2A50=01 D1 18 50 94 10 01`（`18D1:9450`, `version=0x0110`），电量 `91%`，`ATT MTU = 247`。
+- **ATVV 能力与帧长**：`GET_CAPS (0A 01 00 00 03 03)` 返回 `CAPS_RESP (0B 01 00 02 03 00 A0 01 00 1A)`（`version=1.0`, `codecs=0x02`, `interaction=0x03`, `frame_size=160`, `16000 Hz`）。
+- **语音握手实测（拒绝主机主动开麦）**：
+  - 短按：遥控器直发 `04 03 02 14`（6 包 × 160B = 960B / 140 ms），松手即发 `00 02`（`stops_immediately_on_release`）。
+  - 长按：遥控器直发 `04 03 02 15`（65 包 × 160B = 10,400B / 1344 ms），主机发送 `0D 15`（`hold_mode = supported`）。
+  - **主机主动 `MIC_OPEN`（4 轮均失败）**：发送 `0C 00`、`0C 00 02`、`0C 03`、`0C 01` 四种变体均返回 `0C 0F FF`（`MIC_OPEN_ERROR`，0 音频包，`control_only_no_audio`）。结论：**该固件版本不支持主机主动开麦，无法使用智能切换免提模式**；同时实测中亦记录到一次 `VOICE CCCD subscribe failed (The operation was canceled)`，且普通键为 1 字节短报告（`attr=0x0046`：`down=04`, `left=05`, `right=06`, `home=0A`, `back=0B`, `vol+=0C`, `vol-=0D`, `mute=08`, `power=01`, `input=11`, 松开 `00`）。**整体兼容度差，不建议购买此批次。**
 
 ### Windows 11（26300）`HID 0x011B` / 固件 `0.0.1` 真机验证记录
 
