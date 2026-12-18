@@ -624,7 +624,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         };
         GeneralVm.ObservePermissionDetails(EnvironmentVm);
         UpdateUsbKeyboardRequirement();
-        AppIntegrationVm = new AppIntegrationViewModel(_configService);
+        AppIntegrationVm = new AppIntegrationViewModel(
+            _configService,
+            captureService: null,
+            testFocusHandler: (integration, ct) => AppComposerFocusForTest.TestFocusCustomIntegrationAsync(integration, ct));
         AppIntegrationVm.SettingsChanged += CancelPendingAppFocus;
         AboutVm = new AboutViewModel(
             _configService,
@@ -1920,7 +1923,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ActiveOnboardingVm?.BeginTranscriptionTrial();
             AppLogger.Info($"Voice session started: Device=0x{owner:X12}, Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}'", "MainViewModel");
             if (ActiveOnboardingVm == null &&
-                AppComposerFocusForTest.Capture(_configService.Current.AppIntegrations) is { } target)
+                AppComposerFocusForTest.Capture(_configService.Current.AppIntegrations, _configService.Current.CustomAppIntegrations) is { } target)
                 _pendingVoiceShortcutTask = PrepareAppFocusAsync(session, target);
             else
                 _pendingVoiceShortcutTask = StartVoiceShortcutAsync(session);
@@ -3167,6 +3170,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var enabledApps = cfg.AppIntegrations
             .Where(kv => kv.Value)
             .Select(kv => kv.Key)
+            .Concat(cfg.CustomAppIntegrations
+                .Where(c => c.IsActive)
+                .Select(c => $"custom:{c.ProcessName}"))
             .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         int appProfileCount = known.Values.Sum(d => d.ApplicationButtonProfiles.Count);
@@ -3576,7 +3582,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task TriggerExplicitInputFocusAsync(string actionName)
     {
-        var target = AppComposerFocusForTest.CaptureForegroundForExplicitFocus();
+        var target = AppComposerFocusForTest.CaptureForegroundForExplicitFocus(_configService.Current.CustomAppIntegrations);
         if (target == null)
         {
             ActionFeedbackCenter.RecordFailure(nameof(ButtonAction.FocusInput), actionName, AppLocalization.Get("Feedback_Focus_Unsupported"));
@@ -3768,6 +3774,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ResetGestures();
         GeneralVm.PreferencesChanged -= OnGeneralPreferencesChanged;
         AppIntegrationVm.SettingsChanged -= CancelPendingAppFocus;
+        AppIntegrationVm.Dispose();
         SettingsVm.PreferencesChanged -= OnSettingsPreferencesChanged;
         AboutVm.ResetUpdateCheck();
         AboutVm.PreferencesChanged -= OnAboutPreferencesChanged;

@@ -2165,9 +2165,12 @@ public partial class AppIntegrationItemViewModel : ObservableObject
     }
 }
 
-public partial class AppIntegrationViewModel : ObservableObject
+public partial class AppIntegrationViewModel : ObservableObject, IDisposable
 {
     private readonly ConfigService _config;
+    private readonly ICustomIntegrationCaptureService _captureService;
+    private readonly Func<CustomApplicationIntegration, CancellationToken, Task<AppFocusResult>> _testFocusHandler;
+    private bool _suppressBuiltInSave;
 
     public ObservableCollection<AppIntegrationItemViewModel> Applications { get; } = new();
     internal event Action? SettingsChanged;
@@ -2177,8 +2180,18 @@ public partial class AppIntegrationViewModel : ObservableObject
     public string ApplicationIntegrationFaqUrl => AppLinks.ApplicationIntegrationFaqUrl;
 
     public AppIntegrationViewModel(ConfigService config)
+        : this(config, null, null)
+    {
+    }
+
+    internal AppIntegrationViewModel(
+        ConfigService config,
+        ICustomIntegrationCaptureService? captureService,
+        Func<CustomApplicationIntegration, CancellationToken, Task<AppFocusResult>>? testFocusHandler)
     {
         _config = config;
+        _captureService = captureService ?? new CustomIntegrationCaptureService();
+        _testFocusHandler = testFocusHandler ?? ((integration, ct) => new AppComposerFocus().TestFocusCustomIntegrationAsync(integration, ct));
         LoadIntegrations();
     }
 
@@ -2187,19 +2200,30 @@ public partial class AppIntegrationViewModel : ObservableObject
 
     public void LoadIntegrations()
     {
-        Applications.Clear();
-        var map = _config.Current.AppIntegrations ?? new();
-
-        foreach (var definition in AppIntegrationCatalog.All)
+        _suppressBuiltInSave = true;
+        try
         {
-            bool enabled = map.TryGetValue(definition.Id, out var val) && val;
-            Applications.Add(new AppIntegrationItemViewModel(
-                definition.Id,
-                definition.GetDisplayName(),
-                definition.GetDetail(),
-                enabled,
-                Save));
+            Applications.Clear();
+            var map = _config.Current.AppIntegrations ?? new();
+
+            foreach (var definition in AppIntegrationCatalog.All)
+            {
+                bool enabled = map.TryGetValue(definition.Id, out var val) && val;
+                string id = definition.Id;
+                Applications.Add(new AppIntegrationItemViewModel(
+                    id,
+                    definition.GetDisplayName(),
+                    definition.GetDetail(),
+                    enabled,
+                    () => OnBuiltInItemChanged(id)));
+            }
         }
+        finally
+        {
+            _suppressBuiltInSave = false;
+        }
+
+        LoadCustomIntegrations();
     }
 
     internal void RefreshLocalization()
@@ -2212,6 +2236,18 @@ public partial class AppIntegrationViewModel : ObservableObject
                 app.Name = definition.GetDisplayName();
                 app.Detail = definition.GetDetail();
             }
+        }
+        RefreshCustomLocalization();
+    }
+
+    private void OnBuiltInItemChanged(string integrationId)
+    {
+        if (_suppressBuiltInSave) return;
+        Save();
+        var changedItem = Applications.FirstOrDefault(a => string.Equals(a.Id, integrationId, StringComparison.OrdinalIgnoreCase));
+        if (changedItem is { IsEnabled: true })
+        {
+            DisableConflictingCustomIntegrationsForBuiltIn(integrationId);
         }
     }
 
@@ -2231,19 +2267,69 @@ public partial class AppIntegrationViewModel : ObservableObject
     [RelayCommand]
     public void EnableAll()
     {
-        foreach (var app in Applications)
+        _suppressBuiltInSave = true;
+        try
         {
-            app.IsEnabled = true;
+            foreach (var custom in CustomApplications)
+            {
+                if (custom.HasTarget &&
+                    !CustomApplicationIntegrationPolicy.IsBlockedByEnabledBuiltIn(
+                        custom.Model,
+                        _config.Current.AppIntegrations,
+                        out _))
+                {
+                    custom.SetEnabledWithoutCallback(true);
+                }
+            }
+
+            foreach (var app in Applications)
+            {
+                bool shadowedByActiveCustom = AppIntegrationCatalog.TryGetById(app.Id, out var def) &&
+                    CustomApplications.Any(c =>
+                        c.Model.IsActive &&
+                        CustomApplicationIntegrationPolicy.FindMatchingBuiltIn(c.Model)?.Id == def.Id);
+                if (!shadowedByActiveCustom)
+                {
+                    app.IsEnabled = true;
+                }
+            }
         }
+        finally
+        {
+            _suppressBuiltInSave = false;
+        }
+
+        Save();
+        SaveCustomIntegrations();
     }
 
     [RelayCommand]
     public void DisableAll()
     {
-        foreach (var app in Applications)
+        _suppressBuiltInSave = true;
+        try
         {
-            app.IsEnabled = false;
+            foreach (var app in Applications)
+            {
+                app.IsEnabled = false;
+            }
+            foreach (var custom in CustomApplications)
+            {
+                custom.SetEnabledWithoutCallback(false);
+            }
         }
+        finally
+        {
+            _suppressBuiltInSave = false;
+        }
+
+        Save();
+        SaveCustomIntegrations();
+    }
+
+    public void Dispose()
+    {
+        CancelActiveCustomOperations();
     }
 }
 

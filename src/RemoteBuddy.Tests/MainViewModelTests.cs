@@ -70,7 +70,9 @@ public class MainViewModelTests
         public TaskCompletionSource<AppFocusResult> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public CancellationToken Token { get; private set; }
         public bool Foreground { get; set; } = true;
-        public AppFocusTarget? Capture(IReadOnlyDictionary<string, bool>? enabledIntegrations) =>
+        public AppFocusTarget? Capture(
+            IReadOnlyDictionary<string, bool>? enabledIntegrations,
+            IReadOnlyList<CustomApplicationIntegration>? customIntegrations = null) =>
             enabledIntegrations?.GetValueOrDefault("chatgpt") == true ? Target : null;
         public bool IsForeground(AppFocusTarget target) => Foreground;
         public Task<AppFocusResult> FocusAsync(AppFocusTarget target, Func<bool> isVoiceLive, CancellationToken cancellationToken)
@@ -5382,8 +5384,11 @@ public class MainViewModelTests
     {
         public AppFocusTarget? Target { get; set; }
         public TaskCompletionSource<AppFocusResult> Completion { get; set; } = new();
-        public AppFocusTarget? Capture(IReadOnlyDictionary<string, bool>? enabledIntegrations) => null;
-        public AppFocusTarget? CaptureForegroundForExplicitFocus() => Target;
+        public AppFocusTarget? Capture(
+            IReadOnlyDictionary<string, bool>? enabledIntegrations,
+            IReadOnlyList<CustomApplicationIntegration>? customIntegrations = null) => null;
+        public AppFocusTarget? CaptureForegroundForExplicitFocus(
+            IReadOnlyList<CustomApplicationIntegration>? customIntegrations = null) => Target;
         public bool IsForeground(AppFocusTarget target) => true;
         public Task<AppFocusResult> FocusAsync(AppFocusTarget target, Func<bool> isVoiceLive, CancellationToken cancellationToken) => Completion.Task;
     }

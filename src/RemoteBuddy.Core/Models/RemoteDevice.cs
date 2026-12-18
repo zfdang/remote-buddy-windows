@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using RemoteBuddy.Core.Integrations;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Protocols;
 using RemoteBuddy.Core.Remotes;
@@ -650,6 +651,7 @@ public class AppConfig
     public List<RemoteDevice> Devices { get; set; } = new();
     public string? SelectedDeviceId { get; set; }
     public Dictionary<string, bool> AppIntegrations { get; set; } = new();
+    public List<CustomApplicationIntegration> CustomAppIntegrations { get; set; } = new();
     public List<CustomApplicationProfile> CustomApplications { get; set; } = new();
 
     public bool UsesUsbIpCustomShortcut() =>

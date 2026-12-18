@@ -30,15 +30,19 @@ internal static class UiaIds
     public const int PropertyBoundingRectangle = 30001;
     public const int PropertyProcessId = 30002;
     public const int PropertyControlType = 30003;
+    public const int PropertyLocalizedControlType = 30004;
     public const int PropertyName = 30005;
     public const int PropertyHasKeyboardFocus = 30008;
     public const int PropertyIsKeyboardFocusable = 30009;
     public const int PropertyIsEnabled = 30010;
     public const int PropertyAutomationId = 30011;
+    public const int PropertyClassName = 30012;
+    public const int PropertyHelpText = 30013;
     public const int PropertyIsPassword = 30019;
     public const int PropertyIsOffscreen = 30022;
     public const int PropertyIsValuePatternAvailable = 30043;
     public const int PropertyValueIsReadOnly = 30046;
+    public const int PropertyAriaRole = 30101;
 
     public const int PatternValue = 10002;
 

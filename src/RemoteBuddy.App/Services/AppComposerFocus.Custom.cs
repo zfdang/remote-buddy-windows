@@ -1,0 +1,402 @@
+// Copyright (C) 2026 Remote Buddy Contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using RemoteBuddy.Core.Diagnostics;
+using RemoteBuddy.Core.Integrations;
+
+namespace RemoteBuddy.App.Services;
+
+internal sealed partial class AppComposerFocus
+{
+    private const int MaxCustomCandidates = 180;
+    private const int MaxCustomAncestorDepth = 6;
+
+    public async Task<AppFocusResult> TestFocusCustomIntegrationAsync(
+        CustomApplicationIntegration integration,
+        CancellationToken cancellationToken)
+    {
+        if (integration == null || !integration.HasTarget)
+            return AppFocusResult.ComposerUnavailable;
+
+        AppLogger.Info(
+            $"Custom integration test start: app={integration.DisplayName}, proc={integration.ProcessName}, kind={integration.Target?.Kind}",
+            "AppComposerFocus");
+
+        if (!WindowsApplicationLauncher.LaunchOrActivateCustom(integration.ToApplicationProfile(), showFailure: _ => { }))
+        {
+            AppLogger.Info(
+                $"Custom integration test failed to launch/activate: app={integration.DisplayName}",
+                "AppComposerFocus");
+            return AppFocusResult.ComposerUnavailable;
+        }
+
+        AppFocusTarget? matchedTarget = null;
+        var deadline = Stopwatch.StartNew();
+        while (deadline.Elapsed < TimeSpan.FromMilliseconds(2500))
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return AppFocusResult.TimedOut;
+
+            nint window = GetForegroundWindow();
+            if (window != 0 &&
+                GetWindowThreadProcessId(window, out uint pid) != 0 &&
+                pid != (uint)Environment.ProcessId)
+            {
+                string? exePath = ForegroundApplication.ReadExecutablePath(pid);
+                string? pfn = ForegroundApplication.TryReadPackageFamilyName(pid);
+                string? procName = null;
+                try
+                {
+                    using var proc = Process.GetProcessById((int)pid);
+                    procName = proc.ProcessName;
+                }
+                catch { }
+
+                if (integration.MatchesApplication(procName, exePath, pfn))
+                {
+                    matchedTarget = new AppFocusTarget(window, pid, $"custom:{integration.Id}", integration);
+                    break;
+                }
+            }
+
+            await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (matchedTarget is not { } target)
+        {
+            AppLogger.Info(
+                $"Custom integration test timed out waiting for foreground window: app={integration.DisplayName}",
+                "AppComposerFocus");
+            return AppFocusResult.ForegroundChanged;
+        }
+
+        await Task.Delay(120, cancellationToken).ConfigureAwait(false);
+        EvictCachedComposer(target);
+        return await FocusAsync(target, () => true, cancellationToken).ConfigureAwait(false);
+    }
+
+    private AppFocusResult FocusCustomIntegration(
+        IUIAutomation uia,
+        IUIAutomationCacheRequest standardCacheRequest,
+        AppFocusTarget target,
+        CustomApplicationIntegration custom,
+        Func<AppFocusResult?> checkTarget,
+        Stopwatch elapsed)
+    {
+        var inputTarget = custom.Target;
+        if (inputTarget == null || !inputTarget.IsValid)
+            return AppFocusResult.ComposerUnavailable;
+
+        if (inputTarget.Kind == CustomIntegrationTargetKind.UiAutomation &&
+            inputTarget.UiAutomation is { } uiaTarget)
+        {
+            if (TryFocusCachedComposer(uia, standardCacheRequest, target, checkTarget, elapsed) is { } cachedResult)
+                return cachedResult;
+
+            var uiaResult = FocusCustomByUiAutomation(
+                uia,
+                standardCacheRequest,
+                target,
+                custom,
+                uiaTarget,
+                checkTarget,
+                elapsed);
+
+            if (uiaResult is AppFocusResult.ComposerFocused or AppFocusResult.ExistingInput or
+                AppFocusResult.ForegroundChanged or AppFocusResult.TimedOut)
+            {
+                return uiaResult;
+            }
+
+            if (inputTarget.Coordinate is { } fallbackCoord)
+            {
+                AppLogger.Info(
+                    $"Custom integration UIA match failed, falling back to window coordinate: app={custom.DisplayName}, elapsedMs={elapsed.ElapsedMilliseconds}",
+                    "AppComposerFocus");
+                return FocusCustomByCoordinate(
+                    uia,
+                    standardCacheRequest,
+                    target,
+                    custom,
+                    fallbackCoord,
+                    checkTarget,
+                    elapsed,
+                    isFallback: true);
+            }
+
+            return AppFocusResult.ComposerUnavailable;
+        }
+
+        if (inputTarget.Kind == CustomIntegrationTargetKind.WindowCoordinate &&
+            inputTarget.Coordinate is { } coordTarget)
+        {
+            return FocusCustomByCoordinate(
+                uia,
+                standardCacheRequest,
+                target,
+                custom,
+                coordTarget,
+                checkTarget,
+                elapsed,
+                isFallback: false);
+        }
+
+        return AppFocusResult.ComposerUnavailable;
+    }
+
+    private AppFocusResult FocusCustomByUiAutomation(
+        IUIAutomation uia,
+        IUIAutomationCacheRequest standardCacheRequest,
+        AppFocusTarget target,
+        CustomApplicationIntegration custom,
+        CustomIntegrationUiaTarget uiaTarget,
+        Func<AppFocusResult?> checkTarget,
+        Stopwatch elapsed)
+    {
+        if (!GetWindowRect(target.Window, out var windowRect))
+            return AppFocusResult.ComposerUnavailable;
+
+        var customCacheRequest = CreateCustomCandidateCacheRequest(uia);
+        var root = uia.ElementFromHandle(target.Window);
+        var condition = BuildCustomTargetCondition(uia, uiaTarget.ControlType);
+        var elements = root.FindAllBuildCache(UiaIds.TreeScopeDescendants, condition, customCacheRequest);
+
+        int count = Math.Min(elements.Length, MaxCustomCandidates);
+        var matchedElements = new List<IUIAutomationElement>(count);
+        var candidates = new List<CustomIntegrationUiaCandidate>(count);
+        var walker = uia.ControlViewWalker;
+
+        for (int i = 0; i < count; i++)
+        {
+            if (!IsForeground(target))
+                return AppFocusResult.ForegroundChanged;
+
+            var el = elements.GetElement(i);
+            var bounds = el.CachedBoundingRectangle;
+            var frame = NormalizedAccessibilityFrame.TryFromBounds(
+                bounds.Left, bounds.Top, bounds.Right, bounds.Bottom,
+                windowRect.Left, windowRect.Top, windowRect.Right, windowRect.Bottom);
+
+            var (ancestors, context) = ReadCustomAncestorContext(walker, el, MaxCustomAncestorDepth);
+            candidates.Add(new CustomIntegrationUiaCandidate(
+                ControlType: el.CachedControlType,
+                LocalizedControlType: el.CachedLocalizedControlType,
+                AutomationId: el.CachedAutomationId,
+                Name: el.CachedName,
+                HelpText: el.CachedHelpText,
+                ClassName: el.CachedClassName,
+                AriaRole: el.CachedAriaRole,
+                Context: context,
+                AncestorControlTypes: ancestors,
+                NormalizedFrame: frame,
+                IsEnabled: el.CachedIsEnabled != 0,
+                IsOffscreen: el.CachedIsOffscreen != 0,
+                IsPassword: el.CachedIsPassword != 0));
+            matchedElements.Add(el);
+        }
+
+        if (checkTarget() is { } afterScan)
+            return afterScan;
+
+        int bestIndex = CustomIntegrationUiaMatcher.SelectBestCandidateIndex(uiaTarget, candidates, out int bestScore);
+        if (bestIndex < 0)
+        {
+            AppLogger.Info(
+                $"Custom integration UIA search unmatched: app={custom.DisplayName}, scanned={count}, targetType={uiaTarget.ControlType}, elapsedMs={elapsed.ElapsedMilliseconds}",
+                "AppComposerFocus");
+            return AppFocusResult.ComposerUnavailable;
+        }
+
+        var winner = matchedElements[bestIndex];
+        StoreCachedComposer(target, winner);
+        var focusResult = TryFocusElement(
+            uia,
+            standardCacheRequest,
+            target,
+            winner,
+            checkTarget,
+            out string focusMethod,
+            allowClickFallbackForAnyEditable: true);
+
+        AppLogger.Info(
+            $"Custom integration UIA focus: app={custom.DisplayName}, score={bestScore}, method={focusMethod}, result={focusResult}, elapsedMs={elapsed.ElapsedMilliseconds}",
+            "AppComposerFocus");
+        return focusResult;
+    }
+
+    private static AppFocusResult FocusCustomByCoordinate(
+        IUIAutomation uia,
+        IUIAutomationCacheRequest standardCacheRequest,
+        AppFocusTarget target,
+        CustomApplicationIntegration custom,
+        CustomIntegrationCoordinateTarget coordTarget,
+        Func<AppFocusResult?> checkTarget,
+        Stopwatch elapsed,
+        bool isFallback)
+    {
+        if (checkTarget() is { } beforeCoord)
+            return beforeCoord;
+
+        if (!GetWindowRect(target.Window, out var rect))
+            return AppFocusResult.ComposerUnavailable;
+
+        if (!coordTarget.TryComputeFocusPoint(rect.Left, rect.Top, rect.Right, rect.Bottom, out int clickX, out int clickY))
+        {
+            AppLogger.Info(
+                $"Custom integration coordinate rejected (window too small): app={custom.DisplayName}, winW={rect.Right - rect.Left}, winH={rect.Bottom - rect.Top}",
+                "AppComposerFocus");
+            return AppFocusResult.ComposerUnavailable;
+        }
+
+        if (!IsPointInTargetWindow(clickX, clickY, target.Window))
+        {
+            AppLogger.Info(
+                $"Custom integration coordinate occluded or outside target window: app={custom.DisplayName}, pt=({clickX},{clickY})",
+                "AppComposerFocus");
+            return AppFocusResult.ComposerUnavailable;
+        }
+
+        // Best-effort UIA safety check so coordinate clicks never target password or sensitive fields.
+        try
+        {
+            var hit = uia.ElementFromPoint(new NativePoint { X = clickX, Y = clickY });
+            if (hit != null)
+            {
+                bool isPassword = hit.CurrentIsPassword != 0;
+                int hitType = hit.CurrentControlType;
+                if (!CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(
+                        hitType,
+                        isPassword,
+                        hit.CurrentAutomationId,
+                        hit.CurrentName,
+                        hit.CurrentHelpText,
+                        hit.CurrentAriaRole))
+                {
+                    AppLogger.Info(
+                        $"Custom integration coordinate blocked by sensitive field check: app={custom.DisplayName}, hitType={hitType}, isPassword={isPassword}",
+                        "AppComposerFocus");
+                    return AppFocusResult.ComposerUnavailable;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException)
+        {
+            // Non-UIA or unresponsive provider is expected for coordinate targets; proceed with click.
+        }
+
+        if (checkTarget() is { } beforeClick)
+            return beforeClick;
+
+        if (!SendSyntheticLeftClickPreservingCursor(clickX, clickY))
+            return AppFocusResult.ComposerUnavailable;
+
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            if (checkTarget() is { } afterClick)
+                return afterClick;
+
+            if (HasEditableFocus(uia, standardCacheRequest, out _))
+            {
+                AppLogger.Info(
+                    $"Custom integration coordinate focused (verified editable): app={custom.DisplayName}, fallback={isFallback}, pt=({clickX},{clickY}), elapsedMs={elapsed.ElapsedMilliseconds}",
+                    "AppComposerFocus");
+                return AppFocusResult.ComposerFocused;
+            }
+
+            if (attempt < 3)
+                Thread.Sleep(15);
+        }
+
+        // For explicit WindowCoordinate targets (e.g., custom-drawn/Canvas/Electron without UIA),
+        // the click itself is the best-effort focus action as long as the target window remains foreground.
+        if (!isFallback && IsForeground(target))
+        {
+            AppLogger.Info(
+                $"Custom integration coordinate clicked (non-UIA surface): app={custom.DisplayName}, pt=({clickX},{clickY}), elapsedMs={elapsed.ElapsedMilliseconds}",
+                "AppComposerFocus");
+            return AppFocusResult.ComposerFocused;
+        }
+
+        AppLogger.Info(
+            $"Custom integration coordinate fallback unconfirmed: app={custom.DisplayName}, pt=({clickX},{clickY}), elapsedMs={elapsed.ElapsedMilliseconds}",
+            "AppComposerFocus");
+        return AppFocusResult.ComposerUnavailable;
+    }
+
+    private static IUIAutomationCacheRequest CreateCustomCandidateCacheRequest(IUIAutomation uia)
+    {
+        var cache = CreateCandidateCacheRequest(uia);
+        cache.AddProperty(UiaIds.PropertyLocalizedControlType);
+        cache.AddProperty(UiaIds.PropertyClassName);
+        cache.AddProperty(UiaIds.PropertyHelpText);
+        cache.AddProperty(UiaIds.PropertyAriaRole);
+        return cache;
+    }
+
+    private static IUIAutomationCondition BuildCustomTargetCondition(IUIAutomation uia, int controlType)
+    {
+        var typeCond = uia.CreatePropertyCondition(UiaIds.PropertyControlType, controlType);
+        var enabledCond = uia.CreatePropertyCondition(UiaIds.PropertyIsEnabled, true);
+        var onscreenCond = uia.CreatePropertyCondition(UiaIds.PropertyIsOffscreen, false);
+        return uia.CreateAndConditionFromArray([typeCond, enabledCond, onscreenCond]);
+    }
+
+    internal static (List<int> AncestorControlTypes, string? Context) ReadCustomAncestorContext(
+        IUIAutomationTreeWalker walker,
+        IUIAutomationElement element,
+        int maxDepth)
+    {
+        var ancestors = new List<int>(maxDepth);
+        var contextBuilder = new StringBuilder();
+        var current = element;
+
+        for (int depth = 0; depth < maxDepth; depth++)
+        {
+            IUIAutomationElement? parent;
+            try
+            {
+                parent = walker.GetParentElement(current);
+            }
+            catch (COMException)
+            {
+                break;
+            }
+
+            if (parent == null)
+                break;
+
+            int parentType;
+            try
+            {
+                parentType = parent.CurrentControlType;
+            }
+            catch (COMException)
+            {
+                break;
+            }
+
+            ancestors.Add(parentType);
+            if (parentType == UiaIds.ControlTypeWindow)
+                break;
+
+            try
+            {
+                string? name = parent.CurrentName;
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    if (contextBuilder.Length > 0) contextBuilder.Append(' ');
+                    contextBuilder.Append(name.Trim());
+                }
+            }
+            catch (COMException) { }
+
+            current = parent;
+        }
+
+        string? context = contextBuilder.Length > 0 ? contextBuilder.ToString() : null;
+        return (ancestors, context);
+    }
+}

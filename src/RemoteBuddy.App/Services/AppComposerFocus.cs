@@ -9,7 +9,11 @@ using RemoteBuddy.Platform.Windows.Input;
 
 namespace RemoteBuddy.App.Services;
 
-internal readonly record struct AppFocusTarget(nint Window, uint ProcessId, string IntegrationId);
+internal readonly record struct AppFocusTarget(
+    nint Window,
+    uint ProcessId,
+    string IntegrationId,
+    CustomApplicationIntegration? CustomIntegration = null);
 
 internal enum AppFocusResult
 {
@@ -22,13 +26,18 @@ internal enum AppFocusResult
 
 internal interface IAppComposerFocus
 {
-    AppFocusTarget? Capture(IReadOnlyDictionary<string, bool>? enabledIntegrations);
-    AppFocusTarget? CaptureForegroundForExplicitFocus() => null;
+    AppFocusTarget? Capture(
+        IReadOnlyDictionary<string, bool>? enabledIntegrations,
+        IReadOnlyList<CustomApplicationIntegration>? customIntegrations = null);
+    AppFocusTarget? CaptureForegroundForExplicitFocus(
+        IReadOnlyList<CustomApplicationIntegration>? customIntegrations = null) => null;
     bool IsForeground(AppFocusTarget target);
     Task<AppFocusResult> FocusAsync(AppFocusTarget target, Func<bool> isVoiceLive, CancellationToken cancellationToken);
+    Task<AppFocusResult> TestFocusCustomIntegrationAsync(CustomApplicationIntegration integration, CancellationToken cancellationToken) =>
+        Task.FromResult(AppFocusResult.ComposerUnavailable);
 }
 
-internal sealed class AppComposerFocus : IAppComposerFocus
+internal sealed partial class AppComposerFocus : IAppComposerFocus
 {
     internal static readonly TimeSpan FocusTimeout = TimeSpan.FromMilliseconds(350);
     private const uint UiaConnectionTimeoutMs = 200;
@@ -52,18 +61,25 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         () => NativeUiAutomation.Create(connectionTimeoutMs: UiaConnectionTimeoutMs, transactionTimeoutMs: UiaTransactionTimeoutMs),
         LazyThreadSafetyMode.ExecutionAndPublication);
 
-    public AppFocusTarget? Capture(IReadOnlyDictionary<string, bool>? enabledIntegrations) =>
-        CaptureInternal(enabledIntegrations, ignoreIntegrationFilter: false);
+    public AppFocusTarget? Capture(
+        IReadOnlyDictionary<string, bool>? enabledIntegrations,
+        IReadOnlyList<CustomApplicationIntegration>? customIntegrations = null) =>
+        CaptureInternal(enabledIntegrations, customIntegrations, ignoreIntegrationFilter: false);
 
-    public AppFocusTarget? CaptureForegroundForExplicitFocus() =>
-        CaptureInternal(null, ignoreIntegrationFilter: true);
+    public AppFocusTarget? CaptureForegroundForExplicitFocus(
+        IReadOnlyList<CustomApplicationIntegration>? customIntegrations = null) =>
+        CaptureInternal(null, customIntegrations, ignoreIntegrationFilter: true);
 
     private static AppFocusTarget? CaptureInternal(
         IReadOnlyDictionary<string, bool>? enabledIntegrations,
+        IReadOnlyList<CustomApplicationIntegration>? customIntegrations,
         bool ignoreIntegrationFilter)
     {
-        if (!ignoreIntegrationFilter && (enabledIntegrations == null || !enabledIntegrations.Values.Any(enabled => enabled)))
+        bool hasActiveCustom = customIntegrations != null && customIntegrations.Any(item => item is { IsActive: true });
+        bool hasEnabledBuiltIn = enabledIntegrations != null && enabledIntegrations.Values.Any(enabled => enabled);
+        if (!ignoreIntegrationFilter && !hasActiveCustom && !hasEnabledBuiltIn)
             return null;
+
         nint window = GetForegroundWindow();
         if (window == 0 || GetWindowThreadProcessId(window, out uint processId) == 0 ||
             processId == Environment.ProcessId)
@@ -73,12 +89,26 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         try
         {
             using var process = Process.GetProcessById((int)processId);
-            string? id = GetIntegrationId(process.ProcessName);
+            string processName = process.ProcessName;
+            string? executablePath = ForegroundApplication.ReadExecutablePath(processId);
+            string? packageFamilyName = ForegroundApplication.TryReadPackageFamilyName(processId);
+
+            var activeCustom = CustomApplicationIntegrationPolicy.FindActiveCustomIntegration(
+                customIntegrations,
+                processName,
+                executablePath,
+                packageFamilyName);
+            if (activeCustom != null)
+            {
+                return new AppFocusTarget(window, processId, $"custom:{activeCustom.Id}", activeCustom);
+            }
+
+            string? id = GetIntegrationId(processName);
             if (ignoreIntegrationFilter)
             {
                 return new AppFocusTarget(window, processId, id ?? "generic");
             }
-            return id != null && enabledIntegrations!.GetValueOrDefault(id)
+            return id != null && enabledIntegrations != null && enabledIntegrations.GetValueOrDefault(id)
                 ? new AppFocusTarget(window, processId, id)
                 : null;
         }
@@ -153,6 +183,11 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         {
             CacheExistingFocusIfComposer(target, existingFocus);
             return AppFocusResult.ExistingInput;
+        }
+
+        if (target.CustomIntegration is { } customIntegration)
+        {
+            return FocusCustomIntegration(uia, candidateCacheRequest, target, customIntegration, CheckTarget, elapsed);
         }
 
         if (TryFocusCachedComposer(uia, candidateCacheRequest, target, CheckTarget, elapsed) is { } cachedResult)
@@ -661,7 +696,8 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         AppFocusTarget target,
         IUIAutomationElement composer,
         Func<AppFocusResult?> checkTarget,
-        out string focusMethod)
+        out string focusMethod,
+        bool allowClickFallbackForAnyEditable = false)
     {
         focusMethod = "none";
         if (checkTarget() is { } beforeFocus) return beforeFocus;
@@ -697,7 +733,9 @@ internal sealed class AppComposerFocus : IAppComposerFocus
         }
 
         if (checkTarget() is { } beforeClick) return beforeClick;
-        if (controlType != UiaIds.ControlTypeEdit)
+        bool canClickFallback = controlType == UiaIds.ControlTypeEdit ||
+            (allowClickFallbackForAnyEditable && controlType.HasValue && CustomIntegrationUiaMatcher.IsEditableControlType(controlType.Value));
+        if (!canClickFallback)
             return AppFocusResult.ComposerUnavailable;
 
         if (!TryGetClickPointInWindow(composer, target.Window, out int clickX, out int clickY))
