@@ -319,7 +319,7 @@
   "Devices_Recovery_RetryBtn": "重新连接",
   "Devices_Recovery_OpenBluetoothBtn": "打开蓝牙设置",
   "Devices_WakeHint_Title": "等待遥控器唤醒",
-  "Devices_WakeHint_Desc": "后台自动重连未检测到遥控器响应，请按遥控器任意键唤醒（必要时点击重新连接）。",
+  "Devices_WakeHint_Desc": "后台自动重连未检测到遥控器响应，请按遥控器任意键唤醒。",
   "Devices_ConnectFailed_Error": "连接「{0}」失败：{1}",
   "Devices_RemoveConfirm_Title": "删除此设备？",
   "Devices_RemoveConfirm_Message": "确定要删除设备「{0}」吗？\n\n将删除该设备及其在遥控搭子中的按键设置和音量增益，并停止自动连接。\n此操作不会删除 Windows 蓝牙配对；使用「添加设备」时，之前删除的设备仍可再次被发现并添加。",

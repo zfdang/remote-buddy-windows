@@ -86,7 +86,7 @@
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                             <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="15"
                                                        Foreground="{DynamicResource PrimaryTextBrush}" TextTrimming="CharacterEllipsis"
-                                                       MaxWidth="188" VerticalAlignment="Center">
+                                                       MaxWidth="182" VerticalAlignment="Center">
                                                 <TextBlock.ToolTip>
                                                     <StackPanel>
                                                         <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"/>

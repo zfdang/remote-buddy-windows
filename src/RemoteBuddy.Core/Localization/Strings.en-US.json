@@ -319,7 +319,7 @@
   "Devices_Recovery_RetryBtn": "Reconnect",
   "Devices_Recovery_OpenBluetoothBtn": "Open Bluetooth Settings",
   "Devices_WakeHint_Title": "Waiting for remote to wake",
-  "Devices_WakeHint_Desc": "Automatic background retries did not hear from the remote. Press any button on the remote to wake it, or click Reconnect.",
+  "Devices_WakeHint_Desc": "Automatic background retries did not hear from the remote. Press any button on the remote to wake it.",
   "Devices_ConnectFailed_Error": "Failed to connect to \"{0}\": {1}",
   "Devices_RemoveConfirm_Title": "Remove this device?",
   "Devices_RemoveConfirm_Message": "Remove \"{0}\"?\n\nThis deletes its button mappings and microphone gain in Remote Buddy and stops auto-reconnect.\nWindows Bluetooth pairing is preserved; using Add Device can rediscover and add it again.",
