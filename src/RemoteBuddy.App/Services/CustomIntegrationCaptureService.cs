@@ -146,11 +146,17 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
 
                 nint moduleHandle = GetModuleHandle(null);
                 mouseHook = SetWindowsHookEx(WhMouseLl, mouseProc, moduleHandle, 0);
+                int mouseHookErr = mouseHook == 0 ? Marshal.GetLastWin32Error() : 0;
                 keyboardHook = SetWindowsHookEx(WhKeyboardLl, keyboardProc, moduleHandle, 0);
+                int keyboardHookErr = keyboardHook == 0 ? Marshal.GetLastWin32Error() : 0;
                 if (mouseHook == 0)
                 {
-                    AppLogger.Warn($"Failed to install WH_MOUSE_LL hook: err={Marshal.GetLastWin32Error()}", "CustomIntegrationCapture");
+                    AppLogger.Warn($"Failed to install WH_MOUSE_LL hook: err={mouseHookErr}", "CustomIntegrationCapture");
                     tcs.TrySetResult(new CustomIntegrationCaptureResult(CustomIntegrationCaptureStatus.Cancelled));
+                }
+                else if (keyboardHook == 0)
+                {
+                    AppLogger.Warn($"Failed to install WH_KEYBOARD_LL hook (Esc cancel unavailable): err={keyboardHookErr}", "CustomIntegrationCapture");
                 }
             });
 

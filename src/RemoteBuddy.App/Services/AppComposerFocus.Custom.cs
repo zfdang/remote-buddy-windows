@@ -258,7 +258,7 @@ internal sealed partial class AppComposerFocus
         return focusResult;
     }
 
-    private static AppFocusResult FocusCustomByCoordinate(
+    private AppFocusResult FocusCustomByCoordinate(
         IUIAutomation uia,
         IUIAutomationCacheRequest standardCacheRequest,
         AppFocusTarget target,
@@ -268,60 +268,99 @@ internal sealed partial class AppComposerFocus
         Stopwatch elapsed,
         bool isFallback)
     {
+        return FocusCustomByCoordinateCore(
+            custom.DisplayName,
+            coordTarget,
+            checkTarget,
+            elapsed,
+            isFallback,
+            tryGetWindowRect: () =>
+            {
+                if (!GetWindowRect(target.Window, out var r))
+                    return null;
+                return (r.Left, r.Top, r.Right, r.Bottom);
+            },
+            isPointInTargetWindow: (x, y) => IsPointInTargetWindow(x, y, target.Window),
+            isClickPointPermitted: (x, y) =>
+            {
+                // Best-effort UIA safety check so coordinate clicks never target password or sensitive fields.
+                try
+                {
+                    var hit = uia.ElementFromPoint(new NativePoint { X = x, Y = y });
+                    if (hit != null)
+                    {
+                        bool isPassword = hit.CurrentIsPassword != 0;
+                        int hitType = hit.CurrentControlType;
+                        if (!CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(
+                                hitType,
+                                isPassword,
+                                hit.CurrentAutomationId,
+                                hit.CurrentName,
+                                hit.CurrentHelpText,
+                                hit.CurrentAriaRole))
+                        {
+                            AppLogger.Info(
+                                $"Custom integration coordinate blocked by sensitive field check: app={custom.DisplayName}, hitType={hitType}, isPassword={isPassword}",
+                                "AppComposerFocus");
+                            return false;
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException)
+                {
+                    // Non-UIA or unresponsive provider is expected for coordinate targets; proceed with click.
+                }
+                return true;
+            },
+            sendClick: SendSyntheticLeftClickPreservingCursor,
+            hasEditableFocus: () => HasEditableFocus(uia, standardCacheRequest, out _),
+            isTargetForeground: () => IsForeground(target),
+            sleepMs: Thread.Sleep);
+    }
+
+    internal static AppFocusResult FocusCustomByCoordinateCore(
+        string displayName,
+        CustomIntegrationCoordinateTarget coordTarget,
+        Func<AppFocusResult?> checkTarget,
+        Stopwatch elapsed,
+        bool isFallback,
+        Func<(int Left, int Top, int Right, int Bottom)?> tryGetWindowRect,
+        Func<int, int, bool> isPointInTargetWindow,
+        Func<int, int, bool> isClickPointPermitted,
+        Func<int, int, bool> sendClick,
+        Func<bool> hasEditableFocus,
+        Func<bool> isTargetForeground,
+        Action<int> sleepMs)
+    {
         if (checkTarget() is { } beforeCoord)
             return beforeCoord;
 
-        if (!GetWindowRect(target.Window, out var rect))
+        if (tryGetWindowRect() is not { } rect)
             return AppFocusResult.ComposerUnavailable;
 
         if (!coordTarget.TryComputeFocusPoint(rect.Left, rect.Top, rect.Right, rect.Bottom, out int clickX, out int clickY))
         {
             AppLogger.Info(
-                $"Custom integration coordinate rejected (window too small): app={custom.DisplayName}, winW={rect.Right - rect.Left}, winH={rect.Bottom - rect.Top}",
+                $"Custom integration coordinate rejected (window too small): app={displayName}, winW={rect.Right - rect.Left}, winH={rect.Bottom - rect.Top}",
                 "AppComposerFocus");
             return AppFocusResult.ComposerUnavailable;
         }
 
-        if (!IsPointInTargetWindow(clickX, clickY, target.Window))
+        if (!isPointInTargetWindow(clickX, clickY))
         {
             AppLogger.Info(
-                $"Custom integration coordinate occluded or outside target window: app={custom.DisplayName}, pt=({clickX},{clickY})",
+                $"Custom integration coordinate occluded or outside target window: app={displayName}, pt=({clickX},{clickY})",
                 "AppComposerFocus");
             return AppFocusResult.ComposerUnavailable;
         }
 
-        // Best-effort UIA safety check so coordinate clicks never target password or sensitive fields.
-        try
-        {
-            var hit = uia.ElementFromPoint(new NativePoint { X = clickX, Y = clickY });
-            if (hit != null)
-            {
-                bool isPassword = hit.CurrentIsPassword != 0;
-                int hitType = hit.CurrentControlType;
-                if (!CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(
-                        hitType,
-                        isPassword,
-                        hit.CurrentAutomationId,
-                        hit.CurrentName,
-                        hit.CurrentHelpText,
-                        hit.CurrentAriaRole))
-                {
-                    AppLogger.Info(
-                        $"Custom integration coordinate blocked by sensitive field check: app={custom.DisplayName}, hitType={hitType}, isPassword={isPassword}",
-                        "AppComposerFocus");
-                    return AppFocusResult.ComposerUnavailable;
-                }
-            }
-        }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException)
-        {
-            // Non-UIA or unresponsive provider is expected for coordinate targets; proceed with click.
-        }
+        if (!isClickPointPermitted(clickX, clickY))
+            return AppFocusResult.ComposerUnavailable;
 
         if (checkTarget() is { } beforeClick)
             return beforeClick;
 
-        if (!SendSyntheticLeftClickPreservingCursor(clickX, clickY))
+        if (!sendClick(clickX, clickY))
             return AppFocusResult.ComposerUnavailable;
 
         for (int attempt = 0; attempt < 4; attempt++)
@@ -329,30 +368,30 @@ internal sealed partial class AppComposerFocus
             if (checkTarget() is { } afterClick)
                 return afterClick;
 
-            if (HasEditableFocus(uia, standardCacheRequest, out _))
+            if (hasEditableFocus())
             {
                 AppLogger.Info(
-                    $"Custom integration coordinate focused (verified editable): app={custom.DisplayName}, fallback={isFallback}, pt=({clickX},{clickY}), elapsedMs={elapsed.ElapsedMilliseconds}",
+                    $"Custom integration coordinate focused (verified editable): app={displayName}, fallback={isFallback}, pt=({clickX},{clickY}), elapsedMs={elapsed.ElapsedMilliseconds}",
                     "AppComposerFocus");
                 return AppFocusResult.ComposerFocused;
             }
 
             if (attempt < 3)
-                Thread.Sleep(15);
+                sleepMs(15);
         }
 
         // For explicit WindowCoordinate targets (e.g., custom-drawn/Canvas/Electron without UIA),
         // the click itself is the best-effort focus action as long as the target window remains foreground.
-        if (!isFallback && IsForeground(target))
+        if (!isFallback && isTargetForeground())
         {
             AppLogger.Info(
-                $"Custom integration coordinate clicked (non-UIA surface): app={custom.DisplayName}, pt=({clickX},{clickY}), elapsedMs={elapsed.ElapsedMilliseconds}",
+                $"Custom integration coordinate clicked (non-UIA surface): app={displayName}, pt=({clickX},{clickY}), elapsedMs={elapsed.ElapsedMilliseconds}",
                 "AppComposerFocus");
             return AppFocusResult.ComposerFocused;
         }
 
         AppLogger.Info(
-            $"Custom integration coordinate fallback unconfirmed: app={custom.DisplayName}, pt=({clickX},{clickY}), elapsedMs={elapsed.ElapsedMilliseconds}",
+            $"Custom integration coordinate fallback unconfirmed: app={displayName}, pt=({clickX},{clickY}), elapsedMs={elapsed.ElapsedMilliseconds}",
             "AppComposerFocus");
         return AppFocusResult.ComposerUnavailable;
     }

@@ -385,7 +385,9 @@ public static class CustomApplicationIntegrationPolicy
         return null;
     }
 
-    public static List<CustomApplicationIntegration> Sanitize(IEnumerable<CustomApplicationIntegration>? items)
+    public static List<CustomApplicationIntegration> Sanitize(
+        IEnumerable<CustomApplicationIntegration>? items,
+        IReadOnlyDictionary<string, bool>? builtInEnabledMap = null)
     {
         var result = new List<CustomApplicationIntegration>();
         if (items == null)
@@ -430,6 +432,9 @@ public static class CustomApplicationIntegrationPolicy
 
             var target = raw.Target?.IsValid == true ? raw.Target.Clone() : null;
 
+            bool blockedByBuiltIn = builtInEnabledMap != null &&
+                IsBlockedByEnabledBuiltIn(procName, exePath, builtInEnabledMap, out _);
+
             result.Add(new CustomApplicationIntegration
             {
                 Id = string.IsNullOrWhiteSpace(raw.Id) ? Guid.NewGuid().ToString("N") : raw.Id.Trim(),
@@ -438,7 +443,7 @@ public static class CustomApplicationIntegrationPolicy
                 ExecutablePath = exePath,
                 PackageFamilyName = pfn,
                 ApplicationUserModelId = string.IsNullOrWhiteSpace(raw.ApplicationUserModelId) ? null : raw.ApplicationUserModelId.Trim(),
-                IsEnabled = raw.IsEnabled && target != null,
+                IsEnabled = raw.IsEnabled && target != null && !blockedByBuiltIn,
                 Target = target
             });
         }

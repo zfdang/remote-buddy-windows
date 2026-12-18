@@ -259,6 +259,143 @@ public class CustomApplicationIntegrationTests
         Assert.Equal("Notion", sanitized[1].ProcessName);
         Assert.True(sanitized[1].IsEnabled);
         Assert.True(sanitized[1].IsActive);
+
+        // When built-in WeChat is enabled, Sanitize must force conflicting custom WeChat disabled.
+        var sanitizedWithBuiltIn = CustomApplicationIntegrationPolicy.Sanitize(
+            [
+                new CustomApplicationIntegration
+                {
+                    DisplayName = "WeChat Custom",
+                    ProcessName = "WeChat.exe",
+                    IsEnabled = true,
+                    Target = validTarget
+                },
+                new CustomApplicationIntegration
+                {
+                    DisplayName = "Notion",
+                    ProcessName = "Notion.exe",
+                    IsEnabled = true,
+                    Target = validTarget
+                }
+            ],
+            new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase) { ["wechat"] = true });
+
+        Assert.Equal(2, sanitizedWithBuiltIn.Count);
+        Assert.False(sanitizedWithBuiltIn[0].IsEnabled);
+        Assert.True(sanitizedWithBuiltIn[1].IsEnabled);
+    }
+
+    [Fact]
+    public void FocusCustomByCoordinateCore_HandlesNonUiaSurfaceFallbackAndSafetyGuards()
+    {
+        var coordTarget = new CustomIntegrationCoordinateTarget
+        {
+            HorizontalRatio = 0.5,
+            VerticalRatio = 0.9,
+            BottomInset = 40,
+            MinimumWindowWidth = 200,
+            MinimumWindowHeight = 200
+        };
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+
+        // 1. Explicit WindowCoordinate target on non-UIA surface succeeds when target stays foreground
+        int clicks = 0;
+        var nonUiaResult = AppComposerFocus.FocusCustomByCoordinateCore(
+            "CanvasApp",
+            coordTarget,
+            checkTarget: () => null,
+            elapsed,
+            isFallback: false,
+            tryGetWindowRect: () => (0, 0, 1000, 800),
+            isPointInTargetWindow: (_, _) => true,
+            isClickPointPermitted: (_, _) => true,
+            sendClick: (_, _) => { clicks++; return true; },
+            hasEditableFocus: () => false,
+            isTargetForeground: () => true,
+            sleepMs: _ => { });
+        Assert.Equal(AppFocusResult.ComposerFocused, nonUiaResult);
+        Assert.Equal(1, clicks);
+
+        // 2. Explicit WindowCoordinate target fails if window is no longer foreground after click
+        var lostForegroundResult = AppComposerFocus.FocusCustomByCoordinateCore(
+            "CanvasApp",
+            coordTarget,
+            checkTarget: () => null,
+            elapsed,
+            isFallback: false,
+            tryGetWindowRect: () => (0, 0, 1000, 800),
+            isPointInTargetWindow: (_, _) => true,
+            isClickPointPermitted: (_, _) => true,
+            sendClick: (_, _) => true,
+            hasEditableFocus: () => false,
+            isTargetForeground: () => false,
+            sleepMs: _ => { });
+        Assert.Equal(AppFocusResult.ComposerUnavailable, lostForegroundResult);
+
+        // 3. Fallback coordinate target requires confirmed editable focus
+        var unconfirmedFallback = AppComposerFocus.FocusCustomByCoordinateCore(
+            "UiaApp",
+            coordTarget,
+            checkTarget: () => null,
+            elapsed,
+            isFallback: true,
+            tryGetWindowRect: () => (0, 0, 1000, 800),
+            isPointInTargetWindow: (_, _) => true,
+            isClickPointPermitted: (_, _) => true,
+            sendClick: (_, _) => true,
+            hasEditableFocus: () => false,
+            isTargetForeground: () => true,
+            sleepMs: _ => { });
+        Assert.Equal(AppFocusResult.ComposerUnavailable, unconfirmedFallback);
+
+        var confirmedFallback = AppComposerFocus.FocusCustomByCoordinateCore(
+            "UiaApp",
+            coordTarget,
+            checkTarget: () => null,
+            elapsed,
+            isFallback: true,
+            tryGetWindowRect: () => (0, 0, 1000, 800),
+            isPointInTargetWindow: (_, _) => true,
+            isClickPointPermitted: (_, _) => true,
+            sendClick: (_, _) => true,
+            hasEditableFocus: () => true,
+            isTargetForeground: () => true,
+            sleepMs: _ => { });
+        Assert.Equal(AppFocusResult.ComposerFocused, confirmedFallback);
+
+        // 4. Sensitive field or occluded window blocks click completely
+        int blockedClicks = 0;
+        var sensitiveBlocked = AppComposerFocus.FocusCustomByCoordinateCore(
+            "CanvasApp",
+            coordTarget,
+            checkTarget: () => null,
+            elapsed,
+            isFallback: false,
+            tryGetWindowRect: () => (0, 0, 1000, 800),
+            isPointInTargetWindow: (_, _) => true,
+            isClickPointPermitted: (_, _) => false,
+            sendClick: (_, _) => { blockedClicks++; return true; },
+            hasEditableFocus: () => true,
+            isTargetForeground: () => true,
+            sleepMs: _ => { });
+        Assert.Equal(AppFocusResult.ComposerUnavailable, sensitiveBlocked);
+        Assert.Equal(0, blockedClicks);
+
+        var occludedBlocked = AppComposerFocus.FocusCustomByCoordinateCore(
+            "CanvasApp",
+            coordTarget,
+            checkTarget: () => null,
+            elapsed,
+            isFallback: false,
+            tryGetWindowRect: () => (0, 0, 1000, 800),
+            isPointInTargetWindow: (_, _) => false,
+            isClickPointPermitted: (_, _) => true,
+            sendClick: (_, _) => { blockedClicks++; return true; },
+            hasEditableFocus: () => true,
+            isTargetForeground: () => true,
+            sleepMs: _ => { });
+        Assert.Equal(AppFocusResult.ComposerUnavailable, occludedBlocked);
+        Assert.Equal(0, blockedClicks);
     }
 
     [Fact]

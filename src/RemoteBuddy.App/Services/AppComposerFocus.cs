@@ -98,7 +98,9 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
                 processName,
                 executablePath,
                 packageFamilyName);
-            if (activeCustom != null)
+            if (activeCustom != null &&
+                (ignoreIntegrationFilter ||
+                 !CustomApplicationIntegrationPolicy.IsBlockedByEnabledBuiltIn(activeCustom, enabledIntegrations, out _)))
             {
                 return new AppFocusTarget(window, processId, $"custom:{activeCustom.Id}", activeCustom);
             }
