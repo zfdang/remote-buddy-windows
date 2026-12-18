@@ -95,6 +95,9 @@ public class AppIntegrationCatalogTests
     public void Catalog_ScoresComposersAndButtonsPerDescriptor()
     {
         Assert.Equal(2, AppIntegrationCatalog.ScoreComposer("chatgpt", "prompt-textarea", ""));
+        Assert.True(AppIntegrationCatalog.ScoreComposer("chatgpt", "", "Work with Codex") > 0);
+        Assert.True(AppIntegrationCatalog.ScoreComposer("chatgpt", "", "Work with ChatGPT") > 0);
+        Assert.True(AppIntegrationCatalog.ScoreComposer("chatgpt", "", "Do anything") > 0);
         Assert.Equal(2, AppIntegrationCatalog.ScoreComposer("generic", "message-input", ""));
         Assert.True(AppIntegrationCatalog.ScoreComposer("wechat", "", "编辑消息") > 0);
         Assert.True(AppIntegrationCatalog.ScoreComposer("antigravity", "", "Message input") > 0);

@@ -28,6 +28,9 @@ public sealed class ChatGptIntegration : AppIntegrationDefinition
         [
             "askanything",
             "askcodexanything",
+            "workwithcodex",
+            "workwithchatgpt",
+            "doanything",
             "messagechatgpt",
             "typeanything",
             "询问任何问题",
