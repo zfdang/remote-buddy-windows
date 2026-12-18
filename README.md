@@ -69,6 +69,8 @@ Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，根据�
 
 ## 快速上手
 
+[Code signing policy](#code-signing-policy)
+
 1. **下载并完整解压**：前往 [官网下载页](https://remote.zfdang.com/downloads/index.html#platform-windows) 或 [GitHub Releases](https://github.com/zfdang/remote-buddy-windows/releases/latest) 下载 `Remote_Buddy_Windows_*_x64.zip`（自包含单文件绿色版，基于 .NET 10 LTS 发布，无需另装运行库），将其**完整解压**到固定目录（例如 `D:\Tools\RemoteBuddy`）。如果启用了管理员权限开机自启，应用会通过 Windows 任务计划程序在登录时免 UAC 以管理员身份启动；为降低同用户下其他进程替换可执行文件的风险，建议将程序放在仅管理员可写的受控目录（例如用管理员权限复制到 `C:\Program Files\RemoteBuddy`）。
 2. **运行 Remote Buddy**：打开 `RemoteBuddy.App.exe`（首次运行若出现 SmartScreen 提示，可点击「更多信息 → 仍要运行」）。
    > 💡 **为什么推荐管理员权限**：
@@ -200,9 +202,16 @@ dotnet test RemoteBuddy.sln -c Release
 
 发布包通过 GitHub Actions 工作流使用 `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true` 生成免安装 `.zip` 压缩包（附带 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`）。同一 Release 的 `_source.zip` 包含应用、HIDMaestro SDK、usbip-win2 驱动及其固定 vcpkg 子模块的对应源码。包内清单记录对应提交、源码与二进制包的 SHA-256。发布工作流固定 .NET SDK 补丁版本，解压最终 ZIP 并验证 EXE 可启动和退出。同一标签只接受提交及附件摘要均一致的重跑。Windows 10 验收可在支持的实体机或虚拟机上运行 `scripts/Test-WindowsReleasePackage.ps1 -Package <ZIP> -ExtractTo <新目录>`。
 
-当前公开 Release 中的 `RemoteBuddy.App.exe` 仍未签名。主仓库每次推送到 `main` 或手动运行 Windows 构建时，独立的 `test-signing` 作业会通过 [SignPath](https://docs.signpath.io/trusted-build-systems/github) 测试证书签署同一份 EXE 的副本，验证 Authenticode 签名和签名证书指纹。该副本仅用于验证，不进入公开发布包。PR 构建跳过签名。
+### Code signing policy
 
-维护者需在 GitHub Actions 配置仓库 Secret `SIGNPATH_API_TOKEN` 和变量 `SIGNPATH_ORGANIZATION_ID`。SignPath 项目 `remote-buddy-windows` 使用 `test-signing` 策略和 `github-actions-zip` 配置，签名目标为 ZIP 根目录下的 `RemoteBuddy.App.exe`。轮换测试证书时，请核对 SignPath 控制台中的指纹并更新工作流的 `TEST_THUMBPRINT`。
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- 代码提交与审查由[项目维护者](https://github.com/zfdang)负责，正式签名由 [Zhengfa Dang](https://github.com/zfdang) 在 SignPath 中人工批准。
+- 主仓库推送到 `main` 或在 Actions 中选择 `main` 手动运行 **Windows build and release** 时，CI 将 `RemoteBuddy.App.exe` 提交给 SignPath。审批最多等待 4 小时。证书不可用、签名被拒绝、等待超时或验签失败都会阻止发布。
+- 签名通过 Windows 信任验证并包含时间戳后才生成发布包。PR 和手动选择其他分支运行的构建只生成未签名的 CI 测试包，不申请签名，也不发布。旧版未签名的发布包保持原样。
+- 按键与音频在本地处理，诊断日志保存在本机。更新检查和驱动下载会访问相应的网络服务。语音交给用户选择的输入工具后，由该工具按其隐私政策处理。
+
+维护者需在 GitHub Actions 设置仓库 Secret `SIGNPATH_API_TOKEN` 和变量 `SIGNPATH_ORGANIZATION_ID`。SignPath 项目为 `remote-buddy-windows`，策略为 `release-signing`，文件配置为 `github-actions-zip`。审批前请核对仓库、`main` 分支、提交和构建记录。同一提交手动重跑会沿用原标签。重新签名可能产生不同的时间戳，发布流程会拒绝覆盖已有的不同附件。若只需重试发布，请在原运行中重跑失败的发布任务，复用已验签的产物。
 
 ---
 
