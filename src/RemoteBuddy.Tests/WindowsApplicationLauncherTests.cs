@@ -168,7 +168,8 @@ public sealed class WindowsApplicationLauncherTests
                 "  /id AudioPlaybackDiagnostic  ",
                 (path, args, _) => { launchedPath = path; launchedArgs = args; return true; },
                 findRunningWindow: (_, _) => 0,
-                activateWindow: _ => { activateCalled = true; return true; });
+                activateWindow: _ => { activateCalled = true; return true; },
+                schedulePostLaunchActivation: (_, _) => { });
 
             Assert.True(accepted);
             Assert.False(activateCalled);
@@ -197,7 +198,8 @@ public sealed class WindowsApplicationLauncherTests
                 "   ",
                 (path, args, _) => { launchedPath = path; launchedArgs = args; return true; },
                 findRunningWindow: (_, _) => 0,
-                activateWindow: _ => true);
+                activateWindow: _ => true,
+                schedulePostLaunchActivation: (_, _) => { });
 
             Assert.True(accepted);
             Assert.Equal(Path.GetFullPath(tempExe), launchedPath);
@@ -408,15 +410,38 @@ public sealed class WindowsApplicationLauncherTests
     [Theory]
     [InlineData(@"C:\Apps\DingDing\DingtalkLauncher.exe", true)]
     [InlineData(@"C:\Program Files\WeChat\WeChat.exe", true)]
+    [InlineData(@"C:\Users\alice\AppData\Local\slack\slack.exe", true)]
     [InlineData(@"C:\Windows\System32\notepad.exe", false)]
     [InlineData(@"C:\Windows\explorer.exe", false)]
     [InlineData(@"C:\Program Files\tool.exe", false)]
+    [InlineData(@"C:\ProgramData\tool.exe", false)]
+    [InlineData(@"C:\Users\alice\Desktop\tool.exe", false)]
+    [InlineData(@"C:\Users\alice\Downloads\tool.exe", false)]
+    [InlineData(@"C:\Users\alice\AppData\Local\tool.exe", false)]
+    [InlineData(@"C:\Users\alice\AppData\Roaming\tool.exe", false)]
     [InlineData(@"C:\Users\alice\AppData\Local\Programs\app.exe", false)]
     [InlineData(@"C:\Users\alice\AppData\Local\Microsoft\WindowsApps\wt.exe", false)]
     [InlineData(@"C:\app.exe", false)]
     public void IsDedicatedAppDirectoryExcludesSharedSystemAndRootFolders(string executablePath, bool expected)
     {
         Assert.Equal(expected, WindowsApplicationLauncher.IsDedicatedAppDirectory(executablePath));
+    }
+
+    [Theory]
+    [InlineData("Progman", true)]
+    [InlineData("WorkerW", true)]
+    [InlineData("Shell_TrayWnd", true)]
+    [InlineData("Shell_SecondaryTrayWnd", true)]
+    [InlineData("NotifyIconOverflowWindow", true)]
+    [InlineData("Windows.UI.Core.CoreWindow", true)]
+    [InlineData("CabinetWClass", false)]
+    [InlineData("ApplicationFrameWindow", false)]
+    [InlineData("Chrome_WidgetWin_1", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsShellChromeWindowClassExcludesDesktopTaskbarAndCoreWindow(string? className, bool expected)
+    {
+        Assert.Equal(expected, WindowsApplicationLauncher.IsShellChromeWindowClass(className));
     }
 
     [Fact]
@@ -440,5 +465,31 @@ public sealed class WindowsApplicationLauncherTests
         nint result = await secondActivated.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal((nint)2222, result);
         Assert.False(firstActivated.Task.IsCompleted);
+    }
+
+    [Fact]
+    public async Task SchedulePostLaunchActivationRetriesWhenActivationInitiallyReturnsFalse()
+    {
+        int activationCalls = 0;
+        var succeeded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        WindowsApplicationLauncher.SchedulePostLaunchActivation(
+            () => 5555,
+            _ =>
+            {
+                int call = Interlocked.Increment(ref activationCalls);
+                if (call >= 2)
+                {
+                    succeeded.TrySetResult(true);
+                    return true;
+                }
+                return false;
+            },
+            maxAttempts: 5,
+            intervalMs: 20);
+
+        await succeeded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(60);
+        Assert.Equal(2, Volatile.Read(ref activationCalls));
     }
 }

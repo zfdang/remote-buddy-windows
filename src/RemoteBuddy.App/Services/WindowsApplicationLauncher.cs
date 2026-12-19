@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Win32;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Integrations;
@@ -23,6 +24,7 @@ internal static class WindowsApplicationLauncher
     private const int PostLaunchActivationAttempts = 15;
     private const int PostLaunchActivationIntervalMs = 100;
 
+    private static readonly object PostLaunchLock = new();
     private static CancellationTokenSource? _postLaunchActivationCts;
 
     private sealed record PresetSpec(
@@ -704,6 +706,8 @@ internal static class WindowsApplicationLauncher
         if (normalized.Length <= 2 || normalized.EndsWith(':'))
             return false;
 
+        normalized = normalized.Replace('/', '\\');
+
         string[] sharedSuffixes =
         [
             @"\Windows",
@@ -711,6 +715,11 @@ internal static class WindowsApplicationLauncher
             @"\Windows\SysWOW64",
             @"\Program Files",
             @"\Program Files (x86)",
+            @"\ProgramData",
+            @"\Desktop",
+            @"\Downloads",
+            @"\AppData\Local",
+            @"\AppData\Roaming",
             @"\AppData\Local\Programs",
             @"\AppData\Local\Microsoft\WindowsApps"
         ];
@@ -729,7 +738,7 @@ internal static class WindowsApplicationLauncher
         try
         {
             nint mainWindow = process.MainWindowHandle;
-            if (mainWindow != 0 && (!OperatingSystem.IsWindows() || (IsWindow(mainWindow) && (IsWindowVisible(mainWindow) || IsIconic(mainWindow)))))
+            if (mainWindow != 0 && (!OperatingSystem.IsWindows() || (IsWindow(mainWindow) && IsEligibleTopLevelWindow(mainWindow))))
                 return mainWindow;
         }
         catch
@@ -789,17 +798,38 @@ internal static class WindowsApplicationLauncher
         if ((GetWindowLong(hWnd, GwlExStyle) & WsExToolWindow) != 0)
             return false;
 
+        if (IsShellChromeWindowClass(TryReadWindowClassName(hWnd)))
+            return false;
+
         return true;
+    }
+
+    internal static bool IsShellChromeWindowClass(string? className) =>
+        className is not null &&
+        (className.Equals("Progman", StringComparison.OrdinalIgnoreCase) ||
+         className.Equals("WorkerW", StringComparison.OrdinalIgnoreCase) ||
+         className.Equals("Shell_TrayWnd", StringComparison.OrdinalIgnoreCase) ||
+         className.Equals("Shell_SecondaryTrayWnd", StringComparison.OrdinalIgnoreCase) ||
+         className.Equals("NotifyIconOverflowWindow", StringComparison.OrdinalIgnoreCase) ||
+         className.Equals("Windows.UI.Core.CoreWindow", StringComparison.OrdinalIgnoreCase));
+
+    private static string? TryReadWindowClassName(nint hWnd)
+    {
+        var sb = new StringBuilder(256);
+        int len = GetClassName(hWnd, sb, sb.Capacity);
+        return len > 0 ? sb.ToString(0, len) : null;
     }
 
     private static void CancelPendingPostLaunchActivation()
     {
-        var previous = Interlocked.Exchange(ref _postLaunchActivationCts, null);
-        if (previous != null)
+        lock (PostLaunchLock)
         {
-            try { previous.Cancel(); }
-            catch { }
-            finally { previous.Dispose(); }
+            if (_postLaunchActivationCts is { } previous)
+            {
+                _postLaunchActivationCts = null;
+                try { previous.Cancel(); }
+                catch { }
+            }
         }
     }
 
@@ -811,12 +841,14 @@ internal static class WindowsApplicationLauncher
     {
         var cts = new CancellationTokenSource();
         CancellationToken token = cts.Token;
-        var previous = Interlocked.Exchange(ref _postLaunchActivationCts, cts);
-        if (previous != null)
+        lock (PostLaunchLock)
         {
-            try { previous.Cancel(); }
-            catch { }
-            finally { previous.Dispose(); }
+            if (_postLaunchActivationCts is { } previous)
+            {
+                try { previous.Cancel(); }
+                catch { }
+            }
+            _postLaunchActivationCts = cts;
         }
         _ = Task.Run(async () =>
         {
@@ -831,11 +863,8 @@ internal static class WindowsApplicationLauncher
                     try
                     {
                         nint hwnd = findWindow();
-                        if (hwnd != 0)
-                        {
-                            activateWindow(hwnd);
+                        if (hwnd != 0 && activateWindow(hwnd))
                             return;
-                        }
                     }
                     catch
                     {
@@ -849,8 +878,12 @@ internal static class WindowsApplicationLauncher
             }
             finally
             {
-                if (Interlocked.CompareExchange(ref _postLaunchActivationCts, null, cts) == cts)
-                    cts.Dispose();
+                lock (PostLaunchLock)
+                {
+                    if (ReferenceEquals(_postLaunchActivationCts, cts))
+                        _postLaunchActivationCts = null;
+                }
+                cts.Dispose();
             }
         }, CancellationToken.None);
     }
@@ -861,10 +894,12 @@ internal static class WindowsApplicationLauncher
             return false;
 
         nint target = ResolveActivationTarget(window);
-        if (!IsIconic(target) && IsWindowVisible(target) && IsWindowOrOwnerForeground(target, window))
+        if (!IsIconic(window) && !IsIconic(target) && IsWindowVisible(target) && IsWindowOrOwnerForeground(target, window))
             return true;
 
-        if (IsIconic(target))
+        if (IsIconic(window))
+            ShowWindow(window, SwRestore);
+        if (target != window && IsIconic(target))
             ShowWindow(target, SwRestore);
         else if (!IsWindowVisible(target))
             ShowWindow(target, SwShow);
@@ -881,7 +916,6 @@ internal static class WindowsApplicationLauncher
 
         bool attachedForeground = false;
         bool attachedTarget = false;
-        bool setForegroundSucceeded = false;
 
         try
         {
@@ -892,10 +926,12 @@ internal static class WindowsApplicationLauncher
                 attachedTarget = AttachThreadInput(currentThreadId, targetThreadId, true);
 
             AllowSetForegroundWindow(AsfwAny);
-            if (IsIconic(target))
+            if (IsIconic(window))
+                ShowWindow(window, SwRestore);
+            if (target != window && IsIconic(target))
                 ShowWindow(target, SwRestore);
             BringWindowToTop(target);
-            setForegroundSucceeded = SetForegroundWindow(target);
+            SetForegroundWindow(target);
         }
         finally
         {
@@ -905,7 +941,7 @@ internal static class WindowsApplicationLauncher
                 AttachThreadInput(currentThreadId, foregroundThreadId, false);
         }
 
-        if (setForegroundSucceeded || IsWindowOrOwnerForeground(target, window))
+        if (IsWindowOrOwnerForeground(target, window))
             return true;
 
         SwitchToThisWindow(target, true);
@@ -975,6 +1011,9 @@ internal static class WindowsApplicationLauncher
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
     private static extern int GetWindowLong(nint hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(nint hWnd, StringBuilder lpClassName, int nMaxCount);
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(nint hWnd, out uint processId);
