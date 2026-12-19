@@ -34,7 +34,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
         public int RetryAttempt;
         public int ConsecutiveUnreadyFailures;
         public long NextAutoConnectAllowedAtMs;
-        public long LastConnectedAtMs;
+        public long? LastConnectedAtMs;
         public long OperationVersion;
         public long OsStateVersion;
         public Task<bool>? InFlightConnect;
@@ -166,7 +166,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                     state.PendingOsCheckId = 0;
                     state.ConsecutiveUnreadyFailures = 0;
                     state.NextAutoConnectAllowedAtMs = 0;
-                    state.LastConnectedAtMs = 0;
+                    state.LastConnectedAtMs = null;
                     state.OperationVersion = ++_nextOperationVersion;
                     state.OsStateVersion++;
                     _pendingHidArrivalAddresses.Remove(addr);
@@ -224,7 +224,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             state.RetryAttempt = 0;
             state.ConsecutiveUnreadyFailures = 0;
             state.NextAutoConnectAllowedAtMs = 0;
-            state.LastConnectedAtMs = 0;
+            state.LastConnectedAtMs = null;
             state.OperationVersion = ++_nextOperationVersion;
             state.OsStateVersion++;
             _pendingHidArrivalAddresses.Remove(address);
@@ -266,7 +266,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             state.RetryAttempt = 0;
             state.ConsecutiveUnreadyFailures = 0;
             state.NextAutoConnectAllowedAtMs = 0;
-            state.LastConnectedAtMs = 0;
+            state.LastConnectedAtMs = null;
             state.OperationVersion = ++_nextOperationVersion;
             state.OsStateVersion++;
             _pendingHidArrivalAddresses.Remove(address);
@@ -325,7 +325,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             state.RetryAttempt = 0;
             state.ConsecutiveUnreadyFailures = 0;
             state.NextAutoConnectAllowedAtMs = 0;
-            state.LastConnectedAtMs = 0;
+            state.LastConnectedAtMs = null;
             retryCts = DetachCts(ref state.RetryCts);
             probeCts = DetachCts(ref state.DisconnectProbeCts);
             cooldownCts = DetachCts(ref state.AepCooldownCts);
@@ -427,9 +427,9 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                 return;
             }
 
-            state.OsStateVersion++;
             if (_isDeviceReady(address))
             {
+                state.OsStateVersion++;
                 state.LastFailureOccurred = false;
                 state.IsSleeping = false;
                 state.WaitingForWake = false;
@@ -470,6 +470,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                 }
                 else
                 {
+                    state.OsStateVersion++;
                     state.RetryAttempt = state.ConsecutiveUnreadyFailures > 0
                         ? RetryDelaysMs.Length
                         : 0;
@@ -547,7 +548,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             state.OsStateVersion++;
             if (connected)
             {
-                if (state.LastConnectedAtMs == 0)
+                if (state.LastConnectedAtMs == null)
                 {
                     state.LastConnectedAtMs = now;
                 }
@@ -562,25 +563,33 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
             }
             else
             {
-                if (state.LastConnectedAtMs != 0)
+                bool inFlightActive = state.InFlightConnect is { IsCompleted: false };
+                long? shortFlapDurationMs = null;
+                int flapFailures = 0;
+                if (state.LastConnectedAtMs is { } lastConnectedAtMs)
                 {
-                    long connectedDurationMs = now - state.LastConnectedAtMs;
-                    state.LastConnectedAtMs = 0;
-                    if (connectedDurationMs < StableConnectionDurationMs)
+                    long connectedDurationMs = now - lastConnectedAtMs;
+                    state.LastConnectedAtMs = null;
+                    if (!inFlightActive)
                     {
-                        state.ConsecutiveUnreadyFailures++;
-                        int flapCooldownMs = GetAepCooldownMs(state.ConsecutiveUnreadyFailures);
-                        state.NextAutoConnectAllowedAtMs = Math.Max(state.NextAutoConnectAllowedAtMs, now + flapCooldownMs);
-                    }
-                    else
-                    {
-                        state.ConsecutiveUnreadyFailures = 0;
-                        state.NextAutoConnectAllowedAtMs = 0;
+                        if (connectedDurationMs < StableConnectionDurationMs)
+                        {
+                            state.ConsecutiveUnreadyFailures++;
+                            int flapCooldownMs = GetAepCooldownMs(state.ConsecutiveUnreadyFailures);
+                            state.NextAutoConnectAllowedAtMs = Math.Max(state.NextAutoConnectAllowedAtMs, now + flapCooldownMs);
+                            shortFlapDurationMs = connectedDurationMs;
+                            flapFailures = state.ConsecutiveUnreadyFailures;
+                        }
+                        else
+                        {
+                            state.ConsecutiveUnreadyFailures = 0;
+                            state.NextAutoConnectAllowedAtMs = 0;
+                        }
                     }
                 }
 
                 oldCooldownCts = DetachCts(ref state.AepCooldownCts);
-                if (state.IsTarget && !state.SuppressedByUser && state.InFlightConnect is not { IsCompleted: false })
+                if (state.IsTarget && !state.SuppressedByUser && !inFlightActive)
                 {
                     state.LastFailureOccurred = false;
                     state.IsSleeping = false;
@@ -594,6 +603,14 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                     }
                     newProbeCts = new CancellationTokenSource();
                     state.DisconnectProbeCts = newProbeCts;
+                }
+
+                if (shortFlapDurationMs is { } flapMs)
+                {
+                    AppLogger.Info(
+                        $"AutoReconnect detected short-lived flap for 0x{address:X12} " +
+                        $"(connected_ms={flapMs}, failures={flapFailures}, probe_delay_ms={probeDelayMs})",
+                        "BluetoothManager");
                 }
             }
 
@@ -630,7 +647,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                 state.RetryAttempt = 0;
                 state.ConsecutiveUnreadyFailures = 0;
                 state.NextAutoConnectAllowedAtMs = 0;
-                state.LastConnectedAtMs = 0;
+                state.LastConnectedAtMs = null;
                 state.HasObservedActivity = false;
                 state.LastFailureOccurred = false;
                 state.PendingOsCheckId = 0;
@@ -1335,7 +1352,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                 state.PendingOsCheckId = 0;
                 state.ConsecutiveUnreadyFailures = 0;
                 state.NextAutoConnectAllowedAtMs = 0;
-                state.LastConnectedAtMs = 0;
+                state.LastConnectedAtMs = null;
                 state.OperationVersion = ++_nextOperationVersion;
                 state.OsStateVersion++;
                 toCancel.Add(DetachCts(ref state.RetryCts));

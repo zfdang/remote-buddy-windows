@@ -1084,4 +1084,106 @@ public class BluetoothAutoReconnectTests
         coordinator.OnOsDeviceConnected(addr, "aep_updated");
         await WaitUntilAsync(() => Volatile.Read(ref attempts) == 4);
     }
+
+    [Fact]
+    public async Task OnOsDeviceConnected_DuringPendingOsCheck_DoesNotCancelScheduledRetry()
+    {
+        const ulong addr = 0xAA00000000BB;
+        int attempts = 0;
+        int osCheckCalls = 0;
+        var recordedDelays = new ConcurrentQueue<int>();
+        var firstOsCheckEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstOsCheckGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var coordinator = new BluetoothAutoReconnectCoordinator(
+            isDeviceReady: _ => false,
+            isDeviceOsConnectedAsync: async _ =>
+            {
+                if (Interlocked.Increment(ref osCheckCalls) == 1)
+                {
+                    firstOsCheckEntered.TrySetResult(true);
+                    return await firstOsCheckGate.Task;
+                }
+                return true;
+            },
+            connectImplAsync: _ =>
+            {
+                Interlocked.Increment(ref attempts);
+                return Task.FromResult(false);
+            },
+            delayAsync: (ms, ct) =>
+            {
+                recordedDelays.Enqueue(ms);
+                return Task.Delay(1, ct);
+            });
+
+        coordinator.SetTargets([addr]);
+        coordinator.OnOsDeviceConnected(addr, "aep_updated");
+        await firstOsCheckEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        // Ignored AEP bursts during an in-flight OS check must not bump OsStateVersion and drop the retry.
+        for (int i = 0; i < 3; i++)
+        {
+            coordinator.OnOsDeviceConnected(addr, "aep_updated");
+        }
+
+        firstOsCheckGate.SetResult(true);
+        await WaitUntilAsync(() => Volatile.Read(ref attempts) == 4);
+        Assert.Equal(BluetoothAutoReconnectCoordinator.RetryDelaysMs, recordedDelays.ToArray());
+    }
+
+    [Fact]
+    public async Task MidHandshakeFlap_DoesNotDoubleCountFailureCooldown()
+    {
+        const ulong addr = 0xAA00000000CC;
+        int attempts = 0;
+        long clockMs = 10000;
+        bool osConnected = false;
+        var connectEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var connectGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cooldownEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recordedDelays = new ConcurrentQueue<int>();
+
+        using var coordinator = new BluetoothAutoReconnectCoordinator(
+            isDeviceReady: _ => false,
+            isDeviceOsConnectedAsync: _ => Task.FromResult(osConnected),
+            connectImplAsync: async _ =>
+            {
+                int n = Interlocked.Increment(ref attempts);
+                if (n == 1)
+                {
+                    connectEntered.TrySetResult(true);
+                    return await connectGate.Task;
+                }
+                return false;
+            },
+            delayAsync: (ms, ct) =>
+            {
+                recordedDelays.Enqueue(ms);
+                cooldownEntered.TrySetResult(true);
+                return Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            },
+            nowMs: () => clockMs);
+
+        coordinator.SetTargets([addr]);
+        coordinator.OnOsDeviceConnected(addr, "aep_updated");
+        await connectEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        // WinRT reports connected=True then connected=False 84ms later while ConnectAsync is still in flight.
+        clockMs = 10050;
+        coordinator.OnConnectionStatusChanged(addr, true);
+        clockMs = 10134;
+        coordinator.OnConnectionStatusChanged(addr, false);
+
+        connectGate.SetResult(false);
+        Assert.Equal(RemoteConnectionDisplayState.Sleeping,
+            await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.Sleeping));
+
+        // Cooldown must use tier 1 (2000ms from 10134 => 1934ms remaining at 10200), not tier 2 (5000ms).
+        clockMs = 10200;
+        coordinator.OnOsDeviceConnected(addr, "aep_updated");
+        await cooldownEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Equal([1934], recordedDelays.ToArray());
+    }
 }
