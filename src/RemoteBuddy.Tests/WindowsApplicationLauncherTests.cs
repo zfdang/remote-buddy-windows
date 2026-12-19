@@ -404,4 +404,42 @@ public sealed class WindowsApplicationLauncherTests
     {
         Assert.Equal(expected, WindowsApplicationLauncher.IsSameOrChildDirectory(configuredExecutable, runningExecutable));
     }
+
+    [Theory]
+    [InlineData(@"C:\Apps\DingDing\DingtalkLauncher.exe", true)]
+    [InlineData(@"C:\Program Files\WeChat\WeChat.exe", true)]
+    [InlineData(@"C:\Windows\System32\notepad.exe", false)]
+    [InlineData(@"C:\Windows\explorer.exe", false)]
+    [InlineData(@"C:\Program Files\tool.exe", false)]
+    [InlineData(@"C:\Users\alice\AppData\Local\Programs\app.exe", false)]
+    [InlineData(@"C:\Users\alice\AppData\Local\Microsoft\WindowsApps\wt.exe", false)]
+    [InlineData(@"C:\app.exe", false)]
+    public void IsDedicatedAppDirectoryExcludesSharedSystemAndRootFolders(string executablePath, bool expected)
+    {
+        Assert.Equal(expected, WindowsApplicationLauncher.IsDedicatedAppDirectory(executablePath));
+    }
+
+    [Fact]
+    public async Task SchedulePostLaunchActivationCancelsPreviousPendingPoll()
+    {
+        var firstActivated = new TaskCompletionSource<nint>();
+        var secondActivated = new TaskCompletionSource<nint>();
+
+        WindowsApplicationLauncher.SchedulePostLaunchActivation(
+            () => 1111,
+            hwnd => { firstActivated.TrySetResult(hwnd); return true; },
+            maxAttempts: 5,
+            intervalMs: 250);
+
+        WindowsApplicationLauncher.SchedulePostLaunchActivation(
+            () => 2222,
+            hwnd => { secondActivated.TrySetResult(hwnd); return true; },
+            maxAttempts: 5,
+            intervalMs: 30);
+
+        nint result = await secondActivated.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal((nint)2222, result);
+        await Task.Delay(350);
+        Assert.False(firstActivated.Task.IsCompleted);
+    }
 }
