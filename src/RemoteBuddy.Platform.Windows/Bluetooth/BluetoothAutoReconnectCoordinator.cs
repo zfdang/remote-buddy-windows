@@ -508,6 +508,13 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
         lock (_lock)
         {
             if (!_targets.TryGetValue(address, out var state)) return;
+            if (state.LastConnectedAtMs is { } lastConnectedAtMs &&
+                _nowMs() - lastConnectedAtMs >= StableConnectionDurationMs)
+            {
+                state.ConsecutiveUnreadyFailures = 0;
+                state.NextAutoConnectAllowedAtMs = 0;
+                state.LastConnectedAtMs = null;
+            }
             if (state.ConsecutiveUnreadyFailures == 0)
             {
                 state.RetryAttempt = 0;
@@ -595,6 +602,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                     state.IsSleeping = false;
                     state.WaitingForWake = false;
                     state.PendingOsCheckId = 0;
+                    oldRetryCts = DetachCts(ref state.RetryCts);
                     oldProbeCts = DetachCts(ref state.DisconnectProbeCts);
                     long remainingCooldownMs = state.NextAutoConnectAllowedAtMs - now;
                     if (remainingCooldownMs > probeDelayMs)
@@ -1221,7 +1229,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
 
             if (!IsAutoConnectCandidateLocked(address, state, respectRetryBudget))
             {
-                if (reason is "disconnect_probe" or "retry")
+                if (reason is "disconnect_probe" or "retry" or "aep_cooldown")
                 {
                     RecordStateChangeLocked(address, state, earlyNotifications);
                 }
@@ -1233,7 +1241,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
                 shouldProbe = true;
                 capturedOpVersion = state.OperationVersion;
                 capturedOsVersion = state.OsStateVersion;
-                if (reason is "disconnect_probe" or "retry")
+                if (reason is "disconnect_probe" or "retry" or "aep_cooldown")
                 {
                     osCheckId = ++_nextOsCheckId;
                     state.PendingOsCheckId = osCheckId;
@@ -1275,7 +1283,7 @@ internal sealed class BluetoothAutoReconnectCoordinator : IDisposable
 
             if (!osConnected)
             {
-                if (reason is "disconnect_probe" or "retry" &&
+                if (reason is "disconnect_probe" or "retry" or "aep_cooldown" &&
                     !_disposed && state.IsTarget && !state.SuppressedByUser && !_isDeviceReady(address) &&
                     state.OperationVersion == capturedOpVersion &&
                     state.OsStateVersion == capturedOsVersion &&

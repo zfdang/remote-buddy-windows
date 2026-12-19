@@ -884,7 +884,7 @@ public class BluetoothAutoReconnectTests
 
         using var coordinator = new BluetoothAutoReconnectCoordinator(
             isDeviceReady: _ => false,
-            isDeviceOsConnectedAsync: _ => Task.FromResult(osConnected),
+            isDeviceOsConnectedAsync: _ => Task.FromResult(Volatile.Read(ref osConnected)),
             connectImplAsync: _ =>
             {
                 Interlocked.Increment(ref attempts);
@@ -905,7 +905,7 @@ public class BluetoothAutoReconnectTests
                     await cooldown2Gate.Task.WaitAsync(ct);
                 }
             },
-            nowMs: () => clockMs);
+            nowMs: () => Volatile.Read(ref clockMs));
 
         coordinator.SetTargets([addr]);
 
@@ -916,8 +916,8 @@ public class BluetoothAutoReconnectTests
         Assert.Equal(1, Volatile.Read(ref attempts));
 
         // 100ms later, AEP bursts fire repeatedly -> coalesced into a single remaining-cooldown probe (1900ms).
-        clockMs = 10100;
-        osConnected = true;
+        Volatile.Write(ref clockMs, 10100);
+        Volatile.Write(ref osConnected, true);
         for (int i = 0; i < 5; i++)
         {
             coordinator.OnOsDeviceConnected(addr, "aep_updated");
@@ -928,7 +928,7 @@ public class BluetoothAutoReconnectTests
         Assert.Single(recordedDelays);
 
         // Cooldown expires -> executes a single capped probe (no 3-retry burst) and escalates cooldown to 5000ms.
-        clockMs = 12000;
+        Volatile.Write(ref clockMs, 12000);
         cooldown1Gate.SetResult(true);
         Assert.Equal(RemoteConnectionDisplayState.WaitingForWake,
             await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.WaitingForWake));
@@ -936,10 +936,10 @@ public class BluetoothAutoReconnectTests
         Assert.Equal(2, Volatile.Read(ref attempts));
 
         // Next AEP trigger 200ms later waits the remaining 4800ms before firing attempt #3.
-        clockMs = 12200;
+        Volatile.Write(ref clockMs, 12200);
         coordinator.OnOsDeviceConnected(addr, "aep_updated");
         await cooldown2Entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        clockMs = 17000;
+        Volatile.Write(ref clockMs, 17000);
         cooldown2Gate.SetResult(true);
         await WaitUntilAsync(() => Volatile.Read(ref attempts) == 3);
 
@@ -962,12 +962,12 @@ public class BluetoothAutoReconnectTests
         var probe2Gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         using var coordinator = new BluetoothAutoReconnectCoordinator(
-            isDeviceReady: _ => ready,
+            isDeviceReady: _ => Volatile.Read(ref ready),
             isDeviceOsConnectedAsync: _ => Task.FromResult(true),
             connectImplAsync: _ =>
             {
                 Interlocked.Increment(ref attempts);
-                ready = true;
+                Volatile.Write(ref ready, true);
                 return Task.FromResult(true);
             },
             delayAsync: async (ms, ct) =>
@@ -985,7 +985,7 @@ public class BluetoothAutoReconnectTests
                     await probe2Gate.Task.WaitAsync(ct);
                 }
             },
-            nowMs: () => clockMs);
+            nowMs: () => Volatile.Read(ref clockMs));
 
         coordinator.DeviceStateChanged += (a, state) =>
         {
@@ -1000,24 +1000,24 @@ public class BluetoothAutoReconnectTests
         await WaitUntilAsync(() => Volatile.Read(ref connectedNotifications) == 1);
 
         // Connection drops after only 84ms (< StableConnectionDurationMs) -> escalates probe delay to 2000ms.
-        clockMs = 10084;
-        ready = false;
+        Volatile.Write(ref clockMs, 10084);
+        Volatile.Write(ref ready, false);
         coordinator.OnConnectionStatusChanged(addr, false);
         await probe1Entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
         // AEP burst during flap cooldown is coalesced and does not bypass the scheduled probe.
-        clockMs = 10200;
+        Volatile.Write(ref clockMs, 10200);
         coordinator.OnOsDeviceConnected(addr, "aep_updated");
         await Task.Delay(30);
         Assert.Equal(1, Volatile.Read(ref attempts));
 
-        clockMs = 12084;
+        Volatile.Write(ref clockMs, 12084);
         probe1Gate.SetResult(true);
         await WaitUntilAsync(() => Volatile.Read(ref connectedNotifications) == 2);
 
         // Connection remains stable for >= StableConnectionDurationMs -> resets cooldown back to default 1500ms probe.
-        clockMs = 25000;
-        ready = false;
+        Volatile.Write(ref clockMs, 25000);
+        Volatile.Write(ref ready, false);
         coordinator.OnConnectionStatusChanged(addr, false);
         await probe2Entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
         probe2Gate.SetResult(true);
@@ -1040,7 +1040,7 @@ public class BluetoothAutoReconnectTests
 
         using var coordinator = new BluetoothAutoReconnectCoordinator(
             isDeviceReady: _ => false,
-            isDeviceOsConnectedAsync: _ => Task.FromResult(osConnected),
+            isDeviceOsConnectedAsync: _ => Task.FromResult(Volatile.Read(ref osConnected)),
             connectImplAsync: _ =>
             {
                 Interlocked.Increment(ref attempts);
@@ -1051,7 +1051,7 @@ public class BluetoothAutoReconnectTests
                 cooldownEntered.TrySetResult(true);
                 await cooldownGate.Task.WaitAsync(ct);
             },
-            nowMs: () => clockMs);
+            nowMs: () => Volatile.Read(ref clockMs));
 
         coordinator.SetTargets([addr]);
 
@@ -1060,27 +1060,27 @@ public class BluetoothAutoReconnectTests
         Assert.Equal(RemoteConnectionDisplayState.Sleeping,
             await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.Sleeping));
 
-        clockMs = 10100;
+        Volatile.Write(ref clockMs, 10100);
         coordinator.OnOsDeviceConnected(addr, "aep_updated");
         await cooldownEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Equal(1, Volatile.Read(ref attempts));
 
         // Observing remote activity cancels the cooldown so the next AEP online event connects immediately.
         coordinator.NotifyRemoteActivity(addr);
-        clockMs = 10200;
+        Volatile.Write(ref clockMs, 10200);
         coordinator.OnOsDeviceConnected(addr, "aep_updated");
         await WaitUntilAsync(() => Volatile.Read(ref attempts) == 2);
         Assert.Equal(RemoteConnectionDisplayState.Sleeping,
             await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.Sleeping));
 
         // Explicit ConnectAsync against a sleeping remote runs immediately and does not penalize the subsequent wake.
-        clockMs = 10300;
+        Volatile.Write(ref clockMs, 10300);
         Assert.False(await coordinator.ConnectAsync(addr));
         Assert.Equal(3, Volatile.Read(ref attempts));
         Assert.Equal(RemoteConnectionDisplayState.Sleeping,
             await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.Sleeping));
 
-        clockMs = 10400;
+        Volatile.Write(ref clockMs, 10400);
         coordinator.OnOsDeviceConnected(addr, "aep_updated");
         await WaitUntilAsync(() => Volatile.Read(ref attempts) == 4);
     }
@@ -1146,7 +1146,7 @@ public class BluetoothAutoReconnectTests
 
         using var coordinator = new BluetoothAutoReconnectCoordinator(
             isDeviceReady: _ => false,
-            isDeviceOsConnectedAsync: _ => Task.FromResult(osConnected),
+            isDeviceOsConnectedAsync: _ => Task.FromResult(Volatile.Read(ref osConnected)),
             connectImplAsync: async _ =>
             {
                 int n = Interlocked.Increment(ref attempts);
@@ -1163,16 +1163,16 @@ public class BluetoothAutoReconnectTests
                 cooldownEntered.TrySetResult(true);
                 return Task.Delay(Timeout.InfiniteTimeSpan, ct);
             },
-            nowMs: () => clockMs);
+            nowMs: () => Volatile.Read(ref clockMs));
 
         coordinator.SetTargets([addr]);
         coordinator.OnOsDeviceConnected(addr, "aep_updated");
         await connectEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
         // WinRT reports connected=True then connected=False 84ms later while ConnectAsync is still in flight.
-        clockMs = 10050;
+        Volatile.Write(ref clockMs, 10050);
         coordinator.OnConnectionStatusChanged(addr, true);
-        clockMs = 10134;
+        Volatile.Write(ref clockMs, 10134);
         coordinator.OnConnectionStatusChanged(addr, false);
 
         connectGate.SetResult(false);
@@ -1180,10 +1180,226 @@ public class BluetoothAutoReconnectTests
             await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.Sleeping));
 
         // Cooldown must use tier 1 (2000ms from 10134 => 1934ms remaining at 10200), not tier 2 (5000ms).
-        clockMs = 10200;
+        Volatile.Write(ref clockMs, 10200);
         coordinator.OnOsDeviceConnected(addr, "aep_updated");
         await cooldownEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
         Assert.Equal([1934], recordedDelays.ToArray());
+    }
+
+    [Fact]
+    public async Task OnOsDeviceConnected_DuringAepCooldownOsCheck_DoesNotBypassProbeOrDuplicateConnect()
+    {
+        const ulong addr = 0xAA00000000DD;
+        int attempts = 0;
+        int osCheckCalls = 0;
+        long clockMs = 10000;
+        var cooldownEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cooldownGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondOsCheckEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondOsCheckGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var coordinator = new BluetoothAutoReconnectCoordinator(
+            isDeviceReady: _ => false,
+            isDeviceOsConnectedAsync: async _ =>
+            {
+                int call = Interlocked.Increment(ref osCheckCalls);
+                if (call == 2)
+                {
+                    secondOsCheckEntered.TrySetResult(true);
+                    return await secondOsCheckGate.Task;
+                }
+                return false;
+            },
+            connectImplAsync: _ =>
+            {
+                Interlocked.Increment(ref attempts);
+                return Task.FromResult(false);
+            },
+            delayAsync: async (_, ct) =>
+            {
+                cooldownEntered.TrySetResult(true);
+                await cooldownGate.Task.WaitAsync(ct);
+            },
+            nowMs: () => Volatile.Read(ref clockMs));
+
+        coordinator.SetTargets([addr]);
+
+        // Initial AEP failure enters cooldown (2000ms) and transitions to Sleeping.
+        coordinator.OnOsDeviceConnected(addr, "aep_updated");
+        Assert.Equal(RemoteConnectionDisplayState.Sleeping,
+            await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.Sleeping));
+        Assert.Equal(1, Volatile.Read(ref attempts));
+
+        // Burst schedules cooldown probe (1900ms remaining).
+        Volatile.Write(ref clockMs, 10100);
+        coordinator.OnOsDeviceConnected(addr, "aep_updated");
+        await cooldownEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        // Release cooldown probe at 12000 and hold inside aep_cooldown OS check.
+        Volatile.Write(ref clockMs, 12000);
+        cooldownGate.SetResult(true);
+        await secondOsCheckEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        // Concurrent AEP bursts during the aep_cooldown OS check must be ignored.
+        for (int i = 0; i < 3; i++)
+        {
+            coordinator.OnOsDeviceConnected(addr, "aep_updated");
+        }
+        await Task.Delay(30);
+        Assert.Equal(1, Volatile.Read(ref attempts));
+
+        secondOsCheckGate.SetResult(false);
+        Assert.Equal(RemoteConnectionDisplayState.Sleeping,
+            await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.Sleeping));
+        Assert.Equal(1, Volatile.Read(ref attempts));
+    }
+
+    [Fact]
+    public async Task OnConnectionStatusChanged_DisconnectedWhileRetryPending_CancelsStaleRetryTimer()
+    {
+        const ulong addr = 0xAA00000000EE;
+        int attempts = 0;
+        bool ready = false;
+        bool retryCanceled = false;
+        var recordedDelays = new ConcurrentQueue<int>();
+        var retryEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retryGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var probeEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var probeGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var coordinator = new BluetoothAutoReconnectCoordinator(
+            isDeviceReady: _ => Volatile.Read(ref ready),
+            isDeviceOsConnectedAsync: _ => Task.FromResult(true),
+            connectImplAsync: _ =>
+            {
+                int n = Interlocked.Increment(ref attempts);
+                if (n == 2)
+                {
+                    Volatile.Write(ref ready, true);
+                    return Task.FromResult(true);
+                }
+                return Task.FromResult(false);
+            },
+            delayAsync: async (ms, ct) =>
+            {
+                recordedDelays.Enqueue(ms);
+                if (ms == BluetoothAutoReconnectCoordinator.RetryDelaysMs[0])
+                {
+                    retryEntered.TrySetResult(true);
+                    try
+                    {
+                        await retryGate.Task.WaitAsync(ct);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        Volatile.Write(ref retryCanceled, true);
+                        throw;
+                    }
+                }
+                else if (ms == BluetoothAutoReconnectCoordinator.DisconnectProbeDelayMs)
+                {
+                    probeEntered.TrySetResult(true);
+                    await probeGate.Task.WaitAsync(ct);
+                }
+            });
+
+        coordinator.SetTargets([addr]);
+        coordinator.OnOsDeviceConnected(addr, "aep_updated");
+        await retryEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(1, Volatile.Read(ref attempts));
+
+        // Disconnecting while the retry timer is pending must cancel the stale retry timer and schedule a disconnect probe.
+        coordinator.OnConnectionStatusChanged(addr, false);
+        await WaitUntilAsync(() => Volatile.Read(ref retryCanceled));
+        await probeEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        // Release both gates; only the disconnect probe should trigger attempt #2.
+        retryGate.SetResult(true);
+        await Task.Delay(30);
+        Assert.Equal(1, Volatile.Read(ref attempts));
+
+        probeGate.SetResult(true);
+        await WaitUntilAsync(() => Volatile.Read(ref attempts) == 2);
+        Assert.Equal(
+            [BluetoothAutoReconnectCoordinator.RetryDelaysMs[0], BluetoothAutoReconnectCoordinator.DisconnectProbeDelayMs],
+            recordedDelays.ToArray());
+    }
+
+    [Fact]
+    public async Task OnOsDeviceDisconnected_AfterStableConnection_ResetsPriorFailureCooldown()
+    {
+        const ulong addr = 0xAA00000000FF;
+        int attempts = 0;
+        long clockMs = 10000;
+        bool osConnected = false;
+        bool ready = false;
+        bool failAll = false;
+        int cooldownCallCount = 0;
+        var recordedRetryDelays = new ConcurrentQueue<int>();
+        var cooldownEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cooldownGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var coordinator = new BluetoothAutoReconnectCoordinator(
+            isDeviceReady: _ => Volatile.Read(ref ready),
+            isDeviceOsConnectedAsync: _ => Task.FromResult(Volatile.Read(ref osConnected)),
+            connectImplAsync: _ =>
+            {
+                int n = Interlocked.Increment(ref attempts);
+                if (!Volatile.Read(ref failAll) && n == 2)
+                {
+                    Volatile.Write(ref ready, true);
+                    return Task.FromResult(true);
+                }
+                return Task.FromResult(false);
+            },
+            delayAsync: async (ms, ct) =>
+            {
+                if (!Volatile.Read(ref failAll))
+                {
+                    if (Interlocked.Increment(ref cooldownCallCount) == 1)
+                    {
+                        cooldownEntered.TrySetResult(true);
+                        await cooldownGate.Task.WaitAsync(ct);
+                    }
+                    return;
+                }
+                recordedRetryDelays.Enqueue(ms);
+                await Task.Delay(1, ct);
+            },
+            nowMs: () => Volatile.Read(ref clockMs));
+
+        coordinator.SetTargets([addr]);
+
+        // Initial unready failure sets ConsecutiveUnreadyFailures = 1 and enters Sleeping.
+        coordinator.OnOsDeviceConnected(addr, "aep_updated");
+        Assert.Equal(RemoteConnectionDisplayState.Sleeping,
+            await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.Sleeping));
+        Assert.Equal(1, Volatile.Read(ref attempts));
+
+        // Recover via cooldown probe at 12000ms (Connected, LastConnectedAtMs = 12000).
+        Volatile.Write(ref clockMs, 10100);
+        Volatile.Write(ref osConnected, true);
+        coordinator.OnOsDeviceConnected(addr, "aep_updated");
+        await cooldownEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        Volatile.Write(ref clockMs, 12000);
+        cooldownGate.SetResult(true);
+        Assert.Equal(RemoteConnectionDisplayState.Connected,
+            await WaitForStateAsync(coordinator, addr, RemoteConnectionDisplayState.Connected));
+        Assert.Equal(2, Volatile.Read(ref attempts));
+
+        // OS disconnect arrives after >= StableConnectionDurationMs without OnConnectionStatusChanged(false).
+        Volatile.Write(ref clockMs, 25000);
+        Volatile.Write(ref ready, false);
+        coordinator.OnOsDeviceDisconnected(addr);
+
+        // Next wake should run immediately with a full 3-retry budget (attempts 3..6), not capped to 1 attempt.
+        Volatile.Write(ref failAll, true);
+        Volatile.Write(ref clockMs, 25100);
+        Volatile.Write(ref osConnected, true);
+        coordinator.OnOsDeviceConnected(addr, "aep_updated");
+        await WaitUntilAsync(() => Volatile.Read(ref attempts) == 6);
+        Assert.Equal(BluetoothAutoReconnectCoordinator.RetryDelaysMs, recordedRetryDelays.ToArray());
     }
 }
