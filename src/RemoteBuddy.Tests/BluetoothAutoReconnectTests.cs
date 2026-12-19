@@ -1260,8 +1260,10 @@ public class BluetoothAutoReconnectTests
     {
         const ulong addr = 0xAA00000000EE;
         int attempts = 0;
+        long clockMs = 10000;
         bool ready = false;
         bool retryCanceled = false;
+        int delayCall = 0;
         var recordedDelays = new ConcurrentQueue<int>();
         var retryEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var retryGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1284,7 +1286,8 @@ public class BluetoothAutoReconnectTests
             delayAsync: async (ms, ct) =>
             {
                 recordedDelays.Enqueue(ms);
-                if (ms == BluetoothAutoReconnectCoordinator.RetryDelaysMs[0])
+                int call = Interlocked.Increment(ref delayCall);
+                if (call == 1)
                 {
                     retryEntered.TrySetResult(true);
                     try
@@ -1297,19 +1300,20 @@ public class BluetoothAutoReconnectTests
                         throw;
                     }
                 }
-                else if (ms == BluetoothAutoReconnectCoordinator.DisconnectProbeDelayMs)
+                else if (call == 2)
                 {
                     probeEntered.TrySetResult(true);
                     await probeGate.Task.WaitAsync(ct);
                 }
-            });
+            },
+            nowMs: () => Volatile.Read(ref clockMs));
 
         coordinator.SetTargets([addr]);
         coordinator.OnOsDeviceConnected(addr, "aep_updated");
         await retryEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Equal(1, Volatile.Read(ref attempts));
 
-        // Disconnecting while the retry timer is pending must cancel the stale retry timer and schedule a disconnect probe.
+        // Disconnecting while the retry timer is pending must cancel the stale retry timer and schedule a cooldown-scaled disconnect probe.
         coordinator.OnConnectionStatusChanged(addr, false);
         await WaitUntilAsync(() => Volatile.Read(ref retryCanceled));
         await probeEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
@@ -1319,10 +1323,11 @@ public class BluetoothAutoReconnectTests
         await Task.Delay(30);
         Assert.Equal(1, Volatile.Read(ref attempts));
 
+        Volatile.Write(ref clockMs, 12000);
         probeGate.SetResult(true);
         await WaitUntilAsync(() => Volatile.Read(ref attempts) == 2);
         Assert.Equal(
-            [BluetoothAutoReconnectCoordinator.RetryDelaysMs[0], BluetoothAutoReconnectCoordinator.DisconnectProbeDelayMs],
+            [BluetoothAutoReconnectCoordinator.RetryDelaysMs[0], BluetoothAutoReconnectCoordinator.AepCooldownDelaysMs[0]],
             recordedDelays.ToArray());
     }
 
