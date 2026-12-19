@@ -80,6 +80,7 @@
   "Feedback_Voice_UsbSendFailed": "虚拟键盘未能发送语音快捷键，请检查驱动状态后重试。",
   "Feedback_Voice_SendInputFailed": "Windows 未能发送语音快捷键，请检查目标窗口权限与快捷键设置。",
   "Feedback_Voice_EndFailed": "{0} 未能释放语音快捷键，请检查键盘状态后重试。",
+  "Feedback_Voice_AudioInactivityTimeout": "未收到遥控器语音流，输入已超时停止，若白灯常亮请等待约 15 秒自动重启后再试",
   "Feedback_Shortcut_Unconfigured": "未设置快捷键，请在按键映射中重新配置。",
   "Feedback_Shortcut_UsbNeedAdmin": "该快捷键已启用 USB/IP 虚拟键盘模式，请以管理员身份重启后再试。",
   "Feedback_Shortcut_UsbNotReady": "USB/IP 虚拟键盘驱动尚未就绪，请在「权限与驱动」中检查状态或稍后重试。",

@@ -651,6 +651,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _bluetoothManager.VoiceSessionEnded += OnVoiceSessionEnded;
         _bluetoothManager.VoiceButtonPressed += OnVoiceButtonPressed;
         _bluetoothManager.AudioOutputFailed += OnAudioOutputFailed;
+        _bluetoothManager.VoiceAudioInactivityTimedOut += OnVoiceAudioInactivityTimedOut;
         _bluetoothManager.GattButtonEvent += OnGattButtonEvent;
         _rawInputReceiver.ButtonEvent += OnRawButtonEvent;
         _chromecastButtonReceiver.ButtonEvent += OnChromecastButtonEvent;
@@ -763,6 +764,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _activeWarningAudioReason = reason;
         ApplyActiveWarningLocalization();
         EnvironmentVm.RefreshStatus();
+    });
+
+    private void OnVoiceAudioInactivityTimedOut(ulong address) => RunOnUi(() =>
+    {
+        ActionFeedbackCenter.RecordFailure(
+            actionId: "voice_audio_timeout",
+            actionName: AppLocalization.Get("Feedback_VoiceInput"),
+            reason: AppLocalization.Get("Feedback_Voice_AudioInactivityTimeout"));
     });
 
     private void OnEtwStatusChanged(EtwCaptureStatus status) => RunOnUi(() =>
@@ -3758,6 +3767,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _bluetoothManager.VoiceSessionEnded -= OnVoiceSessionEnded;
         _bluetoothManager.VoiceButtonPressed -= OnVoiceButtonPressed;
         _bluetoothManager.AudioOutputFailed -= OnAudioOutputFailed;
+        _bluetoothManager.VoiceAudioInactivityTimedOut -= OnVoiceAudioInactivityTimedOut;
         _bluetoothManager.GattButtonEvent -= OnGattButtonEvent;
         _rawInputReceiver.ButtonEvent -= OnRawButtonEvent;
         _rawInputReceiver.PhysicalVoiceKeyPressed -= OnRawVoiceKey;

@@ -80,6 +80,7 @@
   "Feedback_Voice_UsbSendFailed": "The virtual keyboard failed to send the voice shortcut. Check driver status and retry.",
   "Feedback_Voice_SendInputFailed": "Windows failed to send the voice shortcut. Check the target window privileges and shortcut.",
   "Feedback_Voice_EndFailed": "{0} failed to release the voice shortcut. Check keyboard state and retry.",
+  "Feedback_Voice_AudioInactivityTimeout": "No voice audio received from the remote. Input timed out and stopped. If the white LED stays on, wait ~15 seconds for it to restart and try again.",
   "Feedback_Shortcut_Unconfigured": "No shortcut configured. Set one in Button Mapping.",
   "Feedback_Shortcut_UsbNeedAdmin": "This shortcut uses USB/IP virtual keyboard mode. Restart as administrator and try again.",
   "Feedback_Shortcut_UsbNotReady": "USB/IP virtual keyboard driver is not ready yet. Check Permissions & Drivers or try again.",
