@@ -768,6 +768,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnVoiceAudioInactivityTimedOut(ulong address) => RunOnUi(() =>
     {
+        if (_disposed) return;
         ActionFeedbackCenter.RecordFailure(
             actionId: "voice_audio_timeout",
             actionName: AppLocalization.Get("Feedback_VoiceInput"),

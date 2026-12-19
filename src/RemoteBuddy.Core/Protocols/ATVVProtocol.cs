@@ -62,7 +62,7 @@ public static class ATVVProtocol
     // A3 / 26.5 answers the capture-mode 0C 01 with Interaction=0x03 asynchronously; observed delays
     // reach ~1489ms on community hardware. A 250ms window misclassified that answer as a second press,
     // closing the host stream while the remote entered hands-free (stuck white light / session desync).
-    // Keep this below ReopenTimeoutMs (5000) and the no-audio watchdog (4000).
+    // Keep this below ReopenTimeoutMs (5000) and the no-audio watchdog (2000).
     public const long HostOpenAnswerWindowMs = 1500;
     public const byte HostOpenedStreamId = 0x00;
 

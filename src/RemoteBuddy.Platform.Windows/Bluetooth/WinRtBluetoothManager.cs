@@ -2206,55 +2206,61 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             if (Volatile.Read(ref triggering) != 0) return;
             try
             {
-                bool isAwaitingReopen = _smartToggle.IsAwaitingReopen;
+                bool shouldStopGlobal = false;
+                bool shouldStopInactivity = false;
+                long idleMs = 0;
+                long elapsedMs = 0;
+                ulong eventAddress = 0;
+                byte? sessionId = null;
+                long audioPackets = 0;
+
                 lock (_stateLock)
                 {
-                    if (connGen != _connectionGeneration || sessGen != _sessionGeneration ||
+                    if (Volatile.Read(ref triggering) != 0 ||
+                        connGen != _connectionGeneration ||
+                        sessGen != _sessionGeneration ||
                         _sessionState != BluetoothSessionState.Streaming)
                     {
                         return;
                     }
+
+                    long now = CurrentTickMs;
+                    idleMs = now - Volatile.Read(ref _lastAudioPacketTimeMs);
+                    elapsedMs = now - Volatile.Read(ref _sessionStartedTimeMs);
+                    bool isAwaitingReopen = _smartToggle.IsAwaitingReopen;
+
+                    if (elapsedMs >= sessionLimitMs)
+                    {
+                        if (Interlocked.Exchange(ref triggering, 1) == 0)
+                        {
+                            shouldStopGlobal = true;
+                        }
+                    }
+                    else if (!isAwaitingReopen && idleMs >= noAudioTimeoutMs)
+                    {
+                        if (Interlocked.Exchange(ref triggering, 1) == 0)
+                        {
+                            shouldStopInactivity = true;
+                            eventAddress = CurrentEventAddress;
+                            sessionId = _currentSessionId;
+                            audioPackets = Volatile.Read(ref _sessionAudioPacketCount);
+                            _voiceNotifications.Enqueue(() => VoiceAudioInactivityTimedOut?.Invoke(eventAddress));
+                        }
+                    }
                 }
 
-                long now = CurrentTickMs;
-                long idleMs = now - Volatile.Read(ref _lastAudioPacketTimeMs);
-                long elapsedMs = now - Volatile.Read(ref _sessionStartedTimeMs);
-                if (elapsedMs >= sessionLimitMs)
+                if (shouldStopGlobal)
                 {
-                    if (Interlocked.Exchange(ref triggering, 1) == 0)
-                    {
-                        AppLogger.Warn($"Global voice session limit ({sessionLimitMs}ms) reached; forcing session stop", "BluetoothManager");
-                        _ = StopVoiceSessionAsync(connGen, sessGen);
-                    }
+                    AppLogger.Warn($"Global voice session limit ({sessionLimitMs}ms) reached; forcing session stop", "BluetoothManager");
+                    _ = StopVoiceSessionAsync(connGen, sessGen);
                 }
-                else if (!isAwaitingReopen && idleMs >= noAudioTimeoutMs)
+                else if (shouldStopInactivity)
                 {
-                    if (Interlocked.Exchange(ref triggering, 1) == 0)
-                    {
-                        ulong eventAddress = 0;
-                        byte? sessionId = null;
-                        bool shouldNotify = false;
-                        long audioPackets = Volatile.Read(ref _sessionAudioPacketCount);
-                        lock (_stateLock)
-                        {
-                            if (connGen == _connectionGeneration && sessGen == _sessionGeneration &&
-                                _sessionState == BluetoothSessionState.Streaming)
-                            {
-                                shouldNotify = true;
-                                eventAddress = CurrentEventAddress;
-                                sessionId = _currentSessionId;
-                                _voiceNotifications.Enqueue(() => VoiceAudioInactivityTimedOut?.Invoke(eventAddress));
-                            }
-                        }
-                        if (shouldNotify)
-                        {
-                            AppLogger.Warn(
-                                $"Voice audio packet inactivity exceeded {idleMs}ms (threshold={noAudioTimeoutMs}ms, sessionId={(sessionId.HasValue ? sessionId.Value.ToString() : "none")}, elapsedMs={elapsedMs}, audioPackets={audioPackets}); forcing session stop",
-                                "BluetoothManager");
-                            PublishVoiceNotifications();
-                            _ = StopVoiceSessionAsync(connGen, sessGen);
-                        }
-                    }
+                    AppLogger.Warn(
+                        $"Voice audio packet inactivity exceeded {idleMs}ms (threshold={noAudioTimeoutMs}ms, sessionId={(sessionId.HasValue ? sessionId.Value.ToString() : "none")}, elapsedMs={elapsedMs}, audioPackets={audioPackets}); forcing session stop",
+                        "BluetoothManager");
+                    PublishVoiceNotifications();
+                    _ = StopVoiceSessionAsync(connGen, sessGen);
                 }
             }
             catch (Exception ex)
@@ -3483,6 +3489,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             _txCharacteristic = null;
             _capabilities = null;
             _currentSessionId = null;
+            Volatile.Write(ref _sessionAudioPacketCount, 0);
             IsReady = false;
             _lastEndedSessionId = null;
             _lastVoiceStopAtMs = null;
