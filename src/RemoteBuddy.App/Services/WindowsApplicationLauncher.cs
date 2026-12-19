@@ -14,7 +14,14 @@ namespace RemoteBuddy.App.Services;
 
 internal static class WindowsApplicationLauncher
 {
+    private const int SwShow = 5;
     private const int SwRestore = 9;
+    private const uint AsfwAny = 0xFFFFFFFF;
+    private const uint GwOwner = 4;
+    private const int GwlExStyle = -20;
+    private const int WsExToolWindow = 0x00000080;
+    private const int PostLaunchActivationAttempts = 15;
+    private const int PostLaunchActivationIntervalMs = 100;
 
     private sealed record PresetSpec(
         string[] ProcessNames,
@@ -201,7 +208,13 @@ internal static class WindowsApplicationLauncher
             return false;
         }
 
-        return OpenApplicationTarget(launchTarget, showFailure);
+        if (!OpenApplicationTarget(launchTarget, showFailure))
+        {
+            return false;
+        }
+
+        SchedulePostLaunchActivation(() => FindRunningWindow(spec.ProcessNames), ActivateWindow);
+        return true;
     }
 
     public static bool LaunchOrActivateCustom(
@@ -235,7 +248,7 @@ internal static class WindowsApplicationLauncher
                     if (process.Id == selfPid)
                         continue;
 
-                    nint window = process.MainWindowHandle;
+                    nint window = GetProcessWindowHandle(process);
                     if (window == 0)
                         continue;
 
@@ -284,9 +297,15 @@ internal static class WindowsApplicationLauncher
         Func<string, string?, Action<string>, bool> launch,
         Action<string>? showFailure = null,
         Func<string[], string?, nint>? findRunningWindow = null,
-        Func<nint, bool>? activateWindow = null)
+        Func<nint, bool>? activateWindow = null,
+        Func<string, nint>? findRunningPackagedWindow = null,
+        Action<Func<nint>, Func<nint, bool>>? schedulePostLaunchActivation = null)
     {
         showFailure ??= reason => ActionFeedback.ReportFailure(AppLocalization.Get("Service_Launch_OpenCustomApp"), reason);
+        Func<nint, bool> activate = activateWindow ?? ActivateWindow;
+        Action<Func<nint>, Func<nint, bool>> schedulePostLaunch = schedulePostLaunchActivation
+            ?? ((find, act) => SchedulePostLaunchActivation(find, act));
+
         if (profile?.ApplicationUserModelId is { } appId)
         {
             if (!IsValidPackagedApplicationId(appId))
@@ -295,7 +314,20 @@ internal static class WindowsApplicationLauncher
                 return false;
             }
 
-            return launch($@"shell:AppsFolder\{appId}", null, showFailure);
+            Func<string, nint> findPackaged = findRunningPackagedWindow ?? FindRunningPackagedWindow;
+            nint packagedWindow = findPackaged(appId);
+            if (packagedWindow != 0 && activate(packagedWindow))
+            {
+                return true;
+            }
+
+            if (!launch($@"shell:AppsFolder\{appId}", null, showFailure))
+            {
+                return false;
+            }
+
+            schedulePostLaunch(() => findPackaged(appId), activate);
+            return true;
         }
 
         if (profile == null || string.IsNullOrWhiteSpace(profile.ExecutablePath))
@@ -314,18 +346,24 @@ internal static class WindowsApplicationLauncher
         string? trimmedArgs = string.IsNullOrWhiteSpace(arguments) ? null : arguments.Trim();
 
         string processName = Path.GetFileNameWithoutExtension(executable);
-        nint window = (findRunningWindow ?? FindRunningWindow)([processName], executable);
+        Func<string[], string?, nint> findWindow = findRunningWindow ?? FindRunningWindow;
+        nint window = findWindow([processName], executable);
         if (window != 0)
         {
-            if (!(activateWindow ?? ActivateWindow)(window))
+            if (!activate(window))
             {
                 showFailure(AppLocalization.Get("Service_Launch_FocusAppFailed"));
                 return false;
             }
         }
-        else if (!launch(executable, trimmedArgs, showFailure))
+        else
         {
-            return false;
+            if (!launch(executable, trimmedArgs, showFailure))
+            {
+                return false;
+            }
+
+            schedulePostLaunch(() => findWindow([processName], executable), activate);
         }
 
         return true;
@@ -523,12 +561,12 @@ internal static class WindowsApplicationLauncher
     {
         nint window = FindRunningWindow(processNames);
         if (window == 0) return false;
-        ActivateWindow(window);
-        return true;
+        return ActivateWindow(window);
     }
 
     private static nint FindRunningWindow(string[] processNames, string? executable = null)
     {
+        nint fallbackWindow = 0;
         foreach (string name in processNames)
         {
             Process[] processes;
@@ -538,11 +576,17 @@ internal static class WindowsApplicationLauncher
             {
                 foreach (var process in processes)
                 {
-                    nint window = process.MainWindowHandle;
+                    nint window = GetProcessWindowHandle(process);
                     if (window == 0) continue;
-                    if (executable == null || string.Equals(executable,
-                        ForegroundApplication.ReadExecutablePath((uint)process.Id), StringComparison.OrdinalIgnoreCase))
+                    if (executable == null)
                         return window;
+
+                    string? procExe = ForegroundApplication.ReadExecutablePath((uint)process.Id);
+                    if (string.Equals(executable, procExe, StringComparison.OrdinalIgnoreCase))
+                        return window;
+
+                    if (fallbackWindow == 0 && (procExe == null || IsSameOrChildDirectory(executable, procExe)))
+                        fallbackWindow = window;
                 }
             }
             catch { }
@@ -551,21 +595,267 @@ internal static class WindowsApplicationLauncher
                 foreach (var process in processes) process.Dispose();
             }
         }
+        return fallbackWindow;
+    }
+
+    private static nint FindRunningPackagedWindow(string appId)
+    {
+        if (!OperatingSystem.IsWindows())
+            return 0;
+
+        int bangIndex = appId.IndexOf('!');
+        if (bangIndex <= 0)
+            return 0;
+
+        string packageFamilyName = appId[..bangIndex];
+        Process[] processes;
+        try { processes = Process.GetProcesses(); }
+        catch { return 0; }
+
+        try
+        {
+            int selfPid = Environment.ProcessId;
+            foreach (var process in processes)
+            {
+                try
+                {
+                    if (process.Id == selfPid)
+                        continue;
+
+                    nint window = GetProcessWindowHandle(process);
+                    if (window == 0)
+                        continue;
+
+                    uint pid = (uint)process.Id;
+                    string? procAppId = ForegroundApplication.TryReadApplicationUserModelId(pid);
+                    if (string.Equals(procAppId, appId, StringComparison.OrdinalIgnoreCase))
+                        return window;
+
+                    string? procPfn = ForegroundApplication.TryReadPackageFamilyName(pid);
+                    if (string.Equals(procPfn, packageFamilyName, StringComparison.OrdinalIgnoreCase))
+                        return window;
+                }
+                catch
+                {
+                    // Ignore inaccessible or exiting processes.
+                }
+            }
+        }
+        finally
+        {
+            foreach (var process in processes) process.Dispose();
+        }
+
         return 0;
+    }
+
+    internal static bool IsSameOrChildDirectory(string executablePath, string? candidatePath)
+    {
+        if (string.IsNullOrWhiteSpace(executablePath) || string.IsNullOrWhiteSpace(candidatePath))
+            return false;
+
+        string? baseDir = Path.GetDirectoryName(executablePath);
+        string? candidateDir = Path.GetDirectoryName(candidatePath);
+        if (string.IsNullOrWhiteSpace(baseDir) || string.IsNullOrWhiteSpace(candidateDir))
+            return false;
+
+        string normalizedBase = baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string normalizedCandidate = candidateDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (string.Equals(normalizedCandidate, normalizedBase, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return normalizedCandidate.StartsWith(normalizedBase + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || normalizedCandidate.StartsWith(normalizedBase + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static nint GetProcessWindowHandle(Process process)
+    {
+        try
+        {
+            nint mainWindow = process.MainWindowHandle;
+            if (mainWindow != 0)
+                return mainWindow;
+        }
+        catch
+        {
+            return 0;
+        }
+
+        if (!OperatingSystem.IsWindows())
+            return 0;
+
+        return FindTopLevelWindowForProcess((uint)process.Id);
+    }
+
+    private static nint FindTopLevelWindowForProcess(uint processId)
+    {
+        nint found = 0;
+        EnumWindows((hWnd, _) =>
+        {
+            if (GetWindowThreadProcessId(hWnd, out uint windowPid) == 0 || windowPid != processId)
+                return true;
+
+            if (GetWindow(hWnd, GwOwner) != 0)
+                return true;
+
+            if (!IsWindowVisible(hWnd) && !IsIconic(hWnd))
+                return true;
+
+            if ((GetWindowLong(hWnd, GwlExStyle) & WsExToolWindow) != 0)
+                return true;
+
+            found = hWnd;
+            return false;
+        }, 0);
+        return found;
+    }
+
+    internal static void SchedulePostLaunchActivation(
+        Func<nint> findWindow,
+        Func<nint, bool> activateWindow,
+        int maxAttempts = PostLaunchActivationAttempts,
+        int intervalMs = PostLaunchActivationIntervalMs)
+    {
+        _ = Task.Run(async () =>
+        {
+            for (int attempt = 0; attempt < maxAttempts; attempt++)
+            {
+                await Task.Delay(intervalMs).ConfigureAwait(false);
+                try
+                {
+                    nint hwnd = findWindow();
+                    if (hwnd != 0)
+                    {
+                        activateWindow(hwnd);
+                        return;
+                    }
+                }
+                catch
+                {
+                    // Best-effort post-launch activation; never crash background thread.
+                }
+            }
+        });
     }
 
     private static bool ActivateWindow(nint window)
     {
-        if (IsIconic(window)) ShowWindow(window, SwRestore);
-        return SetForegroundWindow(window);
+        if (!OperatingSystem.IsWindows() || window == 0 || !IsWindow(window))
+            return false;
+
+        nint target = ResolveActivationTarget(window);
+        if (IsIconic(target))
+            ShowWindow(target, SwRestore);
+        else if (!IsWindowVisible(target))
+            ShowWindow(target, SwShow);
+
+        if (SetForegroundWindow(target) && IsWindowOrOwnerForeground(target, window))
+            return true;
+
+        nint foregroundWindow = GetForegroundWindow();
+        uint foregroundThreadId = foregroundWindow != 0
+            ? GetWindowThreadProcessId(foregroundWindow, out _)
+            : 0;
+        uint currentThreadId = GetCurrentThreadId();
+        uint targetThreadId = GetWindowThreadProcessId(target, out _);
+
+        bool attachedForeground = false;
+        bool attachedTarget = false;
+        bool setForegroundSucceeded = false;
+
+        try
+        {
+            if (foregroundThreadId != 0 && foregroundThreadId != currentThreadId)
+                attachedForeground = AttachThreadInput(currentThreadId, foregroundThreadId, true);
+
+            if (targetThreadId != 0 && targetThreadId != currentThreadId && targetThreadId != foregroundThreadId)
+                attachedTarget = AttachThreadInput(currentThreadId, targetThreadId, true);
+
+            AllowSetForegroundWindow(AsfwAny);
+            if (IsIconic(target))
+                ShowWindow(target, SwRestore);
+            BringWindowToTop(target);
+            setForegroundSucceeded = SetForegroundWindow(target);
+        }
+        finally
+        {
+            if (attachedTarget)
+                AttachThreadInput(currentThreadId, targetThreadId, false);
+            if (attachedForeground)
+                AttachThreadInput(currentThreadId, foregroundThreadId, false);
+        }
+
+        if (setForegroundSucceeded || IsWindowOrOwnerForeground(target, window))
+            return true;
+
+        SwitchToThisWindow(target, true);
+        return IsWindowOrOwnerForeground(target, window) || SetForegroundWindow(target);
     }
 
-    [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(IntPtr hWnd);
+    private static nint ResolveActivationTarget(nint window)
+    {
+        nint popup = GetLastActivePopup(window);
+        if (popup != 0 && popup != window && IsWindow(popup) && IsWindowVisible(popup))
+            return popup;
+        return window;
+    }
+
+    private static bool IsWindowOrOwnerForeground(nint target, nint owner)
+    {
+        nint foreground = GetForegroundWindow();
+        return foreground != 0 && (foreground == target || foreground == owner);
+    }
+
+    private delegate bool EnumWindowsProc(nint hWnd, nint lParam);
 
     [DllImport("user32.dll")]
-    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    private static extern bool SetForegroundWindow(nint hWnd);
 
     [DllImport("user32.dll")]
-    private static extern bool IsIconic(IntPtr hWnd);
+    private static extern bool ShowWindow(nint hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(nint hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(nint hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(nint hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(nint hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern nint GetLastActivePopup(nint hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetWindow(nint hWnd, uint uCmd);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(nint hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint hWnd, out uint processId);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [MarshalAs(UnmanagedType.Bool)] bool fAttach);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AllowSetForegroundWindow(uint dwProcessId);
+
+    [DllImport("user32.dll")]
+    private static extern void SwitchToThisWindow(nint hWnd, [MarshalAs(UnmanagedType.Bool)] bool fAltTab);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
 }

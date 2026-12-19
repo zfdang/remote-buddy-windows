@@ -280,4 +280,128 @@ public sealed class WindowsApplicationLauncherTests
         Assert.Empty(directCalls);
         Assert.Equal("Desktop Shell is unavailable.", Assert.Single(failures));
     }
+
+    [Fact]
+    public void PackagedApplicationActivatesRunningWindowInsteadOfRelaunching()
+    {
+        var profile = new CustomApplicationProfile
+        {
+            ApplicationUserModelId = "Vendor.Editor_abcd123456789!Editor"
+        };
+        bool launchCalled = false;
+        bool postLaunchScheduled = false;
+        nint activatedHandle = 0;
+
+        bool accepted = WindowsApplicationLauncher.LaunchOrActivateCustom(
+            profile,
+            arguments: null,
+            (_, _, _) => { launchCalled = true; return true; },
+            activateWindow: hwnd => { activatedHandle = hwnd; return true; },
+            findRunningPackagedWindow: appId => appId == profile.ApplicationUserModelId ? 4321 : 0,
+            schedulePostLaunchActivation: (_, _) => postLaunchScheduled = true);
+
+        Assert.True(accepted);
+        Assert.False(launchCalled);
+        Assert.False(postLaunchScheduled);
+        Assert.Equal((nint)4321, activatedHandle);
+    }
+
+    [Fact]
+    public void PackagedApplicationFallsBackToLaunchAndSchedulesPostLaunchActivationWhenNotRunning()
+    {
+        var profile = new CustomApplicationProfile
+        {
+            ApplicationUserModelId = "Vendor.Editor_abcd123456789!Editor"
+        };
+        string? launchedTarget = null;
+        bool postLaunchScheduled = false;
+
+        bool accepted = WindowsApplicationLauncher.LaunchOrActivateCustom(
+            profile,
+            arguments: null,
+            (target, _, _) => { launchedTarget = target; return true; },
+            activateWindow: _ => true,
+            findRunningPackagedWindow: _ => 0,
+            schedulePostLaunchActivation: (_, _) => postLaunchScheduled = true);
+
+        Assert.True(accepted);
+        Assert.Equal(@"shell:AppsFolder\Vendor.Editor_abcd123456789!Editor", launchedTarget);
+        Assert.True(postLaunchScheduled);
+    }
+
+    [Fact]
+    public void CustomApplicationSchedulesPostLaunchActivationWhenWindowNotYetVisible()
+    {
+        string tempExe = Path.Combine(Path.GetTempPath(), $"rb-tray-wake-{Guid.NewGuid():N}.exe");
+        File.WriteAllBytes(tempExe, []);
+        try
+        {
+            var profile = new CustomApplicationProfile { ExecutablePath = tempExe };
+            int findCount = 0;
+            nint activatedHandle = 0;
+            bool postLaunchScheduled = false;
+
+            bool accepted = WindowsApplicationLauncher.LaunchOrActivateCustom(
+                profile,
+                arguments: null,
+                (_, _, _) => true,
+                findRunningWindow: (_, _) => ++findCount == 1 ? 0 : 9876,
+                activateWindow: hwnd => { activatedHandle = hwnd; return true; },
+                schedulePostLaunchActivation: (find, activate) =>
+                {
+                    postLaunchScheduled = true;
+                    nint hwnd = find();
+                    if (hwnd != 0) activate(hwnd);
+                });
+
+            Assert.True(accepted);
+            Assert.True(postLaunchScheduled);
+            Assert.Equal((nint)9876, activatedHandle);
+        }
+        finally
+        {
+            if (File.Exists(tempExe)) File.Delete(tempExe);
+        }
+    }
+
+    [Fact]
+    public void CustomApplicationDoesNotSchedulePostLaunchActivationWhenLaunchFails()
+    {
+        string tempExe = Path.Combine(Path.GetTempPath(), $"rb-launch-fail-{Guid.NewGuid():N}.exe");
+        File.WriteAllBytes(tempExe, []);
+        try
+        {
+            var profile = new CustomApplicationProfile { ExecutablePath = tempExe };
+            bool postLaunchScheduled = false;
+
+            bool accepted = WindowsApplicationLauncher.LaunchOrActivateCustom(
+                profile,
+                arguments: null,
+                (_, _, _) => false,
+                findRunningWindow: (_, _) => 0,
+                activateWindow: _ => true,
+                schedulePostLaunchActivation: (_, _) => postLaunchScheduled = true);
+
+            Assert.False(accepted);
+            Assert.False(postLaunchScheduled);
+        }
+        finally
+        {
+            if (File.Exists(tempExe)) File.Delete(tempExe);
+        }
+    }
+
+    [Theory]
+    [InlineData(@"C:\Apps\Slack\slack.exe", @"C:\Apps\Slack\slack.exe", true)]
+    [InlineData(@"C:\Apps\Slack\slack.exe", @"C:\Apps\Slack\app-4.39\slack.exe", true)]
+    [InlineData(@"C:\Apps\DingDing\DingtalkLauncher.exe", @"C:\Apps\DingDing\main\current\DingTalk.exe", true)]
+    [InlineData(@"C:\Apps\Slack\slack.exe", @"C:\Apps\Slack2\slack.exe", false)]
+    [InlineData(@"C:\Apps\Slack\slack.exe", null, false)]
+    public void IsSameOrChildDirectoryMatchesLauncherAndNestedExecutable(
+        string configuredExecutable,
+        string? runningExecutable,
+        bool expected)
+    {
+        Assert.Equal(expected, WindowsApplicationLauncher.IsSameOrChildDirectory(configuredExecutable, runningExecutable));
+    }
 }
