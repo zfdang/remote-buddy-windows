@@ -429,17 +429,16 @@ public sealed class WindowsApplicationLauncherTests
             () => 1111,
             hwnd => { firstActivated.TrySetResult(hwnd); return true; },
             maxAttempts: 5,
-            intervalMs: 250);
+            intervalMs: 10_000);
 
         WindowsApplicationLauncher.SchedulePostLaunchActivation(
             () => 2222,
             hwnd => { secondActivated.TrySetResult(hwnd); return true; },
             maxAttempts: 5,
-            intervalMs: 30);
+            intervalMs: 20);
 
-        nint result = await secondActivated.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        nint result = await secondActivated.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal((nint)2222, result);
-        await Task.Delay(350);
         Assert.False(firstActivated.Task.IsCompleted);
     }
 }

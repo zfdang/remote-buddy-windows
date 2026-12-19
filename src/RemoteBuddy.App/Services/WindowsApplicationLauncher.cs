@@ -195,8 +195,14 @@ internal static class WindowsApplicationLauncher
             return false;
         }
 
-        if (TryActivateRunningProcess(spec.ProcessNames))
+        nint runningWindow = FindRunningWindow(spec.ProcessNames);
+        if (runningWindow != 0)
         {
+            if (!ActivateWindow(runningWindow))
+            {
+                showFailure(AppLocalization.Get("Service_Launch_FocusAppFailed"));
+                return false;
+            }
             return true;
         }
 
@@ -542,12 +548,6 @@ internal static class WindowsApplicationLauncher
         return false;
     }
 
-    private static bool TryActivateRunningProcess(string[] processNames)
-    {
-        nint window = FindRunningWindow(processNames);
-        if (window == 0) return false;
-        return ActivateWindow(window);
-    }
 
     private static nint FindRunningWindow(string[] processNames, string? executable = null)
     {
@@ -570,7 +570,7 @@ internal static class WindowsApplicationLauncher
                     if (string.Equals(executable, procExe, StringComparison.OrdinalIgnoreCase))
                         return window;
 
-                    if (fallbackWindow == 0 && (procExe == null || IsSameOrChildDirectory(executable, procExe)))
+                    if (fallbackWindow == 0 && IsSameOrChildDirectory(executable, procExe))
                         fallbackWindow = window;
                 }
             }
@@ -606,13 +606,22 @@ internal static class WindowsApplicationLauncher
             return 0;
 
         string packageFamilyName = appId[..bangIndex];
+        nint pfnFallbackWindow = 0;
         foreach (var (window, windowPid) in EnumerateTopLevelWindows())
         {
             try
             {
                 uint effectivePid = ResolveEffectiveProcessId(window, windowPid);
-                if (MatchesPackagedApplication(effectivePid, appId, packageFamilyName))
+                string? procAppId = ForegroundApplication.TryReadApplicationUserModelId(effectivePid);
+                if (string.Equals(procAppId, appId, StringComparison.OrdinalIgnoreCase))
                     return window;
+
+                if (pfnFallbackWindow == 0)
+                {
+                    string? procPfn = ForegroundApplication.TryReadPackageFamilyName(effectivePid);
+                    if (string.Equals(procPfn, packageFamilyName, StringComparison.OrdinalIgnoreCase))
+                        pfnFallbackWindow = window;
+                }
             }
             catch
             {
@@ -620,17 +629,7 @@ internal static class WindowsApplicationLauncher
             }
         }
 
-        return 0;
-    }
-
-    private static bool MatchesPackagedApplication(uint processId, string appId, string packageFamilyName)
-    {
-        string? procAppId = ForegroundApplication.TryReadApplicationUserModelId(processId);
-        if (string.Equals(procAppId, appId, StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        string? procPfn = ForegroundApplication.TryReadPackageFamilyName(processId);
-        return string.Equals(procPfn, packageFamilyName, StringComparison.OrdinalIgnoreCase);
+        return pfnFallbackWindow;
     }
 
     private static uint ResolveEffectiveProcessId(nint topLevelWindow, uint windowPid)
@@ -639,17 +638,25 @@ internal static class WindowsApplicationLauncher
         if (exePath == null || !exePath.EndsWith("\\ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
             return windowPid;
 
-        uint hostedPid = 0;
+        uint fallbackChildPid = 0;
+        uint packagedChildPid = 0;
         EnumChildWindows(topLevelWindow, (childHwnd, _) =>
         {
             if (GetWindowThreadProcessId(childHwnd, out uint childPid) != 0 && childPid != 0 && childPid != windowPid)
             {
-                hostedPid = childPid;
-                return false;
+                if (fallbackChildPid == 0)
+                    fallbackChildPid = childPid;
+
+                if (ForegroundApplication.TryReadApplicationUserModelId(childPid) != null ||
+                    ForegroundApplication.TryReadPackageFamilyName(childPid) != null)
+                {
+                    packagedChildPid = childPid;
+                    return false;
+                }
             }
             return true;
         }, 0);
-        return hostedPid != 0 ? hostedPid : windowPid;
+        return packagedChildPid != 0 ? packagedChildPid : (fallbackChildPid != 0 ? fallbackChildPid : windowPid);
     }
 
     private static string TryReadProcessName(uint processId, string? exePath)
@@ -803,6 +810,7 @@ internal static class WindowsApplicationLauncher
         int intervalMs = PostLaunchActivationIntervalMs)
     {
         var cts = new CancellationTokenSource();
+        CancellationToken token = cts.Token;
         var previous = Interlocked.Exchange(ref _postLaunchActivationCts, cts);
         if (previous != null)
         {
@@ -810,8 +818,6 @@ internal static class WindowsApplicationLauncher
             catch { }
             finally { previous.Dispose(); }
         }
-
-        CancellationToken token = cts.Token;
         _ = Task.Run(async () =>
         {
             try
