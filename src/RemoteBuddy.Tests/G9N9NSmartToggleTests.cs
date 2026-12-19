@@ -989,8 +989,8 @@ public class G9N9NSmartToggleTests
         Assert.Equal(G9N9NSmartToggleSession.Phase.HandsFreeActive, manager.SmartTogglePhaseForTest);
 
         // 2. Hardware silently stops sending audio packets (e.g. 0x011B 60s wall).
-        // After 4s of audio packet inactivity, universal watchdog sends MIC_CLOSE and ends session.
-        now += 4000;
+        // After 2s of audio packet inactivity, universal watchdog sends MIC_CLOSE and ends session.
+        now += 2000;
         Assert.Equal((byte)0x00, await closeTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
         Assert.True(await endedTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
         Assert.Equal(BluetoothSessionState.Idle, manager.SessionStateForTest);
@@ -1018,13 +1018,13 @@ public class G9N9NSmartToggleTests
         manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, 0x03, 0x02, 0x07]);
         Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
 
-        // Before 4s elapsed: still streaming, no close sent.
-        now += 3500;
+        // Before 2s elapsed: still streaming, no close sent.
+        now += 1500;
         await Task.Delay(80);
         Assert.False(closeTcs.Task.IsCompleted);
         Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
 
-        // At 4s inactivity: watchdog closes session and sends MIC_CLOSE.
+        // At 2s inactivity: watchdog closes session and sends MIC_CLOSE.
         now += 500;
         Assert.Equal((byte)0x07, await closeTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
         Assert.True(await endedTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
