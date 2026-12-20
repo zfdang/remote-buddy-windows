@@ -694,7 +694,7 @@ public class AppConfig
     {
         if (string.IsNullOrWhiteSpace(profileId)) return false;
 
-        int removedProfiles = CustomApplications.RemoveAll(a => string.Equals(a.Id, profileId, StringComparison.Ordinal));
+        int removedProfiles = (CustomApplications?.RemoveAll(a => string.Equals(a.Id, profileId, StringComparison.Ordinal) ?? 0);
         bool cleanedAny = false;
 
         foreach (var device in Devices ?? [])

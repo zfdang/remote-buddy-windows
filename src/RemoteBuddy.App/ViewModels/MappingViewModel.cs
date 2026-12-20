@@ -992,6 +992,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void DeleteCustomApplication(string profileId)
     {
+        if (string.IsNullOrWhiteSpace(profileId)) return;
         var editingButton = EditingButton;
         _config.Update(cfg => cfg.RemoveCustomApplicationProfile(profileId));
         _drafts.Clear();

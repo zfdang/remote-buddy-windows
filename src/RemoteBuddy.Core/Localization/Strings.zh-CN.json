@@ -566,7 +566,6 @@
   "Mapping_CustomAppArgsHelp": "可选。例如 /id AudioPlaybackDiagnostic。仅在程序尚未打开、需要新启动时传入；如果程序已在运行，会直接切换到已有窗口。",
   "Mapping_DeleteCustomAppTip": "移除此应用配置",
   "Mapping_DeleteCustomAppConfirmTitle": "移除自定义应用？",
-  "Mapping_DeleteCustomAppConfirmMsg": "确定要移除自定义应用「{0}」吗？引用该应用的按键映射将无法继续打开它。",
   "Mapping_DeleteCustomAppConfirmMsgSingle": "「{0}」目前正被 1 个按键映射使用。移除后，该按键的目标应用将被清空，需要重新选择才能打开应用。",
   "Mapping_DeleteCustomAppConfirmMsgMultiple": "「{0}」目前正被 {1} 个按键映射使用。移除后，这些按键的目标应用将被清空，需要重新选择才能打开应用。",
   "Mapping_SelectTargetAppName": "选择目标应用程序",
