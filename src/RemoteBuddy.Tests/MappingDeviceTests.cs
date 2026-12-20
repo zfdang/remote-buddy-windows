@@ -1084,4 +1084,304 @@ public class MappingDeviceTests
             if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }
     }
+
+    [Fact]
+    public void DeleteCustomApplication_CountsAndClearsReferencesAcrossDevicesTriggersAndAppOverrides()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-delete-custom-app-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var targetProfile = new CustomApplicationProfile
+            {
+                Id = "target-app",
+                DisplayName = "TargetApp",
+                ExecutablePath = @"C:\Tools\TargetApp.exe"
+            };
+            var keepProfile = new CustomApplicationProfile
+            {
+                Id = "keep-app",
+                DisplayName = "KeepApp",
+                ExecutablePath = @"C:\Tools\KeepApp.exe"
+            };
+            config.Current.CustomApplications.AddRange([targetProfile, keepProfile]);
+
+            var selectedDev = new RemoteDevice
+            {
+                Id = "dev-selected",
+                Name = "G9N9N",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            selectedDev.Mappings.Single(m => m.Button == RemoteButton.YouTube)
+                .SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction
+                {
+                    Action = ButtonAction.OpenCustomApplication,
+                    ApplicationProfileId = targetProfile.Id,
+                    Arguments = "--flag"
+                });
+            selectedDev.Mappings.Single(m => m.Button == RemoteButton.Netflix)
+                .SetConfiguredAction(ButtonTrigger.DoubleClick, new ConfiguredButtonAction
+                {
+                    Action = ButtonAction.OpenCustomApplication,
+                    ApplicationProfileId = targetProfile.Id
+                });
+            selectedDev.Mappings.Single(m => m.Button == RemoteButton.Input)
+                .SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction
+                {
+                    Action = ButtonAction.OpenCustomApplication,
+                    ApplicationProfileId = targetProfile.Id
+                });
+            // Make global Home SingleClick an unset OpenCustomApplication so clearing the per-app override prunes it as redundant
+            selectedDev.Mappings.Single(m => m.Button == RemoteButton.Home)
+                .SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction
+                {
+                    Action = ButtonAction.OpenCustomApplication
+                });
+            selectedDev.Mappings.Single(m => m.Button == RemoteButton.Home)
+                .SetConfiguredAction(ButtonTrigger.DoubleClick, new ConfiguredButtonAction
+                {
+                    Action = ButtonAction.OpenCustomApplication,
+                    ApplicationProfileId = keepProfile.Id
+                });
+            // Non-custom action carrying a stale ApplicationProfileId should not be counted, but its stale ID must be cleared
+            selectedDev.Mappings.Single(m => m.Button == RemoteButton.Mute)
+                .SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction
+                {
+                    Action = ButtonAction.PlayPause,
+                    ApplicationProfileId = targetProfile.Id
+                });
+            selectedDev.ApplicationButtonProfiles.Add(new ApplicationButtonProfile
+            {
+                ExecutablePath = @"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                Overrides =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Home,
+                        SingleClick = new ConfiguredButtonAction
+                        {
+                            Action = ButtonAction.OpenCustomApplication,
+                            ApplicationProfileId = targetProfile.Id,
+                            Arguments = "--incognito"
+                        }
+                    }
+                ]
+            });
+
+            var otherDev = new RemoteDevice
+            {
+                Id = "dev-other",
+                Name = "Xiaomi",
+                ModelType = RemoteModelType.XiaomiRC003,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.XiaomiRC003)
+            };
+            otherDev.Mappings.Single(m => m.Button == RemoteButton.Power)
+                .SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction
+                {
+                    Action = ButtonAction.OpenCustomApplication,
+                    ApplicationProfileId = targetProfile.Id,
+                    Arguments = "/x"
+                });
+            otherDev.Mappings.Single(m => m.Button == RemoteButton.Back)
+                .SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction
+                {
+                    Action = ButtonAction.OpenCustomApplication,
+                    ApplicationProfileId = targetProfile.Id
+                });
+            otherDev.ApplicationButtonProfiles.Add(new ApplicationButtonProfile
+            {
+                ExecutablePath = @"C:\Users\User\AppData\Local\Programs\Microsoft VS Code\Code.exe",
+                Overrides =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.LiveTv,
+                        SingleClick = new ConfiguredButtonAction
+                        {
+                            Action = ButtonAction.OpenCustomApplication,
+                            ApplicationProfileId = targetProfile.Id,
+                            Arguments = "--reuse-window"
+                        }
+                    }
+                ]
+            });
+
+            config.Current.Devices.AddRange([selectedDev, otherDev]);
+            config.Current.SelectedDeviceId = selectedDev.Id;
+            config.Save();
+
+            var vm = new MappingViewModel(config);
+            Assert.Equal(7, vm.GetCustomApplicationReferenceCount(targetProfile.Id));
+            Assert.Equal(1, vm.GetCustomApplicationReferenceCount(keepProfile.Id));
+
+            vm.BeginEdit(RemoteButton.YouTube, ButtonTrigger.SingleClick);
+            Assert.Equal("--flag", vm.CustomApplicationArgumentsInput);
+
+            vm.DeleteCustomApplication(targetProfile.Id);
+
+            Assert.Equal(0, vm.GetCustomApplicationReferenceCount(targetProfile.Id));
+            Assert.Single(config.Current.CustomApplications, p => p.Id == keepProfile.Id);
+            Assert.Null(vm.SelectedCustomApplication);
+            Assert.Equal(string.Empty, vm.CustomApplicationArgumentsInput);
+            Assert.True(vm.ShowCustomApplicationEditor);
+
+            var youtubeSingle = vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick);
+            Assert.Equal(ButtonAction.OpenCustomApplication, youtubeSingle.Action);
+            Assert.Null(youtubeSingle.ApplicationProfileId);
+            Assert.Null(youtubeSingle.Arguments);
+
+            var netflixDouble = vm.GetConfiguredAction(RemoteButton.Netflix, ButtonTrigger.DoubleClick);
+            Assert.Equal(ButtonAction.OpenCustomApplication, netflixDouble.Action);
+            Assert.Null(netflixDouble.ApplicationProfileId);
+
+            var inputLong = vm.GetConfiguredAction(RemoteButton.Input, ButtonTrigger.LongPress);
+            Assert.Equal(ButtonAction.OpenCustomApplication, inputLong.Action);
+            Assert.Null(inputLong.ApplicationProfileId);
+
+            Assert.Equal(AppLocalization.Get("Action_CustomApp_Unset"), vm.GetActionSummary(RemoteButton.Netflix, ButtonTrigger.DoubleClick));
+
+            // Stale ID on PlayPause was cleared without altering the action
+            var muteAction = vm.GetConfiguredAction(RemoteButton.Mute, ButtonTrigger.SingleClick);
+            Assert.Equal(ButtonAction.PlayPause, muteAction.Action);
+            Assert.Null(muteAction.ApplicationProfileId);
+
+            // Unrelated custom app reference stays intact
+            var keepAction = vm.GetConfiguredAction(RemoteButton.Home, ButtonTrigger.DoubleClick);
+            Assert.Equal(ButtonAction.OpenCustomApplication, keepAction.Action);
+            Assert.Equal(keepProfile.Id, keepAction.ApplicationProfileId);
+
+            // Verify disk persistence across both devices and their per-app overrides
+            var reloaded = new ConfigService(path).Current;
+            Assert.Single(reloaded.CustomApplications, p => p.Id == keepProfile.Id);
+
+            var reloadedSelected = reloaded.Devices.Single(d => d.Id == selectedDev.Id);
+            var reloadedYoutube = reloadedSelected.Mappings.Single(m => m.Button == RemoteButton.YouTube).GetConfiguredAction(ButtonTrigger.SingleClick);
+            Assert.Equal(ButtonAction.OpenCustomApplication, reloadedYoutube.Action);
+            Assert.Null(reloadedYoutube.ApplicationProfileId);
+            Assert.Null(reloadedYoutube.Arguments);
+            // Redundant per-app override was pruned because global Home SingleClick is also unset OpenCustomApplication
+            Assert.Empty(reloadedSelected.ApplicationButtonProfiles.Single().Overrides);
+
+            var reloadedOther = reloaded.Devices.Single(d => d.Id == otherDev.Id);
+            var otherPower = reloadedOther.Mappings.Single(m => m.Button == RemoteButton.Power).GetConfiguredAction(ButtonTrigger.SingleClick);
+            Assert.Equal(ButtonAction.OpenCustomApplication, otherPower.Action);
+            Assert.Null(otherPower.ApplicationProfileId);
+            Assert.Null(otherPower.Arguments);
+            var otherBackLong = reloadedOther.Mappings.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress);
+            Assert.Equal(ButtonAction.OpenCustomApplication, otherBackLong.Action);
+            Assert.Null(otherBackLong.ApplicationProfileId);
+            // Non-selected device's per-app override had its target app and arguments cleared
+            var otherOverride = Assert.Single(reloadedOther.ApplicationButtonProfiles.Single().Overrides);
+            Assert.Equal(RemoteButton.LiveTv, otherOverride.Button);
+            Assert.Equal(ButtonAction.OpenCustomApplication, otherOverride.SingleClick!.Action);
+            Assert.Null(otherOverride.SingleClick.ApplicationProfileId);
+            Assert.Null(otherOverride.SingleClick.Arguments);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void CustomApplicationItemViewModel_ReflectsInstalledStateAndNotInstalledSuffix()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-custom-app-installed-{Guid.NewGuid():N}.json");
+        string existingExe = Path.Combine(Path.GetTempPath(), $"rb-existing-app-{Guid.NewGuid():N}.exe");
+        try
+        {
+            File.WriteAllText(existingExe, string.Empty);
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                Name = "G9N9N",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+            config.Current.CustomApplications.AddRange(
+            [
+                new CustomApplicationProfile { Id = "existing", DisplayName = "ExistingApp", ExecutablePath = existingExe },
+                new CustomApplicationProfile { Id = "missing", DisplayName = "MissingApp", ExecutablePath = @"C:\NonExistent\MissingApp.exe" },
+                new CustomApplicationProfile
+                {
+                    Id = "packaged-valid",
+                    DisplayName = "PackagedValid",
+                    ExecutablePath = @"C:\Program Files\WindowsApps\Vendor.App_1.0.0.0_x64__abcd123456789\App.exe",
+                    ApplicationUserModelId = "Vendor.App_abcd123456789!App"
+                },
+                new CustomApplicationProfile
+                {
+                    Id = "packaged-invalid",
+                    DisplayName = "PackagedInvalid",
+                    ExecutablePath = @"C:\Program Files\WindowsApps\Bad\App.exe",
+                    ApplicationUserModelId = "invalid aumid"
+                }
+            ]);
+
+            var vm = new MappingViewModel(config);
+            vm.BeginEdit(RemoteButton.YouTube, ButtonTrigger.SingleClick);
+            vm.SelectCategory(ButtonActionCategory.Applications);
+            vm.SelectAction(ButtonAction.OpenCustomApplication);
+
+            var existingItem = vm.CustomApplications.Single(a => a.Id == "existing");
+            Assert.True(existingItem.IsInstalled);
+            Assert.Equal("ExistingApp", existingItem.Label);
+
+            var missingItem = vm.CustomApplications.Single(a => a.Id == "missing");
+            Assert.False(missingItem.IsInstalled);
+            Assert.Equal("MissingApp" + AppLocalization.Get("Mapping_NotInstalledSuffix"), missingItem.Label);
+
+            var packagedValidItem = vm.CustomApplications.Single(a => a.Id == "packaged-valid");
+            Assert.True(packagedValidItem.IsInstalled);
+            Assert.Equal("PackagedValid", packagedValidItem.Label);
+
+            var packagedInvalidItem = vm.CustomApplications.Single(a => a.Id == "packaged-invalid");
+            Assert.False(packagedInvalidItem.IsInstalled);
+            Assert.Equal("PackagedInvalid" + AppLocalization.Get("Mapping_NotInstalledSuffix"), packagedInvalidItem.Label);
+
+            // Test resolver override toggles both true and false branches
+            vm.SetCustomApplicationInstalledResolverForTest(p => p.Id == "missing");
+            Assert.False(vm.CustomApplications.Single(a => a.Id == "existing").IsInstalled);
+            Assert.True(vm.CustomApplications.Single(a => a.Id == "missing").IsInstalled);
+        }
+        finally
+        {
+            if (File.Exists(existingExe)) File.Delete(existingExe);
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void DeleteCustomApplicationConfirmationStrings_FormatSingleAndMultipleInBothLanguages()
+    {
+        string previousLanguage = AppLocalization.CurrentLanguage;
+        try
+        {
+            AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+            string zhSingle = AppLocalization.Format("Mapping_DeleteCustomAppConfirmMsgSingle", "MyApp");
+            string zhMultiple = AppLocalization.Format("Mapping_DeleteCustomAppConfirmMsgMultiple", "MyApp", 3);
+            Assert.Contains("MyApp", zhSingle);
+            Assert.Contains("1", zhSingle);
+            Assert.Contains("MyApp", zhMultiple);
+            Assert.Contains("3", zhMultiple);
+
+            AppLocalization.SetLanguage(AppLocalization.EnglishCode);
+            string enSingle = AppLocalization.Format("Mapping_DeleteCustomAppConfirmMsgSingle", "MyApp");
+            string enMultiple = AppLocalization.Format("Mapping_DeleteCustomAppConfirmMsgMultiple", "MyApp", 3);
+            Assert.Contains("MyApp", enSingle);
+            Assert.Contains("1 button", enSingle);
+            Assert.Contains("MyApp", enMultiple);
+            Assert.Contains("3 buttons", enMultiple);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
 }

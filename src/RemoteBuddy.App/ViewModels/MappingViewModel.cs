@@ -37,6 +37,10 @@ public sealed class CustomApplicationItemViewModel
     public string DisplayName { get; init; } = string.Empty;
     public string ExecutablePath { get; init; } = string.Empty;
     public bool IsSelected { get; init; }
+    public bool IsInstalled { get; init; } = true;
+    public string Label => IsInstalled
+        ? DisplayName
+        : DisplayName + AppLocalization.Get("Mapping_NotInstalledSuffix");
 }
 
 public partial class MappingGestureViewModel : ObservableObject
@@ -273,6 +277,7 @@ public partial class MappingViewModel : ObservableObject
     private readonly Dictionary<string, List<MappingItemViewModel>> _drafts = new();
     private readonly HashSet<RemoteButton> _activeButtons = new();
     private IReadOnlySet<PresetApplication>? _installedAppsOverride;
+    private Func<CustomApplicationProfile, bool>? _isCustomApplicationInstalledOverride;
 
     public int MappingRevision { get; private set; }
 
@@ -573,6 +578,27 @@ public partial class MappingViewModel : ObservableObject
     {
         _installedAppsOverride = installedApps;
         RefreshEditorCollections();
+    }
+
+    internal void SetCustomApplicationInstalledResolverForTest(Func<CustomApplicationProfile, bool>? resolver)
+    {
+        _isCustomApplicationInstalledOverride = resolver;
+        RefreshEditorCollections();
+    }
+
+    private bool IsCustomApplicationInstalled(CustomApplicationProfile profile)
+    {
+        if (_isCustomApplicationInstalledOverride != null)
+        {
+            return _isCustomApplicationInstalledOverride(profile);
+        }
+
+        if (!string.IsNullOrWhiteSpace(profile.ApplicationUserModelId))
+        {
+            return WindowsApplicationLauncher.IsValidPackagedApplicationId(profile.ApplicationUserModelId);
+        }
+
+        return !string.IsNullOrWhiteSpace(profile.ExecutablePath) && File.Exists(profile.ExecutablePath);
     }
 
     private bool _isSyncingDevices;
@@ -960,17 +986,26 @@ public partial class MappingViewModel : ObservableObject
         CustomApplicationArgumentsInput = string.Empty;
     }
 
+    public int GetCustomApplicationReferenceCount(string profileId) =>
+        _config.Current.CountCustomApplicationReferences(profileId);
+
     [RelayCommand]
     public void DeleteCustomApplication(string profileId)
     {
-        _config.Update(cfg => cfg.CustomApplications.RemoveAll(a => a.Id == profileId));
-        if (EditingConfiguredAction.ApplicationProfileId == profileId && GetEditingGesture() is { } gesture)
+        var editingButton = EditingButton;
+        _config.Update(cfg => cfg.RemoveCustomApplicationProfile(profileId));
+        _drafts.Clear();
+        LoadMappings();
+        if (editingButton is { } btn)
         {
-            var next = gesture.Configured.Clone();
-            next.ApplicationProfileId = null;
-            next.Arguments = null;
-            gesture.SetConfigured(next);
-            SyncSubEditorInputs(next);
+            SelectButton(btn);
+        }
+        MappingRevision++;
+        OnPropertyChanged(nameof(MappingRevision));
+        OnPropertyChanged(nameof(CanRestoreEditingDefault));
+        if (IsEditorOpen)
+        {
+            SyncSubEditorInputs(EditingConfiguredAction);
         }
         RefreshEditorCollections();
         NotifyEditorProperties();
@@ -1409,7 +1444,8 @@ public partial class MappingViewModel : ObservableObject
                 Id = profile.Id,
                 DisplayName = profile.DisplayName,
                 ExecutablePath = profile.ExecutablePath,
-                IsSelected = string.Equals(profile.Id, selectedProfileId, StringComparison.Ordinal)
+                IsSelected = string.Equals(profile.Id, selectedProfileId, StringComparison.Ordinal),
+                IsInstalled = IsCustomApplicationInstalled(profile)
             });
         }
     }

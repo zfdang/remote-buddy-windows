@@ -232,14 +232,20 @@ public partial class MappingPage : UserControl
     private void OnDeleteCustomAppClick(object sender, RoutedEventArgs e)
     {
         if (_mappingViewModel == null || sender is not Button { Tag: string id }) return;
-        var app = _mappingViewModel.CustomApplications.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.Ordinal));
-        string displayName = app?.DisplayName ?? id;
-        if (ConfirmMappingChange(
-                AppLocalization.Format("Mapping_DeleteCustomAppConfirmMsg", displayName),
-                AppLocalization.Get("Mapping_DeleteCustomAppConfirmTitle")))
+        int referenceCount = _mappingViewModel.GetCustomApplicationReferenceCount(id);
+        if (referenceCount > 0)
         {
-            _mappingViewModel.DeleteCustomApplication(id);
+            var app = _mappingViewModel.CustomApplications.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.Ordinal));
+            string displayName = app?.DisplayName ?? id;
+            string message = referenceCount == 1
+                ? AppLocalization.Format("Mapping_DeleteCustomAppConfirmMsgSingle", displayName)
+                : AppLocalization.Format("Mapping_DeleteCustomAppConfirmMsgMultiple", displayName, referenceCount);
+            if (!ConfirmMappingChange(message, AppLocalization.Get("Mapping_DeleteCustomAppConfirmTitle")))
+            {
+                return;
+            }
         }
+        _mappingViewModel.DeleteCustomApplication(id);
     }
 
     private void ConfirmResetAllMappings(object sender, RoutedEventArgs e)

@@ -519,7 +519,7 @@
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
                                                         <StackPanel Orientation="Horizontal" Margin="0,0,8,6">
-                                                            <Button Content="{Binding DisplayName}" Padding="10,6" Click="OnSelectCustomAppClick" Tag="{Binding Id}"
+                                                            <Button Content="{Binding Label}" Padding="10,6" Click="OnSelectCustomAppClick" Tag="{Binding Id}"
                                                                     ToolTip="{Binding ExecutablePath}">
                                                                 <Button.Style>
                                                                     <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -528,6 +528,9 @@
                                                                             <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                                                                 <Setter Property="Background" Value="{DynamicResource Palette_1B3C5E}"/>
                                                                                 <Setter Property="BorderBrush" Value="{DynamicResource Palette_3399FF}"/>
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding IsInstalled}" Value="False">
+                                                                                <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
                                                                             </DataTrigger>
                                                                         </Style.Triggers>
                                                                     </Style>

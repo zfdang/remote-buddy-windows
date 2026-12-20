@@ -567,6 +567,8 @@
   "Mapping_DeleteCustomAppTip": "Remove this app configuration",
   "Mapping_DeleteCustomAppConfirmTitle": "Remove Custom App?",
   "Mapping_DeleteCustomAppConfirmMsg": "Remove custom app “{0}”? Any button mappings referencing this app will no longer be able to open it.",
+  "Mapping_DeleteCustomAppConfirmMsgSingle": "“{0}” is currently used by 1 button mapping. Removing it will clear the target app on that mapping.",
+  "Mapping_DeleteCustomAppConfirmMsgMultiple": "“{0}” is currently used by {1} button mappings. Removing it will clear the target app on those mappings.",
   "Mapping_SelectTargetAppName": "Select target application",
   "Mapping_SelectAppPrompt": "Choose an installed app from the dropdown or click \"Browse…\" to select an .exe.",
   "Mapping_ResetAllBtn": "↺ Reset All Buttons to Defaults",

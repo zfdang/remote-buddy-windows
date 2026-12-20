@@ -656,4 +656,119 @@ public class AppConfig
 
     public bool UsesUsbIpCustomShortcut() =>
         (Devices ?? []).Any(device => device.UsesUsbIpCustomShortcut());
+
+    /// <summary>
+    /// Counts active button mappings referencing <paramref name="profileId"/> across all remotes,
+    /// triggers, and per-application overrides. Only triggers whose action is
+    /// <see cref="ButtonAction.OpenCustomApplication"/> are counted.
+    /// </summary>
+    public int CountCustomApplicationReferences(string profileId)
+    {
+        if (string.IsNullOrWhiteSpace(profileId)) return 0;
+
+        int count = 0;
+        foreach (var device in Devices ?? [])
+        {
+            foreach (var mapping in device.Mappings ?? [])
+            {
+                count += CountMatchingActions(mapping, profileId);
+            }
+
+            foreach (var appProfile in device.ApplicationButtonProfiles ?? [])
+            {
+                foreach (var ov in appProfile.Overrides ?? [])
+                {
+                    count += CountMatchingActions(ov, profileId);
+                }
+            }
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// Removes <paramref name="profileId"/> from <see cref="CustomApplications"/> and clears any
+    /// matching references (including stale IDs and launch arguments) across all remotes, triggers,
+    /// and per-application overrides, pruning overrides that become identical to their inherited defaults.
+    /// </summary>
+    public bool RemoveCustomApplicationProfile(string profileId)
+    {
+        if (string.IsNullOrWhiteSpace(profileId)) return false;
+
+        int removedProfiles = CustomApplications.RemoveAll(a => string.Equals(a.Id, profileId, StringComparison.Ordinal));
+        bool cleanedAny = false;
+
+        foreach (var device in Devices ?? [])
+        {
+            foreach (var mapping in device.Mappings ?? [])
+            {
+                if (ClearProfileReferences(mapping, profileId))
+                {
+                    cleanedAny = true;
+                }
+            }
+
+            foreach (var appProfile in device.ApplicationButtonProfiles ?? [])
+            {
+                if (appProfile.Overrides == null || appProfile.Overrides.Count == 0) continue;
+
+                var remaining = new List<ButtonMapping>(appProfile.Overrides.Count);
+                foreach (var ov in appProfile.Overrides)
+                {
+                    if (ClearProfileReferences(ov, profileId))
+                    {
+                        cleanedAny = true;
+                    }
+
+                    var inherited = device.Mappings?.FirstOrDefault(m => m.Button == ov.Button)
+                        ?? new ButtonMapping { Button = ov.Button };
+                    if (ov.SingleClick != null && ov.SingleClick.Equals(inherited.GetConfiguredAction(ButtonTrigger.SingleClick)))
+                        ov.SingleClick = null;
+                    if (ov.DoubleClick != null && ov.DoubleClick.Equals(inherited.GetConfiguredAction(ButtonTrigger.DoubleClick)))
+                        ov.DoubleClick = null;
+                    if (ov.LongPress != null && ov.LongPress.Equals(inherited.GetConfiguredAction(ButtonTrigger.LongPress)))
+                        ov.LongPress = null;
+
+                    if (ov.SingleClick != null || ov.DoubleClick != null || ov.LongPress != null)
+                    {
+                        remaining.Add(ov);
+                    }
+                }
+                appProfile.Overrides = remaining;
+            }
+        }
+
+        return removedProfiles > 0 || cleanedAny;
+    }
+
+    private static int CountMatchingActions(ButtonMapping mapping, string profileId)
+    {
+        int count = 0;
+        if (IsActiveCustomAppReference(mapping.SingleClick, profileId)) count++;
+        if (IsActiveCustomAppReference(mapping.DoubleClick, profileId)) count++;
+        if (IsActiveCustomAppReference(mapping.LongPress, profileId)) count++;
+        return count;
+    }
+
+    private static bool IsActiveCustomAppReference(ConfiguredButtonAction? action, string profileId) =>
+        action is { Action: ButtonAction.OpenCustomApplication } &&
+        string.Equals(action.ApplicationProfileId, profileId, StringComparison.Ordinal);
+
+    private static bool ClearProfileReferences(ButtonMapping mapping, string profileId)
+    {
+        bool cleared = false;
+        if (ClearActionReference(mapping.SingleClick, profileId)) cleared = true;
+        if (ClearActionReference(mapping.DoubleClick, profileId)) cleared = true;
+        if (ClearActionReference(mapping.LongPress, profileId)) cleared = true;
+        return cleared;
+    }
+
+    private static bool ClearActionReference(ConfiguredButtonAction? action, string profileId)
+    {
+        if (action == null || !string.Equals(action.ApplicationProfileId, profileId, StringComparison.Ordinal))
+            return false;
+
+        action.ApplicationProfileId = null;
+        action.Arguments = null;
+        return true;
+    }
 }
