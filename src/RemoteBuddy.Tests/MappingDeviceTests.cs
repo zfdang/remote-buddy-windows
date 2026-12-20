@@ -1360,7 +1360,7 @@ public class MappingDeviceTests
     [Fact]
     public void DeleteCustomApplicationConfirmationStrings_FormatSingleAndMultipleInBothLanguages()
     {
-        string previousLanguage = AppLocalization.CurrentLanguage;
+        string previousLanguage = AppLocalization.LanguageSetting;
         try
         {
             AppLocalization.SetLanguage(AppLocalization.ChineseCode);
@@ -1375,9 +1375,9 @@ public class MappingDeviceTests
             string enSingle = AppLocalization.Format("Mapping_DeleteCustomAppConfirmMsgSingle", "MyApp");
             string enMultiple = AppLocalization.Format("Mapping_DeleteCustomAppConfirmMsgMultiple", "MyApp", 3);
             Assert.Contains("MyApp", enSingle);
-            Assert.Contains("1 button", enSingle);
+            Assert.Contains("1 button mapping", enSingle);
             Assert.Contains("MyApp", enMultiple);
-            Assert.Contains("3 buttons", enMultiple);
+            Assert.Contains("3 button mappings", enMultiple);
         }
         finally
         {
