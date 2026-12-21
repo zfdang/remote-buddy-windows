@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Security;
 using RemoteBuddy.App.Services;
 using Xunit;
 
@@ -75,5 +76,35 @@ public class InstalledApplicationCatalogTests
         InstalledApplicationCatalog.MergeApplicationFamilies(apps);
 
         Assert.Single(apps);
+    }
+
+    [Fact]
+    public void ReadRegistrySubKeys_SkipsInaccessibleSubKeysAndContinues()
+    {
+        var apps = InstalledApplicationCatalog.ReadRegistrySubKeys(
+            () => ["AppA", "SystemOnlyKey", "UnauthorizedKey", "DeletedKey", "AppB"],
+            name => name switch
+            {
+                "SystemOnlyKey" => throw new SecurityException("Requested registry access is not allowed."),
+                "UnauthorizedKey" => throw new UnauthorizedAccessException("Access denied."),
+                "DeletedKey" => throw new IOException("Registry key deleted."),
+                "AppA" => new InstalledApplication("App A", @"C:\Apps\AppA.exe", "注册表"),
+                "AppB" => new InstalledApplication("App B", @"C:\Apps\AppB.exe", "注册表"),
+                _ => null
+            });
+
+        Assert.Equal(2, apps.Count);
+        Assert.Equal("App A", apps[0].DisplayName);
+        Assert.Equal("App B", apps[1].DisplayName);
+    }
+
+    [Fact]
+    public void ReadRegistrySubKeys_ReturnsEmptyWhenRootEnumerationThrowsSecurityException()
+    {
+        var apps = InstalledApplicationCatalog.ReadRegistrySubKeys(
+            () => throw new SecurityException("Requested registry access is not allowed."),
+            _ => new InstalledApplication("Should Not Be Called", @"C:\Apps\Never.exe", "注册表"));
+
+        Assert.Empty(apps);
     }
 }

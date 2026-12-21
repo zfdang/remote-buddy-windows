@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.IO;
+using System.Security;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -230,8 +231,12 @@ internal static class InstalledApplicationCatalog
         return WindowsApplicationLauncher.IsValidPackagedApplicationId(aumid) ? aumid : null;
     }
 
-    private static IEnumerable<InstalledApplication> ReadRegistryApplications()
+    private static bool IsRegistryAccessException(Exception ex) =>
+        ex is SecurityException or UnauthorizedAccessException or IOException or ObjectDisposedException;
+
+    private static IReadOnlyList<InstalledApplication> ReadRegistryApplications()
     {
+        var apps = new List<InstalledApplication>();
         var views = new[] { RegistryView.Registry64, RegistryView.Registry32 };
         string[] uninstallRoots =
         [
@@ -243,39 +248,103 @@ internal static class InstalledApplicationCatalog
         {
             foreach (var view in views)
             {
-                using var baseKey = RegistryKey.OpenBaseKey(hive, view);
-                foreach (string root in uninstallRoots)
+                RegistryKey baseKey;
+                try
                 {
-                    using var key = baseKey.OpenSubKey(root);
-                    if (key == null) continue;
-
-                    foreach (string name in key.GetSubKeyNames())
-                    {
-                        using var subKey = key.OpenSubKey(name);
-                        if (subKey == null) continue;
-
-                        string? displayName = subKey.GetValue("DisplayName") as string;
-                        string? icon = subKey.GetValue("DisplayIcon") as string;
-                        string? path = NormalizeExecutable(icon);
-                        if (string.IsNullOrWhiteSpace(displayName) || path == null) continue;
-
-                        yield return new InstalledApplication(displayName.Trim(), path, "注册表");
-                    }
+                    baseKey = RegistryKey.OpenBaseKey(hive, view);
+                }
+                catch (Exception ex) when (IsRegistryAccessException(ex))
+                {
+                    continue;
                 }
 
-                using var appPaths = baseKey.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths");
-                if (appPaths == null) continue;
-                foreach (string name in appPaths.GetSubKeyNames())
+                using (baseKey)
                 {
-                    using var subKey = appPaths.OpenSubKey(name);
-                    string? path = NormalizeExecutable(subKey?.GetValue(null) as string);
-                    if (path == null) continue;
+                    foreach (string root in uninstallRoots)
+                    {
+                        using var key = TryOpenSubKey(baseKey, root);
+                        if (key == null) continue;
 
-                    string displayName = Path.GetFileNameWithoutExtension(path);
-                    yield return new InstalledApplication(displayName, path, "注册表");
+                        apps.AddRange(ReadRegistrySubKeys(
+                            key.GetSubKeyNames,
+                            name =>
+                            {
+                                using var subKey = key.OpenSubKey(name);
+                                if (subKey == null) return null;
+
+                                string? displayName = subKey.GetValue("DisplayName") as string;
+                                string? icon = subKey.GetValue("DisplayIcon") as string;
+                                string? path = NormalizeExecutable(icon);
+                                if (string.IsNullOrWhiteSpace(displayName) || path == null) return null;
+
+                                return new InstalledApplication(displayName.Trim(), path, "注册表");
+                            }));
+                    }
+
+                    using var appPaths = TryOpenSubKey(baseKey, @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths");
+                    if (appPaths == null) continue;
+
+                    apps.AddRange(ReadRegistrySubKeys(
+                        appPaths.GetSubKeyNames,
+                        name =>
+                        {
+                            using var subKey = appPaths.OpenSubKey(name);
+                            string? path = NormalizeExecutable(subKey?.GetValue(null) as string);
+                            if (path == null) return null;
+
+                            string displayName = Path.GetFileNameWithoutExtension(path);
+                            return new InstalledApplication(displayName, path, "注册表");
+                        }));
                 }
             }
         }
+
+        return apps;
+    }
+
+    private static RegistryKey? TryOpenSubKey(RegistryKey parent, string name)
+    {
+        try
+        {
+            return parent.OpenSubKey(name);
+        }
+        catch (Exception ex) when (IsRegistryAccessException(ex))
+        {
+            return null;
+        }
+    }
+
+    internal static IReadOnlyList<InstalledApplication> ReadRegistrySubKeys(
+        Func<IEnumerable<string>> getSubKeyNames,
+        Func<string, InstalledApplication?> readSubKey)
+    {
+        var apps = new List<InstalledApplication>();
+        List<string> subKeyNames;
+        try
+        {
+            subKeyNames = getSubKeyNames().ToList();
+        }
+        catch (Exception ex) when (IsRegistryAccessException(ex))
+        {
+            return apps;
+        }
+
+        foreach (string name in subKeyNames)
+        {
+            try
+            {
+                var app = readSubKey(name);
+                if (app != null)
+                    apps.Add(app);
+            }
+            catch (Exception ex) when (IsRegistryAccessException(ex))
+            {
+                // Skip subkeys protected by restricted ACLs (e.g., SYSTEM-only keys)
+                // or removed concurrently during enumeration.
+            }
+        }
+
+        return apps;
     }
 
     /// <summary>
