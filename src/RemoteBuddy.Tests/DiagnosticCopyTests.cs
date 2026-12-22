@@ -463,7 +463,7 @@ public class DiagnosticCopyTests : IDisposable
             Assert.Contains("Voice Key Hook: installed=False, t1SearchGuard=False, browserHomeGuard=False", summary);
             Assert.Contains("RAlt (temporary=none, usbIp=True)", summary);
             Assert.Contains("Voice Auto-Stop: 10 min", summary);
-            Assert.Contains("App Integrations: antigravity, vscode", summary);
+            Assert.Contains("App Integrations: antigravity, workbuddy(voice=toggle:Ctrl+D)", summary);
             Assert.Contains("Per-App Mapping Profiles: 1", summary);
             Assert.Contains("Settings Health: save_failed=False", summary);
             Assert.Contains("voiceMode=HoldToTalk", summary);
