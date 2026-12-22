@@ -652,10 +652,6 @@ public class AppConfig
     public string? SelectedDeviceId { get; set; }
     public Dictionary<string, CatalogApplicationIntegrationConfig> CatalogAppIntegrations { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    [JsonPropertyName("AppIntegrations")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public Dictionary<string, bool>? LegacyAppIntegrations { get; set; }
-
     public List<CustomApplicationIntegration> CustomAppIntegrations { get; set; } = new();
     public List<CustomApplicationProfile> CustomApplications { get; set; } = new();
 

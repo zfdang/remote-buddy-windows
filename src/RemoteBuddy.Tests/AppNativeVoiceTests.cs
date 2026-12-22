@@ -218,7 +218,7 @@ public class AppNativeVoiceTests
     }
 
     [Fact]
-    public void LegacyConfig_MigratesAppIntegrationsAndCatalogCustomOverride()
+    public void LegacyConfigKeys_AreIgnoredAndCatalogDefaultsToBuiltIn()
     {
         string path = CreateTempConfigPath();
         try
@@ -228,7 +228,7 @@ public class AppNativeVoiceTests
               "Version": 1,
               "AppIntegrations": {
                 "wechat": false,
-                "antigravity": true
+                "antigravity": false
               },
               "CustomAppIntegrations": [
                 {
@@ -264,20 +264,20 @@ public class AppNativeVoiceTests
             """);
 
             var config = new ConfigService(path);
-            Assert.Null(config.Current.LegacyAppIntegrations);
 
             var wechat = AppIntegrationPolicy.FindEntryById(config.Current, AppIntegrationEntry.CatalogId("wechat"));
             Assert.NotNull(wechat);
-            Assert.Equal(AppFocusMode.Custom, wechat!.FocusMode);
-            Assert.NotNull(wechat.CustomFocusTarget);
+            Assert.Equal(AppFocusMode.BuiltIn, wechat!.FocusMode);
+            Assert.Null(wechat.CustomFocusTarget);
 
             var antigravity = AppIntegrationPolicy.FindEntryById(config.Current, AppIntegrationEntry.CatalogId("antigravity"));
+            Assert.NotNull(antigravity);
             Assert.Equal(AppFocusMode.BuiltIn, antigravity!.FocusMode);
 
-            // Duplicate catalog custom entry was folded into the unified catalog entry.
+            // Duplicate catalog custom entries are dropped by sanitization; unknown legacy keys are ignored.
             Assert.Single(config.Current.CustomAppIntegrations);
             Assert.Equal("slack", config.Current.CustomAppIntegrations[0].ProcessName);
-            Assert.Equal(AppFocusMode.Off, config.Current.CustomAppIntegrations[0].FocusMode);
+            Assert.Equal(AppFocusMode.Custom, config.Current.CustomAppIntegrations[0].FocusMode);
         }
         finally
         {

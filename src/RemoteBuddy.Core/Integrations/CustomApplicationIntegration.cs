@@ -218,7 +218,6 @@ public sealed class CustomIntegrationInputTarget
 public sealed class CustomApplicationIntegration
 {
     private AppFocusMode _focusMode = AppFocusMode.Custom;
-    private bool _hasExplicitFocusMode;
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string DisplayName { get; set; } = string.Empty;
@@ -230,19 +229,8 @@ public sealed class CustomApplicationIntegration
     public AppFocusMode FocusMode
     {
         get => _focusMode;
-        set
-        {
-            _focusMode = value == AppFocusMode.BuiltIn ? AppFocusMode.Off : value;
-            _hasExplicitFocusMode = true;
-        }
+        set => _focusMode = value == AppFocusMode.BuiltIn ? AppFocusMode.Off : value;
     }
-
-    [JsonIgnore]
-    internal bool HasExplicitFocusMode => _hasExplicitFocusMode;
-
-    [JsonPropertyName("IsEnabled")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public bool? LegacyIsEnabled { get; set; }
 
     public CustomIntegrationInputTarget? Target { get; set; }
     public AppNativeVoiceConfiguration NativeVoice { get; set; } = new();
@@ -304,7 +292,6 @@ public sealed class CustomApplicationIntegration
         PackageFamilyName = PackageFamilyName,
         ApplicationUserModelId = ApplicationUserModelId,
         FocusMode = FocusMode,
-        LegacyIsEnabled = null,
         Target = Target?.Clone(),
         NativeVoice = (NativeVoice ?? new AppNativeVoiceConfiguration()).Clone()
     };
@@ -457,12 +444,7 @@ public static class CustomApplicationIntegrationPolicy
                 : raw.DisplayName.Trim();
 
             var target = raw.Target?.IsValid == true ? raw.Target.Clone() : null;
-            AppFocusMode focusMode = raw.HasExplicitFocusMode
-                ? (raw.FocusMode == AppFocusMode.BuiltIn ? AppFocusMode.Off : raw.FocusMode)
-                : raw.LegacyIsEnabled.HasValue
-                    ? (raw.LegacyIsEnabled.Value == false && target != null ? AppFocusMode.Off : AppFocusMode.Custom)
-                    : AppFocusMode.Custom;
-
+            AppFocusMode focusMode = raw.FocusMode;
             if (!Enum.IsDefined(focusMode) || focusMode == AppFocusMode.BuiltIn)
                 focusMode = AppFocusMode.Off;
 
@@ -477,7 +459,6 @@ public static class CustomApplicationIntegrationPolicy
                 PackageFamilyName = pfn,
                 ApplicationUserModelId = string.IsNullOrWhiteSpace(raw.ApplicationUserModelId) ? null : raw.ApplicationUserModelId.Trim(),
                 FocusMode = focusMode,
-                LegacyIsEnabled = null,
                 Target = target,
                 NativeVoice = nativeVoice
             });
@@ -489,64 +470,6 @@ public static class CustomApplicationIntegrationPolicy
 
 public static class AppIntegrationPolicy
 {
-    public static void MigrateLegacyIntegrations(AppConfig config)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-
-        config.CatalogAppIntegrations = config.CatalogAppIntegrations != null
-            ? new Dictionary<string, CatalogApplicationIntegrationConfig>(config.CatalogAppIntegrations, StringComparer.OrdinalIgnoreCase)
-            : new Dictionary<string, CatalogApplicationIntegrationConfig>(StringComparer.OrdinalIgnoreCase);
-
-        if (config.LegacyAppIntegrations is { Count: > 0 } && config.CatalogAppIntegrations.Count == 0)
-        {
-            foreach (var (key, enabled) in config.LegacyAppIntegrations)
-            {
-                if (!enabled && AppIntegrationCatalog.TryGetById(key, out var definition))
-                {
-                    config.CatalogAppIntegrations[definition.Id] = new CatalogApplicationIntegrationConfig
-                    {
-                        FocusMode = AppFocusMode.Off,
-                        CustomFocusTarget = null,
-                        NativeVoice = AppNativeVoiceConfiguration.DefaultFor(definition.DefaultNativeVoice)
-                    };
-                }
-            }
-        }
-
-        if (config.CustomAppIntegrations is { Count: > 0 })
-        {
-            foreach (var item in config.CustomAppIntegrations)
-            {
-                if (item == null || item.Target?.IsValid != true)
-                    continue;
-
-                var builtIn = CustomApplicationIntegrationPolicy.FindMatchingBuiltIn(item);
-                if (builtIn == null)
-                    continue;
-
-                var catalogCfg = config.CatalogAppIntegrations.TryGetValue(builtIn.Id, out var existing) && existing != null
-                    ? existing.Clone()
-                    : CatalogApplicationIntegrationConfig.DefaultFor(builtIn);
-
-                if (catalogCfg.CustomFocusTarget == null)
-                {
-                    catalogCfg.CustomFocusTarget = item.Target.Clone();
-                    bool wasEnabled = item.LegacyIsEnabled == true ||
-                                      (item.HasExplicitFocusMode && item.FocusMode == AppFocusMode.Custom);
-                    if (wasEnabled && catalogCfg.FocusMode == AppFocusMode.Off)
-                    {
-                        catalogCfg.FocusMode = AppFocusMode.Custom;
-                    }
-                    config.CatalogAppIntegrations[builtIn.Id] = catalogCfg;
-                }
-            }
-        }
-
-        config.LegacyAppIntegrations = null;
-        config.CatalogAppIntegrations = CustomApplicationIntegrationPolicy.SanitizeCatalog(config.CatalogAppIntegrations);
-        config.CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(config.CustomAppIntegrations);
-    }
-
     public static CatalogApplicationIntegrationConfig GetCatalogConfig(AppConfig config, AppIntegrationDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(config);

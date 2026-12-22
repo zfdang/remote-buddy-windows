@@ -228,7 +228,8 @@ public class ConfigService
                 parsed.Language = AppLocalization.NormalizeLanguageCode(parsed.Language);
                 if (!Enum.IsDefined(parsed.ColorMode)) parsed.ColorMode = ColorMode.System;
                 parsed.InputTool ??= new();
-                AppIntegrationPolicy.MigrateLegacyIntegrations(parsed);
+                parsed.CatalogAppIntegrations = CustomApplicationIntegrationPolicy.SanitizeCatalog(parsed.CatalogAppIntegrations);
+                parsed.CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(parsed.CustomAppIntegrations);
                 parsed.CustomApplications ??= new();
                 parsed.Devices = DeduplicateDevices(parsed.Devices ?? new(), parsed.SelectedDeviceId);
                 foreach (var dev in parsed.Devices)
@@ -658,7 +659,6 @@ public class ConfigService
                 PreferredAudioInputDevice = input.PreferredAudioInputDevice
             },
             CatalogAppIntegrations = CustomApplicationIntegrationPolicy.SanitizeCatalog(source.CatalogAppIntegrations),
-            LegacyAppIntegrations = null,
             CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(source.CustomAppIntegrations),
             CustomApplications = (source.CustomApplications ?? [])
                 .Select(app => app.Clone())
