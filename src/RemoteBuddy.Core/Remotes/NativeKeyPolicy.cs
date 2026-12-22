@@ -12,7 +12,8 @@ public enum NativeKeyBehavior
     BrowserHome = 0xAC,
     Mute = 0xAD,
     VolumeDown = 0xAE,
-    VolumeUp = 0xAF
+    VolumeUp = 0xAF,
+    MediaPlayPause = 0xB3
 }
 
 public enum NativeKeyCondition { RemotePress, MappingPresent, VoiceWindow }

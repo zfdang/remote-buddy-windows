@@ -2316,6 +2316,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         const int volumeMuteCommand = 8;
         const int volumeDownCommand = 9;
         const int volumeUpCommand = 10;
+        const int mediaPlayPauseCommand = 14;
         int commandAndDevice = (int)(lParam.ToInt64() >> 16) & 0xFFFF;
         int command = commandAndDevice & 0x0FFF;
 
@@ -2339,6 +2340,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 volumeMuteCommand => 0xAD,
                 volumeDownCommand => 0xAE,
                 volumeUpCommand => 0xAF,
+                mediaPlayPauseCommand => 0xB3,
                 _ => 0
             };
             if (suppressedVk != 0 && _voiceKeyGuard.SuppressedVirtualKeys.Contains(suppressedVk))
@@ -2729,7 +2731,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ulong owner = _bluetoothManager.VoiceDeviceAddress;
         AppLogger.Info($"Remote voice key: addr=0x{address:X12}, isDown={isDown}, owner=0x{owner:X12}", "MainViewModel");
         if (owner != 0 && owner != address) return;
-        bool clickToToggle = device.IsT1 ||
+        bool clickToToggle = device.IsT1 || device.IsG10SProBT ||
             (device.IsG9N9N && device.VoiceButtonMode == G9N9NVoiceButtonMode.SmartToggle);
         if (!clickToToggle)
         {

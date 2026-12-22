@@ -18,7 +18,8 @@ public enum EtwProtocolKind
     Xiaomi = 1,
     T1Remote = 2,
     GoogleGY3LE = 3,
-    GoogleZTKAIR57 = 4
+    GoogleZTKAIR57 = 4,
+    G10SProBT = 5
 }
 
 public readonly record struct EtwButtonSource(
@@ -1532,6 +1533,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
         RemoteEtwStrategy.GoogleGY3LE => EtwProtocolKind.GoogleGY3LE,
         RemoteEtwStrategy.GoogleZTKAIR57 => EtwProtocolKind.GoogleZTKAIR57,
         RemoteEtwStrategy.T1Remote => EtwProtocolKind.T1Remote,
+        RemoteEtwStrategy.G10SProBT => EtwProtocolKind.G10SProBT,
         _ => EtwProtocolKind.Xiaomi
     };
 
@@ -1544,6 +1546,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
         EtwProtocolKind.GoogleGY3LE => RemoteModelType.GoogleGY3LE,
         EtwProtocolKind.GoogleZTKAIR57 => RemoteModelType.GoogleZTKAIR57,
         EtwProtocolKind.T1Remote => RemoteModelType.T1Remote,
+        EtwProtocolKind.G10SProBT => RemoteModelType.G10SProBT,
         EtwProtocolKind.Xiaomi => RemoteModelType.XiaomiRC003,
         _ => RemoteModelType.Unknown
     };
@@ -1770,17 +1773,22 @@ public sealed class ChromecastEtwReceiver : IDisposable
 
             return false;
         }
-        else if (protocol == EtwProtocolKind.T1Remote)
+        else if (protocol is EtwProtocolKind.T1Remote or EtwProtocolKind.G10SProBT)
         {
             if (incomplete) return false;
             if (customAttributes != null && !customAttributes.Contains(attribute)) return false;
 
-            if (report.Length is >= 3 and <= 9 && (report[0] is 0x01 or 0x02 or 0x5A) &&
-                RemoteCatalog.DecodeHidReport(ToRemoteModelType(protocol), report) is { Recognized: true, Buttons: var t1Buttons })
+            bool matchesReportShape =
+                (report.Length is >= 3 and <= 9 && report[0] is 0x01 or 0x02 or 0x5A) ||
+                (protocol == EtwProtocolKind.G10SProBT &&
+                 report.Length == 2 &&
+                 report[0] == G10SProBTProtocol.SystemControlReportId);
+            if (matchesReportShape &&
+                RemoteCatalog.DecodeHidReport(ToRemoteModelType(protocol), report) is { Recognized: true, Buttons: var buttons })
             {
-                if (t1Buttons.Count > 0)
+                if (buttons.Count > 0)
                 {
-                    button = t1Buttons[0];
+                    button = buttons[0];
                     isDown = true;
                     return true;
                 }

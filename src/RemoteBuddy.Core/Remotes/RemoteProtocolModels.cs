@@ -16,5 +16,6 @@ public enum RemoteEtwStrategy
     Xiaomi = 1,
     T1Remote = 2,
     GoogleGY3LE = 3,
-    GoogleZTKAIR57 = 4
+    GoogleZTKAIR57 = 4,
+    G10SProBT = 5
 }

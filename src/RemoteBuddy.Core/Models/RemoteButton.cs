@@ -26,7 +26,10 @@ public enum RemoteButton
     Input,
     PlayPause,
     LiveTv,
-    Custom
+    Custom,
+    PageUp,
+    PageDown,
+    Delete
 }
 
 public enum ButtonActionType

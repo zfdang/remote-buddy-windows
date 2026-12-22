@@ -624,7 +624,7 @@ public sealed class RawInputReceiver : IDisposable
                     if (!filterRejected && remoteDefinition.IsSpecialVoiceSearchHidReport(slice))
                     {
                         PhysicalVoiceKeyPressed?.Invoke(hDevice);
-                        AppLogger.Info($"T1 search Raw Input HID report: hDevice=0x{hDevice:X}, len={slice.Length}, " +
+                        AppLogger.Info($"{modelType} search Raw Input HID report: hDevice=0x{hDevice:X}, len={slice.Length}, " +
                             $"report={Convert.ToHexString(slice)}, tick={Environment.TickCount64}", "RawInputReceiver");
                     }
 
@@ -802,6 +802,9 @@ public sealed class RawInputReceiver : IDisposable
             0xAE => RemoteButton.VolumeDown,   // VK_VOLUME_DOWN
             0xAD => RemoteButton.Mute,         // VK_VOLUME_MUTE
             0xB3 => RemoteButton.PlayPause,    // VK_MEDIA_PLAY_PAUSE
+            0x21 => RemoteButton.PageUp,       // VK_PRIOR
+            0x22 => RemoteButton.PageDown,     // VK_NEXT
+            0x08 => RemoteButton.Delete,       // VK_BACK
             _ => RemoteButton.None
         };
     }

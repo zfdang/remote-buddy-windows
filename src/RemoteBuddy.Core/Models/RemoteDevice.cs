@@ -19,7 +19,8 @@ public enum RemoteModelType
     GoogleG9N9N = 4,
     GoogleGY3LE,
     GoogleZTKAIR57,
-    T1Remote
+    T1Remote,
+    G10SProBT
 }
 
 public enum G9N9NVoiceButtonMode
@@ -366,7 +367,9 @@ public partial class RemoteDevice : ObservableObject
     [JsonIgnore]
     public bool IsT1 => ModelType == RemoteModelType.T1Remote;
     [JsonIgnore]
-    public bool IsXiaomi => !IsG9N9N && !IsT1;
+    public bool IsG10SProBT => ModelType == RemoteModelType.G10SProBT;
+    [JsonIgnore]
+    public bool IsXiaomi => !IsG9N9N && !IsT1 && !IsG10SProBT;
 
     public bool MatchesPhysicalDevice(RemoteDevice? other)
     {
@@ -492,6 +495,7 @@ public partial class RemoteDevice : ObservableObject
         OnPropertyChanged(nameof(IsG9N9NLayout));
         OnPropertyChanged(nameof(IsGY3LELayout));
         OnPropertyChanged(nameof(IsT1));
+        OnPropertyChanged(nameof(IsG10SProBT));
         OnPropertyChanged(nameof(IsXiaomi));
         OnPropertyChanged(nameof(IllustrationSource));
     }
