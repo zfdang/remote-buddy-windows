@@ -1238,4 +1238,86 @@ public class AudioDecoderAndProtocolTests
         Assert.Equal(0, a3Manager.IgnoredContiguousZeroSyncCountForTest);
         Assert.Equal((resetRef.Predictor, resetRef.StepIndex), a3Manager.DecoderStateForTest);
     }
+
+    [Fact]
+    public void ATVVFrameAccumulator_RealignsAfterForwardFrameJumpAndResumesIgnoringContiguousZeroSync()
+    {
+        var acc = new ATVVFrameAccumulator();
+        var decoder = new ImaAdpcmDecoder();
+        byte[] climbFrame = new byte[160];
+        Array.Fill(climbFrame, (byte)0x77);
+
+        byte[] probeCycle = [0x48, 0x84, 0x08];
+        byte[] probeFrame = new byte[160];
+        for (int i = 0; i < probeFrame.Length; i++) probeFrame[i] = probeCycle[i % probeCycle.Length];
+
+        short[] pcm = new short[320];
+
+        var resetProbe = new ImaAdpcmDecoder();
+        resetProbe.Decode(probeFrame, pcm);
+
+        var climbedProbe = new ImaAdpcmDecoder();
+        for (int i = 0; i < 15; i++) climbedProbe.Decode(climbFrame, pcm);
+        climbedProbe.Decode(probeFrame, pcm);
+        Assert.NotEqual(climbedProbe.StepIndex, resetProbe.StepIndex);
+
+        void DecodeCompleteFrame(ReadOnlySpan<byte> frame)
+        {
+            if (acc.TryConsumeSyncForNextFrame(out short p, out byte s))
+            {
+                decoder.Synchronize(p, s);
+            }
+            decoder.Decode(frame, pcm);
+        }
+
+        // 1. Decode 16 frames (0..15) and ignore contiguous zero sync at frame 16.
+        for (int i = 0; i < 16; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+        acc.Synchronize(0, 0, frameNumber: 16, ignoreContiguousZeroSync: true);
+        Assert.Equal(1, acc.IgnoredContiguousZeroSyncCount);
+
+        // Decode 16 more frames (16..31), so local _decodedFrameIndex is 32.
+        for (int i = 0; i < 16; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+
+        // 2. Large forward frame jump to 64 (delta = +32 > 16) must apply and realign local counter to 64.
+        acc.Synchronize(0, 0, frameNumber: 64, ignoreContiguousZeroSync: true);
+        acc.Append(probeFrame, 160, DecodeCompleteFrame);
+        Assert.Equal(resetProbe.Predictor, decoder.Predictor);
+        Assert.Equal(resetProbe.StepIndex, decoder.StepIndex);
+
+        // 3. Recover 16-frame cadence: 15 more frames reach frame 80; contiguous zero sync at 80 must be ignored.
+        for (int i = 0; i < 15; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+        acc.Synchronize(0, 0, frameNumber: 80, ignoreContiguousZeroSync: true);
+        Assert.Equal(2, acc.IgnoredContiguousZeroSyncCount);
+        acc.Append(probeFrame, 160, DecodeCompleteFrame);
+        Assert.Equal(climbedProbe.StepIndex, decoder.StepIndex);
+
+        // 4. Another 16-frame cadence cycle: 15 more frames reach frame 96; zero sync at 96 must also be ignored.
+        for (int i = 0; i < 15; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+        acc.Synchronize(0, 0, frameNumber: 96, ignoreContiguousZeroSync: true);
+        Assert.Equal(3, acc.IgnoredContiguousZeroSyncCount);
+        acc.Append(probeFrame, 160, DecodeCompleteFrame);
+        Assert.Equal(climbedProbe.StepIndex, decoder.StepIndex);
+
+        // 5. Large forward jump arriving mid-frame (80 pending bytes) must defer sync to frame 144
+        //    and realign counter so frame 160 is contiguous and ignored.
+        for (int i = 0; i < 15; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+        acc.Append(probeFrame.AsSpan(0, 80), 160, DecodeCompleteFrame);
+        acc.Synchronize(0, 0, frameNumber: 144, ignoreContiguousZeroSync: true);
+        acc.Append(probeFrame.AsSpan(80, 80), 160, DecodeCompleteFrame);
+        Assert.Equal(climbedProbe.StepIndex, decoder.StepIndex);
+        acc.Append(probeFrame, 160, DecodeCompleteFrame);
+        Assert.Equal(resetProbe.StepIndex, decoder.StepIndex);
+
+        for (int i = 0; i < 15; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+        acc.Synchronize(0, 0, frameNumber: 160, ignoreContiguousZeroSync: true);
+        Assert.Equal(4, acc.IgnoredContiguousZeroSyncCount);
+        acc.Append(probeFrame, 160, DecodeCompleteFrame);
+        Assert.Equal(climbedProbe.StepIndex, decoder.StepIndex);
+
+        // 6. A single late stale sync (delta < -16) must not roll back the local frame counter.
+        acc.Synchronize(0, 0, frameNumber: 16, ignoreContiguousZeroSync: true);
+        for (int i = 0; i < 15; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+        acc.Synchronize(0, 0, frameNumber: 176, ignoreContiguousZeroSync: true);
+        Assert.Equal(5, acc.IgnoredContiguousZeroSyncCount);
+    }
 }

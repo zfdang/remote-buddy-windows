@@ -370,6 +370,14 @@ public sealed class ATVVFrameAccumulator
                 _framesBeforeSync = delta;
                 return;
             }
+            if (ignoreContiguousZeroSync && delta > 16)
+            {
+                int delay = _count == 0 ? 0 : 1;
+                _pendingSync = (predictor, stepIndex);
+                _framesBeforeSync = delay;
+                _decodedFrameIndex = unchecked((ushort)(frameNumber - delay));
+                return;
+            }
         }
 
         // Remotes that send constant 0 or non-resetting/packet-based frame counters fall back to boundary heuristic
