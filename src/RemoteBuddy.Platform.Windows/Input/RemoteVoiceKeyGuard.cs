@@ -41,6 +41,7 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
     private int _blockedUps;
     private volatile bool _isSuppressionEnabled = true;
     private ushort[] _requiredModifierVks = [];
+    private ushort[] _heldShortcutModifierVks = [];
     private int _allowedUsbF5Downs;
     private int _allowedUsbF5Ups;
     private readonly object _suppressedVkLock = new();
@@ -124,25 +125,55 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
 
     public void BeginShortcutHold(string shortcut)
     {
-        BeginShortcutHoldCore(shortcut, allowedUsbDowns: 0, allowedUsbUps: 0);
+        BeginShortcutHoldCore(shortcut, allowedUsbDowns: 0, allowedUsbUps: 0, tracksHeldModifiers: true);
     }
 
     public void BeginUsbShortcutHold(string shortcut, bool isHoldToTalk)
     {
-        BeginShortcutHoldCore(shortcut, allowedUsbDowns: 1, allowedUsbUps: isHoldToTalk ? 0 : 1);
+        BeginShortcutHoldCore(shortcut, allowedUsbDowns: 1, allowedUsbUps: isHoldToTalk ? 0 : 1, tracksHeldModifiers: isHoldToTalk);
     }
 
-    private void BeginShortcutHoldCore(string shortcut, int allowedUsbDowns, int allowedUsbUps)
+    private static bool IsModifierVirtualKey(ushort vk) => Array.IndexOf(ModifierKeys, vk) >= 0;
+
+    private void BeginShortcutHoldCore(string shortcut, int allowedUsbDowns, int allowedUsbUps, bool tracksHeldModifiers)
     {
-        if (NativeInputSender.TryParseShortcut(shortcut, out var modifiers, out var key) && key == F5Key)
+        if (NativeInputSender.TryParseShortcut(shortcut, out var modifiers, out var key))
         {
-            _requiredModifierVks = modifiers.ToArray();
-            Volatile.Write(ref _allowedUsbF5Downs, allowedUsbDowns);
-            Volatile.Write(ref _allowedUsbF5Ups, allowedUsbUps);
-            _ownsF5 = true;
+            if (tracksHeldModifiers)
+            {
+                var held = new List<ushort>(modifiers.Count + 1);
+                foreach (ushort vk in modifiers)
+                {
+                    if (IsModifierVirtualKey(vk) && !held.Contains(vk))
+                        held.Add(vk);
+                }
+                if (IsModifierVirtualKey(key) && !held.Contains(key))
+                    held.Add(key);
+                Volatile.Write(ref _heldShortcutModifierVks, held.ToArray());
+            }
+            else
+            {
+                Volatile.Write(ref _heldShortcutModifierVks, []);
+            }
+
+            if (key == F5Key)
+            {
+                _requiredModifierVks = modifiers.ToArray();
+                Volatile.Write(ref _allowedUsbF5Downs, allowedUsbDowns);
+                Volatile.Write(ref _allowedUsbF5Ups, allowedUsbUps);
+                _ownsF5 = true;
+            }
+            else
+            {
+                _requiredModifierVks = [];
+                Volatile.Write(ref _allowedUsbF5Downs, 0);
+                Volatile.Write(ref _allowedUsbF5Ups, 0);
+                _ownsF5 = false;
+            }
         }
         else
         {
+            Volatile.Write(ref _heldShortcutModifierVks, []);
             _requiredModifierVks = [];
             Volatile.Write(ref _allowedUsbF5Downs, 0);
             Volatile.Write(ref _allowedUsbF5Ups, 0);
@@ -159,6 +190,7 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
             AppLogger.Info($"F5 hold finished: PhysicalDownsBlocked={Volatile.Read(ref _blockedDowns)}, PhysicalUpsBlocked={Volatile.Read(ref _blockedUps)}", "RemoteVoiceKeyGuard");
         _ownsF5 = false;
         _requiredModifierVks = [];
+        Volatile.Write(ref _heldShortcutModifierVks, []);
         Volatile.Write(ref _allowedUsbF5Downs, 0);
         Volatile.Write(ref _allowedUsbF5Ups, 0);
     }
@@ -173,11 +205,22 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
         return true;
     }
 
-    private bool IsAnyModifierDown()
+    private bool IsAnyModifierDown(long now, bool sessionActive)
     {
+        var heldModifiers = Volatile.Read(ref _heldShortcutModifierVks);
+        if (heldModifiers.Length > 0)
+        {
+            long heldMs = now - Volatile.Read(ref _holdStartedAt);
+            if (heldMs > AbsoluteMaxHoldDurationMs || (heldMs > MaxHoldDurationMs && !sessionActive))
+                heldModifiers = [];
+        }
+
         for (int i = 0; i < ModifierKeys.Length; i++)
         {
-            if (IsKeyDownForTest(ModifierKeys[i])) return true;
+            ushort vk = ModifierKeys[i];
+            if (heldModifiers.Length > 0 && Array.IndexOf(heldModifiers, vk) >= 0)
+                continue;
+            if (IsKeyDownForTest(vk)) return true;
         }
         return false;
     }
@@ -210,9 +253,9 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
     }
 
     // Called when a voice trigger arrives from Raw Input or BLE voice session start.
-    public void Arm()
+    public bool Arm()
     {
-        if (!IsSuppressionEnabled) return;
+        if (!IsSuppressionEnabled) return false;
 
         long now = GetTickCount64ForTest();
         Action? cancelPending = null;
@@ -250,6 +293,29 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
             bool released = SendKeyForTest(F5Key, true);
             LogOffThread($"Remote F5 guard armed; cleanup key-up accepted={released}, tick={now}");
         }
+        return true;
+    }
+
+    // Disarms F5 session suppression when a resolved session uses bare F5,
+    // without disturbing orphaned suppressed key-up tracking or sticky consumer keys.
+    public void DisarmF5Session()
+    {
+        Action? cancelPending = null;
+        lock (_f5StateLock)
+        {
+            _armed = false;
+            _postVoiceSuppressUntil = 0;
+            if (_pendingF5Active)
+            {
+                _pendingF5Active = false;
+                _pendingF5KeyUpReceived = false;
+                _pendingF5Generation++;
+                cancelPending = _cancelPendingF5Timer;
+                _cancelPendingF5Timer = null;
+            }
+        }
+
+        cancelPending?.Invoke();
     }
 
     // Ends the active voice session while keeping a short trailing suppression window
@@ -260,7 +326,7 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
         Action? cancelPending = null;
         lock (_f5StateLock)
         {
-            bool shouldExtendPostVoiceWindow = IsPhysicalF5SuppressionEnabled || _armed || _pendingF5Active;
+            bool shouldExtendPostVoiceWindow = (IsSuppressionEnabled && IsPhysicalF5SuppressionEnabled) || _armed || _pendingF5Active;
             if (_pendingF5Active)
             {
                 _pendingF5Active = false;
@@ -463,12 +529,12 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
                             }
                         }
 
-                        if (!IsSuppressionEnabled) return CallNextHookEx(_hook, code, message, data);
-
+                        bool suppressionEnabled = IsSuppressionEnabled;
                         long now = GetTickCount64ForTest();
-                        bool sessionActive = voiceSessionActive();
-                        bool anyModifierDown = IsAnyModifierDown();
+                        bool sessionActive = suppressionEnabled && voiceSessionActive();
+                        bool anyModifierDown = IsAnyModifierDown(now, sessionActive);
                         bool modifierDown = isKeyDown && anyModifierDown;
+                        bool passThrough = false;
                         bool suppress = false;
                         bool schedulePending = false;
                         long pendingGeneration = 0;
@@ -483,7 +549,11 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
                             bool inPostVoiceWindow = now < _postVoiceSuppressUntil;
                             bool inVoiceSuppression = sessionActive || _armed || inPostVoiceWindow;
 
-                            if (inVoiceSuppression)
+                            if (!suppressionEnabled && !inVoiceSuppression && !_suppressedPhysicalF5Down && !_pendingF5Active)
+                            {
+                                passThrough = true;
+                            }
+                            else if (inVoiceSuppression)
                             {
                                 if (isKeyDown)
                                 {
@@ -528,7 +598,7 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
                                     suppress = true;
                                 }
                             }
-                            else if (isKeyDown && IsPhysicalF5SuppressionEnabled && !modifierDown)
+                            else if (isKeyDown && suppressionEnabled && IsPhysicalF5SuppressionEnabled && !modifierDown)
                             {
                                 _pendingF5Active = true;
                                 _pendingF5KeyUpReceived = false;
@@ -539,6 +609,8 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
                                 logMessage = $"Physical F5 held for {PendingF5DelayMs}ms (Xiaomi RC001/RC003 guard active), tick={now}";
                             }
                         }
+
+                        if (passThrough) return CallNextHookEx(_hook, code, message, data);
 
                         cancelPending?.Invoke();
 

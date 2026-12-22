@@ -83,9 +83,20 @@ public partial class ShortcutPickerWindow : Window
         string? initialShortcut,
         bool showUsbIpOption = false,
         ShortcutDeliveryMode initialDeliveryMode = ShortcutDeliveryMode.Standard,
-        Func<bool>? isAdministrator = null)
+        Func<bool>? isAdministrator = null,
+        string? titleOverride = null,
+        string? subtitleOverride = null)
     {
         InitializeComponent();
+        if (!string.IsNullOrWhiteSpace(titleOverride))
+        {
+            Title = titleOverride;
+            HeaderTitleText.Text = titleOverride;
+        }
+        if (!string.IsNullOrWhiteSpace(subtitleOverride))
+        {
+            HeaderSubtitleText.Text = subtitleOverride;
+        }
         _showUsbIpOption = showUsbIpOption;
         _isAdministrator = isAdministrator ?? RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.IsAdministrator;
         _useUsbIp = showUsbIpOption && initialDeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard;

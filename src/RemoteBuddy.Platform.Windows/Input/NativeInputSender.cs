@@ -268,75 +268,11 @@ public static class NativeInputSender
         }
     }
 
-    public static bool TryParseShortcut(string shortcut, out List<ushort> modifiers, out ushort mainKey)
-    {
-        modifiers = new List<ushort>();
-        mainKey = 0;
-        if (string.IsNullOrWhiteSpace(shortcut)) return false;
-
-        string[] parts = shortcut.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        foreach (var p in parts)
-        {
-            string upper = p.ToUpperInvariant();
-            if (upper is "CTRL" or "CONTROL" or "LCTRL" or "LEFTCTRL" or "LEFTCONTROL") modifiers.Add(VK_LCONTROL);
-            else if (upper is "RCTRL" or "RIGHTCTRL" or "RIGHTCONTROL") modifiers.Add(VK_RCONTROL);
-            else if (upper is "SHIFT" or "LSHIFT" or "LEFTSHIFT") modifiers.Add(VK_LSHIFT);
-            else if (upper is "RSHIFT" or "RIGHTSHIFT") modifiers.Add(0xA1 /* VK_RSHIFT */);
-            else if (upper is "ALT" or "LALT" or "LEFTALT") modifiers.Add(VK_LMENU);
-            else if (upper is "RALT" or "RIGHTALT") modifiers.Add(VK_RMENU);
-            else if (upper is "WIN" or "WINDOWS" or "LWIN" or "LEFTWIN") modifiers.Add(VK_LWIN);
-            else if (upper is "RWIN" or "RIGHTWIN") modifiers.Add(VK_RWIN);
-            else
-            {
-                ushort parsedKey = 0;
-                if (upper is "ENTER" or "RETURN") parsedKey = VK_RETURN;
-                else if (upper is "ESC" or "ESCAPE") parsedKey = VK_ESCAPE;
-                else if (upper == "TAB") parsedKey = VK_TAB;
-                else if (upper == "SPACE") parsedKey = VK_SPACE;
-                else if (upper is "BACK" or "BACKSPACE") parsedKey = VK_BACK;
-                else if (upper is "DEL" or "DELETE") parsedKey = VK_DELETE;
-                else if (upper == "UP") parsedKey = VK_UP;
-                else if (upper == "DOWN") parsedKey = VK_DOWN;
-                else if (upper == "LEFT") parsedKey = VK_LEFT;
-                else if (upper == "RIGHT") parsedKey = VK_RIGHT;
-                else if (upper == "HOME") parsedKey = VK_HOME;
-                else if (upper == "END") parsedKey = VK_END;
-                else if (upper is "PAGEUP" or "PGUP") parsedKey = VK_PRIOR;
-                else if (upper is "PAGEDOWN" or "PGDN") parsedKey = VK_NEXT;
-                else if (upper is "INSERT" or "INS") parsedKey = VK_INSERT;
-                else if (upper is "APPS" or "MENU") parsedKey = 0x5D;
-                else if (upper is "," or "OEMCOMMA" or "COMMA") parsedKey = 0xBC;
-                else if (upper is "." or "OEMPERIOD" or "PERIOD") parsedKey = 0xBE;
-                else if (upper is "/" or "OEMQUESTION" or "OEM2" or "SLASH" or "QUESTION") parsedKey = 0xBF;
-                else if (upper is "[" or "OEMOPENBRACKETS" or "OEM4" or "OPENBRACKETS") parsedKey = 0xDB;
-                else if (upper is "]" or "OEMCLOSEBRACKETS" or "OEM6" or "CLOSEBRACKETS") parsedKey = 0xDD;
-                else if (upper is ";" or "OEMSEMICOLON" or "OEM1" or "SEMICOLON") parsedKey = 0xBA;
-                else if (upper is "'" or "OEMQUOTES" or "OEM7" or "QUOTES" or "APOSTROPHE") parsedKey = 0xDE;
-                else if (upper is "-" or "OEMMINUS" or "MINUS") parsedKey = 0xBD;
-                else if (upper is "=" or "OEMPLUS" or "EQUALS" or "PLUS") parsedKey = 0xBB;
-                else if (upper is "\\" or "OEMPIPE" or "OEM5" or "PIPE" or "BACKSLASH") parsedKey = 0xDC;
-                else if (upper is "`" or "OEMTILDE" or "OEM3" or "TILDE" or "GRAVE") parsedKey = 0xC0;
-                else if (upper.StartsWith("F") && int.TryParse(upper[1..], out int fNum) && fNum >= 1 && fNum <= 24)
-                {
-                    parsedKey = (ushort)(VK_F1 + (fNum - 1));
-                }
-                else if (upper.Length == 1 && upper[0] >= 'A' && upper[0] <= 'Z') parsedKey = upper[0];
-                else if (upper.Length == 1 && upper[0] >= '0' && upper[0] <= '9') parsedKey = upper[0];
-                else return false;
-
-                if (mainKey != 0) return false; // Duplicate main key is invalid
-                mainKey = parsedKey;
-            }
-        }
-
-        return mainKey != 0 || modifiers.Count > 0;
-    }
+    public static bool TryParseShortcut(string shortcut, out List<ushort> modifiers, out ushort mainKey) =>
+        ShortcutKeyParser.TryParse(shortcut, out modifiers, out mainKey);
 
     public static bool AreShortcutsEquivalent(string? first, string? second) =>
-        first != null && second != null &&
-        TryParseShortcut(first, out var firstModifiers, out ushort firstKey) &&
-        TryParseShortcut(second, out var secondModifiers, out ushort secondKey) &&
-        firstKey == secondKey && firstModifiers.ToHashSet().SetEquals(secondModifiers);
+        ShortcutKeyParser.AreEquivalent(first, second);
 
     public static bool SendShortcutDown(string shortcut)
     {

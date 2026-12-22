@@ -12,8 +12,8 @@
     <DockPanel Margin="16">
         <!-- Header & Preview -->
         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-            <TextBlock Text="{resources:Loc ShortcutPicker_Title}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
-            <TextBlock Text="{resources:Loc ShortcutPicker_Desc}"
+            <TextBlock x:Name="HeaderTitleText" Text="{resources:Loc ShortcutPicker_Title}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+            <TextBlock x:Name="HeaderSubtitleText" Text="{resources:Loc ShortcutPicker_Desc}"
                        FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4,0,10" TextWrapping="Wrap"/>
 
             <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="12,8">

@@ -722,6 +722,148 @@ public class RemoteVoiceKeyGuardTests
         finally { Marshal.FreeHGlobal(packet); }
     }
 
+    [Fact]
+    public void PhysicalF5_GlobalF5WithNonF5NativeVoice_BlocksPreVoiceDuringVoiceAndPostVoiceWindow()
+    {
+        long now = 5000;
+        bool sessionActive = false;
+        int sentKeys = 0;
+        var scheduler = new FakeF5TimerScheduler();
+        using var guard = new RemoteVoiceKeyGuard(() => sessionActive)
+        {
+            IsSuppressionEnabled = true,
+            IsPhysicalF5SuppressionEnabled = true,
+            IsKeyDownForTest = _ => false,
+            GetTickCount64ForTest = () => now,
+            SendKeyForTest = (_, _) => { sentKeys++; return true; },
+            SchedulePendingF5TimerForTest = scheduler.Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            bool SendF5(int msg, int flags = 0)
+            {
+                for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+                Marshal.WriteInt32(packet, 0, 0x74);
+                Marshal.WriteInt32(packet, 8, flags);
+                return (IntPtr)callback.Invoke(guard, [0, (IntPtr)msg, packet])! == (IntPtr)1;
+            }
+
+            // 1. Physical F5 down 10ms before voice session starts is held in the 50ms pending window.
+            Assert.True(SendF5(0x100));
+            Assert.Equal(1, scheduler.ScheduledCount);
+
+            // 2. Voice session starts (app-native Ctrl+M); Arm absorbs the pending F5 without replaying it.
+            now += 10;
+            sessionActive = true;
+            Assert.True(guard.Arm());
+            Assert.Equal(0, sentKeys);
+
+            // 3. Physical F5 down/up during voice session is blocked; injected F5 passes through.
+            Assert.True(SendF5(0x100));
+            Assert.True(SendF5(0x101));
+            Assert.False(SendF5(0x100, flags: 0x10));
+            Assert.False(SendF5(0x101, flags: 0x10));
+
+            // 4. Voice session ends and suppression is flipped off (e.g., native voice disabled or global F5 restored).
+            //    Physical F5 arriving 10ms later must still be blocked by the 100ms post-voice window.
+            now += 100;
+            sessionActive = false;
+            guard.EndVoiceSession();
+            guard.IsSuppressionEnabled = false;
+            now += 10;
+            Assert.True(SendF5(0x100));
+            Assert.True(SendF5(0x101));
+
+            // 5. After the 100ms post-voice window expires (150ms total), physical F5 passes through.
+            now += 140;
+            Assert.False(SendF5(0x100));
+            Assert.False(SendF5(0x101));
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
+
+    [Fact]
+    public void HeldNativeComboShortcut_StillBlocksPhysicalF5_WhileAllowingOtherUserModifiersAndPostSessionCombo()
+    {
+        long now = 6000;
+        bool sessionActive = true;
+        bool shiftHeldByUser = false;
+        using var guard = new RemoteVoiceKeyGuard(() => sessionActive)
+        {
+            IsSuppressionEnabled = true,
+            IsPhysicalF5SuppressionEnabled = true,
+            IsKeyDownForTest = vk => vk == NativeInputSender.VK_LCONTROL || (shiftHeldByUser && vk == NativeInputSender.VK_LSHIFT),
+            GetTickCount64ForTest = () => now,
+            SendKeyForTest = (_, _) => true,
+            SchedulePendingF5TimerForTest = new FakeF5TimerScheduler().Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            bool SendF5(int msg)
+            {
+                for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+                Marshal.WriteInt32(packet, 0, 0x74);
+                return (IntPtr)callback.Invoke(guard, [0, (IntPtr)msg, packet])! == (IntPtr)1;
+            }
+
+            // Remote Buddy holds Ctrl+M for a native Hold session; Ctrl must not let physical F5 leak.
+            guard.BeginShortcutHold("Ctrl+M");
+            Assert.True(SendF5(0x100));
+            Assert.True(SendF5(0x101));
+
+            // Another modifier genuinely held by the user (Shift) still allows F5 combo through.
+            shiftHeldByUser = true;
+            Assert.False(SendF5(0x100));
+            shiftHeldByUser = false;
+
+            // After session ends, EndVoiceSession clears held modifiers so genuine user Ctrl+F5 passes through.
+            sessionActive = false;
+            guard.EndVoiceSession();
+            now += 10;
+            Assert.False(SendF5(0x100));
+            Assert.False(SendF5(0x101));
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
+
+    [Fact]
+    public void HeldModifierOnlyShortcut_StillBlocksPhysicalF5()
+    {
+        long now = 7000;
+        using var guard = new RemoteVoiceKeyGuard(() => true)
+        {
+            IsSuppressionEnabled = true,
+            IsPhysicalF5SuppressionEnabled = true,
+            IsKeyDownForTest = vk => vk is NativeInputSender.VK_LCONTROL or NativeInputSender.VK_LWIN,
+            GetTickCount64ForTest = () => now,
+            SendKeyForTest = (_, _) => true,
+            SchedulePendingF5TimerForTest = new FakeF5TimerScheduler().Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            bool SendF5(int msg)
+            {
+                for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+                Marshal.WriteInt32(packet, 0, 0x74);
+                return (IntPtr)callback.Invoke(guard, [0, (IntPtr)msg, packet])! == (IntPtr)1;
+            }
+
+            guard.BeginShortcutHold("Ctrl+Win");
+            Assert.True(SendF5(0x100));
+            Assert.True(SendF5(0x101));
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
+
     [Theory]
     [InlineData(0x100, 0x101)]
     [InlineData(0x104, 0x105)]

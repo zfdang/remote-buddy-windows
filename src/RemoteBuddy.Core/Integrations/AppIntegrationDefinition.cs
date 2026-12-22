@@ -21,11 +21,24 @@ public enum ComposerAdjacentButtonMode
     VoiceAndSendButtons
 }
 
-public sealed record AppLaunchSpec(
+public sealed record AppLaunchTarget(
     IReadOnlyList<string> ProcessNames,
     IReadOnlyList<string> ExecutableNames,
     IReadOnlyList<string> CandidatePaths,
     IReadOnlyList<string>? StartMenuKeywords = null);
+
+public sealed record AppLaunchSpec(
+    IReadOnlyList<string> ProcessNames,
+    IReadOnlyList<string> ExecutableNames,
+    IReadOnlyList<string> CandidatePaths,
+    IReadOnlyList<string>? StartMenuKeywords = null,
+    IReadOnlyList<AppLaunchTarget>? LaunchPriorityTargets = null)
+{
+    public IReadOnlyList<AppLaunchTarget> GetEffectiveLaunchTargets() =>
+        LaunchPriorityTargets is { Count: > 0 }
+            ? LaunchPriorityTargets
+            : [new AppLaunchTarget(ProcessNames, ExecutableNames, CandidatePaths, StartMenuKeywords)];
+}
 
 public sealed record ComposerFocusProfile
 {
@@ -61,6 +74,7 @@ public abstract class AppIntegrationDefinition
     public abstract string DetailKey { get; }
     public abstract AppLaunchSpec Launch { get; }
     public abstract ComposerFocusProfile Focus { get; }
+    public virtual AppNativeVoicePreset? DefaultNativeVoice => null;
 
     public string GetDisplayName() =>
         DisplayNameKey != null ? AppLocalization.Get(DisplayNameKey) : (LiteralDisplayName ?? Id);

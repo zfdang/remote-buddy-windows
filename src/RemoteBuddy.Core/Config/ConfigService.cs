@@ -228,8 +228,8 @@ public class ConfigService
                 parsed.Language = AppLocalization.NormalizeLanguageCode(parsed.Language);
                 if (!Enum.IsDefined(parsed.ColorMode)) parsed.ColorMode = ColorMode.System;
                 parsed.InputTool ??= new();
-                parsed.AppIntegrations ??= new();
-                parsed.CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(parsed.CustomAppIntegrations, parsed.AppIntegrations);
+                parsed.CatalogAppIntegrations = CustomApplicationIntegrationPolicy.SanitizeCatalog(parsed.CatalogAppIntegrations);
+                parsed.CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(parsed.CustomAppIntegrations);
                 parsed.CustomApplications ??= new();
                 parsed.Devices = DeduplicateDevices(parsed.Devices ?? new(), parsed.SelectedDeviceId);
                 foreach (var dev in parsed.Devices)
@@ -658,10 +658,8 @@ public class ConfigService
                 Shortcut = input.Shortcut,
                 PreferredAudioInputDevice = input.PreferredAudioInputDevice
             },
-            AppIntegrations = source.AppIntegrations != null
-                ? new Dictionary<string, bool>(source.AppIntegrations)
-                : new(),
-            CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(source.CustomAppIntegrations, source.AppIntegrations),
+            CatalogAppIntegrations = CustomApplicationIntegrationPolicy.SanitizeCatalog(source.CatalogAppIntegrations),
+            CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(source.CustomAppIntegrations),
             CustomApplications = (source.CustomApplications ?? [])
                 .Select(app => app.Clone())
                 .ToList(),

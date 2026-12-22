@@ -7,6 +7,7 @@ using RemoteBuddy.App.Converters;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
+using RemoteBuddy.Core.Integrations;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Platform.Windows.Audio;
@@ -327,18 +328,37 @@ public class ConvertersAndViewModelTests
         string path = Path.Combine(Path.GetTempPath(), $"vib-appint-{Guid.NewGuid():N}.json");
         var config = new ConfigService(path);
 
-        var vm = new AppIntegrationViewModel(config);
-        Assert.NotEmpty(vm.Applications);
-        Assert.All(vm.Applications, a => Assert.False(a.IsEnabled));
+        using var vm = new AppIntegrationViewModel(config);
+        Assert.NotEmpty(vm.Entries);
+        // All catalog apps default to Focus ON (BuiltIn) and Native Voice OFF.
+        Assert.All(vm.Entries, a =>
+        {
+            Assert.Equal(AppFocusMode.BuiltIn, a.FocusMode);
+            Assert.False(a.IsNativeVoiceActive);
+        });
 
-        vm.EnableAll();
-        Assert.All(vm.Applications, a => Assert.True(a.IsEnabled));
-        Assert.True(config.Current.AppIntegrations["wechat"]);
-        Assert.True(config.Current.AppIntegrations["antigravity"]);
+        // Enable native voice on Antigravity to verify EnableAll doesn't affect it and DisableAll turns it off.
+        var antigravity = vm.Entries.First(e => e.Id == AppIntegrationEntry.CatalogId("antigravity"));
+        antigravity.IsNativeVoiceEnabled = true;
+        Assert.True(antigravity.IsNativeVoiceActive);
 
         vm.DisableAll();
-        Assert.All(vm.Applications, a => Assert.False(a.IsEnabled));
-        Assert.False(config.Current.AppIntegrations["wechat"]);
+        Assert.All(vm.Entries, a =>
+        {
+            Assert.Equal(AppFocusMode.Off, a.FocusMode);
+            Assert.False(a.IsNativeVoiceActive);
+        });
+        Assert.Equal(AppFocusMode.Off, config.Current.CatalogAppIntegrations["wechat"].FocusMode);
+        Assert.Equal(AppFocusMode.Off, config.Current.CatalogAppIntegrations["antigravity"].FocusMode);
+        Assert.False(config.Current.CatalogAppIntegrations["antigravity"].NativeVoice.IsEnabled);
+
+        // EnableAll re-enables focus only and must NOT re-enable native voice.
+        vm.EnableAll();
+        Assert.All(vm.Entries, a =>
+        {
+            Assert.Equal(AppFocusMode.BuiltIn, a.FocusMode);
+            Assert.False(a.IsNativeVoiceActive);
+        });
     }
 
     [Fact]

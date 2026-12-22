@@ -28,6 +28,34 @@ public partial class AppIntegrationPage : UserControl
             Resources.MergedDictionaries.Add(testResources);
         }
         InitializeComponent();
+        DataContextChanged += OnDataContextChanged;
+    }
+
+    private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.OldValue is AppIntegrationViewModel oldVm &&
+            oldVm.PickNativeVoiceShortcutHandler == PickNativeVoiceShortcut)
+        {
+            oldVm.PickNativeVoiceShortcutHandler = null;
+        }
+        if (e.NewValue is AppIntegrationViewModel newVm)
+        {
+            newVm.PickNativeVoiceShortcutHandler = PickNativeVoiceShortcut;
+        }
+    }
+
+    private string? PickNativeVoiceShortcut(AppIntegrationEntryViewModel item, string? initialShortcut)
+    {
+        var picker = new ShortcutPickerWindow(
+            initialShortcut: initialShortcut,
+            showUsbIpOption: false,
+            titleOverride: AppLocalization.Format("AppInt_VoiceMode_SheetTitle", item.DisplayName),
+            subtitleOverride: AppLocalization.Get("AppInt_VoiceMode_SheetSubtitle"));
+        if (Window.GetWindow(this) is { } owner)
+        {
+            picker.Owner = owner;
+        }
+        return picker.ShowDialog() == true ? picker.SelectedShortcut : null;
     }
 
     private async void OnAddCustomAppClick(object sender, RoutedEventArgs e)
@@ -179,7 +207,7 @@ public partial class AppIntegrationPage : UserControl
     private void OnDeleteCustomAppClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is not AppIntegrationViewModel vm ||
-            sender is not Button { Tag: CustomAppIntegrationItemViewModel item })
+            sender is not Button { Tag: AppIntegrationEntryViewModel item })
         {
             return;
         }
@@ -189,7 +217,7 @@ public partial class AppIntegrationPage : UserControl
                 AppLocalization.Format("AppInt_Custom_DeleteConfirm_Message", item.DisplayName),
                 AppLocalization.Get("AppInt_Custom_DeleteConfirm_Title")))
         {
-            vm.RemoveCustomIntegration(item);
+            vm.RemoveIntegration(item);
         }
     }
 }

@@ -27,7 +27,7 @@ public sealed record CustomIntegrationCaptureResult(
 public interface ICustomIntegrationCaptureService
 {
     Task<CustomIntegrationCaptureResult> CaptureAsync(
-        CustomApplicationIntegration integration,
+        AppIntegrationEntry entry,
         CancellationToken cancellationToken);
 }
 
@@ -45,19 +45,19 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
     private delegate nint HookProc(int nCode, nint wParam, nint lParam);
 
     public async Task<CustomIntegrationCaptureResult> CaptureAsync(
-        CustomApplicationIntegration integration,
+        AppIntegrationEntry entry,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(integration);
+        ArgumentNullException.ThrowIfNull(entry);
 
         AppLogger.Info(
-            $"Custom integration capture start: app={integration.DisplayName}, proc={integration.ProcessName}",
+            $"Custom integration capture start: app={entry.DisplayName}, id={entry.Id}",
             "CustomIntegrationCapture");
 
-        if (!WindowsApplicationLauncher.LaunchOrActivateCustomIntegration(integration, showFailure: _ => { }))
+        if (!WindowsApplicationLauncher.LaunchOrActivateIntegrationEntry(entry, strictRecordedTarget: false, showFailure: _ => { }))
         {
             AppLogger.Info(
-                $"Custom integration capture launch failed: app={integration.DisplayName}",
+                $"Custom integration capture launch failed: app={entry.DisplayName}",
                 "CustomIntegrationCapture");
             return new CustomIntegrationCaptureResult(CustomIntegrationCaptureStatus.LaunchFailed);
         }
@@ -91,7 +91,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
         {
             await dispatcher.InvokeAsync(() =>
             {
-                overlay = new CustomIntegrationCaptureOverlayWindow(integration.DisplayName);
+                overlay = new CustomIntegrationCaptureOverlayWindow(entry.DisplayName);
                 overlay.CancelRequested += () =>
                     tcs.TrySetResult(new CustomIntegrationCaptureResult(CustomIntegrationCaptureStatus.Cancelled));
                 overlay.Show();
@@ -109,7 +109,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
                             {
                                 try
                                 {
-                                    if (!TryMatchTargetWindowAtPoint(clickX, clickY, integration, out nint topWindow, out uint pid))
+                                    if (!TryMatchTargetWindowAtPoint(clickX, clickY, entry, out nint topWindow, out uint pid, out string? matchedProcessName))
                                     {
                                         Volatile.Write(ref inspecting, 0);
                                         return;
@@ -120,7 +120,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
                                     if (tcs.Task.IsCompleted)
                                         return;
 
-                                    var result = InspectClickedInput(clickX, clickY, topWindow, pid, integration);
+                                    var result = InspectClickedInput(clickX, clickY, topWindow, pid, entry, matchedProcessName);
                                     tcs.TrySetResult(result);
                                 }
                                 catch (OperationCanceledException)
@@ -169,7 +169,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
 
             var finalResult = await tcs.Task.ConfigureAwait(false);
             AppLogger.Info(
-                $"Custom integration capture finished: app={integration.DisplayName}, status={finalResult.Status}, kind={finalResult.Target?.Kind}",
+                $"Custom integration capture finished: app={entry.DisplayName}, status={finalResult.Status}, kind={finalResult.Target?.Kind}",
                 "CustomIntegrationCapture");
             return finalResult;
         }
@@ -222,12 +222,14 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
     private static bool TryMatchTargetWindowAtPoint(
         int x,
         int y,
-        CustomApplicationIntegration integration,
+        AppIntegrationEntry entry,
         out nint topWindow,
-        out uint processId)
+        out uint processId,
+        out string? matchedProcessName)
     {
         topWindow = 0;
         processId = 0;
+        matchedProcessName = null;
 
         nint hwnd = WindowFromPoint(new POINT { X = x, Y = y });
         if (hwnd == 0) return false;
@@ -248,11 +250,16 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
         }
         catch { }
 
-        if (!integration.MatchesApplication(procName, exePath, pfn))
+        if (!entry.MatchesApplication(procName, exePath, pfn))
             return false;
+
+        string normalized = CustomApplicationIntegrationPolicy.NormalizeProcessName(procName);
+        if (string.IsNullOrEmpty(normalized) && !string.IsNullOrWhiteSpace(exePath))
+            normalized = CustomApplicationIntegrationPolicy.NormalizeProcessName(System.IO.Path.GetFileNameWithoutExtension(exePath));
 
         topWindow = root;
         processId = pid;
+        matchedProcessName = string.IsNullOrEmpty(normalized) ? null : normalized;
         return true;
     }
 
@@ -261,7 +268,8 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
         int clickY,
         nint topWindow,
         uint processId,
-        CustomApplicationIntegration integration)
+        AppIntegrationEntry entry,
+        string? targetProcessName)
     {
         if (!GetWindowRect(topWindow, out var winRect))
             return new CustomIntegrationCaptureResult(CustomIntegrationCaptureStatus.Cancelled);
@@ -304,7 +312,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
                 if (isPassword || CustomIntegrationUiaMatcher.ContainsSensitiveTerms(automationId, name, helpText, ariaRole, context))
                 {
                     AppLogger.Info(
-                        $"Custom integration capture blocked sensitive field: app={integration.DisplayName}, isPassword={isPassword}, controlType={controlType}",
+                        $"Custom integration capture blocked sensitive field: app={entry.DisplayName}, isPassword={isPassword}, controlType={controlType}",
                         "CustomIntegrationCapture");
                     return new CustomIntegrationCaptureResult(CustomIntegrationCaptureStatus.SensitiveFieldBlocked);
                 }
@@ -332,6 +340,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
                     var target = new CustomIntegrationInputTarget
                     {
                         Kind = CustomIntegrationTargetKind.UiAutomation,
+                        TargetProcessName = targetProcessName,
                         UiAutomation = uiaTarget,
                         Coordinate = coordTarget,
                         CapturedAtUtc = DateTimeOffset.UtcNow
@@ -343,7 +352,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
         catch (Exception ex) when (ex is COMException or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
         {
             AppLogger.Info(
-                $"Custom integration UIA capture unavailable, using coordinate target: app={integration.DisplayName}, err={ex.Message}",
+                $"Custom integration UIA capture unavailable, using coordinate target: app={entry.DisplayName}, err={ex.Message}",
                 "CustomIntegrationCapture");
         }
 
@@ -352,6 +361,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
             var target = new CustomIntegrationInputTarget
             {
                 Kind = CustomIntegrationTargetKind.WindowCoordinate,
+                TargetProcessName = targetProcessName,
                 Coordinate = coordTarget,
                 CapturedAtUtc = DateTimeOffset.UtcNow
             };

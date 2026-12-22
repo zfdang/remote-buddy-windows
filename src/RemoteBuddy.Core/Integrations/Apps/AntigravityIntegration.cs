@@ -27,4 +27,7 @@ public sealed class AntigravityIntegration : AppIntegrationDefinition
         AllowLowerHalfWideFallback = true,
         FallbackControlKinds = [ComposerControlKind.ComboBox, ComposerControlKind.Edit]
     };
+
+    public override AppNativeVoicePreset? DefaultNativeVoice { get; } =
+        new("Ctrl+M", AppNativeVoiceGestureMode.Toggle);
 }

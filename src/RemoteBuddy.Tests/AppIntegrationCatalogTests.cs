@@ -81,8 +81,8 @@ public class AppIntegrationCatalogTests
             var config = new ConfigService(path);
             var vm = new AppIntegrationViewModel(config);
             Assert.Equal(
-                AppIntegrationCatalog.All.Select(d => d.Id).ToArray(),
-                vm.Applications.Select(a => a.Id).ToArray());
+                AppIntegrationCatalog.All.Select(d => AppIntegrationEntry.CatalogId(d.Id)).OrderBy(x => x).ToArray(),
+                vm.Entries.Select(a => a.Id).OrderBy(x => x).ToArray());
         }
         finally
         {
@@ -126,5 +126,16 @@ public class AppIntegrationCatalogTests
         Assert.True(AppIntegrationCatalog.ScoreComposer("deepseek", "", "Describe what you want to build...") > 0);
         Assert.Contains("DeepSeek Harness.exe", deepseek.Launch.ExecutableNames);
         Assert.Contains("DeepSeek.exe", deepseek.Launch.ExecutableNames);
+
+        Assert.True(AppIntegrationCatalog.TryGetById("antigravity", out var antigravity));
+        Assert.Equal(new AppNativeVoicePreset("Ctrl+M", AppNativeVoiceGestureMode.Toggle), antigravity.DefaultNativeVoice);
+
+        Assert.Equal(new AppNativeVoicePreset("Ctrl+Shift+D", AppNativeVoiceGestureMode.Toggle), chatgpt.DefaultNativeVoice);
+        Assert.Equal(["ChatGPT", "Codex"], chatgpt.Launch.ProcessNames);
+        Assert.Equal(["ChatGPT.exe", "Codex.exe"], chatgpt.Launch.ExecutableNames);
+        Assert.True(AppIntegrationCatalog.TryGetByProcessName("Codex", out var codexMatch));
+        Assert.Same(chatgpt, codexMatch);
+
+        Assert.Equal(new AppNativeVoicePreset("Ctrl+D", AppNativeVoiceGestureMode.Toggle), workbuddy.DefaultNativeVoice);
     }
 }
