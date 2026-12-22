@@ -382,12 +382,16 @@ public sealed class CommonPhraseStore
                 }
             }
 
+            // Existing entries own their slots. Append newly introduced built-ins in order only while capacity remains.
+            int remaining = MaximumEntries - reconciledEntries.Count;
             foreach (var builtIn in BuiltInEntries)
             {
+                if (remaining <= 0) break;
                 if (!knownBuiltInIds.Contains(builtIn.Id) &&
                     !reconciledEntries.Any(e => string.Equals(e.Id, builtIn.Id, StringComparison.Ordinal)))
                 {
                     reconciledEntries.Add(builtIn.Clone());
+                    remaining--;
                 }
             }
 

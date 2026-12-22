@@ -292,4 +292,104 @@ public sealed class CommonPhraseStoreTests : IDisposable
         vm.NewPhrase();
         Assert.Equal(string.Empty, vm.SelectedPhraseLabel);
     }
+
+    [Theory]
+    [InlineData(498)]
+    [InlineData(499)]
+    [InlineData(500)]
+    public void UpgradingNearCapacity_PreservesUserEntriesAndOnlyBindsAddedBuiltIns(int existingCount)
+    {
+        string path = Path.Combine(_tempDir, $"near-capacity-{existingCount}.json");
+        var userEntries = Enumerable.Range(0, existingCount).Select(i => new CommonPhrase
+        {
+            Id = $"user-{i}",
+            Label = $"短语{i}",
+            Text = $"自定义内容 {i}"
+        }).ToList();
+
+        var legacyArchive = new CommonPhraseArchive
+        {
+            SchemaVersion = 2,
+            Entries = userEntries,
+            Bindings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ok"] = "user-1"
+            },
+            BuiltInIDs = Enumerable.Range(1, 9).Select(i => $"builtin-{i}").ToList(),
+            BuiltInBindingKeys =
+            [
+                "ok", "left", "right", "up", "down",
+                "home", "mute", "volume_up", "menu", "youtube", "volume_down", "netflix"
+            ]
+        };
+
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(legacyArchive));
+        byte[] originalBytes = File.ReadAllBytes(path);
+
+        var upgraded = new CommonPhraseStore(path);
+
+        Assert.False(upgraded.HasDamagedArchive);
+        Assert.False(upgraded.IsReadBlocked);
+        Assert.Null(upgraded.DamagedArchiveBackupPath);
+        Assert.Equal(CommonPhraseStore.MaximumEntries, upgraded.Archive.Entries.Count);
+        for (int i = 0; i < existingCount; i++)
+        {
+            Assert.Equal(userEntries[i].Id, upgraded.Archive.Entries[i].Id);
+            Assert.Equal(userEntries[i].Label, upgraded.Archive.Entries[i].Label);
+            Assert.Equal(userEntries[i].Text, upgraded.Archive.Entries[i].Text);
+        }
+
+        Assert.Equal("user-1", upgraded.GetPhrase(RemoteButton.Ok)?.Id);
+        Assert.Equal(existingCount < 500 ? "builtin-10" : null, upgraded.GetPhrase(RemoteButton.LiveTv)?.Id);
+        Assert.Equal(existingCount < 500 ? "builtin-10" : null, upgraded.GetPhrase(RemoteButton.Input)?.Id);
+        Assert.Equal(existingCount < 499 ? "builtin-11" : null, upgraded.GetPhrase(RemoteButton.Power)?.Id);
+        Assert.DoesNotContain(upgraded.Archive.Entries, e => e.Id == "builtin-12");
+        Assert.Equal(originalBytes, File.ReadAllBytes(path));
+
+        upgraded.Assign(RemoteButton.Ok, "user-2");
+        var reopened = new CommonPhraseStore(path);
+
+        Assert.False(reopened.HasDamagedArchive);
+        Assert.Null(upgraded.DamagedArchiveBackupPath);
+        Assert.Equal(upgraded.Archive.Entries.Select(e => e.Id), reopened.Archive.Entries.Select(e => e.Id));
+        Assert.Equal("user-2", reopened.GetPhrase(RemoteButton.Ok)?.Id);
+        Assert.Equal(existingCount < 500 ? "builtin-10" : null, reopened.GetPhrase(RemoteButton.LiveTv)?.Id);
+        Assert.Equal(existingCount < 499 ? "builtin-11" : null, reopened.GetPhrase(RemoteButton.Power)?.Id);
+    }
+
+    [Fact]
+    public void LoadingFullArchiveWithoutBuiltInIds_PreservesAllUserEntriesWithoutReset()
+    {
+        string path = Path.Combine(_tempDir, "full-legacy.json");
+        var userEntries = Enumerable.Range(0, CommonPhraseStore.MaximumEntries).Select(i => new CommonPhrase
+        {
+            Id = $"user-{i}",
+            Label = $"词条{i}",
+            Text = $"正文 {i}"
+        }).ToList();
+
+        var legacyArchive = new CommonPhraseArchive
+        {
+            SchemaVersion = 2,
+            Entries = userEntries,
+            Bindings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ok"] = "user-0"
+            },
+            BuiltInIDs = null,
+            BuiltInBindingKeys = null
+        };
+
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(legacyArchive));
+
+        var store = new CommonPhraseStore(path);
+
+        Assert.False(store.HasDamagedArchive);
+        Assert.False(store.IsReadBlocked);
+        Assert.Null(store.DamagedArchiveBackupPath);
+        Assert.Equal(CommonPhraseStore.MaximumEntries, store.Archive.Entries.Count);
+        Assert.Equal(userEntries.Select(e => e.Id), store.Archive.Entries.Select(e => e.Id));
+        Assert.Equal("user-0", store.GetPhrase(RemoteButton.Ok)?.Id);
+        Assert.Null(store.GetPhrase(RemoteButton.Power));
+    }
 }
