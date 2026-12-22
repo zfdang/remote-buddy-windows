@@ -98,6 +98,18 @@ public class G10SProBTProtocolTests
 
         var def = RemoteCatalog.Get(RemoteModelType.G10SProBT);
         Assert.True(def.IsSpecialVoiceSearchHidReport(report));
+
+        // RawInputReceiver must keep recognized=false when HidP_GetUsages reports 0x0221
+        // so held Consumer Control buttons are not erroneously released.
+        var resolved = RawInputReceiver.ResolveHidReport(def, [0x0221], report);
+        Assert.False(resolved.Recognized);
+        Assert.Empty(resolved.Buttons);
+        Assert.False(resolved.VoiceHoldPressed);
+
+        // Normal Consumer release frame (no active usages) still resolves as recognized empty.
+        var released = RawInputReceiver.ResolveHidReport(def, ReadOnlySpan<ushort>.Empty, [0x02, 0x00, 0x00]);
+        Assert.True(released.Recognized);
+        Assert.Empty(released.Buttons);
     }
 
     [Fact]
@@ -143,8 +155,11 @@ public class G10SProBTProtocolTests
 
         // Bare VID/PID without BLE name falls back to T1Remote.
         Assert.Equal(RemoteModelType.T1Remote, RemoteCatalog.InferModelTypeFromHid(0x620A, 0x0407, null));
-        // Keyword-based HID path resolves to G10SProBT.
+        // Keyword-based HID path resolves to G10SProBT both with zero and real shared VID/PID.
         Assert.Equal(RemoteModelType.G10SProBT, RemoteCatalog.InferModelTypeFromHid(0, 0, @"\\?\HID#G10_REMOTE#0001"));
+        Assert.Equal(
+            RemoteModelType.G10SProBT,
+            RemoteCatalog.InferModelTypeFromHid(0x620A, 0x0407, @"\\?\HID#G10_REMOTE&VID_620A&PID_0407#0001"));
 
         // Hardware PnP refinement must never overwrite an already-identified G10SProBT with T1Remote.
         var pnpInfo = new RemoteDeviceInformation(0x112233445566, PnpId: (0x620A, 0x0407), ProductVersion: 0x0001);
@@ -160,7 +175,7 @@ public class G10SProBTProtocolTests
         Assert.True(def.Capabilities.RequiresAudioDcBlocker);
         Assert.True(def.Capabilities.StopsOnSecondPressAudioStart);
         Assert.False(def.Capabilities.SupportsSmartToggleVoiceMode);
-        Assert.False(def.Capabilities.HasNativeKeyboardNavigation);
+        Assert.True(def.Capabilities.HasNativeKeyboardNavigation);
         Assert.Equal(RemoteEtwStrategy.G10SProBT, def.EtwStrategy);
 
         Assert.True(def.NativeKeys.TryGetValue(RemoteButton.PlayPause, out var playPausePolicy));
@@ -168,12 +183,33 @@ public class G10SProBTProtocolTests
         Assert.True(def.NativeKeys.TryGetValue(RemoteButton.Voice, out var voicePolicy));
         Assert.Equal(NativeKeyBehavior.BrowserSearch, voicePolicy.Behavior);
 
+        // All 9 HID Keyboard buttons keep native Windows keyboard passthrough.
+        RemoteButton[] nativeKeyboardButtons =
+        [
+            RemoteButton.Up, RemoteButton.Down, RemoteButton.Left, RemoteButton.Right,
+            RemoteButton.Ok, RemoteButton.Menu, RemoteButton.PageUp, RemoteButton.PageDown, RemoteButton.Delete
+        ];
+        foreach (var btn in nativeKeyboardButtons)
+        {
+            Assert.True(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.G10SProBT, btn));
+        }
+        Assert.False(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.G10SProBT, RemoteButton.Back));
+        Assert.False(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.G10SProBT, RemoteButton.Home));
+        Assert.False(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.G10SProBT, RemoteButton.PlayPause));
+
         var mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.G10SProBT);
         Assert.Equal(16, mappings.Count);
-        Assert.Contains(mappings, m => m.Button == RemoteButton.PlayPause);
-        Assert.Contains(mappings, m => m.Button == RemoteButton.PageUp);
-        Assert.Contains(mappings, m => m.Button == RemoteButton.PageDown);
-        Assert.Contains(mappings, m => m.Button == RemoteButton.Delete);
+        foreach (var btn in nativeKeyboardButtons)
+        {
+            var mapping = Assert.Single(mappings, m => m.Button == btn);
+            Assert.Equal(ButtonAction.Disabled, mapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+            Assert.Equal(ButtonAction.Disabled, mapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        }
+
+        // Back shares a physical key with Home (long press emits Home in firmware), so Back has no default long press.
+        var backMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Back);
+        Assert.Equal(ButtonAction.Escape, backMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.Disabled, backMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
         var device = new RemoteDevice { ModelType = RemoteModelType.G10SProBT };
         Assert.True(device.IsG10SProBT);

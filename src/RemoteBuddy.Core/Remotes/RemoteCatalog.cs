@@ -120,6 +120,20 @@ public static class RemoteCatalog
 
     public static RemoteModelType InferModelTypeFromHid(uint vendorId, uint productId, string? devicePath)
     {
+        if (!string.IsNullOrEmpty(devicePath))
+        {
+            foreach (var definition in All)
+            {
+                foreach (string keyword in definition.HidPathKeywords)
+                {
+                    if (devicePath.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return definition.ModelType;
+                    }
+                }
+            }
+        }
+
         if (vendorId != 0)
         {
             ushort vid = unchecked((ushort)vendorId);

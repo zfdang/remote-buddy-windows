@@ -19,7 +19,7 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
 
     private static readonly RemoteCapabilities SharedCapabilities = new(
         SupportsSmartToggleVoiceMode: false,
-        HasNativeKeyboardNavigation: false,
+        HasNativeKeyboardNavigation: true,
         SuppressesAcSearchKey: true,
         DropsMultiKeyReleaseFrames: false,
         UsesPreparsedConsumerHid: false,
@@ -31,13 +31,12 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         StopsOnSecondPressAudioStart: true);
 
     private static readonly RemoteCommonPhraseLayout SharedLayout = new(
-        SupportsBaseButtons: true,
+        SupportsBaseButtons: false,
         ExtraButtonRows:
         [
-            [null, RemoteButton.Menu],
-            [RemoteButton.PageUp, RemoteButton.VolumeUp],
-            [RemoteButton.PageDown, RemoteButton.VolumeDown],
-            [RemoteButton.Delete, RemoteButton.Mute]
+            [RemoteButton.PlayPause, RemoteButton.Home],
+            [RemoteButton.Mute, RemoteButton.VolumeUp],
+            [null, RemoteButton.VolumeDown]
         ]);
 
     private static readonly RemoteMappingCanvasSpec CanvasSpec = new(
@@ -125,21 +124,24 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();
+        // HID Keyboard keys (Up/Down/Left/Right/Ok/Menu/PageUp/PageDown/Delete) keep native Windows
+        // keyboard input so Raw Input does not double-fire synthetic actions alongside OS keystrokes.
+        // Back shares a physical key with Home (long press emits Home in firmware), so Back stays single-click.
         AddDefaultMapping(list, RemoteButton.Power, ButtonAction.Disabled, longPressOverride: ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.PlayPause, ButtonAction.PlayPause);
-        AddDefaultMapping(list, RemoteButton.Up, ButtonAction.ArrowUp);
-        AddDefaultMapping(list, RemoteButton.Left, ButtonAction.ArrowLeft);
-        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.ReturnKey, longPressOverride: ButtonAction.CommandReturn);
-        AddDefaultMapping(list, RemoteButton.Right, ButtonAction.ArrowRight);
-        AddDefaultMapping(list, RemoteButton.Down, ButtonAction.ArrowDown);
-        AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, longPressOverride: ButtonAction.DeleteLine);
+        AddDefaultMapping(list, RemoteButton.Up, ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Left, ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Right, ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Down, ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape);
         AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView);
-        AddDefaultMapping(list, RemoteButton.Menu, ButtonAction.ContextMenu);
-        AddDefaultMapping(list, RemoteButton.PageUp, ButtonAction.ScrollUp, longPressOverride: ButtonAction.RepeatSingleClick);
-        AddDefaultMapping(list, RemoteButton.PageDown, ButtonAction.ScrollDown, longPressOverride: ButtonAction.RepeatSingleClick);
+        AddDefaultMapping(list, RemoteButton.Menu, ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.PageUp, ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.PageDown, ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.VolumeDown, ButtonAction.VolumeDown);
-        AddDefaultMapping(list, RemoteButton.Delete, ButtonAction.DeleteBackward, longPressOverride: ButtonAction.RepeatSingleClick);
+        AddDefaultMapping(list, RemoteButton.Delete, ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.Mute, ButtonAction.VolumeMute);
         return list;
     }

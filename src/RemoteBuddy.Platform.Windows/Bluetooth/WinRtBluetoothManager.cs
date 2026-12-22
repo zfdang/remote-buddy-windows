@@ -163,11 +163,24 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     }
     public float CurrentGain { get; set; } = RemoteDevice.DefaultMicrophoneGain;
     public BluetoothSessionState SessionState => _sessionState;
-    internal string? ConnectedDeviceNameOverride { get; set; }
-    public string ConnectedDeviceName => ConnectedDeviceNameOverride ?? _connectedDevice?.Name ?? string.Empty;
+    private string? _connectedDeviceNameOverride;
+    internal string? ConnectedDeviceNameOverride
+    {
+        get => _connectedDeviceNameOverride;
+        set
+        {
+            lock (_stateLock)
+            {
+                _connectedDeviceNameOverride = value;
+                RefreshConnectedDefinitionLocked();
+            }
+        }
+    }
+    public string ConnectedDeviceName => _connectedDeviceNameOverride ?? _connectedDevice?.Name ?? string.Empty;
     public ulong ConnectedDeviceAddress => _connectedDevice?.BluetoothAddress ?? 0;
     public Guid? ConnectedDeviceContainerId { get; private set; }
     public RemoteDeviceInformation? ConnectedDeviceInformation { get; private set; }
+    private IRemoteDefinition _cachedConnectedDefinition = RemoteCatalog.Get(RemoteModelType.Unknown);
     public EtwAttributeFilter ConnectedEtwAttributeFilter { get; private set; }
 
     public event Action<ulong>? BatteryLevelChanged;
@@ -420,6 +433,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 }
 
                 _connectedDevice = device;
+                RefreshConnectedDefinitionLocked();
                 _connectedDevice.ConnectionStatusChanged += OnDeviceConnectionStatusChanged;
             }
 
@@ -578,6 +592,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 {
                     if (targetConnGen != _connectionGeneration) return false;
                     ConnectedDeviceInformation = information;
+                    RefreshConnectedDefinitionLocked();
                 }
             }
 
@@ -768,6 +783,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     ConnectedEtwAttributeFilter = discoveredFilter;
                 information = information with { VoiceCapabilities = capabilities };
                 ConnectedDeviceInformation = information;
+                RefreshConnectedDefinitionLocked();
                 IsReady = true;
             }
 
@@ -1016,7 +1032,11 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         lock (_stateLock)
         {
             if (generation != _connectionGeneration) return;
-            if (updated != information) ConnectedDeviceInformation = updated;
+            if (updated != information)
+            {
+                ConnectedDeviceInformation = updated;
+                RefreshConnectedDefinitionLocked();
+            }
             if (!_vendorTvControlSubscriptionAttempted)
             {
                 var refinedModel = RemoteDevice.RefineModelTypeFromHardware(
@@ -2015,7 +2035,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             connectionToken = _connectionCts?.Token ?? CancellationToken.None;
             frameSize = _frameSize;
             gain = CurrentGain;
-            removeDC = ResolveConnectedDefinition().Capabilities.RequiresAudioDcBlocker;
+            removeDC = _cachedConnectedDefinition.Capabilities.RequiresAudioDcBlocker;
             StopKeepaliveTimer();
             StopSessionWatchdogTimer();
             CancelSmartToggleReopenTimer();
@@ -2098,7 +2118,11 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     internal int SessionWatchdogIntervalMsForTest { get; set; } = 1000;
     internal void SetConnectedDeviceInformationForTest(RemoteDeviceInformation? info)
     {
-        lock (_stateLock) ConnectedDeviceInformation = info;
+        lock (_stateLock)
+        {
+            ConnectedDeviceInformation = info;
+            RefreshConnectedDefinitionLocked();
+        }
     }
     internal bool PrefersCaptureModeMicrophoneOpenForTest
     {
@@ -2142,14 +2166,22 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         }
     }
 
-    private IRemoteDefinition ResolveConnectedDefinition()
+    private void RefreshConnectedDefinitionLocked()
     {
         var model = RemoteCatalog.DetectModelTypeByName(ConnectedDeviceName);
         if (RemoteCatalog.RefineModelTypeFromHardware(model, ConnectedDeviceInformation) is { } refined)
         {
             model = refined;
         }
-        return RemoteCatalog.Get(model);
+        _cachedConnectedDefinition = RemoteCatalog.Get(model);
+    }
+
+    private IRemoteDefinition ResolveConnectedDefinition()
+    {
+        lock (_stateLock)
+        {
+            return _cachedConnectedDefinition;
+        }
     }
 
     private void StartKeepaliveTimer()
@@ -2556,7 +2588,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             playbackGeneration = _audioPlayer.PlaybackGeneration;
             frameSize = _frameSize;
             gain = CurrentGain;
-            removeDC = ResolveConnectedDefinition().Capabilities.RequiresAudioDcBlocker;
+            removeDC = _cachedConnectedDefinition.Capabilities.RequiresAudioDcBlocker;
             _smartToggle.RecordAudioPacket();
             Interlocked.Increment(ref _sessionAudioPacketCount);
             Volatile.Write(ref _lastAudioPacketTimeMs, CurrentTickMs);
@@ -3091,9 +3123,9 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                             }
                         }
                         else if (_sessionState == BluetoothSessionState.Streaming &&
-                                 ResolveConnectedDefinition().Capabilities.StopsOnSecondPressAudioStart)
+                                 _cachedConnectedDefinition.Capabilities.StopsOnSecondPressAudioStart)
                         {
-                            AppLogger.Info($"Second-press AUDIO_START (SessionId={sessionId}) received while streaming on {ResolveConnectedDefinition().ModelType}; stopping voice session", "BluetoothManager");
+                            AppLogger.Info($"Second-press AUDIO_START (SessionId={sessionId}) received while streaming on {_cachedConnectedDefinition.ModelType}; stopping voice session", "BluetoothManager");
                             if (MicrophoneCommandSessionIdLocked != sessionId)
                             {
                                 _voiceNotifications.Enqueue(() => _ = SendClosePacketAsync(sessionId, capturedConnGen, observedSessionGeneration));
@@ -3561,6 +3593,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             _audioStopReceived = false;
             ConnectedDeviceContainerId = null;
             ConnectedDeviceInformation = null;
+            RefreshConnectedDefinitionLocked();
             ConnectedEtwAttributeFilter = default;
             _capabilitiesTcs?.TrySetCanceled();
             _audioStopTcs?.TrySetCanceled();

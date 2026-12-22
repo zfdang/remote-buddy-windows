@@ -628,39 +628,21 @@ public sealed class RawInputReceiver : IDisposable
                             $"report={Convert.ToHexString(slice)}, tick={Environment.TickCount64}", "RawInputReceiver");
                     }
 
-                    bool recognized = false;
-                    List<RemoteButton> currentButtons = new();
-
-                    // 1. First try parsing through Windows HID API (HidP_GetUsages)
+                    ReadOnlySpan<ushort> consumerUsages = ReadOnlySpan<ushort>.Empty;
+                    ushort[]? usageBuffer = null;
                     if (preparsed != IntPtr.Zero)
                     {
                         uint usageLength = 16;
-                        ushort[] usages = new ushort[usageLength];
+                        usageBuffer = new ushort[usageLength];
                         IntPtr pReport = IntPtr.Add(buffer, dataOffset + (i * reportSize));
-                        if (HidP_GetUsages(0, 0x0C, 0, usages, ref usageLength, preparsed, pReport, (uint)reportSize) >= 0 && usageLength > 0)
+                        if (HidP_GetUsages(0, 0x0C, 0, usageBuffer, ref usageLength, preparsed, pReport, (uint)reportSize) >= 0 && usageLength > 0)
                         {
-                            for (int u = 0; u < usageLength; u++)
-                            {
-                                if (remoteDefinition.TryMapConsumerUsage(usages[u], out var btn))
-                                {
-                                    currentButtons.Add(btn);
-                                }
-                            }
-                            recognized = true;
+                            consumerUsages = usageBuffer.AsSpan(0, (int)usageLength);
                         }
                     }
 
-                    // 2. Fallback to model-appropriate protocol report parser
-                    if (!recognized || currentButtons.Count == 0)
-                    {
-                        var decoded = remoteDefinition.DecodeHidReport(slice);
-                        if (decoded.Recognized)
-                        {
-                            recognized = true;
-                            currentButtons = decoded.Buttons;
-                            if (decoded.VoiceHoldPressed) notifyVoiceHold = true;
-                        }
-                    }
+                    var (recognized, currentButtons, voiceHoldPressed) = ResolveHidReport(remoteDefinition, consumerUsages, slice);
+                    if (voiceHoldPressed) notifyVoiceHold = true;
 
                     byte reportId = GetReportId(slice);
                     if (!filterRejected)
@@ -765,6 +747,45 @@ public sealed class RawInputReceiver : IDisposable
         {
             Marshal.FreeHGlobal(buffer);
         }
+    }
+
+    internal static (bool Recognized, List<RemoteButton> Buttons, bool VoiceHoldPressed) ResolveHidReport(
+        IRemoteDefinition remoteDefinition,
+        ReadOnlySpan<ushort> consumerUsages,
+        ReadOnlySpan<byte> slice)
+    {
+        bool recognized = false;
+        var currentButtons = new List<RemoteButton>();
+        bool voiceHoldPressed = false;
+
+        // 1. First try parsing through Windows HID API (HidP_GetUsages)
+        if (!consumerUsages.IsEmpty)
+        {
+            for (int u = 0; u < consumerUsages.Length; u++)
+            {
+                if (remoteDefinition.TryMapConsumerUsage(consumerUsages[u], out var btn))
+                {
+                    currentButtons.Add(btn);
+                }
+            }
+            // Only mark recognized if at least one usage mapped to a button; intentionally
+            // ignored usages (such as 0x0221 AC Search) must not synthesize a release frame.
+            recognized = currentButtons.Count > 0;
+        }
+
+        // 2. Fallback to model-appropriate protocol report parser
+        if (!recognized || currentButtons.Count == 0)
+        {
+            var decoded = remoteDefinition.DecodeHidReport(slice);
+            if (decoded.Recognized)
+            {
+                recognized = true;
+                currentButtons = decoded.Buttons;
+                if (decoded.VoiceHoldPressed) voiceHoldPressed = true;
+            }
+        }
+
+        return (recognized, currentButtons, voiceHoldPressed);
     }
 
     private static byte GetReportId(ReadOnlySpan<byte> slice)
