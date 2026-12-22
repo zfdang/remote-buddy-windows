@@ -41,6 +41,7 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
     private int _blockedUps;
     private volatile bool _isSuppressionEnabled = true;
     private ushort[] _requiredModifierVks = [];
+    private ushort[] _heldShortcutModifierVks = [];
     private int _allowedUsbF5Downs;
     private int _allowedUsbF5Ups;
     private readonly object _suppressedVkLock = new();
@@ -124,25 +125,55 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
 
     public void BeginShortcutHold(string shortcut)
     {
-        BeginShortcutHoldCore(shortcut, allowedUsbDowns: 0, allowedUsbUps: 0);
+        BeginShortcutHoldCore(shortcut, allowedUsbDowns: 0, allowedUsbUps: 0, tracksHeldModifiers: true);
     }
 
     public void BeginUsbShortcutHold(string shortcut, bool isHoldToTalk)
     {
-        BeginShortcutHoldCore(shortcut, allowedUsbDowns: 1, allowedUsbUps: isHoldToTalk ? 0 : 1);
+        BeginShortcutHoldCore(shortcut, allowedUsbDowns: 1, allowedUsbUps: isHoldToTalk ? 0 : 1, tracksHeldModifiers: isHoldToTalk);
     }
 
-    private void BeginShortcutHoldCore(string shortcut, int allowedUsbDowns, int allowedUsbUps)
+    private static bool IsModifierVirtualKey(ushort vk) => Array.IndexOf(ModifierKeys, vk) >= 0;
+
+    private void BeginShortcutHoldCore(string shortcut, int allowedUsbDowns, int allowedUsbUps, bool tracksHeldModifiers)
     {
-        if (NativeInputSender.TryParseShortcut(shortcut, out var modifiers, out var key) && key == F5Key)
+        if (NativeInputSender.TryParseShortcut(shortcut, out var modifiers, out var key))
         {
-            _requiredModifierVks = modifiers.ToArray();
-            Volatile.Write(ref _allowedUsbF5Downs, allowedUsbDowns);
-            Volatile.Write(ref _allowedUsbF5Ups, allowedUsbUps);
-            _ownsF5 = true;
+            if (tracksHeldModifiers)
+            {
+                var held = new List<ushort>(modifiers.Count + 1);
+                foreach (ushort vk in modifiers)
+                {
+                    if (IsModifierVirtualKey(vk) && !held.Contains(vk))
+                        held.Add(vk);
+                }
+                if (IsModifierVirtualKey(key) && !held.Contains(key))
+                    held.Add(key);
+                Volatile.Write(ref _heldShortcutModifierVks, held.ToArray());
+            }
+            else
+            {
+                Volatile.Write(ref _heldShortcutModifierVks, []);
+            }
+
+            if (key == F5Key)
+            {
+                _requiredModifierVks = modifiers.ToArray();
+                Volatile.Write(ref _allowedUsbF5Downs, allowedUsbDowns);
+                Volatile.Write(ref _allowedUsbF5Ups, allowedUsbUps);
+                _ownsF5 = true;
+            }
+            else
+            {
+                _requiredModifierVks = [];
+                Volatile.Write(ref _allowedUsbF5Downs, 0);
+                Volatile.Write(ref _allowedUsbF5Ups, 0);
+                _ownsF5 = false;
+            }
         }
         else
         {
+            Volatile.Write(ref _heldShortcutModifierVks, []);
             _requiredModifierVks = [];
             Volatile.Write(ref _allowedUsbF5Downs, 0);
             Volatile.Write(ref _allowedUsbF5Ups, 0);
@@ -159,6 +190,7 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
             AppLogger.Info($"F5 hold finished: PhysicalDownsBlocked={Volatile.Read(ref _blockedDowns)}, PhysicalUpsBlocked={Volatile.Read(ref _blockedUps)}", "RemoteVoiceKeyGuard");
         _ownsF5 = false;
         _requiredModifierVks = [];
+        Volatile.Write(ref _heldShortcutModifierVks, []);
         Volatile.Write(ref _allowedUsbF5Downs, 0);
         Volatile.Write(ref _allowedUsbF5Ups, 0);
     }
@@ -173,11 +205,22 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
         return true;
     }
 
-    private bool IsAnyModifierDown()
+    private bool IsAnyModifierDown(long now, bool sessionActive)
     {
+        var heldModifiers = Volatile.Read(ref _heldShortcutModifierVks);
+        if (heldModifiers.Length > 0)
+        {
+            long heldMs = now - Volatile.Read(ref _holdStartedAt);
+            if (heldMs > AbsoluteMaxHoldDurationMs || (heldMs > MaxHoldDurationMs && !sessionActive))
+                heldModifiers = [];
+        }
+
         for (int i = 0; i < ModifierKeys.Length; i++)
         {
-            if (IsKeyDownForTest(ModifierKeys[i])) return true;
+            ushort vk = ModifierKeys[i];
+            if (heldModifiers.Length > 0 && Array.IndexOf(heldModifiers, vk) >= 0)
+                continue;
+            if (IsKeyDownForTest(vk)) return true;
         }
         return false;
     }
@@ -489,7 +532,7 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
                         bool suppressionEnabled = IsSuppressionEnabled;
                         long now = GetTickCount64ForTest();
                         bool sessionActive = suppressionEnabled && voiceSessionActive();
-                        bool anyModifierDown = IsAnyModifierDown();
+                        bool anyModifierDown = IsAnyModifierDown(now, sessionActive);
                         bool modifierDown = isKeyDown && anyModifierDown;
                         bool passThrough = false;
                         bool suppress = false;

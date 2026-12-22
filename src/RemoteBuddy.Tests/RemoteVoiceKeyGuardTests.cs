@@ -785,6 +785,85 @@ public class RemoteVoiceKeyGuardTests
         finally { Marshal.FreeHGlobal(packet); }
     }
 
+    [Fact]
+    public void HeldNativeComboShortcut_StillBlocksPhysicalF5_WhileAllowingOtherUserModifiersAndPostSessionCombo()
+    {
+        long now = 6000;
+        bool sessionActive = true;
+        bool shiftHeldByUser = false;
+        using var guard = new RemoteVoiceKeyGuard(() => sessionActive)
+        {
+            IsSuppressionEnabled = true,
+            IsPhysicalF5SuppressionEnabled = true,
+            IsKeyDownForTest = vk => vk == NativeInputSender.VK_LCONTROL || (shiftHeldByUser && vk == NativeInputSender.VK_LSHIFT),
+            GetTickCount64ForTest = () => now,
+            SendKeyForTest = (_, _) => true,
+            SchedulePendingF5TimerForTest = new FakeF5TimerScheduler().Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            bool SendF5(int msg)
+            {
+                for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+                Marshal.WriteInt32(packet, 0, 0x74);
+                return (IntPtr)callback.Invoke(guard, [0, (IntPtr)msg, packet])! == (IntPtr)1;
+            }
+
+            // Remote Buddy holds Ctrl+M for a native Hold session; Ctrl must not let physical F5 leak.
+            guard.BeginShortcutHold("Ctrl+M");
+            Assert.True(SendF5(0x100));
+            Assert.True(SendF5(0x101));
+
+            // Another modifier genuinely held by the user (Shift) still allows F5 combo through.
+            shiftHeldByUser = true;
+            Assert.False(SendF5(0x100));
+            shiftHeldByUser = false;
+
+            // After session ends, EndVoiceSession clears held modifiers so genuine user Ctrl+F5 passes through.
+            sessionActive = false;
+            guard.EndVoiceSession();
+            now += 10;
+            Assert.False(SendF5(0x100));
+            Assert.False(SendF5(0x101));
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
+
+    [Fact]
+    public void HeldModifierOnlyShortcut_StillBlocksPhysicalF5()
+    {
+        long now = 7000;
+        using var guard = new RemoteVoiceKeyGuard(() => true)
+        {
+            IsSuppressionEnabled = true,
+            IsPhysicalF5SuppressionEnabled = true,
+            IsKeyDownForTest = vk => vk is NativeInputSender.VK_LCONTROL or NativeInputSender.VK_LWIN,
+            GetTickCount64ForTest = () => now,
+            SendKeyForTest = (_, _) => true,
+            SchedulePendingF5TimerForTest = new FakeF5TimerScheduler().Schedule
+        };
+
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            bool SendF5(int msg)
+            {
+                for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+                Marshal.WriteInt32(packet, 0, 0x74);
+                return (IntPtr)callback.Invoke(guard, [0, (IntPtr)msg, packet])! == (IntPtr)1;
+            }
+
+            guard.BeginShortcutHold("Ctrl+Win");
+            Assert.True(SendF5(0x100));
+            Assert.True(SendF5(0x101));
+        }
+        finally { Marshal.FreeHGlobal(packet); }
+    }
+
     [Theory]
     [InlineData(0x100, 0x101)]
     [InlineData(0x104, 0x105)]
