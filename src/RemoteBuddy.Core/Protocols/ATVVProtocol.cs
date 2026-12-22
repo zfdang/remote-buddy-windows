@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Buffers.Binary;
+using RemoteBuddy.Core.Models;
 
 namespace RemoteBuddy.Core.Protocols;
 
@@ -259,6 +260,30 @@ public static class ATVVProtocol
 
     public static bool IsSupportedAudioStartCodec(byte codec, ATVVCapabilities? caps) =>
         codec is 0x01 or 0x02 && (caps is null || caps.SelectedCodec == codec);
+
+    /// <summary>
+    /// G9N9N hardware revision A0 running firmware 26.2 (VID 18D1 / PID 9450, PnP version 0x0110)
+    /// emits periodic AUDIO_SYNC (0x0A) packets every 16 frames with contiguous frame numbers but
+    /// zeroed predictor and stepIndex (0, 0) while encoding a continuous 16 kHz / 160-byte raw ADPCM
+    /// stream (issue #184). Applying those zeroed syncs resets stepIndex to 0 every 320 ms and causes
+    /// periodic volume drops.
+    /// </summary>
+    public static bool ShouldIgnoreContiguousZeroAudioSync(
+        RemoteDeviceInformation? deviceInfo,
+        ATVVCapabilities? capabilities = null)
+    {
+        if (deviceInfo is null) return false;
+        if (deviceInfo.PnpId is not { VendorId: 0x18D1, ProductId: 0x9450 }) return false;
+        if (deviceInfo.ProductVersion != 0x0110) return false;
+        if (!string.Equals(deviceInfo.ModelNumber?.Trim(), "A0", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!string.Equals(deviceInfo.FirmwareRevision?.Trim(), "26.2", StringComparison.OrdinalIgnoreCase)) return false;
+
+        var caps = capabilities ?? deviceInfo.VoiceCapabilities;
+        return caps is not null &&
+               caps.FrameFormat == ATVVFrameFormat.RawAdpcm &&
+               caps.SampleRate == 16000.0 &&
+               caps.FrameSize == 160;
+    }
 }
 
 public sealed class ATVVFrameAccumulator
@@ -274,10 +299,12 @@ public sealed class ATVVFrameAccumulator
     private int _framesBeforeSync = 0;
     private ushort _decodedFrameIndex;
     private bool _sawNonZeroSyncFrame;
+    private bool _hasDecodedFrame;
     private bool _awaitingResync;
 
     public int PendingCount => _count;
     public bool IsAwaitingResync => _awaitingResync;
+    public int IgnoredContiguousZeroSyncCount { get; private set; }
 
     public void NotifyPacketLoss(bool allowImmediateRestart = false)
     {
@@ -306,7 +333,7 @@ public sealed class ATVVFrameAccumulator
         _framesBeforeSync = _count == 0 ? 0 : 1;
     }
 
-    public void Synchronize(short predictor, byte stepIndex, ushort frameNumber)
+    public void Synchronize(short predictor, byte stepIndex, ushort frameNumber, bool ignoreContiguousZeroSync = false)
     {
         if (_awaitingResync)
         {
@@ -334,6 +361,11 @@ public sealed class ATVVFrameAccumulator
             }
             if (delta is >= 0 and <= 16)
             {
+                if (ignoreContiguousZeroSync && _hasDecodedFrame && predictor == 0 && stepIndex == 0)
+                {
+                    IgnoredContiguousZeroSyncCount++;
+                    return;
+                }
                 _pendingSync = (predictor, stepIndex);
                 _framesBeforeSync = delta;
                 return;
@@ -352,7 +384,9 @@ public sealed class ATVVFrameAccumulator
         _framesBeforeSync = 0;
         _decodedFrameIndex = 0;
         _sawNonZeroSyncFrame = false;
+        _hasDecodedFrame = false;
         _awaitingResync = false;
+        IgnoredContiguousZeroSyncCount = 0;
     }
 
     public void Append(ReadOnlySpan<byte> data, int frameSize, SpanAction onFrame)
@@ -373,6 +407,7 @@ public sealed class ATVVFrameAccumulator
             _offset += frameSize;
             _count -= frameSize;
             _decodedFrameIndex++;
+            _hasDecodedFrame = true;
             onFrame(frame);
         }
 
@@ -402,6 +437,7 @@ public sealed class ATVVFrameAccumulator
         _offset = 0;
         _count = 0;
         _decodedFrameIndex++;
+        _hasDecodedFrame = true;
         onPartialFrame(partial);
     }
 
