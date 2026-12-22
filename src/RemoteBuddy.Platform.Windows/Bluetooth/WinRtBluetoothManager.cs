@@ -1459,11 +1459,33 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private void OnDeviceConnectionStatusChanged(BluetoothLEDevice sender, object args)
     {
         bool connected = sender.ConnectionStatus == BluetoothConnectionStatus.Connected;
-        AppLogger.Info($"Device connection status changed: {sender.Name}, connected={connected}", "BluetoothManager");
-        if (!connected)
+        if (connected)
         {
-            Disconnect(sender.Name, sender);
+            AppLogger.Info($"Device connection status changed: {sender.Name}, connected=True", "BluetoothManager");
+            return;
         }
+
+        BluetoothSessionState sessionState;
+        byte? sessionId;
+        lock (_stateLock)
+        {
+            sessionState = _sessionState;
+            sessionId = _currentSessionId;
+        }
+        long lastAudioPacketTimeMs = Volatile.Read(ref _lastAudioPacketTimeMs);
+        long audioPackets = Volatile.Read(ref _sessionAudioPacketCount);
+        // _lastAudioPacketTimeMs is not cleared at session end; only report recency when the
+        // current session actually delivered audio packets, otherwise it reflects a prior session.
+        long msSinceLastAudio = audioPackets > 0 && lastAudioPacketTimeMs != 0
+            ? CurrentTickMs - lastAudioPacketTimeMs
+            : -1;
+        string sessionIdText = sessionId.HasValue ? $"0x{sessionId.Value:X2}" : "none";
+        AppLogger.Info(
+            $"Device connection status changed: {sender.Name}, connected=False, " +
+            $"sessionState={sessionState}, sessionId={sessionIdText}, " +
+            $"audioPackets={audioPackets}, msSinceLastAudio={msSinceLastAudio}",
+            "BluetoothManager");
+        Disconnect(sender.Name, sender);
     }
 
     internal static GattWriteOption SelectWriteOption(GattCharacteristicProperties properties)
