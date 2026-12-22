@@ -359,6 +359,11 @@ public sealed class ATVVFrameAccumulator
                 // Stale AudioSync for an already-decoded frame; discard instead of corrupting a later frame
                 return;
             }
+            if (ignoreContiguousZeroSync && _hasDecodedFrame && predictor == 0 && stepIndex == 0 && delta < -16)
+            {
+                // Severely late zero AudioSync for an already-decoded frame; discard without resetting decoder or frame index
+                return;
+            }
             if (delta is >= 0 and <= 16)
             {
                 if (ignoreContiguousZeroSync && _hasDecodedFrame && predictor == 0 && stepIndex == 0)

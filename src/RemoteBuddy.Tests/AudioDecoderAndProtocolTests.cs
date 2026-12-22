@@ -1314,9 +1314,11 @@ public class AudioDecoderAndProtocolTests
         acc.Append(probeFrame, 160, DecodeCompleteFrame);
         Assert.Equal(climbedProbe.StepIndex, decoder.StepIndex);
 
-        // 6. A single late stale sync (delta < -16) must not roll back the local frame counter.
+        // 6. A severely late zero sync (delta < -16) must neither reset decoder state nor roll back the frame counter.
         acc.Synchronize(0, 0, frameNumber: 16, ignoreContiguousZeroSync: true);
-        for (int i = 0; i < 15; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+        acc.Append(probeFrame, 160, DecodeCompleteFrame);
+        Assert.Equal(climbedProbe.StepIndex, decoder.StepIndex);
+        for (int i = 0; i < 14; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
         acc.Synchronize(0, 0, frameNumber: 176, ignoreContiguousZeroSync: true);
         Assert.Equal(5, acc.IgnoredContiguousZeroSyncCount);
     }
