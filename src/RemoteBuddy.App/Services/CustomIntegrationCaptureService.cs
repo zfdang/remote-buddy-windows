@@ -54,7 +54,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
             $"Custom integration capture start: app={entry.DisplayName}, id={entry.Id}",
             "CustomIntegrationCapture");
 
-        if (!WindowsApplicationLauncher.LaunchOrActivateIntegrationEntry(entry, showFailure: _ => { }))
+        if (!WindowsApplicationLauncher.LaunchOrActivateIntegrationEntry(entry, strictRecordedTarget: false, showFailure: _ => { }))
         {
             AppLogger.Info(
                 $"Custom integration capture launch failed: app={entry.DisplayName}",

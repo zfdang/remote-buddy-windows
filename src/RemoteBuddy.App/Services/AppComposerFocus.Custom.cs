@@ -26,7 +26,7 @@ internal sealed partial class AppComposerFocus
             $"Custom integration test start: app={entry.DisplayName}, id={entry.Id}, kind={entry.CustomFocusTarget.Kind}",
             "AppComposerFocus");
 
-        if (!WindowsApplicationLauncher.LaunchOrActivateIntegrationEntry(entry, showFailure: _ => { }))
+        if (!WindowsApplicationLauncher.LaunchOrActivateIntegrationEntry(entry, strictRecordedTarget: true, showFailure: _ => { }))
         {
             AppLogger.Info(
                 $"Custom integration test failed to launch/activate: app={entry.DisplayName}",

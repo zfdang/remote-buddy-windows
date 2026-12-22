@@ -287,33 +287,48 @@ internal static class WindowsApplicationLauncher
         Action<string>? showFailure = null) =>
         LaunchOrActivateCustom(profile, arguments: null, showFailure);
 
+    internal static IReadOnlyList<AppLaunchTarget> ResolveIntegrationEntryLaunchTargets(
+        AppIntegrationEntry entry,
+        bool strictRecordedTarget)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (entry.CatalogDefinition == null)
+            return [];
+
+        var targets = entry.CatalogDefinition.Launch.GetEffectiveLaunchTargets();
+        string targetProcess = CustomApplicationIntegrationPolicy.NormalizeProcessName(entry.CustomFocusTarget?.TargetProcessName);
+        if (!string.IsNullOrEmpty(targetProcess))
+        {
+            var matchedTarget = targets.FirstOrDefault(t =>
+                t.ProcessNames.Any(p => string.Equals(
+                    CustomApplicationIntegrationPolicy.NormalizeProcessName(p),
+                    targetProcess,
+                    StringComparison.OrdinalIgnoreCase)));
+            if (matchedTarget != null)
+            {
+                return strictRecordedTarget
+                    ? [matchedTarget]
+                    : [matchedTarget, .. targets.Where(t => !ReferenceEquals(t, matchedTarget))];
+            }
+        }
+
+        return targets;
+    }
+
     internal static bool LaunchOrActivateIntegrationEntry(
         AppIntegrationEntry entry,
+        bool strictRecordedTarget = false,
         Action<string>? showFailure = null)
     {
         ArgumentNullException.ThrowIfNull(entry);
         if (entry.CatalogDefinition != null)
         {
-            string targetProcess = CustomApplicationIntegrationPolicy.NormalizeProcessName(entry.CustomFocusTarget?.TargetProcessName);
-            if (!string.IsNullOrEmpty(targetProcess))
-            {
-                var targets = entry.CatalogDefinition.Launch.GetEffectiveLaunchTargets();
-                var matchedTarget = targets.FirstOrDefault(t =>
-                    t.ProcessNames.Any(p => string.Equals(
-                        CustomApplicationIntegrationPolicy.NormalizeProcessName(p),
-                        targetProcess,
-                        StringComparison.OrdinalIgnoreCase)));
-                if (matchedTarget != null)
-                {
-                    CancelPendingPostLaunchActivation();
-                    return LaunchOrActivatePresetTargets(
-                        entry.CatalogDefinition.PresetApplication,
-                        [matchedTarget],
-                        showFailure: showFailure);
-                }
-            }
-
-            return LaunchOrActivatePreset(entry.CatalogDefinition.PresetApplication, showFailure: showFailure);
+            var targets = ResolveIntegrationEntryLaunchTargets(entry, strictRecordedTarget);
+            CancelPendingPostLaunchActivation();
+            return LaunchOrActivatePresetTargets(
+                entry.CatalogDefinition.PresetApplication,
+                targets,
+                showFailure: showFailure);
         }
         if (entry.UserIntegration != null)
         {

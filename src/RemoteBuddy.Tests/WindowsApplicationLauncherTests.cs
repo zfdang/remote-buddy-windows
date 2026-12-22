@@ -599,4 +599,99 @@ public sealed class WindowsApplicationLauncherTests
         Assert.NotNull(launched);
         Assert.EndsWith("Codex.exe", launched!, StringComparison.OrdinalIgnoreCase);
     }
+
+    private static AppIntegrationEntry CreateChatGptEntryRecordedForCodex()
+    {
+        var config = new AppConfig();
+        string entryId = AppIntegrationEntry.CatalogId("chatgpt");
+        Assert.True(AppIntegrationPolicy.SaveRecordedCustomFocusTarget(
+            config,
+            entryId,
+            new CustomIntegrationInputTarget
+            {
+                Kind = CustomIntegrationTargetKind.WindowCoordinate,
+                TargetProcessName = "Codex",
+                Coordinate = new CustomIntegrationCoordinateTarget
+                {
+                    HorizontalRatio = 0.5,
+                    VerticalRatio = 0.9,
+                    BottomInset = 40
+                }
+            }));
+        var entry = AppIntegrationPolicy.FindEntryById(config, entryId);
+        Assert.NotNull(entry);
+        return entry!;
+    }
+
+    [Fact]
+    public void RecordedCodexTarget_StrictLaunchFailsWhenCodexIsUninstalledEvenIfChatGptExists()
+    {
+        var entry = CreateChatGptEntryRecordedForCodex();
+        var targets = WindowsApplicationLauncher.ResolveIntegrationEntryLaunchTargets(entry, strictRecordedTarget: true);
+        string? launched = null;
+        var failures = new List<string>();
+
+        bool ok = WindowsApplicationLauncher.LaunchOrActivatePresetTargets(
+            PresetApplication.ChatGPT,
+            targets,
+            findRunningWindow: _ => 0,
+            activateWindow: _ => false,
+            fileExists: path => path.EndsWith("ChatGPT.exe", StringComparison.OrdinalIgnoreCase),
+            resolveAppPathRegistry: _ => null,
+            enumerateStartMenuShortcuts: () => [],
+            openApplicationTarget: (target, _) => { launched = target; return true; },
+            schedulePostLaunchActivation: (_, _) => { },
+            showFailure: failures.Add);
+
+        Assert.False(ok);
+        Assert.Null(launched);
+        Assert.Single(failures);
+    }
+
+    [Fact]
+    public void RecordedCodexTarget_ReRecordFallsBackToChatGptWhenCodexIsUninstalled()
+    {
+        var entry = CreateChatGptEntryRecordedForCodex();
+        var targets = WindowsApplicationLauncher.ResolveIntegrationEntryLaunchTargets(entry, strictRecordedTarget: false);
+        string? launched = null;
+
+        bool ok = WindowsApplicationLauncher.LaunchOrActivatePresetTargets(
+            PresetApplication.ChatGPT,
+            targets,
+            findRunningWindow: _ => 0,
+            activateWindow: _ => false,
+            fileExists: path => path.EndsWith("ChatGPT.exe", StringComparison.OrdinalIgnoreCase),
+            resolveAppPathRegistry: _ => null,
+            enumerateStartMenuShortcuts: () => [],
+            openApplicationTarget: (target, _) => { launched = target; return true; },
+            schedulePostLaunchActivation: (_, _) => { });
+
+        Assert.True(ok);
+        Assert.NotNull(launched);
+        Assert.EndsWith("ChatGPT.exe", launched!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void RecordedCodexTarget_ReRecordPrefersCodexWhenBothAreInstalled()
+    {
+        var entry = CreateChatGptEntryRecordedForCodex();
+        var targets = WindowsApplicationLauncher.ResolveIntegrationEntryLaunchTargets(entry, strictRecordedTarget: false);
+        string? launched = null;
+
+        bool ok = WindowsApplicationLauncher.LaunchOrActivatePresetTargets(
+            PresetApplication.ChatGPT,
+            targets,
+            findRunningWindow: _ => 0,
+            activateWindow: _ => false,
+            fileExists: path => path.EndsWith("Codex.exe", StringComparison.OrdinalIgnoreCase) ||
+                                path.EndsWith("ChatGPT.exe", StringComparison.OrdinalIgnoreCase),
+            resolveAppPathRegistry: _ => null,
+            enumerateStartMenuShortcuts: () => [],
+            openApplicationTarget: (target, _) => { launched = target; return true; },
+            schedulePostLaunchActivation: (_, _) => { });
+
+        Assert.True(ok);
+        Assert.NotNull(launched);
+        Assert.EndsWith("Codex.exe", launched!, StringComparison.OrdinalIgnoreCase);
+    }
 }
