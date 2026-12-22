@@ -3,9 +3,11 @@
 
 using System.Buffers.Binary;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
+using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Audio;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
+using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Protocols;
 using RemoteBuddy.Core.Remotes;
@@ -15,6 +17,7 @@ using Xunit;
 
 namespace RemoteBuddy.Tests;
 
+[Collection("AppLogger")]
 public class G10SProBTProtocolTests
 {
     [Theory]
@@ -101,6 +104,17 @@ public class G10SProBTProtocolTests
 
         var def = RemoteCatalog.Get(RemoteModelType.G10SProBT);
         Assert.True(def.IsSpecialVoiceSearchHidReport(report));
+
+        // Raw 2-byte Consumer Control report (no Report ID) must also be detected and ignored.
+        byte[] rawReport2 = [0x21, 0x02];
+        Assert.True(def.IsSpecialVoiceSearchHidReport(rawReport2));
+        Assert.False(G10SProBTProtocol.TryParseReport(rawReport2, out var rawButtons, out bool rawVoiceHold));
+        Assert.Empty(rawButtons);
+        Assert.False(rawVoiceHold);
+        var resolvedRaw2 = RawInputReceiver.ResolveHidReport(def, [0x0221], rawReport2);
+        Assert.False(resolvedRaw2.Recognized);
+        Assert.Empty(resolvedRaw2.Buttons);
+        Assert.False(resolvedRaw2.VoiceHoldPressed);
 
         // RawInputReceiver must keep recognized=false when HidP_GetUsages reports 0x0221
         // so held Consumer Control buttons are not erroneously released.
@@ -665,6 +679,102 @@ public class G10SProBTProtocolTests
         }
         finally
         {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(110, true, 100)]
+    [InlineData(112, true, 100)]
+    [InlineData(100, true, 100)]
+    [InlineData(85, true, 85)]
+    [InlineData(0, true, 0)]
+    [InlineData(-1, false, -1)]
+    [InlineData(256, false, -1)]
+    public void TryNormalizeBatteryLevel_ClampsG10SOver100AndRejectsInvalid(int raw, bool expectedOk, int expectedNormalized)
+    {
+        Assert.Equal(expectedOk, WinRtBluetoothManager.TryNormalizeBatteryLevel(raw, out int normalized));
+        Assert.Equal(expectedNormalized, normalized);
+    }
+
+    [Fact]
+    public async Task HidVoiceSearchFallback_ReleaseWhileNotReady_ClearsHeldSourceForNextPress()
+    {
+        long now = 1000;
+        using var manager = new WinRtBluetoothManager
+        {
+            ConnectedDeviceNameOverride = "G10_REMOTE",
+            StartAudioHandlerForTest = () => true,
+            TickCountProviderForTest = () => now,
+            HidVoiceSearchFallbackDelayMsForTest = 20
+        };
+        manager.SetReadyForTest(true);
+
+        var firstOpenTcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondOpenTcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int openCount = 0;
+        manager.SendMicrophoneOpenPacketHandlerForTest = packet =>
+        {
+            if (Interlocked.Increment(ref openCount) == 1)
+            {
+                firstOpenTcs.TrySetResult(packet);
+                // Fail the first open so the session returns to Idle without calling ResetVoiceState().
+                return Task.FromResult(GattCommunicationStatus.Unreachable);
+            }
+            secondOpenTcs.TrySetResult(packet);
+            return Task.FromResult(GattCommunicationStatus.Success);
+        };
+
+        manager.NotifyHidVoiceSearchFallback(0, isDown: true, HidVoiceSearchSource.HidReader);
+        Assert.Equal(new byte[] { 0x0C, 0x00 }, await firstOpenTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+        for (int i = 0; i < 50 && manager.SessionStateForTest != BluetoothSessionState.Idle; i++)
+        {
+            await Task.Delay(10);
+        }
+        Assert.Equal(BluetoothSessionState.Idle, manager.SessionStateForTest);
+
+        // Simulate device readiness flap while releasing the voice key.
+        manager.SetReadyForTest(false);
+        now = 1050;
+        manager.NotifyHidVoiceSearchFallback(0, isDown: false, HidVoiceSearchSource.HidReader);
+
+        // Return to ready beyond the cross-source dedup window; the next press must not be stuck as already held.
+        manager.SetReadyForTest(true);
+        now = 1500;
+        manager.NotifyHidVoiceSearchFallback(0, isDown: true, HidVoiceSearchSource.HidReader);
+        Assert.Equal(new byte[] { 0x0C, 0x00 }, await secondOpenTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+    }
+
+    [Fact]
+    public void Onboarding_VerificationVoicePressHint_UsesTapToggleForG10SAndT1()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"rb-g10s-onb-{Guid.NewGuid():N}");
+        string configPath = Path.Combine(tempDir, "config.json");
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            var config = new ConfigService(configPath);
+            using var manager = new WinRtBluetoothManager();
+            using var vm = new OnboardingViewModel(config, manager, WizardMode.Full);
+
+            foreach (string lang in new[] { AppLocalization.ChineseCode, AppLocalization.EnglishCode })
+            {
+                AppLocalization.SetLanguage(lang);
+                string expected = AppLocalization.Get("Onboarding_Step7_PressCue_TapToggle");
+                Assert.False(string.IsNullOrWhiteSpace(expected));
+                Assert.NotEqual("Onboarding_Step7_PressCue_TapToggle", expected);
+
+                vm.SelectedDevice = new RemoteDevice { ModelType = RemoteModelType.G10SProBT };
+                Assert.Equal(expected, vm.VerificationVoicePressHint);
+
+                vm.SelectedDevice = new RemoteDevice { ModelType = RemoteModelType.T1Remote };
+                Assert.Equal(expected, vm.VerificationVoicePressHint);
+            }
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }

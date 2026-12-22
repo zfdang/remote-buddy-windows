@@ -1045,8 +1045,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             foreach (var handle in _rawAddresses.Where(pair => pair.Value == address).Select(pair => pair.Key).ToArray())
             {
-                _rawAddresses.Remove(handle);
                 _rawInputReceiver.ResetDeviceState(handle);
+                _rawAddresses.Remove(handle);
             }
             if (_hidReaders.Remove(address, out var reader)) reader.Dispose();
         }
@@ -1193,7 +1193,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         });
         reader.PhysicalVoiceKeyStateChanged += isDown => RunOnUi(() =>
         {
-            if (_hidReaders.GetValueOrDefault(address) == reader && _bluetoothManager.IsDeviceReady(address))
+            if (!isDown || (_hidReaders.GetValueOrDefault(address) == reader && _bluetoothManager.IsDeviceReady(address)))
                 _bluetoothManager.NotifyHidVoiceSearchFallback(address, isDown, HidVoiceSearchSource.HidReader);
         });
         reader.ReadEnded += () => RunOnUi(() => RemoveHidReader(address, reader));
@@ -2402,7 +2402,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void OnRawVoiceKeyStateChanged(IntPtr handle, bool isDown)
     {
         ulong source = _rawAddresses.GetValueOrDefault(handle);
-        if (source != 0 && _bluetoothManager.IsDeviceReady(source))
+        if (source != 0 && (!isDown || _bluetoothManager.IsDeviceReady(source)))
             _bluetoothManager.NotifyHidVoiceSearchFallback(source, isDown, HidVoiceSearchSource.RawInput);
     }
 

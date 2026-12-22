@@ -118,9 +118,11 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
     }
 
     public override bool IsSpecialVoiceSearchHidReport(ReadOnlySpan<byte> report) =>
-        report.Length is 3 or 5 &&
-        report[0] == G10SProBTProtocol.ConsumerReportId &&
-        BinaryPrimitives.ReadUInt16LittleEndian(report[1..]) == G10SProBTProtocol.VoiceSearchConsumerUsage;
+        (report.Length is 3 or 5 &&
+         report[0] == G10SProBTProtocol.ConsumerReportId &&
+         BinaryPrimitives.ReadUInt16LittleEndian(report[1..]) == G10SProBTProtocol.VoiceSearchConsumerUsage) ||
+        (report.Length == 2 &&
+         BinaryPrimitives.ReadUInt16LittleEndian(report) == G10SProBTProtocol.VoiceSearchConsumerUsage);
 
     public override List<ButtonMapping> CreateDefaultMappings()
     {

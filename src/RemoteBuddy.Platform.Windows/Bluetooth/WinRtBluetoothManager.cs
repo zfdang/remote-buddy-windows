@@ -1195,9 +1195,21 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         int sourceGeneration, object sourceCharacteristic) =>
         activeGeneration == sourceGeneration && ReferenceEquals(activeCharacteristic, sourceCharacteristic);
 
+    internal static bool TryNormalizeBatteryLevel(int rawLevel, out int normalizedLevel)
+    {
+        if (rawLevel is < 0 or > 255)
+        {
+            normalizedLevel = -1;
+            return false;
+        }
+        // Some remotes (e.g., G10S Pro BT FW 0.0.1) report raw GATT 0x2A19 values of 110-112 on fresh batteries.
+        normalizedLevel = Math.Min(rawLevel, 100);
+        return true;
+    }
+
     private void ApplyBatteryLevel(int generation, GattCharacteristic characteristic, int level, string source)
     {
-        if (level is < 0 or > 100) return;
+        if (!TryNormalizeBatteryLevel(level, out int normalizedLevel)) return;
 
         bool changed;
         ulong address;
@@ -1206,12 +1218,13 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             if (!IsCurrentCharacteristicSource(_connectionGeneration, _batteryCharacteristic, generation, characteristic)) return;
             address = _connectedDevice?.BluetoothAddress ?? 0;
             if (address == 0) return;
-            changed = _batteryLevel != level;
-            _batteryLevel = level;
+            changed = _batteryLevel != normalizedLevel;
+            _batteryLevel = normalizedLevel;
         }
 
         if (!changed) return;
-        AppLogger.Info($"Battery level updated ({source}): addr=0x{address:X12}, {level}%", "BluetoothManager");
+        string rawSuffix = level != normalizedLevel ? $" (raw={level})" : string.Empty;
+        AppLogger.Info($"Battery level updated ({source}): addr=0x{address:X12}, {normalizedLevel}%{rawSuffix}", "BluetoothManager");
         BatteryLevelChanged?.Invoke(address);
     }
 
@@ -2406,7 +2419,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         lock (_stateLock)
         {
             if (Volatile.Read(ref _disposed) != 0 ||
-                !IsReady ||
                 !_cachedConnectedDefinition.Capabilities.SupportsHidVoiceSearchFallback)
             {
                 return;
@@ -2422,6 +2434,11 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 {
                     _heldHidVoiceSearchSources.Remove(source);
                 }
+                return;
+            }
+
+            if (!IsReady)
+            {
                 return;
             }
 

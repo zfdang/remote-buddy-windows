@@ -489,7 +489,7 @@ public sealed class RawInputReceiver : IDisposable
                 bool hasActiveState;
                 lock (_lock)
                 {
-                    hasActiveState = _devicesHoldingF5.Contains(hDevice) || _deviceReportButtons.ContainsKey(hDevice);
+                    hasActiveState = _devicesHoldingF5.Contains(hDevice) || _devicesHoldingVoiceSearch.Contains(hDevice) || _deviceReportButtons.ContainsKey(hDevice);
                 }
                 if (!hasActiveState)
                 {
@@ -605,7 +605,7 @@ public sealed class RawInputReceiver : IDisposable
             {
                 if (!_deviceReportButtons.TryGetValue(hDevice, out var reportMap))
                 {
-                    if (filterRejected) return;
+                    if (filterRejected && !_devicesHoldingVoiceSearch.Contains(hDevice)) return;
                     reportMap = new Dictionary<byte, HashSet<RemoteButton>>();
                     _deviceReportButtons[hDevice] = reportMap;
                 }
@@ -748,7 +748,7 @@ public sealed class RawInputReceiver : IDisposable
                 }
                 finally
                 {
-                    if (filterRejected && reportMap.Values.All(btns => btns.Count == 0))
+                    if (filterRejected && reportMap.Values.All(btns => btns.Count == 0) && !_devicesHoldingVoiceSearch.Contains(hDevice))
                     {
                         _deviceReportButtons.Remove(hDevice);
                     }

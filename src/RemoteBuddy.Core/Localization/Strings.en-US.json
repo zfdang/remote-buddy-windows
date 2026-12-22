@@ -913,6 +913,7 @@
   "Onboarding_Step7_NoTextHint": "Shortcut and remote audio arrived, but no text appeared. Check: (1) target tool activation mode matches (e.g. Hold/Continuous mode for Doubao); (2) exact left/right modifier keys match; (3) mic is set to CABLE Output (VB-Audio Virtual Cable).",
   "Onboarding_Step7_PressCue_Hold": "Hold the remote voice button while speaking, then release.",
   "Onboarding_Step7_PressCue_SmartToggle": "Press once to start speaking and press again to stop (or hold and release).",
+  "Onboarding_Step7_PressCue_TapToggle": "Press the remote voice button once to start speaking, then press it again to stop.",
   "Onboarding_Step7_ExternalConfirm": "The third-party tool displays results in its own window",
   "Onboarding_Step7_VerifyConfirm": "I have verified the transcription result from this voice test",
   "Onboarding_Step7_RecheckAudio": "Recheck Audio",

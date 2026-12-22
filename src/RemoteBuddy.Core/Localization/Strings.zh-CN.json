@@ -913,6 +913,7 @@
   "Onboarding_Step7_NoTextHint": "快捷键和遥控器声音均已正常送达，但未收到识别文字。请检查：① 目标工具内激活方式是否与当前设置一致（如豆包需长按/持续模式）；② 热键左右修饰键是否完全一致；③ 工具麦克风是否选了 CABLE Output (VB-Audio Virtual Cable)。",
   "Onboarding_Step7_PressCue_Hold": "请长按遥控器语音键说话，说完松开。",
   "Onboarding_Step7_PressCue_SmartToggle": "可短按一下遥控器语音键开始说话、说完再按一下结束（或长按松开结束）。",
+  "Onboarding_Step7_PressCue_TapToggle": "请短按一下遥控器语音键开始说话，说完再按一下结束。",
   "Onboarding_Step7_ExternalConfirm": "第三方工具在自己的窗口显示结果",
   "Onboarding_Step7_VerifyConfirm": "我已核对本次语音测试的转写结果",
   "Onboarding_Step7_RecheckAudio": "重新检查音频",

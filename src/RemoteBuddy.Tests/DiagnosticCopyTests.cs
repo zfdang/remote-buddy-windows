@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Text;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.App.Views.Pages;
@@ -18,6 +19,13 @@ namespace RemoteBuddy.Tests;
 public class DiagnosticCopyTests : IDisposable
 {
     private readonly string _tempLogDir;
+
+    private static string ReadLogFileShared(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
 
     public DiagnosticCopyTests()
     {
@@ -209,7 +217,7 @@ public class DiagnosticCopyTests : IDisposable
 
         var snapshot = new WindowsDiagnosticSnapshot(
             "app", "Windows", "x64", false, false, 0, "", "", "", "", "", "", "", "", true, true, "", null);
-        foreach (string text in new[] { File.ReadAllText(AppLogger.CurrentLogFilePath), snapshot.BuildClipboardText() })
+        foreach (string text in new[] { ReadLogFileShared(AppLogger.CurrentLogFilePath), snapshot.BuildClipboardText() })
         {
             Assert.Contains("remote=0xAABBCCDDEEFF report=022102", text);
             Assert.Contains("frame=42", text);
@@ -230,7 +238,7 @@ public class DiagnosticCopyTests : IDisposable
 
         var snapshot = new WindowsDiagnosticSnapshot(
             "app", "Windows", "x64", false, false, 0, "", "", "", "", "", "", "", "", true, true, "", null);
-        foreach (string text in new[] { File.ReadAllText(AppLogger.CurrentLogFilePath), snapshot.BuildClipboardText() })
+        foreach (string text in new[] { ReadLogFileShared(AppLogger.CurrentLogFilePath), snapshot.BuildClipboardText() })
         {
             Assert.Contains("foregroundExe=Editor.exe, foregroundPfn=Example.Editor", text);
             Assert.DoesNotContain("PrivateAccount", text);
@@ -245,7 +253,7 @@ public class DiagnosticCopyTests : IDisposable
         AppLogger.Info(evidence);
         AppLogger.Info(new string('x', 1200));
         AppLogger.Info("Before restart");
-        Assert.Contains(evidence, File.ReadAllText(Path.Combine(_tempLogDir, "app.1.log")));
+        Assert.Contains(evidence, ReadLogFileShared(Path.Combine(_tempLogDir, "app.1.log")));
         AppLogger.ResetForTesting();
         AppLogger.Initialize(_tempLogDir);
         AppLogger.Info("After restart");
@@ -302,7 +310,7 @@ public class DiagnosticCopyTests : IDisposable
         Assert.True(vm.HasDiagnosticCopyStatus);
         Assert.Contains("已复制诊断信息", vm.DiagnosticCopyStatus);
 
-        string logContent = File.ReadAllText(AppLogger.CurrentLogFilePath);
+        string logContent = ReadLogFileShared(AppLogger.CurrentLogFilePath);
         Assert.Contains("ABOUT DIAGNOSTICS copied app_version=v26.11.25.100", logContent);
     }
 
