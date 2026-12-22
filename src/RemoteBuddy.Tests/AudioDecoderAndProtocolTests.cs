@@ -1040,4 +1040,286 @@ public class AudioDecoderAndProtocolTests
             RemoteBuddy.Platform.Windows.Bluetooth.WinRtBluetoothManager.SelectWriteOption(
                 global::Windows.Devices.Bluetooth.GenericAttributeProfile.GattCharacteristicProperties.Write));
     }
+
+    [Fact]
+    public void AtvvProtocol_ShouldIgnoreContiguousZeroAudioSync_MatchesOnlyG9N9NA0Firmware262Raw16k160()
+    {
+        var raw16k160 = ATVVProtocol.ParseCapabilities([0x0B, 0x01, 0x00, 0x02, 0x03, 0x00, 0xA0])!;
+        var raw16k120 = ATVVProtocol.ParseCapabilities([0x0B, 0x01, 0x00, 0x02, 0x03, 0x00, 0x78])!;
+        var raw8k160 = ATVVProtocol.ParseCapabilities([0x0B, 0x01, 0x00, 0x01, 0x03, 0x00, 0xA0])!;
+        var inBand134 = ATVVProtocol.ParseCapabilities([0x0B, 0x01, 0x00, 0x02, 0x03, 0x00, 0x86])!;
+
+        var a0 = new RemoteDeviceInformation(
+            BluetoothAddress: 0x112233445566,
+            VoiceCapabilities: raw16k160,
+            ModelNumber: "A0",
+            FirmwareRevision: "26.2",
+            PnpId: (0x18D1, 0x9450),
+            ProductVersion: 0x0110);
+
+        Assert.True(ATVVProtocol.ShouldIgnoreContiguousZeroAudioSync(a0));
+        Assert.True(ATVVProtocol.ShouldIgnoreContiguousZeroAudioSync(
+            a0 with { ModelNumber = " a0 ", FirmwareRevision = " 26.2 ", VoiceCapabilities = null },
+            raw16k160));
+
+        // Hardware/firmware/capability mismatches must stay unaffected
+        Assert.False(ATVVProtocol.ShouldIgnoreContiguousZeroAudioSync(null, raw16k160));
+        Assert.False(ATVVProtocol.ShouldIgnoreContiguousZeroAudioSync(a0 with { ModelNumber = "A3", FirmwareRevision = "26.5" }));
+        Assert.False(ATVVProtocol.ShouldIgnoreContiguousZeroAudioSync(a0 with { ProductVersion = 0x011B }));
+        Assert.False(ATVVProtocol.ShouldIgnoreContiguousZeroAudioSync(a0 with { PnpId = (0x18D1, 0x9451) }));
+        Assert.False(ATVVProtocol.ShouldIgnoreContiguousZeroAudioSync(a0 with { VoiceCapabilities = raw16k120 }));
+        Assert.False(ATVVProtocol.ShouldIgnoreContiguousZeroAudioSync(a0 with { VoiceCapabilities = raw8k160 }));
+        Assert.False(ATVVProtocol.ShouldIgnoreContiguousZeroAudioSync(a0 with { VoiceCapabilities = inBand134 }));
+        Assert.False(ATVVProtocol.ShouldIgnoreContiguousZeroAudioSync(a0 with { VoiceCapabilities = null }));
+    }
+
+    [Fact]
+    public void ATVVFrameAccumulator_IgnoresContiguousZeroSyncForA0Firmware262_WhilePreservingStartResyncAndNonZeroSync()
+    {
+        var acc = new ATVVFrameAccumulator();
+        var decoder = new ImaAdpcmDecoder();
+        byte[] adpcmFrame = new byte[160];
+        Array.Fill(adpcmFrame, (byte)0x77);
+        short[] pcm = new short[320];
+
+        // Frame 0 zero sync at stream start must still apply
+        acc.Synchronize(0, 0, frameNumber: 0, ignoreContiguousZeroSync: true);
+        Assert.Equal(0, acc.IgnoredContiguousZeroSyncCount);
+        Assert.True(acc.TryConsumeSyncForNextFrame(out short p0, out byte s0));
+        Assert.Equal(0, p0);
+        Assert.Equal(0, s0);
+
+        // Decode 16 frames (0..15) so decoder climbs to a non-zero stepIndex
+        for (int i = 0; i < 16; i++)
+        {
+            acc.Append(adpcmFrame, 160, frame => decoder.Decode(frame, pcm));
+        }
+        Assert.True(decoder.StepIndex > 0);
+        int stepBeforeSync = decoder.StepIndex;
+
+        // Contiguous zero sync at frame 16 (delta == 0) must be ignored
+        acc.Synchronize(0, 0, frameNumber: 16, ignoreContiguousZeroSync: true);
+        Assert.Equal(1, acc.IgnoredContiguousZeroSyncCount);
+        Assert.False(acc.TryConsumeSyncForNextFrame(out _, out _));
+
+        // Mid-frame arrival at frame 31 (partial frame + frameNumber 32, delta == 1) must also be ignored
+        for (int i = 0; i < 15; i++)
+        {
+            acc.Append(adpcmFrame, 160, frame => decoder.Decode(frame, pcm));
+        }
+        acc.Append(adpcmFrame.AsSpan(0, 80), 160, _ => { });
+        acc.Synchronize(0, 0, frameNumber: 32, ignoreContiguousZeroSync: true);
+        Assert.Equal(2, acc.IgnoredContiguousZeroSyncCount);
+        Assert.False(acc.TryConsumeSyncForNextFrame(out _, out _));
+        acc.Append(adpcmFrame.AsSpan(80, 80), 160, frame => decoder.Decode(frame, pcm));
+        Assert.False(acc.TryConsumeSyncForNextFrame(out _, out _));
+        Assert.True(decoder.StepIndex >= stepBeforeSync);
+
+        // Non-zero sync at frame 32 must still apply
+        acc.Synchronize(1234, 24, frameNumber: 32, ignoreContiguousZeroSync: true);
+        Assert.Equal(2, acc.IgnoredContiguousZeroSyncCount);
+        Assert.True(acc.TryConsumeSyncForNextFrame(out short pNonZero, out byte sNonZero));
+        Assert.Equal(1234, pNonZero);
+        Assert.Equal(24, sNonZero);
+
+        // Large non-contiguous frame jump (delta > 16) must still apply even if (0, 0)
+        acc.Synchronize(0, 0, frameNumber: 80, ignoreContiguousZeroSync: true);
+        Assert.Equal(2, acc.IgnoredContiguousZeroSyncCount);
+        Assert.True(acc.TryConsumeSyncForNextFrame(out short pJump, out byte sJump));
+        Assert.Equal(0, pJump);
+        Assert.Equal(0, sJump);
+
+        // Packet-loss resync must still apply even if (0, 0)
+        acc.NotifyPacketLoss();
+        Assert.True(acc.IsAwaitingResync);
+        acc.Synchronize(0, 0, frameNumber: 96, ignoreContiguousZeroSync: true);
+        Assert.False(acc.IsAwaitingResync);
+        Assert.True(acc.TryConsumeSyncForNextFrame(out _, out _));
+
+        // Without the hardware flag, contiguous zero sync still applies as before
+        var standardAcc = new ATVVFrameAccumulator();
+        for (int i = 0; i < 16; i++)
+        {
+            standardAcc.Append(adpcmFrame, 160, _ => { });
+        }
+        standardAcc.Synchronize(0, 0, frameNumber: 16, ignoreContiguousZeroSync: false);
+        Assert.Equal(0, standardAcc.IgnoredContiguousZeroSyncCount);
+        Assert.True(standardAcc.TryConsumeSyncForNextFrame(out _, out _));
+    }
+
+    [Fact]
+    public void WinRtBluetoothManager_FormatControlDiagnostic_ReportsPredictorZeroWithoutSampleValue()
+    {
+        string zeroSync = WinRtBluetoothManager.FormatControlDiagnostic([0x0A, 0x02, 0x00, 0x10, 0x00, 0x00, 0x00]);
+        Assert.Contains("frame=16", zeroSync);
+        Assert.Contains("stepIndex=0", zeroSync);
+        Assert.Contains("predictorZero=True", zeroSync);
+
+        string nonZeroSync = WinRtBluetoothManager.FormatControlDiagnostic([0x0A, 0x02, 0x00, 0x20, 0xDE, 0xAD, 0x12]);
+        Assert.Contains("frame=32", nonZeroSync);
+        Assert.Contains("stepIndex=18", nonZeroSync);
+        Assert.Contains("predictorZero=False", nonZeroSync);
+        Assert.DoesNotContain("DEAD", nonZeroSync);
+    }
+
+    [Fact]
+    public async Task WinRtBluetoothManager_G9N9NA0Firmware262_PreservesContinuousAdpcmStateAcrossZeroAudioSync()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        byte[] capsPacket = [0x0B, 0x01, 0x00, 0x02, 0x03, 0x00, 0xA0];
+        var caps = ATVVProtocol.ParseCapabilities(capsPacket);
+
+        byte[] climbFrame = new byte[160];
+        Array.Fill(climbFrame, (byte)0x77);
+
+        // Repeating [0x48, 0x84, 0x08] has zero net stepIndex drift (+1, +1, -2 per 3 bytes),
+        // so continuous decoding stays at high stepIndex while a reset-to-zero decoder stays near 0.
+        byte[] probeCycle = [0x48, 0x84, 0x08];
+        byte[] probeFrame = new byte[160];
+        for (int i = 0; i < probeFrame.Length; i++) probeFrame[i] = probeCycle[i % probeCycle.Length];
+
+        var continuousRef = new ImaAdpcmDecoder();
+        var resetRef = new ImaAdpcmDecoder();
+        short[] scratch = new short[320];
+        for (int i = 0; i < 16; i++)
+        {
+            continuousRef.Decode(climbFrame, scratch);
+            resetRef.Decode(climbFrame, scratch);
+        }
+        continuousRef.Decode(probeFrame, scratch);
+        resetRef.Reset();
+        resetRef.Decode(probeFrame, scratch);
+        Assert.NotEqual((continuousRef.Predictor, continuousRef.StepIndex), (resetRef.Predictor, resetRef.StepIndex));
+
+        using var a0Manager = new WinRtBluetoothManager();
+        a0Manager.HandleControlPacketForTest(capsPacket);
+        a0Manager.SetConnectedDeviceInformationForTest(new RemoteDeviceInformation(
+            BluetoothAddress: 0x112233445566,
+            VoiceCapabilities: caps,
+            ModelNumber: "A0",
+            FirmwareRevision: "26.2",
+            PnpId: (0x18D1, 0x9450),
+            ProductVersion: 0x0110));
+
+        for (int i = 0; i < 16; i++)
+        {
+            Assert.True(a0Manager.EnqueueAudioPacketForTest(climbFrame, frameSize: 160));
+        }
+
+        // Contiguous zero AUDIO_SYNC at frame 16 (issue #184) must be ignored on A0 / 26.2
+        a0Manager.HandleControlPacketForTest([0x0A, 0x02, 0x00, 0x10, 0x00, 0x00, 0x00]);
+        Assert.True(a0Manager.EnqueueAudioPacketForTest(probeFrame, frameSize: 160));
+        await a0Manager.FlushAudioPipelineForTestAsync(frameSize: 160);
+
+        Assert.Equal(1, a0Manager.IgnoredContiguousZeroSyncCountForTest);
+        Assert.Equal((continuousRef.Predictor, continuousRef.StepIndex), a0Manager.DecoderStateForTest);
+
+        // Unaffected hardware (A3 / 26.5) must still apply the zero AUDIO_SYNC reset
+        using var a3Manager = new WinRtBluetoothManager();
+        a3Manager.HandleControlPacketForTest(capsPacket);
+        a3Manager.SetConnectedDeviceInformationForTest(new RemoteDeviceInformation(
+            BluetoothAddress: 0x112233445566,
+            VoiceCapabilities: caps,
+            ModelNumber: "A3",
+            FirmwareRevision: "26.5",
+            PnpId: (0x18D1, 0x9450),
+            ProductVersion: 0x011B));
+
+        for (int i = 0; i < 16; i++)
+        {
+            Assert.True(a3Manager.EnqueueAudioPacketForTest(climbFrame, frameSize: 160));
+        }
+
+        a3Manager.HandleControlPacketForTest([0x0A, 0x02, 0x00, 0x10, 0x00, 0x00, 0x00]);
+        Assert.True(a3Manager.EnqueueAudioPacketForTest(probeFrame, frameSize: 160));
+        await a3Manager.FlushAudioPipelineForTestAsync(frameSize: 160);
+
+        Assert.Equal(0, a3Manager.IgnoredContiguousZeroSyncCountForTest);
+        Assert.Equal((resetRef.Predictor, resetRef.StepIndex), a3Manager.DecoderStateForTest);
+    }
+
+    [Fact]
+    public void ATVVFrameAccumulator_RealignsAfterForwardFrameJumpAndResumesIgnoringContiguousZeroSync()
+    {
+        var acc = new ATVVFrameAccumulator();
+        var decoder = new ImaAdpcmDecoder();
+        byte[] climbFrame = new byte[160];
+        Array.Fill(climbFrame, (byte)0x77);
+
+        byte[] probeCycle = [0x48, 0x84, 0x08];
+        byte[] probeFrame = new byte[160];
+        for (int i = 0; i < probeFrame.Length; i++) probeFrame[i] = probeCycle[i % probeCycle.Length];
+
+        short[] pcm = new short[320];
+
+        var resetProbe = new ImaAdpcmDecoder();
+        resetProbe.Decode(probeFrame, pcm);
+
+        var climbedProbe = new ImaAdpcmDecoder();
+        for (int i = 0; i < 15; i++) climbedProbe.Decode(climbFrame, pcm);
+        climbedProbe.Decode(probeFrame, pcm);
+        Assert.NotEqual(climbedProbe.StepIndex, resetProbe.StepIndex);
+
+        void DecodeCompleteFrame(ReadOnlySpan<byte> frame)
+        {
+            if (acc.TryConsumeSyncForNextFrame(out short p, out byte s))
+            {
+                decoder.Synchronize(p, s);
+            }
+            decoder.Decode(frame, pcm);
+        }
+
+        // 1. Decode 16 frames (0..15) and ignore contiguous zero sync at frame 16.
+        for (int i = 0; i < 16; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+        acc.Synchronize(0, 0, frameNumber: 16, ignoreContiguousZeroSync: true);
+        Assert.Equal(1, acc.IgnoredContiguousZeroSyncCount);
+
+        // Decode 16 more frames (16..31), so local _decodedFrameIndex is 32.
+        for (int i = 0; i < 16; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+
+        // 2. Large forward frame jump to 64 (delta = +32 > 16) must apply and realign local counter to 64.
+        acc.Synchronize(0, 0, frameNumber: 64, ignoreContiguousZeroSync: true);
+        acc.Append(probeFrame, 160, DecodeCompleteFrame);
+        Assert.Equal(resetProbe.Predictor, decoder.Predictor);
+        Assert.Equal(resetProbe.StepIndex, decoder.StepIndex);
+
+        // 3. Recover 16-frame cadence: 15 more frames reach frame 80; contiguous zero sync at 80 must be ignored.
+        for (int i = 0; i < 15; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+        acc.Synchronize(0, 0, frameNumber: 80, ignoreContiguousZeroSync: true);
+        Assert.Equal(2, acc.IgnoredContiguousZeroSyncCount);
+        acc.Append(probeFrame, 160, DecodeCompleteFrame);
+        Assert.Equal(climbedProbe.StepIndex, decoder.StepIndex);
+
+        // 4. Another 16-frame cadence cycle: 15 more frames reach frame 96; zero sync at 96 must also be ignored.
+        for (int i = 0; i < 15; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+        acc.Synchronize(0, 0, frameNumber: 96, ignoreContiguousZeroSync: true);
+        Assert.Equal(3, acc.IgnoredContiguousZeroSyncCount);
+        acc.Append(probeFrame, 160, DecodeCompleteFrame);
+        Assert.Equal(climbedProbe.StepIndex, decoder.StepIndex);
+
+        // 5. Large forward jump arriving mid-frame (80 pending bytes) must defer sync to frame 144
+        //    and realign counter so frame 160 is contiguous and ignored.
+        for (int i = 0; i < 15; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+        acc.Append(probeFrame.AsSpan(0, 80), 160, DecodeCompleteFrame);
+        acc.Synchronize(0, 0, frameNumber: 144, ignoreContiguousZeroSync: true);
+        acc.Append(probeFrame.AsSpan(80, 80), 160, DecodeCompleteFrame);
+        Assert.Equal(climbedProbe.StepIndex, decoder.StepIndex);
+        acc.Append(probeFrame, 160, DecodeCompleteFrame);
+        Assert.Equal(resetProbe.StepIndex, decoder.StepIndex);
+
+        for (int i = 0; i < 15; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+        acc.Synchronize(0, 0, frameNumber: 160, ignoreContiguousZeroSync: true);
+        Assert.Equal(4, acc.IgnoredContiguousZeroSyncCount);
+        acc.Append(probeFrame, 160, DecodeCompleteFrame);
+        Assert.Equal(climbedProbe.StepIndex, decoder.StepIndex);
+
+        // 6. A severely late zero sync (delta < -16) must neither reset decoder state nor roll back the frame counter.
+        acc.Synchronize(0, 0, frameNumber: 16, ignoreContiguousZeroSync: true);
+        acc.Append(probeFrame, 160, DecodeCompleteFrame);
+        Assert.Equal(climbedProbe.StepIndex, decoder.StepIndex);
+        for (int i = 0; i < 14; i++) acc.Append(climbFrame, 160, DecodeCompleteFrame);
+        acc.Synchronize(0, 0, frameNumber: 176, ignoreContiguousZeroSync: true);
+        Assert.Equal(5, acc.IgnoredContiguousZeroSyncCount);
+    }
 }
