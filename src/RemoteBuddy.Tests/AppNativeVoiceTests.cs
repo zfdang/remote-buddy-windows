@@ -755,4 +755,67 @@ public class AppNativeVoiceTests
         Assert.True(AppIntegrationPolicy.ResolveActiveFocusTarget(config, "ChatGPT", null, null)!.IsCustom);
         Assert.True(AppIntegrationPolicy.ResolveActiveFocusTarget(config, "Codex", null, null)!.IsCustom);
     }
+
+    [Theory]
+    [InlineData("Ctrl+bad-key")]
+    [InlineData(null)]
+    [InlineData("")]
+    public void InvalidOrMissingNativeVoiceShortcut_DisablesEntryWithoutActivatingDefault(string? shortcut)
+    {
+        string path = CreateTempConfigPath();
+        try
+        {
+            string shortcutJson = shortcut == null ? "null" : $"\"{shortcut}\"";
+            File.WriteAllText(path, $$"""
+            {
+              "Version": 1,
+              "CatalogAppIntegrations": {
+                "antigravity": {
+                  "FocusMode": "BuiltIn",
+                  "NativeVoice": {
+                    "IsEnabled": true,
+                    "Shortcut": {{shortcutJson}},
+                    "GestureMode": "Toggle"
+                  }
+                }
+              },
+              "CustomAppIntegrations": [
+                {
+                  "Id": "custom-notes",
+                  "DisplayName": "Notes",
+                  "ProcessName": "Notes",
+                  "FocusMode": "Off",
+                  "NativeVoice": {
+                    "IsEnabled": true,
+                    "Shortcut": {{shortcutJson}},
+                    "GestureMode": "Toggle"
+                  }
+                }
+              ]
+            }
+            """);
+
+            var config = new ConfigService(path);
+
+            // Catalog app stays disabled while still exposing its preset shortcut for UI display.
+            var antigravity = AppIntegrationPolicy.FindEntryById(config.Current, AppIntegrationEntry.CatalogId("antigravity"));
+            Assert.NotNull(antigravity);
+            Assert.False(antigravity!.NativeVoice.IsEnabled);
+            Assert.False(antigravity.NativeVoice.IsActive);
+            Assert.Equal("Ctrl+M", antigravity.NativeVoice.Shortcut);
+            Assert.Null(AppIntegrationPolicy.ResolveActiveNativeVoice(config.Current, "Antigravity", null, null));
+
+            // User-added app stays disabled with a null persisted shortcut.
+            var notes = AppIntegrationPolicy.FindEntryById(config.Current, AppIntegrationEntry.UserId("custom-notes"));
+            Assert.NotNull(notes);
+            Assert.False(notes!.NativeVoice.IsEnabled);
+            Assert.False(notes.NativeVoice.IsActive);
+            Assert.Null(notes.NativeVoice.Shortcut);
+            Assert.Null(AppIntegrationPolicy.ResolveActiveNativeVoice(config.Current, "Notes", null, null));
+        }
+        finally
+        {
+            CleanupConfigPath(path);
+        }
+    }
 }

@@ -58,7 +58,7 @@ public sealed class AppNativeVoiceConfiguration : IEquatable<AppNativeVoiceConfi
         var gesture = Enum.IsDefined(GestureMode) ? GestureMode : AppNativeVoiceGestureMode.Toggle;
         return new AppNativeVoiceConfiguration
         {
-            IsEnabled = IsEnabled,
+            IsEnabled = IsEnabled && validShortcut != null,
             Shortcut = validShortcut,
             GestureMode = gesture
         };
