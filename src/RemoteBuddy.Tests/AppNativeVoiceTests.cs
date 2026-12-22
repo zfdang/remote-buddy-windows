@@ -634,4 +634,55 @@ public class AppNativeVoiceTests
             CleanupConfigPath(path);
         }
     }
+
+    [Fact]
+    public void ResolveExplicitFocusTarget_RespectsCatalogFocusModeAndPreservesUserCustomTarget()
+    {
+        var savedTarget = new CustomIntegrationInputTarget
+        {
+            Kind = CustomIntegrationTargetKind.WindowCoordinate,
+            Coordinate = new CustomIntegrationCoordinateTarget
+            {
+                HorizontalRatio = 0.5,
+                VerticalRatio = 0.9,
+                BottomInset = 40
+            }
+        };
+
+        var config = new AppConfig();
+        string wechatId = AppIntegrationEntry.CatalogId("wechat");
+        var wechatFg = new CapturedForegroundApp(100, 10, "WeChat", null, null);
+
+        // Catalog app with saved custom target + FocusMode.Custom -> uses custom target.
+        Assert.True(AppIntegrationPolicy.SaveRecordedCustomFocusTarget(config, wechatId, savedTarget));
+        var customResult = AppComposerFocus.ResolveExplicitFocusTarget(wechatFg, config);
+        Assert.Equal(wechatId, customResult.IntegrationId);
+        Assert.NotNull(customResult.CustomTarget);
+
+        // Catalog app switched back to BuiltIn -> ignores preserved custom target, uses built-in.
+        AppIntegrationPolicy.SetFocusMode(config, wechatId, AppFocusMode.BuiltIn);
+        var builtInResult = AppComposerFocus.ResolveExplicitFocusTarget(wechatFg, config);
+        Assert.Equal("wechat", builtInResult.IntegrationId);
+        Assert.Null(builtInResult.CustomTarget);
+
+        // Catalog app switched to Off -> falls through to built-in rather than inactive custom target.
+        AppIntegrationPolicy.SetFocusMode(config, wechatId, AppFocusMode.Off);
+        var offResult = AppComposerFocus.ResolveExplicitFocusTarget(wechatFg, config);
+        Assert.Equal("wechat", offResult.IntegrationId);
+        Assert.Null(offResult.CustomTarget);
+
+        // User-added app with saved custom target + FocusMode.Off -> still uses saved target for explicit FocusInput.
+        config.CustomAppIntegrations.Add(new CustomApplicationIntegration
+        {
+            Id = "slack-id",
+            DisplayName = "Slack",
+            ProcessName = "Slack",
+            FocusMode = AppFocusMode.Off,
+            Target = savedTarget.Clone()
+        });
+        var slackFg = new CapturedForegroundApp(200, 20, "Slack", null, null);
+        var userResult = AppComposerFocus.ResolveExplicitFocusTarget(slackFg, config);
+        Assert.Equal(AppIntegrationEntry.UserId("slack-id"), userResult.IntegrationId);
+        Assert.NotNull(userResult.CustomTarget);
+    }
 }

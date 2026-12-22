@@ -117,11 +117,17 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
     {
         ArgumentNullException.ThrowIfNull(config);
         var foreground = CaptureForeground();
-        if (foreground is not { } fg)
-            return null;
+        return foreground is { } fg ? ResolveExplicitFocusTarget(fg, config) : null;
+    }
 
+    internal static AppFocusTarget ResolveExplicitFocusTarget(
+        CapturedForegroundApp fg,
+        RemoteBuddy.Core.Models.AppConfig config)
+    {
         var entry = AppIntegrationPolicy.FindEntryMatching(config, fg.ProcessName, fg.ExecutablePath, fg.PackageFamilyName);
-        if (entry != null && entry.CustomFocusTarget?.IsValid == true)
+        if (entry != null &&
+            entry.CustomFocusTarget?.IsValid == true &&
+            (entry.FocusMode == AppFocusMode.Custom || !entry.HasBuiltInFocus))
         {
             return new AppFocusTarget(fg.Window, fg.ProcessId, entry.Id, entry.DisplayName, entry.CustomFocusTarget.Clone());
         }
