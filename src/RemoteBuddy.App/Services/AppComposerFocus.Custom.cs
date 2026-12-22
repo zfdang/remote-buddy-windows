@@ -16,20 +16,20 @@ internal sealed partial class AppComposerFocus
     private const int MaxCustomAncestorDepth = 6;
 
     public async Task<AppFocusResult> TestFocusCustomIntegrationAsync(
-        CustomApplicationIntegration integration,
+        AppIntegrationEntry entry,
         CancellationToken cancellationToken)
     {
-        if (integration == null || !integration.HasTarget)
+        if (entry == null || entry.CustomFocusTarget?.IsValid != true)
             return AppFocusResult.ComposerUnavailable;
 
         AppLogger.Info(
-            $"Custom integration test start: app={integration.DisplayName}, proc={integration.ProcessName}, kind={integration.Target?.Kind}",
+            $"Custom integration test start: app={entry.DisplayName}, id={entry.Id}, kind={entry.CustomFocusTarget.Kind}",
             "AppComposerFocus");
 
-        if (!WindowsApplicationLauncher.LaunchOrActivateCustomIntegration(integration, showFailure: _ => { }))
+        if (!WindowsApplicationLauncher.LaunchOrActivateIntegrationEntry(entry, showFailure: _ => { }))
         {
             AppLogger.Info(
-                $"Custom integration test failed to launch/activate: app={integration.DisplayName}",
+                $"Custom integration test failed to launch/activate: app={entry.DisplayName}",
                 "AppComposerFocus");
             return AppFocusResult.ComposerUnavailable;
         }
@@ -55,9 +55,9 @@ internal sealed partial class AppComposerFocus
                 }
                 catch { }
 
-                if (integration.MatchesApplication(procName, exePath, pfn))
+                if (entry.MatchesApplication(procName, exePath, pfn))
                 {
-                    matchedTarget = new AppFocusTarget(window, pid, $"custom:{integration.Id}", integration);
+                    matchedTarget = new AppFocusTarget(window, pid, entry.Id, entry.DisplayName, entry.CustomFocusTarget.Clone());
                     break;
                 }
             }
@@ -68,7 +68,7 @@ internal sealed partial class AppComposerFocus
         if (matchedTarget is not { } target)
         {
             AppLogger.Info(
-                $"Custom integration test timed out waiting for foreground window: app={integration.DisplayName}",
+                $"Custom integration test timed out waiting for foreground window: app={entry.DisplayName}",
                 "AppComposerFocus");
             return AppFocusResult.ForegroundChanged;
         }
@@ -82,13 +82,13 @@ internal sealed partial class AppComposerFocus
         IUIAutomation uia,
         IUIAutomationCacheRequest standardCacheRequest,
         AppFocusTarget target,
-        CustomApplicationIntegration custom,
+        string displayName,
+        CustomIntegrationInputTarget inputTarget,
         Func<AppFocusResult?> checkTarget,
         Stopwatch elapsed,
         bool skipExistingInputCheck = false)
     {
-        var inputTarget = custom.Target;
-        if (inputTarget == null || !inputTarget.IsValid)
+        if (!inputTarget.IsValid)
             return AppFocusResult.ComposerUnavailable;
 
         if (inputTarget.Kind == CustomIntegrationTargetKind.UiAutomation &&
@@ -101,7 +101,7 @@ internal sealed partial class AppComposerFocus
                 uia,
                 standardCacheRequest,
                 target,
-                custom,
+                displayName,
                 uiaTarget,
                 checkTarget,
                 elapsed,
@@ -116,13 +116,13 @@ internal sealed partial class AppComposerFocus
             if (inputTarget.Coordinate is { } fallbackCoord)
             {
                 AppLogger.Info(
-                    $"Custom integration UIA match failed, falling back to window coordinate: app={custom.DisplayName}, elapsedMs={elapsed.ElapsedMilliseconds}",
+                    $"Custom integration UIA match failed, falling back to window coordinate: app={displayName}, elapsedMs={elapsed.ElapsedMilliseconds}",
                     "AppComposerFocus");
                 return FocusCustomByCoordinate(
                     uia,
                     standardCacheRequest,
                     target,
-                    custom,
+                    displayName,
                     fallbackCoord,
                     checkTarget,
                     elapsed,
@@ -139,7 +139,7 @@ internal sealed partial class AppComposerFocus
                 uia,
                 standardCacheRequest,
                 target,
-                custom,
+                displayName,
                 coordTarget,
                 checkTarget,
                 elapsed,
@@ -153,7 +153,7 @@ internal sealed partial class AppComposerFocus
         IUIAutomation uia,
         IUIAutomationCacheRequest standardCacheRequest,
         AppFocusTarget target,
-        CustomApplicationIntegration custom,
+        string displayName,
         CustomIntegrationUiaTarget uiaTarget,
         Func<AppFocusResult?> checkTarget,
         Stopwatch elapsed,
@@ -239,7 +239,7 @@ internal sealed partial class AppComposerFocus
         if (bestIndex < 0)
         {
             AppLogger.Info(
-                $"Custom integration UIA search unmatched: app={custom.DisplayName}, scanned={indices.Count}, total={total}, prefiltered={ancestorWalks}, targetType={uiaTarget.ControlType}, elapsedMs={elapsed.ElapsedMilliseconds}",
+                $"Custom integration UIA search unmatched: app={displayName}, scanned={indices.Count}, total={total}, prefiltered={ancestorWalks}, targetType={uiaTarget.ControlType}, elapsedMs={elapsed.ElapsedMilliseconds}",
                 "AppComposerFocus");
             return AppFocusResult.ComposerUnavailable;
         }
@@ -260,7 +260,7 @@ internal sealed partial class AppComposerFocus
         }
 
         AppLogger.Info(
-            $"Custom integration UIA focus: app={custom.DisplayName}, score={bestScore}, method={focusMethod}, result={focusResult}, elapsedMs={elapsed.ElapsedMilliseconds}",
+            $"Custom integration UIA focus: app={displayName}, score={bestScore}, method={focusMethod}, result={focusResult}, elapsedMs={elapsed.ElapsedMilliseconds}",
             "AppComposerFocus");
         return focusResult;
     }
@@ -269,14 +269,14 @@ internal sealed partial class AppComposerFocus
         IUIAutomation uia,
         IUIAutomationCacheRequest standardCacheRequest,
         AppFocusTarget target,
-        CustomApplicationIntegration custom,
+        string displayName,
         CustomIntegrationCoordinateTarget coordTarget,
         Func<AppFocusResult?> checkTarget,
         Stopwatch elapsed,
         bool isFallback)
     {
         return FocusCustomByCoordinateCore(
-            custom.DisplayName,
+            displayName,
             coordTarget,
             checkTarget,
             elapsed,
@@ -307,7 +307,7 @@ internal sealed partial class AppComposerFocus
                                 hit.CurrentAriaRole))
                         {
                             AppLogger.Info(
-                                $"Custom integration coordinate blocked by sensitive field check: app={custom.DisplayName}, hitType={hitType}, isPassword={isPassword}",
+                                $"Custom integration coordinate blocked by sensitive field check: app={displayName}, hitType={hitType}, isPassword={isPassword}",
                                 "AppComposerFocus");
                             return false;
                         }

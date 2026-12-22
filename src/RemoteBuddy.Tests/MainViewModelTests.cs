@@ -67,17 +67,41 @@ public class MainViewModelTests
 
     private sealed class FakeAppComposerFocus : IAppComposerFocus
     {
-        private static readonly AppFocusTarget Target = new(1, 2, "chatgpt");
+        private static readonly AppFocusTarget Target = new(1, 2, "chatgpt", "ChatGPT");
         public TaskCompletionSource<AppFocusResult> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public CancellationToken Token { get; private set; }
         public bool Foreground { get; set; } = true;
-        public AppFocusTarget? Capture(
-            IReadOnlyDictionary<string, bool>? enabledIntegrations,
-            IReadOnlyList<CustomApplicationIntegration>? customIntegrations = null) =>
-            enabledIntegrations?.GetValueOrDefault("chatgpt") == true ? Target : null;
+        public CapturedForegroundApp? CapturedForeground { get; set; }
+        public bool FocusEnabled { get; set; } = true;
+        public int CaptureCount { get; private set; }
+        public int FocusCallCount { get; private set; }
+
+        public CapturedForegroundApp? CaptureForeground()
+        {
+            CaptureCount++;
+            return CapturedForeground;
+        }
+
+        public AppFocusTarget? Capture(AppConfig config) =>
+            FocusEnabled ? Target : null;
+
+        public AppFocusTarget? ResolveFocusTarget(CapturedForegroundApp foreground, AppConfig config)
+        {
+            var resolved = AppIntegrationPolicy.ResolveActiveFocusTarget(
+                config,
+                foreground.ProcessName,
+                foreground.ExecutablePath,
+                foreground.PackageFamilyName);
+            return resolved == null
+                ? null
+                : new AppFocusTarget(foreground.Window, foreground.ProcessId, resolved.IntegrationId, resolved.DisplayName, resolved.CustomTarget);
+        }
+
         public bool IsForeground(AppFocusTarget target) => Foreground;
+        public bool IsForeground(nint window, uint processId) => Foreground;
         public Task<AppFocusResult> FocusAsync(AppFocusTarget target, Func<bool> isVoiceLive, CancellationToken cancellationToken)
         {
+            FocusCallCount++;
             Token = cancellationToken;
             return Completion.Task;
         }
@@ -191,7 +215,7 @@ public class MainViewModelTests
     public async Task AppIntegration_WaitsForFocusResultBeforeSendingVoiceShortcut(int result)
     {
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-focus-{Guid.NewGuid():N}.json"));
-        config.Current.AppIntegrations["chatgpt"] = true;
+        AppIntegrationPolicy.SetFocusMode(config.Current, AppIntegrationEntry.CatalogId("chatgpt"), AppFocusMode.BuiltIn);
         var bluetooth = new TestBluetoothManager();
         var focus = new FakeAppComposerFocus();
         var sent = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -214,7 +238,7 @@ public class MainViewModelTests
     public void AppIntegration_DoesNotSendShortcutToChangedForeground()
     {
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-focus-{Guid.NewGuid():N}.json"));
-        config.Current.AppIntegrations["chatgpt"] = true;
+        AppIntegrationPolicy.SetFocusMode(config.Current, AppIntegrationEntry.CatalogId("chatgpt"), AppFocusMode.BuiltIn);
         var bluetooth = new TestBluetoothManager();
         var focus = new FakeAppComposerFocus { Foreground = false };
         focus.Completion.SetResult(AppFocusResult.ComposerFocused);
@@ -236,7 +260,7 @@ public class MainViewModelTests
     public void AppIntegration_VoiceEndCancelsPendingFocusWithoutDispatch()
     {
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-focus-{Guid.NewGuid():N}.json"));
-        config.Current.AppIntegrations["chatgpt"] = true;
+        AppIntegrationPolicy.SetFocusMode(config.Current, AppIntegrationEntry.CatalogId("chatgpt"), AppFocusMode.BuiltIn);
         var bluetooth = new TestBluetoothManager();
         var focus = new FakeAppComposerFocus();
         var sent = new List<string>();
@@ -5415,11 +5439,8 @@ public class MainViewModelTests
     {
         public AppFocusTarget? Target { get; set; }
         public TaskCompletionSource<AppFocusResult> Completion { get; set; } = new();
-        public AppFocusTarget? Capture(
-            IReadOnlyDictionary<string, bool>? enabledIntegrations,
-            IReadOnlyList<CustomApplicationIntegration>? customIntegrations = null) => null;
-        public AppFocusTarget? CaptureForegroundForExplicitFocus(
-            IReadOnlyList<CustomApplicationIntegration>? customIntegrations = null) => Target;
+        public AppFocusTarget? Capture(AppConfig config) => null;
+        public AppFocusTarget? CaptureForegroundForExplicitFocus(AppConfig config) => Target;
         public bool IsForeground(AppFocusTarget target) => true;
         public Task<AppFocusResult> FocusAsync(AppFocusTarget target, Func<bool> isVoiceLive, CancellationToken cancellationToken) => Completion.Task;
     }

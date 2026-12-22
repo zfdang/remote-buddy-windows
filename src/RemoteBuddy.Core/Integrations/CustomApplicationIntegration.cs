@@ -217,20 +217,47 @@ public sealed class CustomIntegrationInputTarget
 
 public sealed class CustomApplicationIntegration
 {
+    private AppFocusMode _focusMode = AppFocusMode.Custom;
+    private bool _hasExplicitFocusMode;
+
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string DisplayName { get; set; } = string.Empty;
     public string ProcessName { get; set; } = string.Empty;
     public string? ExecutablePath { get; set; }
     public string? PackageFamilyName { get; set; }
     public string? ApplicationUserModelId { get; set; }
-    public bool IsEnabled { get; set; }
+
+    public AppFocusMode FocusMode
+    {
+        get => _focusMode;
+        set
+        {
+            _focusMode = value == AppFocusMode.BuiltIn ? AppFocusMode.Off : value;
+            _hasExplicitFocusMode = true;
+        }
+    }
+
+    [JsonIgnore]
+    internal bool HasExplicitFocusMode => _hasExplicitFocusMode;
+
+    [JsonPropertyName("IsEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LegacyIsEnabled { get; set; }
+
     public CustomIntegrationInputTarget? Target { get; set; }
+    public AppNativeVoiceConfiguration NativeVoice { get; set; } = new();
 
     [JsonIgnore]
     public bool HasTarget => Target?.IsValid == true;
 
     [JsonIgnore]
-    public bool IsActive => IsEnabled && HasTarget;
+    public bool IsFocusActive => FocusMode == AppFocusMode.Custom && HasTarget;
+
+    [JsonIgnore]
+    public bool IsNativeVoiceActive => NativeVoice.IsActive;
+
+    [JsonIgnore]
+    public bool IsActive => IsFocusActive || IsNativeVoiceActive;
 
     public bool MatchesApplication(string? processName, string? executablePath, string? packageFamilyName)
     {
@@ -276,8 +303,10 @@ public sealed class CustomApplicationIntegration
         ExecutablePath = ExecutablePath,
         PackageFamilyName = PackageFamilyName,
         ApplicationUserModelId = ApplicationUserModelId,
-        IsEnabled = IsEnabled,
-        Target = Target?.Clone()
+        FocusMode = FocusMode,
+        LegacyIsEnabled = null,
+        Target = Target?.Clone(),
+        NativeVoice = (NativeVoice ?? new AppNativeVoiceConfiguration()).Clone()
     };
 }
 
@@ -334,51 +363,26 @@ public static class CustomApplicationIntegrationPolicy
         return null;
     }
 
-    public static bool IsBuiltInEnabled(
-        AppIntegrationDefinition builtIn,
-        IReadOnlyDictionary<string, bool>? builtInEnabledMap)
+    public static Dictionary<string, CatalogApplicationIntegrationConfig> SanitizeCatalog(
+        IDictionary<string, CatalogApplicationIntegrationConfig>? raw)
     {
-        if (builtInEnabledMap == null)
-            return false;
+        var result = new Dictionary<string, CatalogApplicationIntegrationConfig>(StringComparer.OrdinalIgnoreCase);
+        if (raw == null)
+            return result;
 
-        return builtInEnabledMap.TryGetValue(builtIn.Id, out bool enabled) && enabled;
-    }
-
-    public static bool IsBlockedByEnabledBuiltIn(
-        CustomApplicationIntegration? integration,
-        IReadOnlyDictionary<string, bool>? builtInEnabledMap,
-        out AppIntegrationDefinition? blockingBuiltIn)
-    {
-        blockingBuiltIn = FindMatchingBuiltIn(integration);
-        if (blockingBuiltIn == null)
-            return false;
-
-        if (!IsBuiltInEnabled(blockingBuiltIn, builtInEnabledMap))
+        foreach (var (key, value) in raw)
         {
-            blockingBuiltIn = null;
-            return false;
+            if (value == null || !AppIntegrationCatalog.TryGetById(key, out var definition))
+                continue;
+
+            var normalized = value.NormalizedForPersistence();
+            if (normalized.Equals(CatalogApplicationIntegrationConfig.DefaultFor(definition)))
+                continue;
+
+            result[definition.Id] = normalized;
         }
 
-        return true;
-    }
-
-    public static bool IsBlockedByEnabledBuiltIn(
-        string? processName,
-        string? executablePath,
-        IReadOnlyDictionary<string, bool>? builtInEnabledMap,
-        out AppIntegrationDefinition? blockingBuiltIn)
-    {
-        blockingBuiltIn = FindMatchingBuiltIn(processName, executablePath);
-        if (blockingBuiltIn == null)
-            return false;
-
-        if (!IsBuiltInEnabled(blockingBuiltIn, builtInEnabledMap))
-        {
-            blockingBuiltIn = null;
-            return false;
-        }
-
-        return true;
+        return result;
     }
 
     public static CustomApplicationIntegration? FindActiveCustomIntegration(
@@ -393,7 +397,7 @@ public static class CustomApplicationIntegrationPolicy
         foreach (var item in customIntegrations)
         {
             if (item != null &&
-                item.IsActive &&
+                item.IsFocusActive &&
                 !IsRemoteBuddyProcess(item.ProcessName, item.ExecutablePath) &&
                 item.MatchesApplication(processName, executablePath, packageFamilyName))
             {
@@ -405,8 +409,7 @@ public static class CustomApplicationIntegrationPolicy
     }
 
     public static List<CustomApplicationIntegration> Sanitize(
-        IEnumerable<CustomApplicationIntegration>? items,
-        IReadOnlyDictionary<string, bool>? builtInEnabledMap = null)
+        IEnumerable<CustomApplicationIntegration>? items)
     {
         var result = new List<CustomApplicationIntegration>();
         if (items == null)
@@ -442,6 +445,10 @@ public static class CustomApplicationIntegrationPolicy
             if (IsRemoteBuddyProcess(procName, exePath))
                 continue;
 
+            // Catalog apps own their unified entry (including custom focus and native voice).
+            if (FindMatchingBuiltIn(procName, exePath) != null)
+                continue;
+
             if (result.Any(existing => existing.MatchesApplication(procName, exePath, pfn)))
                 continue;
 
@@ -450,9 +457,16 @@ public static class CustomApplicationIntegrationPolicy
                 : raw.DisplayName.Trim();
 
             var target = raw.Target?.IsValid == true ? raw.Target.Clone() : null;
+            AppFocusMode focusMode = raw.HasExplicitFocusMode
+                ? (raw.FocusMode == AppFocusMode.BuiltIn ? AppFocusMode.Off : raw.FocusMode)
+                : raw.LegacyIsEnabled.HasValue
+                    ? (raw.LegacyIsEnabled.Value == false && target != null ? AppFocusMode.Off : AppFocusMode.Custom)
+                    : AppFocusMode.Custom;
 
-            bool blockedByBuiltIn = builtInEnabledMap != null &&
-                IsBlockedByEnabledBuiltIn(procName, exePath, builtInEnabledMap, out _);
+            if (!Enum.IsDefined(focusMode) || focusMode == AppFocusMode.BuiltIn)
+                focusMode = AppFocusMode.Off;
+
+            var nativeVoice = (raw.NativeVoice ?? new AppNativeVoiceConfiguration()).NormalizedForPersistence();
 
             result.Add(new CustomApplicationIntegration
             {
@@ -462,12 +476,454 @@ public static class CustomApplicationIntegrationPolicy
                 ExecutablePath = exePath,
                 PackageFamilyName = pfn,
                 ApplicationUserModelId = string.IsNullOrWhiteSpace(raw.ApplicationUserModelId) ? null : raw.ApplicationUserModelId.Trim(),
-                IsEnabled = raw.IsEnabled && target != null && !blockedByBuiltIn,
-                Target = target
+                FocusMode = focusMode,
+                LegacyIsEnabled = null,
+                Target = target,
+                NativeVoice = nativeVoice
             });
         }
 
         return result;
+    }
+}
+
+public static class AppIntegrationPolicy
+{
+    public static void MigrateLegacyIntegrations(AppConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        config.CatalogAppIntegrations = config.CatalogAppIntegrations != null
+            ? new Dictionary<string, CatalogApplicationIntegrationConfig>(config.CatalogAppIntegrations, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, CatalogApplicationIntegrationConfig>(StringComparer.OrdinalIgnoreCase);
+
+        if (config.LegacyAppIntegrations is { Count: > 0 } && config.CatalogAppIntegrations.Count == 0)
+        {
+            foreach (var (key, enabled) in config.LegacyAppIntegrations)
+            {
+                if (!enabled && AppIntegrationCatalog.TryGetById(key, out var definition))
+                {
+                    config.CatalogAppIntegrations[definition.Id] = new CatalogApplicationIntegrationConfig
+                    {
+                        FocusMode = AppFocusMode.Off,
+                        CustomFocusTarget = null,
+                        NativeVoice = AppNativeVoiceConfiguration.DefaultFor(definition.DefaultNativeVoice)
+                    };
+                }
+            }
+        }
+
+        if (config.CustomAppIntegrations is { Count: > 0 })
+        {
+            foreach (var item in config.CustomAppIntegrations)
+            {
+                if (item == null || item.Target?.IsValid != true)
+                    continue;
+
+                var builtIn = CustomApplicationIntegrationPolicy.FindMatchingBuiltIn(item);
+                if (builtIn == null)
+                    continue;
+
+                var catalogCfg = config.CatalogAppIntegrations.TryGetValue(builtIn.Id, out var existing) && existing != null
+                    ? existing.Clone()
+                    : CatalogApplicationIntegrationConfig.DefaultFor(builtIn);
+
+                if (catalogCfg.CustomFocusTarget == null)
+                {
+                    catalogCfg.CustomFocusTarget = item.Target.Clone();
+                    bool wasEnabled = item.LegacyIsEnabled == true ||
+                                      (item.HasExplicitFocusMode && item.FocusMode == AppFocusMode.Custom);
+                    if (wasEnabled && catalogCfg.FocusMode == AppFocusMode.Off)
+                    {
+                        catalogCfg.FocusMode = AppFocusMode.Custom;
+                    }
+                    config.CatalogAppIntegrations[builtIn.Id] = catalogCfg;
+                }
+            }
+        }
+
+        config.LegacyAppIntegrations = null;
+        config.CatalogAppIntegrations = CustomApplicationIntegrationPolicy.SanitizeCatalog(config.CatalogAppIntegrations);
+        config.CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(config.CustomAppIntegrations);
+    }
+
+    public static CatalogApplicationIntegrationConfig GetCatalogConfig(AppConfig config, AppIntegrationDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(definition);
+
+        if (config.CatalogAppIntegrations == null ||
+            !config.CatalogAppIntegrations.TryGetValue(definition.Id, out var stored) ||
+            stored == null)
+        {
+            return CatalogApplicationIntegrationConfig.DefaultFor(definition);
+        }
+
+        var copy = stored.NormalizedForPersistence();
+        if (copy.NativeVoice.Shortcut == null && definition.DefaultNativeVoice != null)
+        {
+            copy.NativeVoice.Shortcut = definition.DefaultNativeVoice.Shortcut;
+        }
+        return copy;
+    }
+
+    public static List<AppIntegrationEntry> GetUnifiedEntries(AppConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var entries = new List<AppIntegrationEntry>(AppIntegrationCatalog.All.Count + (config.CustomAppIntegrations?.Count ?? 0));
+
+        foreach (var definition in AppIntegrationCatalog.All)
+        {
+            entries.Add(MakeCatalogEntry(config, definition));
+        }
+
+        if (config.CustomAppIntegrations != null)
+        {
+            foreach (var custom in config.CustomAppIntegrations)
+            {
+                if (custom != null)
+                    entries.Add(MakeUserEntry(custom));
+            }
+        }
+
+        return entries;
+    }
+
+    public static List<AppIntegrationEntry> GetSortedEntries(AppConfig config) =>
+        AppIntegrationEntry.Sort(GetUnifiedEntries(config));
+
+    public static AppIntegrationEntry? FindEntryById(AppConfig config, string? entryId)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (string.IsNullOrWhiteSpace(entryId))
+            return null;
+
+        if (entryId.StartsWith(AppIntegrationEntry.CatalogIdPrefix, StringComparison.Ordinal))
+        {
+            string catalogId = entryId[AppIntegrationEntry.CatalogIdPrefix.Length..];
+            return AppIntegrationCatalog.TryGetById(catalogId, out var definition)
+                ? MakeCatalogEntry(config, definition)
+                : null;
+        }
+
+        if (entryId.StartsWith(AppIntegrationEntry.UserIdPrefix, StringComparison.Ordinal))
+        {
+            string userId = entryId[AppIntegrationEntry.UserIdPrefix.Length..];
+            var custom = config.CustomAppIntegrations?.FirstOrDefault(item =>
+                item != null && string.Equals(item.Id, userId, StringComparison.Ordinal));
+            return custom != null ? MakeUserEntry(custom) : null;
+        }
+
+        return null;
+    }
+
+    public static AppIntegrationEntry? FindEntryMatching(
+        AppConfig config,
+        string? processName,
+        string? executablePath,
+        string? packageFamilyName)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        var builtIn = CustomApplicationIntegrationPolicy.FindMatchingBuiltIn(processName, executablePath);
+        if (builtIn != null)
+            return MakeCatalogEntry(config, builtIn);
+
+        var custom = config.CustomAppIntegrations?.FirstOrDefault(item =>
+            item != null &&
+            !CustomApplicationIntegrationPolicy.IsRemoteBuddyProcess(item.ProcessName, item.ExecutablePath) &&
+            item.MatchesApplication(processName, executablePath, packageFamilyName));
+        return custom != null ? MakeUserEntry(custom) : null;
+    }
+
+    public static ResolvedFocusTarget? ResolveActiveFocusTarget(
+        AppConfig config,
+        string? processName,
+        string? executablePath,
+        string? packageFamilyName)
+    {
+        var entry = FindEntryMatching(config, processName, executablePath, packageFamilyName);
+        if (entry == null)
+            return null;
+
+        return entry.FocusMode switch
+        {
+            AppFocusMode.BuiltIn when entry.CatalogDefinition != null =>
+                new ResolvedFocusTarget(entry.CatalogDefinition.Id, entry.DisplayName, IsCustom: false),
+            AppFocusMode.Custom when entry.CustomFocusTarget?.IsValid == true =>
+                new ResolvedFocusTarget(entry.Id, entry.DisplayName, IsCustom: true, CustomTarget: entry.CustomFocusTarget.Clone()),
+            _ => null
+        };
+    }
+
+    public static (string EntryId, string DisplayName, AppNativeVoiceConfiguration Config)? ResolveActiveNativeVoice(
+        AppConfig config,
+        string? processName,
+        string? executablePath,
+        string? packageFamilyName)
+    {
+        var entry = FindEntryMatching(config, processName, executablePath, packageFamilyName);
+        if (entry == null || !entry.NativeVoice.IsActive)
+            return null;
+
+        string name = entry.CatalogDefinition?.LiteralDisplayName ?? entry.DisplayName;
+        return (entry.Id, name, entry.NativeVoice.Clone());
+    }
+
+    public static void UpdateCatalogConfig(
+        AppConfig config,
+        string catalogId,
+        Action<CatalogApplicationIntegrationConfig> mutate)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(mutate);
+
+        if (!AppIntegrationCatalog.TryGetById(catalogId, out var definition))
+            return;
+
+        config.CatalogAppIntegrations ??= new Dictionary<string, CatalogApplicationIntegrationConfig>(StringComparer.OrdinalIgnoreCase);
+        var defaultConfig = CatalogApplicationIntegrationConfig.DefaultFor(definition);
+        var current = config.CatalogAppIntegrations.TryGetValue(definition.Id, out var stored) && stored != null
+            ? stored.Clone()
+            : defaultConfig.Clone();
+
+        mutate(current);
+        var normalized = current.NormalizedForPersistence();
+        if (normalized.Equals(defaultConfig))
+        {
+            config.CatalogAppIntegrations.Remove(definition.Id);
+        }
+        else
+        {
+            config.CatalogAppIntegrations[definition.Id] = normalized;
+        }
+    }
+
+    public static void SetFocusMode(AppConfig config, string entryId, AppFocusMode mode)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (string.IsNullOrWhiteSpace(entryId))
+            return;
+
+        if (entryId.StartsWith(AppIntegrationEntry.CatalogIdPrefix, StringComparison.Ordinal))
+        {
+            string catalogId = entryId[AppIntegrationEntry.CatalogIdPrefix.Length..];
+            UpdateCatalogConfig(config, catalogId, cfg => cfg.FocusMode = mode);
+            return;
+        }
+
+        if (entryId.StartsWith(AppIntegrationEntry.UserIdPrefix, StringComparison.Ordinal))
+        {
+            string userId = entryId[AppIntegrationEntry.UserIdPrefix.Length..];
+            var custom = config.CustomAppIntegrations?.FirstOrDefault(item =>
+                item != null && string.Equals(item.Id, userId, StringComparison.Ordinal));
+            if (custom != null)
+            {
+                custom.FocusMode = mode == AppFocusMode.BuiltIn ? AppFocusMode.Off : mode;
+            }
+        }
+    }
+
+    public static bool SaveRecordedCustomFocusTarget(AppConfig config, string entryId, CustomIntegrationInputTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (target == null || !target.IsValid || string.IsNullOrWhiteSpace(entryId))
+            return false;
+
+        if (entryId.StartsWith(AppIntegrationEntry.CatalogIdPrefix, StringComparison.Ordinal))
+        {
+            string catalogId = entryId[AppIntegrationEntry.CatalogIdPrefix.Length..];
+            if (!AppIntegrationCatalog.TryGetById(catalogId, out _))
+                return false;
+
+            UpdateCatalogConfig(config, catalogId, cfg =>
+            {
+                cfg.CustomFocusTarget = target.Clone();
+                cfg.FocusMode = AppFocusMode.Custom;
+            });
+            return true;
+        }
+
+        if (entryId.StartsWith(AppIntegrationEntry.UserIdPrefix, StringComparison.Ordinal))
+        {
+            string userId = entryId[AppIntegrationEntry.UserIdPrefix.Length..];
+            var custom = config.CustomAppIntegrations?.FirstOrDefault(item =>
+                item != null && string.Equals(item.Id, userId, StringComparison.Ordinal));
+            if (custom == null)
+                return false;
+
+            custom.Target = target.Clone();
+            custom.FocusMode = AppFocusMode.Custom;
+            return true;
+        }
+
+        return false;
+    }
+
+    public static void SetNativeVoice(AppConfig config, string entryId, AppNativeVoiceConfiguration voiceConfig)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(voiceConfig);
+        if (string.IsNullOrWhiteSpace(entryId))
+            return;
+
+        var normalized = voiceConfig.NormalizedForPersistence();
+        if (entryId.StartsWith(AppIntegrationEntry.CatalogIdPrefix, StringComparison.Ordinal))
+        {
+            string catalogId = entryId[AppIntegrationEntry.CatalogIdPrefix.Length..];
+            UpdateCatalogConfig(config, catalogId, cfg => cfg.NativeVoice = normalized);
+            return;
+        }
+
+        if (entryId.StartsWith(AppIntegrationEntry.UserIdPrefix, StringComparison.Ordinal))
+        {
+            string userId = entryId[AppIntegrationEntry.UserIdPrefix.Length..];
+            var custom = config.CustomAppIntegrations?.FirstOrDefault(item =>
+                item != null && string.Equals(item.Id, userId, StringComparison.Ordinal));
+            if (custom != null)
+            {
+                custom.NativeVoice = normalized;
+            }
+        }
+    }
+
+    public static void SetAllIntegrations(AppConfig config, bool enableFocusOnly)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        foreach (var definition in AppIntegrationCatalog.All)
+        {
+            var current = GetCatalogConfig(config, definition);
+            if (enableFocusOnly)
+            {
+                if (current.FocusMode == AppFocusMode.Off)
+                {
+                    UpdateCatalogConfig(config, definition.Id, cfg => cfg.FocusMode = AppFocusMode.BuiltIn);
+                }
+            }
+            else
+            {
+                UpdateCatalogConfig(config, definition.Id, cfg =>
+                {
+                    cfg.FocusMode = AppFocusMode.Off;
+                    cfg.NativeVoice = cfg.NativeVoice?.Clone() ?? AppNativeVoiceConfiguration.DefaultFor(definition.DefaultNativeVoice);
+                    cfg.NativeVoice.IsEnabled = false;
+                });
+            }
+        }
+
+        if (config.CustomAppIntegrations != null)
+        {
+            foreach (var custom in config.CustomAppIntegrations)
+            {
+                if (custom == null)
+                    continue;
+
+                if (enableFocusOnly)
+                {
+                    if (custom.FocusMode == AppFocusMode.Off && custom.HasTarget)
+                    {
+                        custom.FocusMode = AppFocusMode.Custom;
+                    }
+                }
+                else
+                {
+                    custom.FocusMode = AppFocusMode.Off;
+                    custom.NativeVoice ??= new AppNativeVoiceConfiguration();
+                    custom.NativeVoice.IsEnabled = false;
+                }
+            }
+        }
+    }
+
+    public static bool HasAnyEnabledNativeVoiceIntegration(AppConfig config) =>
+        GetUnifiedEntries(config).Any(entry => entry.IsNativeVoiceActive);
+
+    public static string[] BuildDiagnosticIntegrationSummaries(AppConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var summaries = new List<string>();
+
+        foreach (var entry in GetUnifiedEntries(config))
+        {
+            if (!entry.IsActive)
+                continue;
+
+            var parts = new List<string>(2);
+            if (entry.IsFocusActive)
+            {
+                if (entry.FocusMode == AppFocusMode.BuiltIn)
+                {
+                    parts.Add("focus=builtIn");
+                }
+                else
+                {
+                    string kind = entry.CustomFocusTarget?.Kind == CustomIntegrationTargetKind.WindowCoordinate
+                        ? "coord"
+                        : "uia";
+                    parts.Add($"focus=custom:{kind}");
+                }
+            }
+
+            if (entry.IsNativeVoiceActive && !string.IsNullOrWhiteSpace(entry.NativeVoice.Shortcut))
+            {
+                string gesture = entry.NativeVoice.GestureMode == AppNativeVoiceGestureMode.Hold ? "hold" : "toggle";
+                parts.Add($"voice={gesture}:{entry.NativeVoice.Shortcut}");
+            }
+
+            string baseId;
+            if (entry.CatalogDefinition != null)
+            {
+                baseId = entry.CatalogDefinition.Id;
+            }
+            else if (entry.UserIntegration != null)
+            {
+                string ident = !string.IsNullOrEmpty(entry.UserIntegration.ProcessName)
+                    ? entry.UserIntegration.ProcessName
+                    : entry.UserIntegration.PackageFamilyName ?? entry.DisplayName;
+                baseId = $"custom:{ident}";
+            }
+            else
+            {
+                baseId = entry.Id;
+            }
+
+            summaries.Add(parts.Count == 1 && parts[0] == "focus=builtIn"
+                ? baseId
+                : $"{baseId}({string.Join(",", parts)})");
+        }
+
+        return summaries.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    private static AppIntegrationEntry MakeCatalogEntry(AppConfig config, AppIntegrationDefinition definition)
+    {
+        var cfg = GetCatalogConfig(config, definition);
+        return new AppIntegrationEntry(
+            Id: AppIntegrationEntry.CatalogId(definition.Id),
+            CatalogDefinition: definition,
+            UserIntegration: null,
+            DisplayName: definition.GetDisplayName(),
+            BuiltInFocusDetailKey: definition.DetailKey,
+            DefaultNativeVoicePreset: definition.DefaultNativeVoice,
+            FocusMode: cfg.FocusMode,
+            CustomFocusTarget: cfg.CustomFocusTarget?.Clone(),
+            NativeVoice: cfg.NativeVoice.Clone());
+    }
+
+    private static AppIntegrationEntry MakeUserEntry(CustomApplicationIntegration custom)
+    {
+        var focusMode = custom.FocusMode == AppFocusMode.BuiltIn ? AppFocusMode.Off : custom.FocusMode;
+        return new AppIntegrationEntry(
+            Id: AppIntegrationEntry.UserId(custom.Id),
+            CatalogDefinition: null,
+            UserIntegration: custom.Clone(),
+            DisplayName: custom.DisplayName,
+            BuiltInFocusDetailKey: null,
+            DefaultNativeVoicePreset: null,
+            FocusMode: focusMode,
+            CustomFocusTarget: custom.Target?.IsValid == true ? custom.Target.Clone() : null,
+            NativeVoice: (custom.NativeVoice ?? new AppNativeVoiceConfiguration()).Clone());
     }
 }
 

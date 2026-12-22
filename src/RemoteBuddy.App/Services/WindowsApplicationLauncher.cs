@@ -234,6 +234,22 @@ internal static class WindowsApplicationLauncher
         Action<string>? showFailure = null) =>
         LaunchOrActivateCustom(profile, arguments: null, showFailure);
 
+    internal static bool LaunchOrActivateIntegrationEntry(
+        AppIntegrationEntry entry,
+        Action<string>? showFailure = null)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (entry.CatalogDefinition != null)
+        {
+            return LaunchOrActivatePreset(entry.CatalogDefinition.PresetApplication, showFailure: showFailure);
+        }
+        if (entry.UserIntegration != null)
+        {
+            return LaunchOrActivateCustomIntegration(entry.UserIntegration, showFailure);
+        }
+        return false;
+    }
+
     internal static bool LaunchOrActivateCustomIntegration(
         CustomApplicationIntegration integration,
         Action<string>? showFailure = null)

@@ -13,11 +13,11 @@ namespace RemoteBuddy.Tests;
 
 public class CustomApplicationIntegrationTests
 {
-    private sealed class FakeCaptureService(Func<CustomApplicationIntegration, CancellationToken, Task<CustomIntegrationCaptureResult>> handler)
+    private sealed class FakeCaptureService(Func<AppIntegrationEntry, CancellationToken, Task<CustomIntegrationCaptureResult>> handler)
         : ICustomIntegrationCaptureService
     {
-        public Task<CustomIntegrationCaptureResult> CaptureAsync(CustomApplicationIntegration app, CancellationToken ct) =>
-            handler(app, ct);
+        public Task<CustomIntegrationCaptureResult> CaptureAsync(AppIntegrationEntry entry, CancellationToken ct) =>
+            handler(entry, ct);
     }
 
     private static string CreateTempConfigPath() =>
@@ -178,37 +178,34 @@ public class CustomApplicationIntegrationTests
     }
 
     [Fact]
-    public void Policy_EnforcesBuiltInRuleOnlyWhenBuiltInIsEnabled()
+    public void Policy_SanitizeCatalogDropsDefaultsAndUnknowns()
     {
-        var builtInsDisabled = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
+        Assert.True(AppIntegrationCatalog.TryGetById("antigravity", out var antigravity));
+        var sanitized = CustomApplicationIntegrationPolicy.SanitizeCatalog(new Dictionary<string, CatalogApplicationIntegrationConfig>
         {
-            ["wechat"] = false,
-            ["claude"] = false
-        };
-        var wechatEnabled = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["wechat"] = true,
-            ["claude"] = false
-        };
+            ["unknown-app"] = new() { FocusMode = AppFocusMode.Off },
+            ["antigravity"] = CatalogApplicationIntegrationConfig.DefaultFor(antigravity),
+            ["wechat"] = new()
+            {
+                FocusMode = AppFocusMode.Off,
+                NativeVoice = new AppNativeVoiceConfiguration
+                {
+                    IsEnabled = true,
+                    Shortcut = "  Ctrl+M  ",
+                    GestureMode = AppNativeVoiceGestureMode.Hold
+                }
+            }
+        });
 
-        // Disabled built-in does NOT block custom integration
-        Assert.False(CustomApplicationIntegrationPolicy.IsBlockedByEnabledBuiltIn(
-            "WeChat.exe", @"C:\Program Files\Tencent\WeChat\WeChat.exe", builtInsDisabled, out var none));
-        Assert.Null(none);
-
-        // Enabled built-in DOES block custom integration
-        Assert.True(CustomApplicationIntegrationPolicy.IsBlockedByEnabledBuiltIn(
-            "WeChat.exe", @"C:\Program Files\Tencent\WeChat\WeChat.exe", wechatEnabled, out var blocking));
-        Assert.NotNull(blocking);
-        Assert.Equal("wechat", blocking!.Id);
-
-        // Unrelated app is never blocked
-        Assert.False(CustomApplicationIntegrationPolicy.IsBlockedByEnabledBuiltIn(
-            "Slack.exe", @"C:\Apps\Slack\Slack.exe", wechatEnabled, out _));
+        Assert.Single(sanitized);
+        Assert.True(sanitized.ContainsKey("wechat"));
+        Assert.Equal(AppFocusMode.Off, sanitized["wechat"].FocusMode);
+        Assert.Equal("Ctrl+M", sanitized["wechat"].NativeVoice.Shortcut);
+        Assert.Equal(AppNativeVoiceGestureMode.Hold, sanitized["wechat"].NativeVoice.GestureMode);
     }
 
     [Fact]
-    public void Policy_SanitizeDropsSelfDuplicatesAndDisablesUntargetedItems()
+    public void Policy_SanitizeDropsSelfCatalogAndDuplicates()
     {
         var validTarget = new CustomIntegrationInputTarget
         {
@@ -222,7 +219,14 @@ public class CustomApplicationIntegrationTests
             {
                 DisplayName = "Remote Buddy",
                 ProcessName = "RemoteBuddy.App.exe",
-                IsEnabled = true,
+                FocusMode = AppFocusMode.Custom,
+                Target = validTarget
+            },
+            new CustomApplicationIntegration
+            {
+                DisplayName = "WeChat Custom",
+                ProcessName = "WeChat.exe",
+                FocusMode = AppFocusMode.Custom,
                 Target = validTarget
             },
             new CustomApplicationIntegration
@@ -230,22 +234,22 @@ public class CustomApplicationIntegrationTests
                 DisplayName = "Slack",
                 ProcessName = "slack.exe",
                 ExecutablePath = @"C:\Users\User\AppData\Local\slack\app-1\slack.exe",
-                IsEnabled = true,
-                Target = null // No target -> must be forced disabled
+                FocusMode = AppFocusMode.Custom,
+                Target = null // Allowed awaiting recording; IsFocusActive stays false
             },
             new CustomApplicationIntegration
             {
                 DisplayName = "Slack Duplicate",
                 ProcessName = "SLACK",
                 ExecutablePath = @"C:\Users\User\AppData\Local\slack\app-2\slack.exe",
-                IsEnabled = true,
+                FocusMode = AppFocusMode.Custom,
                 Target = validTarget
             },
             new CustomApplicationIntegration
             {
                 DisplayName = "Notion",
                 ProcessName = "Notion.exe",
-                IsEnabled = true,
+                FocusMode = AppFocusMode.Custom,
                 Target = validTarget
             }
         ]);
@@ -253,36 +257,14 @@ public class CustomApplicationIntegrationTests
         Assert.Equal(2, sanitized.Count);
         Assert.Equal("Slack", sanitized[0].DisplayName);
         Assert.Equal("slack", sanitized[0].ProcessName);
-        Assert.False(sanitized[0].IsEnabled);
+        Assert.Equal(AppFocusMode.Custom, sanitized[0].FocusMode);
+        Assert.False(sanitized[0].IsFocusActive);
+        Assert.False(sanitized[0].IsActive);
 
         Assert.Equal("Notion", sanitized[1].DisplayName);
         Assert.Equal("Notion", sanitized[1].ProcessName);
-        Assert.True(sanitized[1].IsEnabled);
+        Assert.True(sanitized[1].IsFocusActive);
         Assert.True(sanitized[1].IsActive);
-
-        // When built-in WeChat is enabled, Sanitize must force conflicting custom WeChat disabled.
-        var sanitizedWithBuiltIn = CustomApplicationIntegrationPolicy.Sanitize(
-            [
-                new CustomApplicationIntegration
-                {
-                    DisplayName = "WeChat Custom",
-                    ProcessName = "WeChat.exe",
-                    IsEnabled = true,
-                    Target = validTarget
-                },
-                new CustomApplicationIntegration
-                {
-                    DisplayName = "Notion",
-                    ProcessName = "Notion.exe",
-                    IsEnabled = true,
-                    Target = validTarget
-                }
-            ],
-            new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase) { ["wechat"] = true });
-
-        Assert.Equal(2, sanitizedWithBuiltIn.Count);
-        Assert.False(sanitizedWithBuiltIn[0].IsEnabled);
-        Assert.True(sanitizedWithBuiltIn[1].IsEnabled);
     }
 
     [Fact]
@@ -415,7 +397,7 @@ public class CustomApplicationIntegrationTests
                         DisplayName = "Slack",
                         ProcessName = "slack",
                         ExecutablePath = @"C:\Apps\Slack\slack.exe",
-                        IsEnabled = true,
+                        FocusMode = AppFocusMode.Custom,
                         Target = new CustomIntegrationInputTarget
                         {
                             Kind = CustomIntegrationTargetKind.UiAutomation,
@@ -448,7 +430,7 @@ public class CustomApplicationIntegrationTests
     }
 
     [Fact]
-    public async Task ViewModel_AddRecordToggleAndMutualExclusivityWorkflow()
+    public async Task ViewModel_UnifiedCatalogCustomFocusAndUserAppWorkflow()
     {
         string path = CreateTempConfigPath();
         try
@@ -477,61 +459,65 @@ public class CustomApplicationIntegrationTests
             Assert.False(vm.AddCustomApp("Remote Buddy", "RemoteBuddy.App", @"C:\RB\RemoteBuddy.App.exe"));
             Assert.Equal(AppIntegrationNoticeTone.Warning, vm.NoticeTone);
 
-            // 2. Built-in WeChat is disabled by default -> adding custom WeChat is allowed
-            Assert.True(vm.AddCustomApp("WeChat Custom", "WeChat", @"C:\WeChat\WeChat.exe"));
-            Assert.Single(vm.CustomApplications);
-            var customWeChat = vm.CustomApplications[0];
-            Assert.False(customWeChat.HasTarget);
-            Assert.False(customWeChat.IsEnabled);
-
-            // 3. Duplicate add is rejected
-            Assert.False(vm.AddCustomApp("WeChat Custom 2", "WeChat.exe", @"C:\WeChat\WeChat.exe"));
-
-            // 4. Cannot enable before recording a target
-            customWeChat.IsEnabled = true;
-            Assert.False(customWeChat.IsEnabled);
-            Assert.Equal(AppIntegrationNoticeTone.Warning, vm.NoticeTone);
-
-            // 5. Record UIA target -> auto-enables and persists
-            await vm.RecordCustomIntegrationAsync(customWeChat);
-            Assert.True(customWeChat.HasTarget);
-            Assert.True(customWeChat.IsEnabled);
-            Assert.Equal(AppIntegrationNoticeTone.Success, vm.NoticeTone);
-            Assert.True(config.Current.CustomAppIntegrations[0].IsActive);
-
-            // 6. Test focus reports success
-            await vm.TestCustomIntegrationAsync(customWeChat);
-            Assert.True(customWeChat.HasTestStatus);
-            Assert.Equal(AppLocalization.Get("AppInt_Test_Success"), customWeChat.TestStatusText);
-
-            // 7. Turning built-in WeChat ON automatically disables custom WeChat
-            var builtInWeChat = vm.Applications.First(a => a.Id == "wechat");
-            builtInWeChat.IsEnabled = true;
-            Assert.False(customWeChat.IsEnabled);
-            Assert.False(config.Current.CustomAppIntegrations[0].IsEnabled);
-
-            // 8. While built-in WeChat is ON, re-enabling custom WeChat is blocked
-            customWeChat.IsEnabled = true;
-            Assert.False(customWeChat.IsEnabled);
-            Assert.Equal(AppIntegrationNoticeTone.Warning, vm.NoticeTone);
-
-            // 9. Turning built-in WeChat OFF allows re-enabling custom WeChat
-            builtInWeChat.IsEnabled = false;
-            customWeChat.IsEnabled = true;
-            Assert.True(customWeChat.IsEnabled);
-
-            // 10. EnableAll turns on built-in WeChat and auto-disables custom WeChat
-            vm.EnableAllCommand.Execute(null);
-            Assert.True(builtInWeChat.IsEnabled);
-            Assert.False(customWeChat.IsEnabled);
-
-            // 11. While built-in Claude is ON, adding custom Claude is blocked
+            // 2. Adding a catalog app (WeChat or Claude) is rejected because it already has a unified entry
+            Assert.False(vm.AddCustomApp("WeChat Custom", "WeChat", @"C:\WeChat\WeChat.exe"));
+            Assert.Equal(AppIntegrationNoticeTone.Info, vm.NoticeTone);
             Assert.False(vm.AddCustomApp("Claude Custom", "claude", @"C:\Claude\claude.exe"));
-            Assert.Equal(AppIntegrationNoticeTone.Warning, vm.NoticeTone);
 
-            // 12. Remove custom app removes and persists
-            vm.RemoveCustomIntegration(customWeChat);
-            Assert.Empty(vm.CustomApplications);
+            // 3. Catalog app can record a custom focus target directly on its unified entry
+            var weChat = vm.Entries.First(e => e.Id == AppIntegrationEntry.CatalogId("wechat"));
+            Assert.Equal(AppFocusMode.BuiltIn, weChat.FocusMode);
+            Assert.False(weChat.HasCustomFocusTarget);
+
+            await vm.RecordCustomFocusAsync(weChat);
+            Assert.True(weChat.HasCustomFocusTarget);
+            Assert.Equal(AppFocusMode.Custom, weChat.FocusMode);
+            Assert.Equal(AppIntegrationNoticeTone.Success, vm.NoticeTone);
+
+            // 4. Test focus reports success
+            await vm.TestCustomFocusAsync(weChat);
+            Assert.True(weChat.HasTestStatus);
+            Assert.Equal(AppLocalization.Get("AppInt_Test_Success"), weChat.TestStatusText);
+
+            // 5. Switching back to BuiltIn preserves the recorded custom target
+            weChat.IsFocusBuiltIn = true;
+            Assert.Equal(AppFocusMode.BuiltIn, weChat.FocusMode);
+            Assert.True(weChat.HasCustomFocusTarget);
+            Assert.Equal(AppFocusMode.BuiltIn, config.Current.CatalogAppIntegrations["wechat"].FocusMode);
+            Assert.NotNull(config.Current.CatalogAppIntegrations["wechat"].CustomFocusTarget);
+
+            // 6. Adding a new user app defaults to FocusMode = Custom (unrecorded, inactive) and NativeVoice OFF
+            Assert.True(vm.AddCustomApp("Slack", "Slack", @"C:\Slack\Slack.exe"));
+            Assert.False(vm.AddCustomApp("Slack Duplicate", "slack.exe", @"C:\Slack\slack.exe"));
+            var slack = vm.Entries.First(e => e.DisplayName == "Slack");
+            Assert.True(slack.IsRemovable);
+            Assert.Equal(AppFocusMode.Custom, slack.FocusMode);
+            Assert.False(slack.HasCustomFocusTarget);
+            Assert.False(slack.IsFocusActive);
+            Assert.False(slack.IsNativeVoiceActive);
+
+            // 7. Record target on user app -> becomes active
+            await vm.RecordCustomFocusAsync(slack);
+            Assert.True(slack.HasCustomFocusTarget);
+            Assert.True(slack.IsFocusActive);
+
+            // 8. DisableAll turns off focus & native voice on all entries; EnableAll turns focus back on only
+            slack.IsNativeVoiceEnabled = false;
+            var antigravity = vm.Entries.First(e => e.Id == AppIntegrationEntry.CatalogId("antigravity"));
+            antigravity.IsNativeVoiceEnabled = true;
+            vm.DisableAll();
+            Assert.Equal(AppFocusMode.Off, weChat.FocusMode);
+            Assert.Equal(AppFocusMode.Off, slack.FocusMode);
+            Assert.False(antigravity.IsNativeVoiceActive);
+
+            vm.EnableAll();
+            Assert.Equal(AppFocusMode.BuiltIn, weChat.FocusMode);
+            Assert.Equal(AppFocusMode.Custom, slack.FocusMode);
+            Assert.False(antigravity.IsNativeVoiceActive);
+
+            // 9. Remove user app removes and persists
+            vm.RemoveIntegration(slack);
+            Assert.DoesNotContain(vm.Entries, e => e.Id == slack.Id);
             Assert.Empty(config.Current.CustomAppIntegrations);
         }
         finally
@@ -555,15 +541,15 @@ public class CustomApplicationIntegrationTests
                 (_, _) => Task.FromResult(AppFocusResult.ComposerUnavailable));
 
             Assert.True(vm.AddCustomApp("Slack", "slack", @"C:\Slack\slack.exe"));
-            var item = vm.CustomApplications[0];
+            var item = vm.Entries.First(e => e.DisplayName == "Slack");
 
-            // Sensitive field blocked -> stays unrecorded & disabled
-            await vm.RecordCustomIntegrationAsync(item);
-            Assert.False(item.HasTarget);
-            Assert.False(item.IsEnabled);
+            // Sensitive field blocked -> stays unrecorded & inactive
+            await vm.RecordCustomFocusAsync(item);
+            Assert.False(item.HasCustomFocusTarget);
+            Assert.False(item.IsFocusActive);
             Assert.Equal(AppIntegrationNoticeTone.Warning, vm.NoticeTone);
 
-            // Coordinate fallback capture succeeds and enables
+            // Coordinate fallback capture succeeds and activates
             nextCapture = new CustomIntegrationCaptureResult(
                 CustomIntegrationCaptureStatus.SuccessWindowCoordinate,
                 new CustomIntegrationInputTarget
@@ -577,13 +563,13 @@ public class CustomApplicationIntegrationTests
                     }
                 });
 
-            await vm.RecordCustomIntegrationAsync(item);
-            Assert.True(item.HasTarget);
-            Assert.True(item.IsEnabled);
-            Assert.Equal(CustomIntegrationTargetKind.WindowCoordinate, item.Model.Target!.Kind);
+            await vm.RecordCustomFocusAsync(item);
+            Assert.True(item.HasCustomFocusTarget);
+            Assert.True(item.IsFocusActive);
+            Assert.Equal(CustomIntegrationTargetKind.WindowCoordinate, item.Entry.CustomFocusTarget!.Kind);
 
             // Test focus failure sets failure message
-            await vm.TestCustomIntegrationAsync(item);
+            await vm.TestCustomFocusAsync(item);
             Assert.Equal(AppLocalization.Get("AppInt_Test_Failed"), item.TestStatusText);
         }
         finally
@@ -730,24 +716,18 @@ public class CustomApplicationIntegrationTests
         var t1 = new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero);
         var t2 = t1.AddSeconds(5);
 
-        var custom1 = new CustomApplicationIntegration
+        var customTarget1 = new CustomIntegrationInputTarget
         {
-            Id = "slack",
-            ProcessName = "slack",
-            IsEnabled = true,
-            Target = new CustomIntegrationInputTarget
-            {
-                Kind = CustomIntegrationTargetKind.UiAutomation,
-                UiAutomation = new CustomIntegrationUiaTarget { ControlType = CustomIntegrationUiaMatcher.ControlTypeEdit },
-                CapturedAtUtc = t1
-            }
+            Kind = CustomIntegrationTargetKind.UiAutomation,
+            UiAutomation = new CustomIntegrationUiaTarget { ControlType = CustomIntegrationUiaMatcher.ControlTypeEdit },
+            CapturedAtUtc = t1
         };
-        var custom2 = custom1.Clone();
-        custom2.Target!.CapturedAtUtc = t2;
+        var customTarget2 = customTarget1.Clone();
+        customTarget2.CapturedAtUtc = t2;
 
-        string k1 = AppComposerFocus.GetComposerCacheKey(new AppFocusTarget(1, 100, "custom:slack", custom1));
-        string k2 = AppComposerFocus.GetComposerCacheKey(new AppFocusTarget(1, 100, "custom:slack", custom2));
-        string builtInKey = AppComposerFocus.GetComposerCacheKey(new AppFocusTarget(1, 100, "wechat"));
+        string k1 = AppComposerFocus.GetComposerCacheKey(new AppFocusTarget(1, 100, "user:slack", "Slack", customTarget1));
+        string k2 = AppComposerFocus.GetComposerCacheKey(new AppFocusTarget(1, 100, "user:slack", "Slack", customTarget2));
+        string builtInKey = AppComposerFocus.GetComposerCacheKey(new AppFocusTarget(1, 100, "wechat", "WeChat"));
         Assert.NotEqual(k1, k2);
         Assert.NotEqual(k1, builtInKey);
 
@@ -768,7 +748,7 @@ public class CustomApplicationIntegrationTests
     }
 
     [Fact]
-    public async Task ViewModel_GuardsInFlightCaptureConflictRemovalConcurrencyAndReloadSanitization()
+    public async Task ViewModel_GuardsInFlightCaptureConcurrencyAndRemoval()
     {
         string path = CreateTempConfigPath();
         try
@@ -779,55 +759,6 @@ public class CustomApplicationIntegrationTests
                 Kind = CustomIntegrationTargetKind.WindowCoordinate,
                 Coordinate = new CustomIntegrationCoordinateTarget { HorizontalRatio = 0.5, VerticalRatio = 0.9 }
             };
-
-            // Pre-populate conflicting enabled built-in + enabled custom integration; LoadIntegrations must sanitize it.
-            config.Update(cfg =>
-            {
-                cfg.AppIntegrations["wechat"] = true;
-                cfg.CustomAppIntegrations =
-                [
-                    new CustomApplicationIntegration
-                    {
-                        Id = "custom-wechat",
-                        DisplayName = "WeChat Custom",
-                        ProcessName = "WeChat",
-                        IsEnabled = true,
-                        Target = validCoordTarget
-                    }
-                ];
-            });
-
-            var firstCaptureStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var firstCaptureGate = new TaskCompletionSource<CustomIntegrationCaptureResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            using var vm = new AppIntegrationViewModel(
-                config,
-                new FakeCaptureService((_, _) =>
-                {
-                    firstCaptureStarted.TrySetResult();
-                    return firstCaptureGate.Task;
-                }),
-                (_, _) => Task.FromResult(AppFocusResult.ComposerFocused));
-
-            Assert.Single(vm.CustomApplications);
-            Assert.False(vm.CustomApplications[0].IsEnabled);
-
-            // Turn built-in WeChat off, start recording custom WeChat, then re-enable built-in WeChat mid-flight.
-            var builtInWeChat = vm.Applications.First(a => a.Id == "wechat");
-            builtInWeChat.IsEnabled = false;
-            var customWeChat = vm.CustomApplications[0];
-            var recordWeChatTask = vm.RecordCustomIntegrationAsync(customWeChat);
-            await firstCaptureStarted.Task;
-
-            builtInWeChat.IsEnabled = true;
-            firstCaptureGate.SetResult(new CustomIntegrationCaptureResult(
-                CustomIntegrationCaptureStatus.SuccessWindowCoordinate,
-                validCoordTarget));
-            await recordWeChatTask;
-
-            Assert.False(customWeChat.IsEnabled);
-            Assert.False(config.Current.CustomAppIntegrations[0].IsEnabled);
-            Assert.Equal(AppIntegrationNoticeTone.Warning, vm.NoticeTone);
 
             // Concurrency + in-flight removal test.
             var secondCaptureStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -852,25 +783,25 @@ public class CustomApplicationIntegrationTests
 
             Assert.True(vm2.AddCustomApp("Notion", "Notion", @"C:\Notion\Notion.exe"));
             Assert.True(vm2.AddCustomApp("Linear", "Linear", @"C:\Linear\Linear.exe"));
-            var notion = vm2.CustomApplications.First(a => a.ProcessName == "Notion");
-            var linear = vm2.CustomApplications.First(a => a.ProcessName == "Linear");
+            var notion = vm2.Entries.First(a => a.DisplayName == "Notion");
+            var linear = vm2.Entries.First(a => a.DisplayName == "Linear");
 
             // Starting recording on item B while item A is recording keeps IsRecordingAny == true.
-            var taskA = vm2.RecordCustomIntegrationAsync(notion);
+            var taskA = vm2.RecordCustomFocusAsync(notion);
             await secondCaptureStarted.Task;
-            var taskB = vm2.RecordCustomIntegrationAsync(linear);
+            var taskB = vm2.RecordCustomFocusAsync(linear);
             await taskA;
             Assert.True(vm2.IsRecordingAny);
             Assert.True(linear.IsRecording);
 
             // Removing item B while recording is in-flight keeps item B removed and sets no success notice.
-            vm2.RemoveCustomIntegration(linear);
+            vm2.RemoveIntegration(linear);
             vm2.DismissNotice();
             secondCaptureGate.SetResult(new CustomIntegrationCaptureResult(
                 CustomIntegrationCaptureStatus.SuccessWindowCoordinate,
                 validCoordTarget));
             await taskB;
-            Assert.DoesNotContain(linear, vm2.CustomApplications);
+            Assert.DoesNotContain(linear, vm2.Entries);
             Assert.False(vm2.HasNotice);
             Assert.False(vm2.IsRecordingAny);
         }

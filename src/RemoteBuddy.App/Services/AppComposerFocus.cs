@@ -9,11 +9,19 @@ using RemoteBuddy.Platform.Windows.Input;
 
 namespace RemoteBuddy.App.Services;
 
+internal readonly record struct CapturedForegroundApp(
+    nint Window,
+    uint ProcessId,
+    string ProcessName,
+    string? ExecutablePath,
+    string? PackageFamilyName);
+
 internal readonly record struct AppFocusTarget(
     nint Window,
     uint ProcessId,
     string IntegrationId,
-    CustomApplicationIntegration? CustomIntegration = null);
+    string? DisplayName = null,
+    CustomIntegrationInputTarget? CustomTarget = null);
 
 internal enum AppFocusResult
 {
@@ -26,14 +34,29 @@ internal enum AppFocusResult
 
 internal interface IAppComposerFocus
 {
-    AppFocusTarget? Capture(
-        IReadOnlyDictionary<string, bool>? enabledIntegrations,
-        IReadOnlyList<CustomApplicationIntegration>? customIntegrations = null);
-    AppFocusTarget? CaptureForegroundForExplicitFocus(
-        IReadOnlyList<CustomApplicationIntegration>? customIntegrations = null) => null;
+    CapturedForegroundApp? CaptureForeground() => null;
+    AppFocusTarget? Capture(RemoteBuddy.Core.Models.AppConfig config);
+    AppFocusTarget? ResolveFocusTarget(CapturedForegroundApp foreground, RemoteBuddy.Core.Models.AppConfig config)
+    {
+        var resolved = AppIntegrationPolicy.ResolveActiveFocusTarget(
+            config,
+            foreground.ProcessName,
+            foreground.ExecutablePath,
+            foreground.PackageFamilyName);
+        return resolved == null
+            ? null
+            : new AppFocusTarget(
+                foreground.Window,
+                foreground.ProcessId,
+                resolved.IntegrationId,
+                resolved.DisplayName,
+                resolved.CustomTarget);
+    }
+    AppFocusTarget? CaptureForegroundForExplicitFocus(RemoteBuddy.Core.Models.AppConfig config) => null;
     bool IsForeground(AppFocusTarget target);
+    bool IsForeground(nint window, uint processId) => IsForeground(new AppFocusTarget(window, processId, string.Empty));
     Task<AppFocusResult> FocusAsync(AppFocusTarget target, Func<bool> isVoiceLive, CancellationToken cancellationToken);
-    Task<AppFocusResult> TestFocusCustomIntegrationAsync(CustomApplicationIntegration integration, CancellationToken cancellationToken) =>
+    Task<AppFocusResult> TestFocusCustomIntegrationAsync(AppIntegrationEntry entry, CancellationToken cancellationToken) =>
         Task.FromResult(AppFocusResult.ComposerUnavailable);
 }
 
@@ -61,25 +84,8 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         () => NativeUiAutomation.Create(connectionTimeoutMs: UiaConnectionTimeoutMs, transactionTimeoutMs: UiaTransactionTimeoutMs),
         LazyThreadSafetyMode.ExecutionAndPublication);
 
-    public AppFocusTarget? Capture(
-        IReadOnlyDictionary<string, bool>? enabledIntegrations,
-        IReadOnlyList<CustomApplicationIntegration>? customIntegrations = null) =>
-        CaptureInternal(enabledIntegrations, customIntegrations, ignoreIntegrationFilter: false);
-
-    public AppFocusTarget? CaptureForegroundForExplicitFocus(
-        IReadOnlyList<CustomApplicationIntegration>? customIntegrations = null) =>
-        CaptureInternal(null, customIntegrations, ignoreIntegrationFilter: true);
-
-    private static AppFocusTarget? CaptureInternal(
-        IReadOnlyDictionary<string, bool>? enabledIntegrations,
-        IReadOnlyList<CustomApplicationIntegration>? customIntegrations,
-        bool ignoreIntegrationFilter)
+    public CapturedForegroundApp? CaptureForeground()
     {
-        bool hasActiveCustom = customIntegrations != null && customIntegrations.Any(item => item is { IsActive: true });
-        bool hasEnabledBuiltIn = enabledIntegrations != null && enabledIntegrations.Values.Any(enabled => enabled);
-        if (!ignoreIntegrationFilter && !hasActiveCustom && !hasEnabledBuiltIn)
-            return null;
-
         nint window = GetForegroundWindow();
         if (window == 0 || GetWindowThreadProcessId(window, out uint processId) == 0 ||
             processId == Environment.ProcessId)
@@ -92,27 +98,7 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
             string processName = process.ProcessName;
             string? executablePath = ForegroundApplication.ReadExecutablePath(processId);
             string? packageFamilyName = ForegroundApplication.TryReadPackageFamilyName(processId);
-
-            var activeCustom = CustomApplicationIntegrationPolicy.FindActiveCustomIntegration(
-                customIntegrations,
-                processName,
-                executablePath,
-                packageFamilyName);
-            if (activeCustom != null &&
-                (ignoreIntegrationFilter ||
-                 !CustomApplicationIntegrationPolicy.IsBlockedByEnabledBuiltIn(activeCustom, enabledIntegrations, out _)))
-            {
-                return new AppFocusTarget(window, processId, $"custom:{activeCustom.Id}", activeCustom);
-            }
-
-            string? id = GetIntegrationId(processName);
-            if (ignoreIntegrationFilter)
-            {
-                return new AppFocusTarget(window, processId, id ?? "generic");
-            }
-            return id != null && enabledIntegrations != null && enabledIntegrations.GetValueOrDefault(id)
-                ? new AppFocusTarget(window, processId, id)
-                : null;
+            return new CapturedForegroundApp(window, processId, processName, executablePath, packageFamilyName);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -120,13 +106,39 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         }
     }
 
+    public AppFocusTarget? Capture(RemoteBuddy.Core.Models.AppConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var foreground = CaptureForeground();
+        return foreground is { } fg ? ((IAppComposerFocus)this).ResolveFocusTarget(fg, config) : null;
+    }
+
+    public AppFocusTarget? CaptureForegroundForExplicitFocus(RemoteBuddy.Core.Models.AppConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var foreground = CaptureForeground();
+        if (foreground is not { } fg)
+            return null;
+
+        var entry = AppIntegrationPolicy.FindEntryMatching(config, fg.ProcessName, fg.ExecutablePath, fg.PackageFamilyName);
+        if (entry != null && entry.CustomFocusTarget?.IsValid == true)
+        {
+            return new AppFocusTarget(fg.Window, fg.ProcessId, entry.Id, entry.DisplayName, entry.CustomFocusTarget.Clone());
+        }
+
+        string? id = GetIntegrationId(fg.ProcessName);
+        return new AppFocusTarget(fg.Window, fg.ProcessId, id ?? "generic", entry?.DisplayName);
+    }
+
     internal static string? GetIntegrationId(string processName) =>
         AppIntegrationCatalog.TryGetByProcessName(processName, out var definition) ? definition.Id : null;
 
-    public bool IsForeground(AppFocusTarget target) =>
-        GetForegroundWindow() == target.Window &&
-        GetWindowThreadProcessId(target.Window, out uint processId) != 0 &&
-        processId == target.ProcessId;
+    public bool IsForeground(AppFocusTarget target) => IsForeground(target.Window, target.ProcessId);
+
+    public bool IsForeground(nint window, uint processId) =>
+        GetForegroundWindow() == window &&
+        GetWindowThreadProcessId(window, out uint currentPid) != 0 &&
+        currentPid == processId;
 
     public Task<AppFocusResult> FocusAsync(AppFocusTarget target, Func<bool> isVoiceLive, CancellationToken cancellationToken) =>
         FocusAsync(target, isVoiceLive, cancellationToken, skipExistingInputCheck: false);
@@ -198,13 +210,14 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
             return AppFocusResult.ExistingInput;
         }
 
-        if (target.CustomIntegration is { } customIntegration)
+        if (target.CustomTarget is { } customTarget)
         {
             return FocusCustomIntegration(
                 uia,
                 candidateCacheRequest,
                 target,
-                customIntegration,
+                target.DisplayName ?? target.IntegrationId,
+                customTarget,
                 CheckTarget,
                 elapsed,
                 skipExistingInputCheck);
@@ -685,7 +698,7 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
                 updated,
                 checkTarget,
                 out string focusMethod,
-                allowClickFallbackForAnyEditable: target.CustomIntegration != null,
+                allowClickFallbackForAnyEditable: target.CustomTarget != null,
                 skipExistingInputCheck: skipExistingInputCheck);
             if (focusResult is AppFocusResult.ComposerFocused or AppFocusResult.ExistingInput)
             {
@@ -909,8 +922,8 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
     }
 
     internal static string GetComposerCacheKey(AppFocusTarget target) =>
-        target.CustomIntegration is { } custom
-            ? $"custom:{custom.Id}:{custom.Target?.CapturedAtUtc.UtcTicks ?? 0}"
+        target.CustomTarget is { } custom
+            ? $"{target.IntegrationId}:custom:{custom.Kind}:{custom.CapturedAtUtc.UtcTicks}"
             : target.IntegrationId;
 
     private bool TryGetCachedComposer(AppFocusTarget target, out IUIAutomationElement? element)
@@ -952,7 +965,7 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
 
     private void CacheExistingFocusIfComposer(AppFocusTarget target, IUIAutomationElement? focusedElement)
     {
-        if (focusedElement == null || target.CustomIntegration != null) return;
+        if (focusedElement == null || target.CustomTarget != null) return;
         try
         {
             if ((uint)focusedElement.CachedProcessId != target.ProcessId || focusedElement.CachedIsPassword != 0)

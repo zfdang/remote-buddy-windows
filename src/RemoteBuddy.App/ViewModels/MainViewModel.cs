@@ -21,7 +21,20 @@ namespace RemoteBuddy.App.ViewModels;
 
 public partial class MainViewModel : ObservableObject, IDisposable
 {
-    private record struct ActiveVoiceSession(ulong DeviceAddress, long Token, VoiceTriggerMode TriggerMode, string Shortcut, TargetInputTool Tool, bool UsesUsbIp, Action? ReleaseAudio, bool ShortcutSent = false);
+    private record struct ActiveVoiceSession(
+        ulong DeviceAddress,
+        long Token,
+        VoiceTriggerMode TriggerMode,
+        string Shortcut,
+        TargetInputTool Tool,
+        bool UsesUsbIp,
+        Action? ReleaseAudio,
+        bool IsAppNative = false,
+        string? AppNativeEntryId = null,
+        string? AppNativeName = null,
+        nint PinnedWindow = 0,
+        uint PinnedProcessId = 0,
+        bool ShortcutSent = false);
 
     private readonly ConfigService _configService;
     private readonly IBluetoothManager _bluetoothManager;
@@ -628,8 +641,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AppIntegrationVm = new AppIntegrationViewModel(
             _configService,
             captureService: null,
-            testFocusHandler: (integration, ct) => AppComposerFocusForTest.TestFocusCustomIntegrationAsync(integration, ct));
-        AppIntegrationVm.SettingsChanged += CancelPendingAppFocus;
+            testFocusHandler: (entry, ct) => AppComposerFocusForTest.TestFocusCustomIntegrationAsync(entry, ct));
+        AppIntegrationVm.SettingsChanged += () =>
+        {
+            CancelPendingAppFocus();
+            UpdateVoiceKeyGuard();
+        };
         AboutVm = new AboutViewModel(
             _configService,
             Services.WindowsRelease.FetchAsync,
@@ -1928,13 +1945,45 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 }
             }
             var currentConfig = GetEffectiveInputToolConfig();
-            var session = new ActiveVoiceSession(owner, token, currentConfig.TriggerMode, currentConfig.Shortcut,
-                currentConfig.Tool, currentConfig.UsesUsbIpShortcut, releaseAudio);
+            ActiveVoiceSession session;
+            AppFocusTarget? focusTarget = null;
+            if (ActiveOnboardingVm == null)
+            {
+                var foreground = AppComposerFocusForTest.CaptureForeground();
+                var voiceTarget = ResolveVoiceTarget(foreground, currentConfig);
+                AppLogger.Info($"VOICE TARGET resolved={voiceTarget.DiagnosticDescription}", "MainViewModel");
+                session = new ActiveVoiceSession(
+                    DeviceAddress: owner,
+                    Token: token,
+                    TriggerMode: voiceTarget.TriggerMode,
+                    Shortcut: voiceTarget.Shortcut,
+                    Tool: voiceTarget.Tool,
+                    UsesUsbIp: voiceTarget.UsesUsbIp,
+                    ReleaseAudio: releaseAudio,
+                    IsAppNative: voiceTarget.IsAppNative,
+                    AppNativeEntryId: voiceTarget.EntryId,
+                    AppNativeName: voiceTarget.IntegrationName,
+                    PinnedWindow: voiceTarget.PinnedWindow,
+                    PinnedProcessId: voiceTarget.PinnedProcessId);
+                focusTarget = foreground is { } fg
+                    ? AppComposerFocusForTest.ResolveFocusTarget(fg, _configService.Current)
+                    : AppComposerFocusForTest.Capture(_configService.Current);
+            }
+            else
+            {
+                session = new ActiveVoiceSession(
+                    DeviceAddress: owner,
+                    Token: token,
+                    TriggerMode: currentConfig.TriggerMode,
+                    Shortcut: currentConfig.Shortcut,
+                    Tool: currentConfig.Tool,
+                    UsesUsbIp: currentConfig.UsesUsbIpShortcut,
+                    ReleaseAudio: releaseAudio);
+            }
             SetActiveVoiceSession(session);
             ActiveOnboardingVm?.BeginTranscriptionTrial();
-            AppLogger.Info($"Voice session started: Device=0x{owner:X12}, Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}'", "MainViewModel");
-            if (ActiveOnboardingVm == null &&
-                AppComposerFocusForTest.Capture(_configService.Current.AppIntegrations, _configService.Current.CustomAppIntegrations) is { } target)
+            AppLogger.Info($"Voice session started: Device=0x{owner:X12}, Tool={session.Tool}, AppNative={session.IsAppNative} ({session.AppNativeName ?? "none"}), Mode={session.TriggerMode}, Shortcut='{session.Shortcut}'", "MainViewModel");
+            if (focusTarget is { } target)
                 _pendingVoiceShortcutTask = PrepareAppFocusAsync(session, target);
             else
                 _pendingVoiceShortcutTask = StartVoiceShortcutAsync(session);
@@ -2829,11 +2878,66 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    internal ResolvedVoiceTarget ResolveVoiceTarget(CapturedForegroundApp? foreground, InputToolConfig globalConfig)
+    {
+        if (ActiveOnboardingVm == null &&
+            foreground is { } fg &&
+            AppIntegrationPolicy.ResolveActiveNativeVoice(
+                _configService.Current,
+                fg.ProcessName,
+                fg.ExecutablePath,
+                fg.PackageFamilyName) is { } active &&
+            !string.IsNullOrWhiteSpace(active.Config.Shortcut))
+        {
+            return new ResolvedVoiceTarget(
+                IsAppNative: true,
+                EntryId: active.EntryId,
+                IntegrationName: active.DisplayName,
+                Shortcut: active.Config.Shortcut,
+                TriggerMode: active.Config.RuntimeTriggerMode,
+                Tool: TargetInputTool.Custom,
+                UsesUsbIp: false,
+                PinnedWindow: fg.Window,
+                PinnedProcessId: fg.ProcessId);
+        }
+
+        return new ResolvedVoiceTarget(
+            IsAppNative: false,
+            EntryId: null,
+            IntegrationName: null,
+            Shortcut: globalConfig.Shortcut,
+            TriggerMode: globalConfig.TriggerMode,
+            Tool: globalConfig.Tool,
+            UsesUsbIp: globalConfig.UsesUsbIpShortcut,
+            PinnedWindow: foreground?.Window ?? 0,
+            PinnedProcessId: foreground?.ProcessId ?? 0);
+    }
+
     private async Task StartVoiceShortcutAsync(ActiveVoiceSession session)
     {
+        // Serialize behind any draining previous voice end task so stop/start pulses never collide.
+        var drainingEnd = _pendingVoiceEndTask;
+        if (!drainingEnd.IsCompleted)
+        {
+            try { await drainingEnd; }
+            catch { }
+        }
+
         lock (_voiceLifecycleLock)
         {
             if (_liveVoiceToken != session.Token || _activeVoiceSession?.Token != session.Token) return;
+        }
+
+        if (session.IsAppNative &&
+            session.PinnedWindow != 0 &&
+            !AppComposerFocusForTest.IsForeground(session.PinnedWindow, session.PinnedProcessId))
+        {
+            AppLogger.Info(
+                $"App-native voice start cancelled: foreground changed (app={session.AppNativeName ?? session.AppNativeEntryId}, shortcut='{session.Shortcut}', addr=0x{session.DeviceAddress:X12})",
+                "MainViewModel");
+            if (StopUndispatchedVoiceSession(session))
+                ActionFeedbackCenter.RecordFailure("voice_shortcut", AppLocalization.Get("Feedback_VoiceInput"), AppLocalization.Get("Feedback_Voice_ForegroundChanged"));
+            return;
         }
 
         if (session.UsesUsbIp)
@@ -2845,6 +2949,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 lock (_voiceLifecycleLock)
                 {
                     if (_liveVoiceToken != session.Token || _activeVoiceSession?.Token != session.Token) return;
+                }
+                if (session.IsAppNative &&
+                    session.PinnedWindow != 0 &&
+                    !AppComposerFocusForTest.IsForeground(session.PinnedWindow, session.PinnedProcessId))
+                {
+                    AppLogger.Info(
+                        $"App-native voice start cancelled after USB/IP wait: foreground changed (app={session.AppNativeName ?? session.AppNativeEntryId}, shortcut='{session.Shortcut}', addr=0x{session.DeviceAddress:X12})",
+                        "MainViewModel");
+                    if (StopUndispatchedVoiceSession(session))
+                        ActionFeedbackCenter.RecordFailure("voice_shortcut", AppLocalization.Get("Feedback_VoiceInput"), AppLocalization.Get("Feedback_Voice_ForegroundChanged"));
+                    return;
                 }
                 DispatchVoiceShortcutLocked(session);
             }
@@ -2908,7 +3023,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     : usbKeyboard == null
                         ? "KeyboardNotReady"
                         : "KeyboardSendFailed";
-        AppLogger.Info($"{backend} voice shortcut start: Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}', Success={sent}, Reason={failureCode ?? "none"}, Administrator={administrator}, KeyboardReady={usbKeyboard != null}, addr=0x{session.DeviceAddress:X12}", "MainViewModel");
+        AppLogger.Info($"{backend} voice shortcut start: Tool={session.Tool}, AppNative={session.IsAppNative} ({session.AppNativeName ?? "none"}), Mode={session.TriggerMode}, Shortcut='{session.Shortcut}', Success={sent}, Reason={failureCode ?? "none"}, Administrator={administrator}, KeyboardReady={usbKeyboard != null}, addr=0x{session.DeviceAddress:X12}", "MainViewModel");
         if (sent)
         {
             if (_activeWarningKind == WarningKind.UsbKeyboard) DismissWarningBanner();
@@ -3023,12 +3138,23 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void EndVoiceShortcutCore(ActiveVoiceSession session)
     {
         bool hold = session.TriggerMode == VoiceTriggerMode.HoldToTalk;
+        if (!hold &&
+            session.IsAppNative &&
+            session.PinnedWindow != 0 &&
+            !AppComposerFocusForTest.IsForeground(session.PinnedWindow, session.PinnedProcessId))
+        {
+            AppLogger.Info(
+                $"App-native voice stop tap skipped: foreground changed (app={session.AppNativeName ?? session.AppNativeEntryId}, shortcut='{session.Shortcut}', addr=0x{session.DeviceAddress:X12})",
+                "MainViewModel");
+            return;
+        }
+
         var usbKeyboard = session.UsesUsbIp ? _usbKeyboardDriver.ReadyKeyboard : null;
         bool sent = session.UsesUsbIp
             ? usbKeyboard != null && (hold ? usbKeyboard.Release() : usbKeyboard.SendClick(session.Shortcut))
             : hold ? SendVoiceShortcutUpForTest(session.Shortcut) : SendVoiceShortcutClickForTest(session.Shortcut);
         string backend = session.UsesUsbIp ? "USB/IP" : "SendInput";
-        AppLogger.Info($"{backend} voice shortcut end: Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}', Success={sent}, addr=0x{session.DeviceAddress:X12}", "MainViewModel");
+        AppLogger.Info($"{backend} voice shortcut end: Tool={session.Tool}, AppNative={session.IsAppNative} ({session.AppNativeName ?? "none"}), Mode={session.TriggerMode}, Shortcut='{session.Shortcut}', Success={sent}, addr=0x{session.DeviceAddress:X12}", "MainViewModel");
         if (!sent)
         {
             RunOnUi(() =>
@@ -3178,21 +3304,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         var cfg = _configService.Current;
         var input = cfg.InputTool;
-        var enabledApps = cfg.AppIntegrations
-            .Where(kv => kv.Value)
-            .Select(kv => kv.Key)
-            .Concat(cfg.CustomAppIntegrations
-                .Where(c => c.IsActive)
-                .Select(c =>
-                {
-                    string ident = !string.IsNullOrEmpty(c.ProcessName)
-                        ? c.ProcessName
-                        : c.PackageFamilyName ?? c.DisplayName;
-                    string kind = c.Target?.Kind == CustomIntegrationTargetKind.WindowCoordinate ? "coord" : "uia";
-                    return $"custom:{ident}({kind})";
-                }))
-            .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+        var enabledApps = AppIntegrationPolicy.BuildDiagnosticIntegrationSummaries(cfg);
         int appProfileCount = known.Values.Sum(d => d.ApplicationButtonProfiles.Count);
         string selectedRemoteId = string.IsNullOrWhiteSpace(cfg.SelectedDeviceId) ? "none" : cfg.SelectedDeviceId;
 
@@ -3600,7 +3712,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task TriggerExplicitInputFocusAsync(string actionName)
     {
-        var target = AppComposerFocusForTest.CaptureForegroundForExplicitFocus(_configService.Current.CustomAppIntegrations);
+        var target = AppComposerFocusForTest.CaptureForegroundForExplicitFocus(_configService.Current);
         if (target == null)
         {
             ActionFeedbackCenter.RecordFailure(nameof(ButtonAction.FocusInput), actionName, AppLocalization.Get("Feedback_Focus_Unsupported"));

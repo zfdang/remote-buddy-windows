@@ -2133,46 +2133,15 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
     public void GoToIntegrations() => _navigate("Integrations");
 }
 
-public partial class AppIntegrationItemViewModel : ObservableObject
-{
-    public string Id { get; init; } = string.Empty;
-
-    [ObservableProperty]
-    private string _name = string.Empty;
-
-    [ObservableProperty]
-    private string _detail = string.Empty;
-
-    [ObservableProperty]
-    private bool _isEnabled;
-
-    private readonly Action _onChanged;
-
-    public AppIntegrationItemViewModel(string id, string name, string detail, bool isEnabled, Action onChanged)
-    {
-        Id = id;
-        _name = name;
-        _detail = detail;
-        _isEnabled = isEnabled;
-        _onChanged = onChanged;
-    }
-
-    public override string ToString() => Name;
-
-    partial void OnIsEnabledChanged(bool value)
-    {
-        _onChanged.Invoke();
-    }
-}
-
 public partial class AppIntegrationViewModel : ObservableObject, IDisposable
 {
     private readonly ConfigService _config;
     private readonly ICustomIntegrationCaptureService _captureService;
-    private readonly Func<CustomApplicationIntegration, CancellationToken, Task<AppFocusResult>> _testFocusHandler;
-    private bool _suppressBuiltInSave;
+    private readonly Func<AppIntegrationEntry, CancellationToken, Task<AppFocusResult>> _testFocusHandler;
 
-    public ObservableCollection<AppIntegrationItemViewModel> Applications { get; } = new();
+    public ObservableCollection<AppIntegrationEntryViewModel> Entries { get; } = [];
+    public Func<AppIntegrationEntryViewModel, string?, string?>? PickNativeVoiceShortcutHandler { get; set; }
+
     internal event Action? SettingsChanged;
 
     internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
@@ -2180,18 +2149,20 @@ public partial class AppIntegrationViewModel : ObservableObject, IDisposable
     public string ApplicationIntegrationFaqUrl => AppLinks.ApplicationIntegrationFaqUrl;
 
     public AppIntegrationViewModel(ConfigService config)
-        : this(config, null, null)
+        : this(config, null, null, null)
     {
     }
 
     internal AppIntegrationViewModel(
         ConfigService config,
         ICustomIntegrationCaptureService? captureService,
-        Func<CustomApplicationIntegration, CancellationToken, Task<AppFocusResult>>? testFocusHandler)
+        Func<AppIntegrationEntry, CancellationToken, Task<AppFocusResult>>? testFocusHandler,
+        Func<AppIntegrationEntryViewModel, string?, string?>? pickNativeVoiceShortcut = null)
     {
         _config = config;
         _captureService = captureService ?? new CustomIntegrationCaptureService();
-        _testFocusHandler = testFocusHandler ?? ((integration, ct) => new AppComposerFocus().TestFocusCustomIntegrationAsync(integration, ct));
+        _testFocusHandler = testFocusHandler ?? ((entry, ct) => new AppComposerFocus().TestFocusCustomIntegrationAsync(entry, ct));
+        PickNativeVoiceShortcutHandler = pickNativeVoiceShortcut;
         LoadIntegrations();
     }
 
@@ -2200,124 +2171,45 @@ public partial class AppIntegrationViewModel : ObservableObject, IDisposable
 
     public void LoadIntegrations()
     {
-        _suppressBuiltInSave = true;
-        try
+        CancelActiveCustomOperations();
+        Entries.Clear();
+        var sorted = AppIntegrationPolicy.GetSortedEntries(_config.Current);
+        foreach (var entry in sorted)
         {
-            Applications.Clear();
-            var map = _config.Current.AppIntegrations ?? new();
-
-            foreach (var definition in AppIntegrationCatalog.All)
-            {
-                bool enabled = map.TryGetValue(definition.Id, out var val) && val;
-                string id = definition.Id;
-                Applications.Add(new AppIntegrationItemViewModel(
-                    id,
-                    definition.GetDisplayName(),
-                    definition.GetDetail(),
-                    enabled,
-                    () => OnBuiltInItemChanged(id)));
-            }
+            Entries.Add(CreateEntryViewModel(entry));
         }
-        finally
-        {
-            _suppressBuiltInSave = false;
-        }
-
-        LoadCustomIntegrations();
     }
 
     internal void RefreshLocalization()
     {
         OnPropertyChanged(nameof(ApplicationIntegrationFaqUrl));
-        foreach (var app in Applications)
+        // Preserve in-flight recording/testing flags while refreshing display names and sort order.
+        var freshById = AppIntegrationPolicy.GetUnifiedEntries(_config.Current)
+            .ToDictionary(e => e.Id, StringComparer.Ordinal);
+        foreach (var vm in Entries)
         {
-            if (AppIntegrationCatalog.TryGetById(app.Id, out var definition))
+            if (freshById.TryGetValue(vm.Id, out var fresh))
             {
-                app.Name = definition.GetDisplayName();
-                app.Detail = definition.GetDetail();
+                vm.UpdateEntry(fresh);
             }
         }
-        RefreshCustomLocalization();
-    }
-
-    private void OnBuiltInItemChanged(string integrationId)
-    {
-        if (_suppressBuiltInSave) return;
-        Save();
-        var changedItem = Applications.FirstOrDefault(a => string.Equals(a.Id, integrationId, StringComparison.OrdinalIgnoreCase));
-        if (changedItem is { IsEnabled: true })
-        {
-            DisableConflictingCustomIntegrationsForBuiltIn(integrationId);
-        }
-    }
-
-    private void Save()
-    {
-        _config.Update(cfg =>
-        {
-            cfg.AppIntegrations ??= new();
-            foreach (var app in Applications)
-            {
-                cfg.AppIntegrations[app.Id] = app.IsEnabled;
-            }
-        });
-        SettingsChanged?.Invoke();
+        SortEntriesInPlace();
     }
 
     [RelayCommand]
     public void EnableAll()
     {
-        _suppressBuiltInSave = true;
-        try
-        {
-            foreach (var app in Applications)
-            {
-                app.IsEnabled = true;
-            }
-
-            foreach (var custom in CustomApplications)
-            {
-                if (CustomApplicationIntegrationPolicy.FindMatchingBuiltIn(custom.Model) != null)
-                {
-                    custom.SetEnabledWithoutCallback(false);
-                }
-                else if (custom.HasTarget)
-                {
-                    custom.SetEnabledWithoutCallback(true);
-                }
-            }
-        }
-        finally
-        {
-            _suppressBuiltInSave = false;
-        }
-
-        Save();
-        SaveCustomIntegrations();
+        _config.Update(cfg => AppIntegrationPolicy.SetAllIntegrations(cfg, enableFocusOnly: true));
+        SyncEntriesFromConfig();
+        SettingsChanged?.Invoke();
     }
 
     [RelayCommand]
     public void DisableAll()
     {
-        _suppressBuiltInSave = true;
-        try
-        {
-            foreach (var app in Applications)
-            {
-                app.IsEnabled = false;
-            }
-            foreach (var custom in CustomApplications)
-            {
-                custom.SetEnabledWithoutCallback(false);
-            }
-        }
-        finally
-        {
-            _suppressBuiltInSave = false;
-        }
-
-        Save();
-        SaveCustomIntegrations();
+        _config.Update(cfg => AppIntegrationPolicy.SetAllIntegrations(cfg, enableFocusOnly: false));
+        SyncEntriesFromConfig();
+        SettingsChanged?.Invoke();
     }
 
     public void Dispose()

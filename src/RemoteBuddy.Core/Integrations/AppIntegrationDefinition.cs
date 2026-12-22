@@ -61,6 +61,7 @@ public abstract class AppIntegrationDefinition
     public abstract string DetailKey { get; }
     public abstract AppLaunchSpec Launch { get; }
     public abstract ComposerFocusProfile Focus { get; }
+    public virtual AppNativeVoicePreset? DefaultNativeVoice => null;
 
     public string GetDisplayName() =>
         DisplayNameKey != null ? AppLocalization.Get(DisplayNameKey) : (LiteralDisplayName ?? Id);

@@ -12,13 +12,16 @@ public sealed class ChatGptIntegration : AppIntegrationDefinition
     public override string? LiteralDisplayName => "ChatGPT";
     public override string DetailKey => "AppIntegration_ChatGPT_Detail";
 
+    // Match both ChatGPT and Codex in the foreground while keeping ChatGPT first for launching.
     public override AppLaunchSpec Launch { get; } = new(
-        ProcessNames: ["ChatGPT"],
-        ExecutableNames: ["ChatGPT.exe"],
+        ProcessNames: ["ChatGPT", "Codex"],
+        ExecutableNames: ["ChatGPT.exe", "Codex.exe"],
         CandidatePaths:
         [
             @"%LocalAppData%\Programs\ChatGPT\ChatGPT.exe",
-            @"%ProgramFiles%\OpenAI\ChatGPT\ChatGPT.exe"
+            @"%ProgramFiles%\OpenAI\ChatGPT\ChatGPT.exe",
+            @"%LocalAppData%\Programs\Codex\Codex.exe",
+            @"%ProgramFiles%\OpenAI\Codex\Codex.exe"
         ]);
 
     public override ComposerFocusProfile Focus { get; } = new()
@@ -45,4 +48,7 @@ public sealed class ChatGptIntegration : AppIntegrationDefinition
         AllowLowerHalfWideFallback = true,
         FallbackControlKinds = [ComposerControlKind.Edit]
     };
+
+    public override AppNativeVoicePreset? DefaultNativeVoice { get; } =
+        new("Ctrl+Shift+D", AppNativeVoiceGestureMode.Toggle);
 }

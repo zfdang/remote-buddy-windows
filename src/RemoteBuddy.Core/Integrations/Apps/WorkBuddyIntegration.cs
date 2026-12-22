@@ -32,4 +32,7 @@ public sealed class WorkBuddyIntegration : AppIntegrationDefinition
         FallbackControlKinds = [ComposerControlKind.Edit],
         PreferStructuralEditRanking = true
     };
+
+    public override AppNativeVoicePreset? DefaultNativeVoice { get; } =
+        new("Ctrl+D", AppNativeVoiceGestureMode.Toggle);
 }

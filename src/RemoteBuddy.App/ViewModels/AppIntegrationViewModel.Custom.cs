@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-using System.Collections.ObjectModel;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -9,6 +8,7 @@ using RemoteBuddy.App.Services;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Integrations;
 using RemoteBuddy.Core.Localization;
+using RemoteBuddy.Core.Models;
 
 namespace RemoteBuddy.App.ViewModels;
 
@@ -19,32 +19,115 @@ public enum AppIntegrationNoticeTone
     Warning
 }
 
-public partial class CustomAppIntegrationItemViewModel : ObservableObject
+public partial class AppIntegrationEntryViewModel : ObservableObject
 {
-    private readonly Action<CustomAppIntegrationItemViewModel, bool> _onEnabledToggled;
-    private bool _suppressCallback;
+    private readonly Action<AppIntegrationEntryViewModel, AppFocusMode> _onFocusModeSelected;
+    private readonly Action<AppIntegrationEntryViewModel, bool> _onNativeVoiceEnabledToggled;
+    private readonly Action<AppIntegrationEntryViewModel, AppNativeVoiceGestureMode> _onNativeVoiceGestureSelected;
 
-    public CustomApplicationIntegration Model { get; }
+    public AppIntegrationEntry Entry { get; private set; }
 
-    public string Id => Model.Id;
-    public string DisplayName => Model.DisplayName;
-    public string ProcessName => Model.ProcessName;
+    public string Id => Entry.Id;
+    public string DisplayName => Entry.DisplayName;
+    public bool HasBuiltInFocus => Entry.HasBuiltInFocus;
+    public bool IsRemovable => Entry.IsRemovable;
 
-    public bool HasTarget => Model.HasTarget;
+    public string FocusModeGroupName => $"FocusMode_{Id}";
+    public string GestureModeGroupName => $"GestureMode_{Id}";
 
-    private bool _isEnabled;
-    public bool IsEnabled
+    public AppFocusMode FocusMode => Entry.FocusMode;
+
+    public bool IsFocusOff
     {
-        get => _isEnabled;
+        get => Entry.FocusMode == AppFocusMode.Off;
         set
         {
-            if (SetProperty(ref _isEnabled, value))
+            if (value && Entry.FocusMode != AppFocusMode.Off)
+                _onFocusModeSelected(this, AppFocusMode.Off);
+        }
+    }
+
+    public bool IsFocusBuiltIn
+    {
+        get => Entry.FocusMode == AppFocusMode.BuiltIn;
+        set
+        {
+            if (value && HasBuiltInFocus && Entry.FocusMode != AppFocusMode.BuiltIn)
+                _onFocusModeSelected(this, AppFocusMode.BuiltIn);
+        }
+    }
+
+    public bool IsFocusCustom
+    {
+        get => Entry.FocusMode == AppFocusMode.Custom;
+        set
+        {
+            if (value && Entry.FocusMode != AppFocusMode.Custom)
+                _onFocusModeSelected(this, AppFocusMode.Custom);
+        }
+    }
+
+    public bool HasCustomFocusTarget => Entry.CustomFocusTarget?.IsValid == true;
+    public bool IsFocusActive => Entry.IsFocusActive;
+    public bool ShowCustomFocusWarning => Entry.FocusMode == AppFocusMode.Custom && !HasCustomFocusTarget;
+
+    public string FocusStatusPillText => Entry.FocusMode == AppFocusMode.BuiltIn
+        ? AppLocalization.Get("AppInt_Focus_Mode_BuiltIn")
+        : AppLocalization.Get("AppInt_Focus_Mode_Custom");
+
+    private string TargetIdentifier
+    {
+        get
+        {
+            if (Entry.UserIntegration is { } user)
             {
-                Model.IsEnabled = value;
-                if (!_suppressCallback)
-                {
-                    _onEnabledToggled(this, value);
-                }
+                return !string.IsNullOrWhiteSpace(user.ProcessName)
+                    ? user.ProcessName
+                    : user.PackageFamilyName ?? DisplayName;
+            }
+            if (Entry.CatalogDefinition is { } def && def.Launch.ProcessNames.Count > 0)
+            {
+                return string.Join(" / ", def.Launch.ProcessNames);
+            }
+            return DisplayName;
+        }
+    }
+
+    public string FocusDescription
+    {
+        get
+        {
+            switch (Entry.FocusMode)
+            {
+                case AppFocusMode.Off:
+                    return AppLocalization.Get("AppInt_Focus_Detail_Off");
+
+                case AppFocusMode.BuiltIn:
+                    return Entry.BuiltInFocusDetailKey != null
+                        ? AppLocalization.Get(Entry.BuiltInFocusDetailKey)
+                        : string.Empty;
+
+                case AppFocusMode.Custom:
+                    if (!HasCustomFocusTarget)
+                        return AppLocalization.Format("AppInt_Custom_Desc_Unrecorded", TargetIdentifier);
+
+                    if (Entry.CustomFocusTarget!.Kind == CustomIntegrationTargetKind.UiAutomation &&
+                        Entry.CustomFocusTarget.UiAutomation is { } uia)
+                    {
+                        return AppLocalization.Format("AppInt_Custom_Desc_Uia", uia.SummaryLabel, TargetIdentifier);
+                    }
+
+                    if (Entry.CustomFocusTarget.Coordinate is { } coord)
+                    {
+                        int xPct = (int)Math.Round(coord.HorizontalRatio * 100);
+                        int yPct = (int)Math.Round(coord.VerticalRatio * 100);
+                        return AppLocalization.Format("AppInt_Custom_Desc_Coord", xPct, yPct, TargetIdentifier);
+                    }
+
+                    return TargetIdentifier;
+
+                default:
+                    return string.Empty;
             }
         }
     }
@@ -66,98 +149,130 @@ public partial class CustomAppIntegrationItemViewModel : ObservableObject
     private string _testStatusColor = "#44FF88";
 
     public bool HasTestStatus => !string.IsNullOrEmpty(TestStatusText);
-
-    public bool CanTestFocus => HasTarget && !IsRecording && !IsTesting;
+    public bool CanTestFocus => HasCustomFocusTarget && !IsRecording && !IsTesting;
 
     public string RecordButtonText => IsRecording
         ? AppLocalization.Get("AppInt_Custom_RecordingBtn")
-        : AppLocalization.Get(HasTarget ? "AppInt_Custom_RerecordBtn" : "AppInt_Custom_RecordBtn");
+        : AppLocalization.Get(HasCustomFocusTarget ? "AppInt_Custom_RerecordBtn" : "AppInt_Custom_RecordBtn");
 
-    public string TargetTypeBadgeText => !HasTarget
+    public string TargetTypeBadgeText => !HasCustomFocusTarget
         ? AppLocalization.Get("AppInt_Custom_Badge_Unrecorded")
-        : Model.Target!.Kind == CustomIntegrationTargetKind.UiAutomation
+        : Entry.CustomFocusTarget!.Kind == CustomIntegrationTargetKind.UiAutomation
             ? AppLocalization.Get("AppInt_Custom_Badge_Uia")
             : AppLocalization.Get("AppInt_Custom_Badge_Coord");
 
-    public string TargetTypeBadgeForeground => !HasTarget
+    public string TargetTypeBadgeForeground => !HasCustomFocusTarget
         ? "#FFB347"
-        : Model.Target!.Kind == CustomIntegrationTargetKind.UiAutomation
+        : Entry.CustomFocusTarget!.Kind == CustomIntegrationTargetKind.UiAutomation
             ? "#44FF88"
             : "#82C4FF";
 
-    public string TargetTypeBadgeBackground => !HasTarget
+    public string TargetTypeBadgeBackground => !HasCustomFocusTarget
         ? "#3D2E18"
-        : Model.Target!.Kind == CustomIntegrationTargetKind.UiAutomation
+        : Entry.CustomFocusTarget!.Kind == CustomIntegrationTargetKind.UiAutomation
             ? "#1C3827"
             : "#1B3C5E";
 
-    public string TargetTypeBadgeBorder => !HasTarget
+    public string TargetTypeBadgeBorder => !HasCustomFocusTarget
         ? "#8A5A1A"
-        : Model.Target!.Kind == CustomIntegrationTargetKind.UiAutomation
+        : Entry.CustomFocusTarget!.Kind == CustomIntegrationTargetKind.UiAutomation
             ? "#2D6A42"
             : "#2F5987";
 
-    private string TargetIdentifier =>
-        !string.IsNullOrWhiteSpace(ProcessName)
-            ? ProcessName
-            : Model.PackageFamilyName ?? DisplayName;
+    // Native voice section
+    public bool IsNativeVoiceActive => Entry.IsNativeVoiceActive;
 
-    public string TargetDescription
+    public bool IsNativeVoiceEnabled
     {
-        get
+        get => Entry.IsNativeVoiceActive;
+        set => _onNativeVoiceEnabledToggled(this, value);
+    }
+
+    public string? NativeVoiceShortcut => Entry.NativeVoice.Shortcut;
+    public bool HasValidShortcut => Entry.NativeVoice.HasValidShortcut;
+    public bool ShowShortcutControls => HasValidShortcut || Entry.DefaultNativeVoicePreset != null;
+
+    public AppNativeVoiceGestureMode GestureMode => Entry.NativeVoice.GestureMode;
+
+    public bool IsGestureToggle
+    {
+        get => Entry.NativeVoice.GestureMode == AppNativeVoiceGestureMode.Toggle;
+        set
         {
-            if (!HasTarget)
-                return AppLocalization.Format("AppInt_Custom_Desc_Unrecorded", TargetIdentifier);
-
-            if (Model.Target!.Kind == CustomIntegrationTargetKind.UiAutomation &&
-                Model.Target.UiAutomation is { } uia)
-            {
-                return AppLocalization.Format("AppInt_Custom_Desc_Uia", uia.SummaryLabel, TargetIdentifier);
-            }
-
-            if (Model.Target.Coordinate is { } coord)
-            {
-                int xPct = (int)Math.Round(coord.HorizontalRatio * 100);
-                int yPct = (int)Math.Round(coord.VerticalRatio * 100);
-                return AppLocalization.Format("AppInt_Custom_Desc_Coord", xPct, yPct, TargetIdentifier);
-            }
-
-            return TargetIdentifier;
+            if (value && Entry.NativeVoice.GestureMode != AppNativeVoiceGestureMode.Toggle)
+                _onNativeVoiceGestureSelected(this, AppNativeVoiceGestureMode.Toggle);
         }
     }
 
-    public CustomAppIntegrationItemViewModel(
-        CustomApplicationIntegration model,
-        Action<CustomAppIntegrationItemViewModel, bool> onEnabledToggled)
+    public bool IsGestureHold
     {
-        Model = model;
-        _onEnabledToggled = onEnabledToggled;
-        _isEnabled = model.IsEnabled && model.HasTarget;
+        get => Entry.NativeVoice.GestureMode == AppNativeVoiceGestureMode.Hold;
+        set
+        {
+            if (value && Entry.NativeVoice.GestureMode != AppNativeVoiceGestureMode.Hold)
+                _onNativeVoiceGestureSelected(this, AppNativeVoiceGestureMode.Hold);
+        }
     }
 
-    internal void SetEnabledWithoutCallback(bool value)
+    public string NativeVoicePillText => AppLocalization.Get("AppInt_VoiceMode_SectionTitle");
+    public string MicHintText => AppLocalization.Get("AppInt_VoiceMode_MicHint");
+
+    public string NativeVoiceToggleAccessibilityName =>
+        $"{DisplayName} {AppLocalization.Get("AppInt_VoiceMode_ToggleLabel")}";
+
+    public AppIntegrationEntryViewModel(
+        AppIntegrationEntry entry,
+        Action<AppIntegrationEntryViewModel, AppFocusMode> onFocusModeSelected,
+        Action<AppIntegrationEntryViewModel, bool> onNativeVoiceEnabledToggled,
+        Action<AppIntegrationEntryViewModel, AppNativeVoiceGestureMode> onNativeVoiceGestureSelected)
     {
-        _suppressCallback = true;
-        try
-        {
-            IsEnabled = value;
-        }
-        finally
-        {
-            _suppressCallback = false;
-        }
+        Entry = entry;
+        _onFocusModeSelected = onFocusModeSelected;
+        _onNativeVoiceEnabledToggled = onNativeVoiceEnabledToggled;
+        _onNativeVoiceGestureSelected = onNativeVoiceGestureSelected;
+    }
+
+    internal void UpdateEntry(AppIntegrationEntry entry)
+    {
+        Entry = entry;
+        RefreshDisplay();
+    }
+
+    internal void NotifyNativeVoiceToggleState()
+    {
+        OnPropertyChanged(nameof(IsNativeVoiceActive));
+        OnPropertyChanged(nameof(IsNativeVoiceEnabled));
     }
 
     internal void RefreshDisplay()
     {
-        OnPropertyChanged(nameof(HasTarget));
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(FocusMode));
+        OnPropertyChanged(nameof(IsFocusOff));
+        OnPropertyChanged(nameof(IsFocusBuiltIn));
+        OnPropertyChanged(nameof(IsFocusCustom));
+        OnPropertyChanged(nameof(HasCustomFocusTarget));
+        OnPropertyChanged(nameof(IsFocusActive));
+        OnPropertyChanged(nameof(ShowCustomFocusWarning));
+        OnPropertyChanged(nameof(FocusStatusPillText));
+        OnPropertyChanged(nameof(FocusDescription));
         OnPropertyChanged(nameof(CanTestFocus));
         OnPropertyChanged(nameof(RecordButtonText));
         OnPropertyChanged(nameof(TargetTypeBadgeText));
         OnPropertyChanged(nameof(TargetTypeBadgeForeground));
         OnPropertyChanged(nameof(TargetTypeBadgeBackground));
         OnPropertyChanged(nameof(TargetTypeBadgeBorder));
-        OnPropertyChanged(nameof(TargetDescription));
+        OnPropertyChanged(nameof(IsNativeVoiceActive));
+        OnPropertyChanged(nameof(IsNativeVoiceEnabled));
+        OnPropertyChanged(nameof(NativeVoiceShortcut));
+        OnPropertyChanged(nameof(HasValidShortcut));
+        OnPropertyChanged(nameof(ShowShortcutControls));
+        OnPropertyChanged(nameof(GestureMode));
+        OnPropertyChanged(nameof(IsGestureToggle));
+        OnPropertyChanged(nameof(IsGestureHold));
+        OnPropertyChanged(nameof(NativeVoicePillText));
+        OnPropertyChanged(nameof(MicHintText));
+        OnPropertyChanged(nameof(NativeVoiceToggleAccessibilityName));
     }
 
     public override string ToString() => DisplayName;
@@ -166,10 +281,6 @@ public partial class CustomAppIntegrationItemViewModel : ObservableObject
 public partial class AppIntegrationViewModel
 {
     private CancellationTokenSource? _activeOperationCts;
-
-    public ObservableCollection<CustomAppIntegrationItemViewModel> CustomApplications { get; } = new();
-
-    public bool HasCustomApplications => CustomApplications.Count > 0;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasNotice))]
@@ -207,25 +318,122 @@ public partial class AppIntegrationViewModel
         _ => "#88CCFF"
     };
 
-    internal void LoadCustomIntegrations()
+    private AppIntegrationEntryViewModel CreateEntryViewModel(AppIntegrationEntry entry) =>
+        new(entry, OnFocusModeSelected, OnNativeVoiceEnabledToggled, OnNativeVoiceGestureSelected);
+
+    private void SyncEntriesFromConfig()
     {
-        CancelActiveCustomOperations();
-        CustomApplications.Clear();
-        var items = CustomApplicationIntegrationPolicy.Sanitize(
-            _config.Current.CustomAppIntegrations,
-            _config.Current.AppIntegrations);
-        foreach (var model in items)
+        var freshById = AppIntegrationPolicy.GetUnifiedEntries(_config.Current)
+            .ToDictionary(e => e.Id, StringComparer.Ordinal);
+        foreach (var vm in Entries)
         {
-            CustomApplications.Add(new CustomAppIntegrationItemViewModel(model, OnCustomItemEnabledToggled));
+            if (freshById.TryGetValue(vm.Id, out var fresh))
+            {
+                vm.UpdateEntry(fresh);
+            }
         }
-        OnPropertyChanged(nameof(HasCustomApplications));
+        SortEntriesInPlace();
     }
 
-    internal void RefreshCustomLocalization()
+    private void SortEntriesInPlace()
     {
-        foreach (var item in CustomApplications)
+        var sorted = AppIntegrationEntry.Sort(Entries.Select(vm => vm.Entry));
+        for (int targetIndex = 0; targetIndex < sorted.Count; targetIndex++)
         {
-            item.RefreshDisplay();
+            int currentIndex = -1;
+            for (int i = targetIndex; i < Entries.Count; i++)
+            {
+                if (string.Equals(Entries[i].Id, sorted[targetIndex].Id, StringComparison.Ordinal))
+                {
+                    currentIndex = i;
+                    break;
+                }
+            }
+            if (currentIndex >= 0 && currentIndex != targetIndex)
+            {
+                Entries.Move(currentIndex, targetIndex);
+            }
+        }
+    }
+
+    private void OnFocusModeSelected(AppIntegrationEntryViewModel item, AppFocusMode mode)
+    {
+        _config.Update(cfg => AppIntegrationPolicy.SetFocusMode(cfg, item.Id, mode));
+        RefreshEntryFromConfig(item);
+        SettingsChanged?.Invoke();
+    }
+
+    private void OnNativeVoiceEnabledToggled(AppIntegrationEntryViewModel item, bool enabled)
+    {
+        if (enabled && !item.HasValidShortcut)
+        {
+            string? initialShortcut = item.Entry.DefaultNativeVoicePreset?.Shortcut;
+            string? picked = PickNativeVoiceShortcutHandler?.Invoke(item, initialShortcut);
+            if (string.IsNullOrWhiteSpace(picked) || !ShortcutKeyParser.IsValid(picked))
+            {
+                item.NotifyNativeVoiceToggleState();
+                return;
+            }
+
+            _config.Update(cfg =>
+            {
+                var updated = item.Entry.NativeVoice.Clone();
+                updated.Shortcut = picked.Trim();
+                updated.IsEnabled = true;
+                AppIntegrationPolicy.SetNativeVoice(cfg, item.Id, updated);
+            });
+            RefreshEntryFromConfig(item);
+            SettingsChanged?.Invoke();
+            return;
+        }
+
+        _config.Update(cfg =>
+        {
+            var updated = item.Entry.NativeVoice.Clone();
+            updated.IsEnabled = enabled;
+            AppIntegrationPolicy.SetNativeVoice(cfg, item.Id, updated);
+        });
+        RefreshEntryFromConfig(item);
+        SettingsChanged?.Invoke();
+    }
+
+    private void OnNativeVoiceGestureSelected(AppIntegrationEntryViewModel item, AppNativeVoiceGestureMode gestureMode)
+    {
+        _config.Update(cfg =>
+        {
+            var updated = item.Entry.NativeVoice.Clone();
+            updated.GestureMode = gestureMode;
+            AppIntegrationPolicy.SetNativeVoice(cfg, item.Id, updated);
+        });
+        RefreshEntryFromConfig(item);
+        SettingsChanged?.Invoke();
+    }
+
+    [RelayCommand]
+    public void ChangeNativeVoiceShortcut(AppIntegrationEntryViewModel? item)
+    {
+        if (item == null) return;
+        string? initialShortcut = item.NativeVoiceShortcut ?? item.Entry.DefaultNativeVoicePreset?.Shortcut;
+        string? picked = PickNativeVoiceShortcutHandler?.Invoke(item, initialShortcut);
+        if (string.IsNullOrWhiteSpace(picked) || !ShortcutKeyParser.IsValid(picked))
+            return;
+
+        _config.Update(cfg =>
+        {
+            var updated = item.Entry.NativeVoice.Clone();
+            updated.Shortcut = picked.Trim();
+            AppIntegrationPolicy.SetNativeVoice(cfg, item.Id, updated);
+        });
+        RefreshEntryFromConfig(item);
+        SettingsChanged?.Invoke();
+    }
+
+    private void RefreshEntryFromConfig(AppIntegrationEntryViewModel item)
+    {
+        var fresh = AppIntegrationPolicy.FindEntryById(_config.Current, item.Id);
+        if (fresh != null)
+        {
+            item.UpdateEntry(fresh);
         }
     }
 
@@ -244,7 +452,7 @@ public partial class AppIntegrationViewModel
         string? resolvedPfn = string.IsNullOrWhiteSpace(packageFamilyName) ? null : packageFamilyName.Trim();
         if (!string.IsNullOrEmpty(exePath))
         {
-            string? derivedPfn = RemoteBuddy.Core.Models.ApplicationButtonProfile.GetPackageFamilyNameFromPath(exePath);
+            string? derivedPfn = ApplicationButtonProfile.GetPackageFamilyNameFromPath(exePath);
             if (string.IsNullOrEmpty(resolvedPfn) && derivedPfn != null)
             {
                 resolvedPfn = derivedPfn;
@@ -267,31 +475,17 @@ public partial class AppIntegrationViewModel
             return false;
         }
 
-        if (CustomApplicationIntegrationPolicy.IsBlockedByEnabledBuiltIn(
-                resolvedProcess,
-                exePath,
-                _config.Current.AppIntegrations,
-                out var blockingBuiltIn) &&
-            blockingBuiltIn != null)
+        if (AppIntegrationPolicy.FindEntryMatching(_config.Current, resolvedProcess, exePath, resolvedPfn) is { } existing)
         {
             SetNotice(
-                AppLocalization.Format("AppInt_Notice_BuiltInEnabled", blockingBuiltIn.GetDisplayName()),
-                AppIntegrationNoticeTone.Warning);
+                AppLocalization.Format("AppInt_Notice_AlreadyAdded", existing.DisplayName),
+                AppIntegrationNoticeTone.Info);
             return false;
         }
 
         string resolvedName = string.IsNullOrWhiteSpace(displayName)
             ? (!string.IsNullOrEmpty(resolvedProcess) ? resolvedProcess : resolvedPfn!)
             : displayName.Trim();
-
-        if (CustomApplications.Any(existing =>
-                existing.Model.MatchesApplication(resolvedProcess, exePath, resolvedPfn)))
-        {
-            SetNotice(
-                AppLocalization.Format("AppInt_Notice_AlreadyAdded", resolvedName),
-                AppIntegrationNoticeTone.Info);
-            return false;
-        }
 
         var created = new CustomApplicationIntegration
         {
@@ -301,15 +495,27 @@ public partial class AppIntegrationViewModel
             ExecutablePath = exePath,
             PackageFamilyName = resolvedPfn,
             ApplicationUserModelId = string.IsNullOrWhiteSpace(applicationUserModelId) ? null : applicationUserModelId.Trim(),
-            IsEnabled = false,
-            Target = null
+            FocusMode = AppFocusMode.Custom,
+            Target = null,
+            NativeVoice = new AppNativeVoiceConfiguration()
         };
 
-        var vm = new CustomAppIntegrationItemViewModel(created, OnCustomItemEnabledToggled);
-        CustomApplications.Add(vm);
-        SaveCustomIntegrations();
-        OnPropertyChanged(nameof(HasCustomApplications));
+        _config.Update(cfg =>
+        {
+            cfg.CustomAppIntegrations ??= [];
+            cfg.CustomAppIntegrations.Add(created.Clone());
+            cfg.CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(cfg.CustomAppIntegrations);
+        });
 
+        string entryId = AppIntegrationEntry.UserId(created.Id);
+        var fresh = AppIntegrationPolicy.FindEntryById(_config.Current, entryId);
+        if (fresh != null)
+        {
+            Entries.Add(CreateEntryViewModel(fresh));
+            SortEntriesInPlace();
+        }
+
+        SettingsChanged?.Invoke();
         AppLogger.Info(
             $"Added custom application integration: app={created.DisplayName}, proc={created.ProcessName}",
             "AppIntegrationViewModel");
@@ -319,89 +525,14 @@ public partial class AppIntegrationViewModel
         return true;
     }
 
-    private void OnCustomItemEnabledToggled(CustomAppIntegrationItemViewModel item, bool enabled)
-    {
-        if (enabled)
-        {
-            if (!item.HasTarget)
-            {
-                item.SetEnabledWithoutCallback(false);
-                SetNotice(
-                    AppLocalization.Format("AppInt_Notice_RecordBeforeEnable", item.DisplayName),
-                    AppIntegrationNoticeTone.Warning);
-                return;
-            }
-
-            if (CustomApplicationIntegrationPolicy.IsBlockedByEnabledBuiltIn(
-                    item.Model,
-                    _config.Current.AppIntegrations,
-                    out var blockingBuiltIn) &&
-                blockingBuiltIn != null)
-            {
-                item.SetEnabledWithoutCallback(false);
-                SetNotice(
-                    AppLocalization.Format("AppInt_Notice_BuiltInEnabled", blockingBuiltIn.GetDisplayName()),
-                    AppIntegrationNoticeTone.Warning);
-                return;
-            }
-        }
-
-        SaveCustomIntegrations();
-    }
-
-    private void DisableConflictingCustomIntegrationsForBuiltIn(string builtInId)
-    {
-        if (!AppIntegrationCatalog.TryGetById(builtInId, out var builtIn))
-            return;
-
-        bool changed = false;
-        CustomAppIntegrationItemViewModel? disabledItem = null;
-        foreach (var custom in CustomApplications)
-        {
-            if (custom.IsEnabled &&
-                string.Equals(
-                    CustomApplicationIntegrationPolicy.FindMatchingBuiltIn(custom.Model)?.Id,
-                    builtIn.Id,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                custom.SetEnabledWithoutCallback(false);
-                disabledItem = custom;
-                changed = true;
-            }
-        }
-
-        if (changed)
-        {
-            SaveCustomIntegrations();
-            if (disabledItem != null)
-            {
-                SetNotice(
-                    AppLocalization.Format("AppInt_Notice_CustomDisabledByBuiltIn", builtIn.GetDisplayName(), disabledItem.DisplayName),
-                    AppIntegrationNoticeTone.Info);
-            }
-        }
-    }
-
     [RelayCommand]
-    public async Task RecordCustomIntegrationAsync(CustomAppIntegrationItemViewModel? item)
+    public async Task RecordCustomFocusAsync(AppIntegrationEntryViewModel? item)
     {
         if (item == null) return;
 
         if (item.IsRecording)
         {
             CancelActiveCustomOperations();
-            return;
-        }
-
-        if (CustomApplicationIntegrationPolicy.IsBlockedByEnabledBuiltIn(
-                item.Model,
-                _config.Current.AppIntegrations,
-                out var blockingBuiltIn) &&
-            blockingBuiltIn != null)
-        {
-            SetNotice(
-                AppLocalization.Format("AppInt_Notice_BuiltInEnabled", blockingBuiltIn.GetDisplayName()),
-                AppIntegrationNoticeTone.Warning);
             return;
         }
 
@@ -414,40 +545,32 @@ public partial class AppIntegrationViewModel
 
         try
         {
-            var result = await _captureService.CaptureAsync(item.Model.Clone(), cts.Token);
-            if (!CustomApplications.Contains(item))
+            var result = await _captureService.CaptureAsync(item.Entry, cts.Token);
+            if (!Entries.Contains(item))
                 return;
 
             switch (result.Status)
             {
                 case CustomIntegrationCaptureStatus.SuccessUiAutomation when result.Target != null:
                 case CustomIntegrationCaptureStatus.SuccessWindowCoordinate when result.Target != null:
-                    item.Model.Target = result.Target.Clone();
-                    if (CustomApplicationIntegrationPolicy.IsBlockedByEnabledBuiltIn(
-                            item.Model,
-                            _config.Current.AppIntegrations,
-                            out var nowBlocking) &&
-                        nowBlocking != null)
+                    bool saved = false;
+                    _config.Update(cfg =>
                     {
-                        item.SetEnabledWithoutCallback(false);
-                        item.RefreshDisplay();
-                        SaveCustomIntegrations();
-                        SetNotice(
-                            AppLocalization.Format("AppInt_Notice_BuiltInEnabled", nowBlocking.GetDisplayName()),
-                            AppIntegrationNoticeTone.Warning);
-                    }
-                    else
+                        saved = AppIntegrationPolicy.SaveRecordedCustomFocusTarget(cfg, item.Id, result.Target);
+                    });
+                    if (!saved)
                     {
-                        item.SetEnabledWithoutCallback(true);
-                        item.RefreshDisplay();
-                        SaveCustomIntegrations();
-                        string successKey = result.Status == CustomIntegrationCaptureStatus.SuccessUiAutomation
-                            ? "AppInt_Notice_RecordSuccessUia"
-                            : "AppInt_Notice_RecordSuccessCoord";
-                        SetNotice(
-                            AppLocalization.Format(successKey, item.DisplayName),
-                            AppIntegrationNoticeTone.Success);
+                        SetNotice(AppLocalization.Get("AppInt_Test_Failed"), AppIntegrationNoticeTone.Warning);
+                        break;
                     }
+                    RefreshEntryFromConfig(item);
+                    SettingsChanged?.Invoke();
+                    string successKey = result.Status == CustomIntegrationCaptureStatus.SuccessUiAutomation
+                        ? "AppInt_Notice_RecordSuccessUia"
+                        : "AppInt_Notice_RecordSuccessCoord";
+                    SetNotice(
+                        AppLocalization.Format(successKey, item.DisplayName),
+                        AppIntegrationNoticeTone.Success);
                     break;
 
                 case CustomIntegrationCaptureStatus.SensitiveFieldBlocked:
@@ -471,7 +594,7 @@ public partial class AppIntegrationViewModel
         }
         catch (OperationCanceledException)
         {
-            if (CustomApplications.Contains(item))
+            if (Entries.Contains(item))
             {
                 SetNotice(AppLocalization.Get("AppInt_Notice_RecordCancelled"), AppIntegrationNoticeTone.Info);
             }
@@ -479,7 +602,7 @@ public partial class AppIntegrationViewModel
         finally
         {
             item.IsRecording = false;
-            IsRecordingAny = CustomApplications.Any(app => app.IsRecording);
+            IsRecordingAny = Entries.Any(entry => entry.IsRecording);
             if (ReferenceEquals(_activeOperationCts, cts))
             {
                 _activeOperationCts = null;
@@ -489,22 +612,10 @@ public partial class AppIntegrationViewModel
     }
 
     [RelayCommand]
-    public async Task TestCustomIntegrationAsync(CustomAppIntegrationItemViewModel? item)
+    public async Task TestCustomFocusAsync(AppIntegrationEntryViewModel? item)
     {
-        if (item == null || !item.HasTarget || item.IsTesting || item.IsRecording)
+        if (item == null || !item.HasCustomFocusTarget || item.IsTesting || item.IsRecording)
             return;
-
-        if (CustomApplicationIntegrationPolicy.IsBlockedByEnabledBuiltIn(
-                item.Model,
-                _config.Current.AppIntegrations,
-                out var blockingBuiltIn) &&
-            blockingBuiltIn != null)
-        {
-            SetNotice(
-                AppLocalization.Format("AppInt_Notice_BuiltInEnabled", blockingBuiltIn.GetDisplayName()),
-                AppIntegrationNoticeTone.Warning);
-            return;
-        }
 
         CancelActiveCustomOperations();
         var cts = new CancellationTokenSource();
@@ -515,7 +626,7 @@ public partial class AppIntegrationViewModel
 
         try
         {
-            var result = await _testFocusHandler(item.Model.Clone(), cts.Token);
+            var result = await _testFocusHandler(item.Entry, cts.Token);
             switch (result)
             {
                 case AppFocusResult.ComposerFocused:
@@ -556,21 +667,25 @@ public partial class AppIntegrationViewModel
     }
 
     [RelayCommand]
-    public void RemoveCustomIntegration(CustomAppIntegrationItemViewModel? item)
+    public void RemoveIntegration(AppIntegrationEntryViewModel? item)
     {
-        if (item == null) return;
+        if (item == null || !item.IsRemovable) return;
 
         if (item.IsRecording || item.IsTesting)
         {
             CancelActiveCustomOperations();
         }
 
-        if (CustomApplications.Remove(item))
+        if (Entries.Remove(item))
         {
-            SaveCustomIntegrations();
-            OnPropertyChanged(nameof(HasCustomApplications));
+            string userId = item.Id[AppIntegrationEntry.UserIdPrefix.Length..];
+            _config.Update(cfg =>
+            {
+                cfg.CustomAppIntegrations?.RemoveAll(c => string.Equals(c.Id, userId, StringComparison.Ordinal));
+            });
+            SettingsChanged?.Invoke();
             AppLogger.Info(
-                $"Removed custom application integration: app={item.DisplayName}, proc={item.ProcessName}",
+                $"Removed custom application integration: app={item.DisplayName}, id={item.Id}",
                 "AppIntegrationViewModel");
         }
     }
@@ -585,16 +700,6 @@ public partial class AppIntegrationViewModel
     {
         NoticeTone = tone;
         NoticeMessage = message;
-    }
-
-    private void SaveCustomIntegrations()
-    {
-        var snapshot = CustomApplications.Select(item => item.Model.Clone()).ToList();
-        _config.Update(cfg =>
-        {
-            cfg.CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(snapshot, cfg.AppIntegrations);
-        });
-        SettingsChanged?.Invoke();
     }
 
     private void CancelActiveCustomOperations()

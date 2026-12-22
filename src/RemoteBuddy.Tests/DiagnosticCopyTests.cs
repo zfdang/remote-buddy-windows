@@ -7,6 +7,7 @@ using RemoteBuddy.App.Views.Pages;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Diagnostics;
+using RemoteBuddy.Core.Integrations;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Platform.Windows.Audio;
 using Xunit;
@@ -382,9 +383,16 @@ public class DiagnosticCopyTests : IDisposable
             config.Current.HasCompletedOnboarding = false;
             config.Current.HasSkippedOnboarding = true;
             config.Current.VoiceAutoStopMinutes = 10;
-            config.Current.AppIntegrations["antigravity"] = true;
-            config.Current.AppIntegrations["chatgpt"] = false;
-            config.Current.AppIntegrations["vscode"] = true;
+            config.Update(cfg =>
+            {
+                AppIntegrationPolicy.SetAllIntegrations(cfg, enableFocusOnly: false);
+                AppIntegrationPolicy.SetFocusMode(cfg, AppIntegrationEntry.CatalogId("antigravity"), AppFocusMode.BuiltIn);
+                AppIntegrationPolicy.SetFocusMode(cfg, AppIntegrationEntry.CatalogId("chatgpt"), AppFocusMode.Off);
+                AppIntegrationPolicy.SetNativeVoice(
+                    cfg,
+                    AppIntegrationEntry.CatalogId("workbuddy"),
+                    new AppNativeVoiceConfiguration { IsEnabled = true, Shortcut = "Ctrl+D", GestureMode = AppNativeVoiceGestureMode.Toggle });
+            });
             config.Current.InputTool = new InputToolConfig
             {
                 Tool = TargetInputTool.DoubaoInput,
@@ -442,7 +450,7 @@ public class DiagnosticCopyTests : IDisposable
             Assert.Equal("g9", snapshot.SelectedRemoteId);
             Assert.True(snapshot.VoiceUsesUsbIp);
             Assert.Equal(10, snapshot.VoiceAutoStopMinutes);
-            Assert.Equal(["antigravity", "vscode"], snapshot.EnabledAppIntegrations);
+            Assert.Equal(["antigravity", "workbuddy(voice=toggle:Ctrl+D)"], snapshot.EnabledAppIntegrations);
             Assert.Equal(1, snapshot.ApplicationButtonProfileCount);
 
             Assert.Contains("System Uptime:", summary);
