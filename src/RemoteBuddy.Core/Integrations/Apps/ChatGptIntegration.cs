@@ -12,7 +12,8 @@ public sealed class ChatGptIntegration : AppIntegrationDefinition
     public override string? LiteralDisplayName => "ChatGPT";
     public override string DetailKey => "AppIntegration_ChatGPT_Detail";
 
-    // Match both ChatGPT and Codex in the foreground while keeping ChatGPT first for launching.
+    // Match both ChatGPT and Codex in the foreground while completing all ChatGPT launch
+    // probes before falling back to Codex.
     public override AppLaunchSpec Launch { get; } = new(
         ProcessNames: ["ChatGPT", "Codex"],
         ExecutableNames: ["ChatGPT.exe", "Codex.exe"],
@@ -22,6 +23,27 @@ public sealed class ChatGptIntegration : AppIntegrationDefinition
             @"%ProgramFiles%\OpenAI\ChatGPT\ChatGPT.exe",
             @"%LocalAppData%\Programs\Codex\Codex.exe",
             @"%ProgramFiles%\OpenAI\Codex\Codex.exe"
+        ],
+        LaunchPriorityTargets:
+        [
+            new AppLaunchTarget(
+                ProcessNames: ["ChatGPT"],
+                ExecutableNames: ["ChatGPT.exe"],
+                CandidatePaths:
+                [
+                    @"%LocalAppData%\Programs\ChatGPT\ChatGPT.exe",
+                    @"%ProgramFiles%\OpenAI\ChatGPT\ChatGPT.exe"
+                ],
+                StartMenuKeywords: ["ChatGPT"]),
+            new AppLaunchTarget(
+                ProcessNames: ["Codex"],
+                ExecutableNames: ["Codex.exe"],
+                CandidatePaths:
+                [
+                    @"%LocalAppData%\Programs\Codex\Codex.exe",
+                    @"%ProgramFiles%\OpenAI\Codex\Codex.exe"
+                ],
+                StartMenuKeywords: ["Codex"])
         ]);
 
     public override ComposerFocusProfile Focus { get; } = new()

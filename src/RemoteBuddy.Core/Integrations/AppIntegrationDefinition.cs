@@ -21,11 +21,24 @@ public enum ComposerAdjacentButtonMode
     VoiceAndSendButtons
 }
 
-public sealed record AppLaunchSpec(
+public sealed record AppLaunchTarget(
     IReadOnlyList<string> ProcessNames,
     IReadOnlyList<string> ExecutableNames,
     IReadOnlyList<string> CandidatePaths,
     IReadOnlyList<string>? StartMenuKeywords = null);
+
+public sealed record AppLaunchSpec(
+    IReadOnlyList<string> ProcessNames,
+    IReadOnlyList<string> ExecutableNames,
+    IReadOnlyList<string> CandidatePaths,
+    IReadOnlyList<string>? StartMenuKeywords = null,
+    IReadOnlyList<AppLaunchTarget>? LaunchPriorityTargets = null)
+{
+    public IReadOnlyList<AppLaunchTarget> GetEffectiveLaunchTargets() =>
+        LaunchPriorityTargets is { Count: > 0 }
+            ? LaunchPriorityTargets
+            : [new AppLaunchTarget(ProcessNames, ExecutableNames, CandidatePaths, StartMenuKeywords)];
+}
 
 public sealed record ComposerFocusProfile
 {

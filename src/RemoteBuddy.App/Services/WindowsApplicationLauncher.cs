@@ -29,9 +29,19 @@ internal static class WindowsApplicationLauncher
 
     private sealed record PresetSpec(
         string[] ProcessNames,
-        string[] ExeNames,
-        string[] CandidatePaths,
+        AppLaunchTarget[] LaunchTargets,
         string? UriFallback = null);
+
+    private static PresetSpec SingleTarget(
+        string[] processNames,
+        string[] exeNames,
+        string[] candidatePaths,
+        string[]? startMenuKeywords = null,
+        string? uriFallback = null) =>
+        new(
+            processNames,
+            [new AppLaunchTarget(processNames, exeNames, candidatePaths, startMenuKeywords)],
+            uriFallback);
 
     private static readonly IReadOnlyDictionary<PresetApplication, PresetSpec> PresetSpecs = BuildPresetSpecs();
 
@@ -39,57 +49,62 @@ internal static class WindowsApplicationLauncher
     {
         var specs = new Dictionary<PresetApplication, PresetSpec>
         {
-            [PresetApplication.RemoteBuddy] = new(["RemoteBuddy.App"], ["RemoteBuddy.App.exe"], []),
-            [PresetApplication.WeCom] = new(
+            [PresetApplication.RemoteBuddy] = SingleTarget(["RemoteBuddy.App"], ["RemoteBuddy.App.exe"], []),
+            [PresetApplication.WeCom] = SingleTarget(
                 ["WXWork"],
                 ["WXWork.exe"],
                 [
                     @"%ProgramFiles%\WXWork\WXWork.exe",
                     @"%ProgramFiles(x86)%\WXWork\WXWork.exe"
-                ]),
-            [PresetApplication.Feishu] = new(
+                ],
+                ["WeCom", "企业微信", "WXWork"]),
+            [PresetApplication.Feishu] = SingleTarget(
                 ["Feishu", "Lark"],
                 ["Feishu.exe", "Lark.exe"],
                 [
                     @"%LocalAppData%\Programs\Feishu\Feishu.exe",
                     @"%ProgramFiles%\Feishu\Feishu.exe",
                     @"%LocalAppData%\Programs\Lark\Lark.exe"
-                ]),
-            [PresetApplication.DingTalk] = new(
+                ],
+                ["Feishu", "飞书", "Lark"]),
+            [PresetApplication.DingTalk] = SingleTarget(
                 ["DingTalk"],
                 ["DingtalkLauncher.exe", "DingTalk.exe"],
                 [
                     @"%ProgramFiles(x86)%\DingDing\DingtalkLauncher.exe",
                     @"%ProgramFiles%\DingDing\DingtalkLauncher.exe"
-                ]),
-            [PresetApplication.Slack] = new(
+                ],
+                ["DingTalk", "钉钉"]),
+            [PresetApplication.Slack] = SingleTarget(
                 ["slack"],
                 ["slack.exe"],
                 [
                     @"%LocalAppData%\slack\slack.exe",
                     @"%ProgramFiles%\Slack\slack.exe"
                 ]),
-            [PresetApplication.Cursor] = new(
+            [PresetApplication.Cursor] = SingleTarget(
                 ["Cursor"],
                 ["Cursor.exe"],
                 [
                     @"%LocalAppData%\Programs\cursor\Cursor.exe",
                     @"%ProgramFiles%\Cursor\Cursor.exe"
                 ]),
-            [PresetApplication.VSCode] = new(
+            [PresetApplication.VSCode] = SingleTarget(
                 ["Code"],
                 ["Code.exe"],
                 [
                     @"%LocalAppData%\Programs\Microsoft VS Code\Code.exe",
                     @"%ProgramFiles%\Microsoft VS Code\Code.exe"
-                ]),
-            [PresetApplication.WindowsTerminal] = new(
+                ],
+                ["Visual Studio Code"]),
+            [PresetApplication.WindowsTerminal] = SingleTarget(
                 ["WindowsTerminal"],
                 ["wt.exe"],
                 [
                     @"%LocalAppData%\Microsoft\WindowsApps\wt.exe"
-                ]),
-            [PresetApplication.Chrome] = new(
+                ],
+                ["Terminal", "终端"]),
+            [PresetApplication.Chrome] = SingleTarget(
                 ["chrome"],
                 ["chrome.exe"],
                 [
@@ -97,28 +112,29 @@ internal static class WindowsApplicationLauncher
                     @"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
                     @"%LocalAppData%\Google\Chrome\Application\chrome.exe"
                 ]),
-            [PresetApplication.Edge] = new(
+            [PresetApplication.Edge] = SingleTarget(
                 ["msedge"],
                 ["msedge.exe"],
                 [
                     @"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
                     @"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
                 ]),
-            [PresetApplication.NeteaseMusic] = new(
+            [PresetApplication.NeteaseMusic] = SingleTarget(
                 ["cloudmusic"],
                 ["cloudmusic.exe"],
                 [
                     @"%ProgramFiles(x86)%\Netease\CloudMusic\cloudmusic.exe",
                     @"%ProgramFiles%\Netease\CloudMusic\cloudmusic.exe"
-                ]),
-            [PresetApplication.Spotify] = new(
+                ],
+                ["网易云音乐", "CloudMusic"]),
+            [PresetApplication.Spotify] = SingleTarget(
                 ["Spotify"],
                 ["Spotify.exe"],
                 [
                     @"%AppData%\Spotify\Spotify.exe",
                     @"%LocalAppData%\Microsoft\WindowsApps\Spotify.exe"
                 ]),
-            [PresetApplication.Explorer] = new(
+            [PresetApplication.Explorer] = SingleTarget(
                 ["explorer"],
                 ["explorer.exe"],
                 [
@@ -130,8 +146,7 @@ internal static class WindowsApplicationLauncher
         {
             specs[integration.PresetApplication] = new(
                 integration.Launch.ProcessNames.ToArray(),
-                integration.Launch.ExecutableNames.ToArray(),
-                integration.Launch.CandidatePaths.ToArray());
+                integration.Launch.GetEffectiveLaunchTargets().ToArray());
         }
 
         return specs;
@@ -163,7 +178,9 @@ internal static class WindowsApplicationLauncher
         foreach (var (app, spec) in PresetSpecs)
         {
             if (installed.Contains(app)) continue;
-            if (ResolvePresetLaunchTarget(app, spec) != null || IsAnyProcessRunning(spec.ProcessNames))
+            if (spec.LaunchTargets.Any(target =>
+                    IsAnyProcessRunning(target.ProcessNames.ToArray()) ||
+                    ResolveLaunchTarget(app, target, spec.LaunchTargets.Length == 1) != null))
             {
                 installed.Add(app);
             }
@@ -197,36 +214,72 @@ internal static class WindowsApplicationLauncher
             return false;
         }
 
-        nint runningWindow = FindRunningWindow(spec.ProcessNames);
-        if (runningWindow != 0)
+        return LaunchOrActivatePresetTargets(app, spec.LaunchTargets, spec.UriFallback, showFailure: showFailure);
+    }
+
+    internal static bool LaunchOrActivatePresetTargets(
+        PresetApplication app,
+        IReadOnlyList<AppLaunchTarget> targets,
+        string? uriFallback = null,
+        Func<string[], nint>? findRunningWindow = null,
+        Func<nint, bool>? activateWindow = null,
+        Func<string, bool>? fileExists = null,
+        Func<string, string?>? resolveAppPathRegistry = null,
+        Func<IEnumerable<string>>? enumerateStartMenuShortcuts = null,
+        Func<string, Action<string>, bool>? openApplicationTarget = null,
+        Func<string, Action<string>, bool>? openUrl = null,
+        Action<Func<nint>, Func<nint, bool>>? schedulePostLaunchActivation = null,
+        Action<string>? showFailure = null)
+    {
+        showFailure ??= reason => ActionFeedback.ReportFailure(AppLocalization.Get("Service_Launch_OpenApp"), reason);
+        Func<string[], nint> findWindow = findRunningWindow ?? (names => FindRunningWindow(names));
+        Func<nint, bool> activate = activateWindow ?? ActivateWindow;
+        Func<string, bool> exists = fileExists ?? File.Exists;
+        Func<string, string?> resolveAppPath = resolveAppPathRegistry
+            ?? (exeName => TryResolveAppPathRegistry(exeName, out string? path) ? path : null);
+        Func<IEnumerable<string>> enumerateShortcuts = enumerateStartMenuShortcuts ?? EnumerateStartMenuShortcuts;
+        Func<string, Action<string>, bool> openTarget = openApplicationTarget ?? OpenApplicationTarget;
+        Func<string, Action<string>, bool> openFallbackUrl = openUrl ?? OpenUrl;
+        Action<Func<nint>, Func<nint, bool>> schedulePostLaunch = schedulePostLaunchActivation
+            ?? ((find, act) => SchedulePostLaunchActivation(find, act));
+
+        bool isSingleTarget = targets.Count == 1;
+        foreach (var target in targets)
         {
-            if (!ActivateWindow(runningWindow))
+            string[] processNames = target.ProcessNames.ToArray();
+            nint runningWindow = findWindow(processNames);
+            if (runningWindow != 0)
             {
-                showFailure(AppLocalization.Get("Service_Launch_FocusAppFailed"));
-                return false;
+                if (!activate(runningWindow))
+                {
+                    showFailure(AppLocalization.Get("Service_Launch_FocusAppFailed"));
+                    return false;
+                }
+                return true;
             }
-            return true;
-        }
 
-        string? launchTarget = ResolvePresetLaunchTarget(app, spec);
-        if (string.IsNullOrWhiteSpace(launchTarget))
-        {
-            if (!string.IsNullOrWhiteSpace(spec.UriFallback))
+            string? launchTarget = ResolveLaunchTarget(
+                app, target, isSingleTarget, exists, resolveAppPath, enumerateShortcuts);
+            if (!string.IsNullOrWhiteSpace(launchTarget))
             {
-                return OpenUrl(spec.UriFallback, showFailure);
+                if (!openTarget(launchTarget, showFailure))
+                {
+                    return false;
+                }
+
+                schedulePostLaunch(() => findWindow(processNames), activate);
+                return true;
             }
-            AppLogger.Warn($"Preset application not found: {app}", "WindowsApplicationLauncher");
-            showFailure(AppLocalization.Format("Service_Launch_PresetNotFound", app));
-            return false;
         }
 
-        if (!OpenApplicationTarget(launchTarget, showFailure))
+        if (!string.IsNullOrWhiteSpace(uriFallback))
         {
-            return false;
+            return openFallbackUrl(uriFallback, showFailure);
         }
 
-        SchedulePostLaunchActivation(() => FindRunningWindow(spec.ProcessNames), ActivateWindow);
-        return true;
+        AppLogger.Warn($"Preset application not found: {app}", "WindowsApplicationLauncher");
+        showFailure(AppLocalization.Format("Service_Launch_PresetNotFound", app));
+        return false;
     }
 
     public static bool LaunchOrActivateCustom(
@@ -241,6 +294,25 @@ internal static class WindowsApplicationLauncher
         ArgumentNullException.ThrowIfNull(entry);
         if (entry.CatalogDefinition != null)
         {
+            string targetProcess = CustomApplicationIntegrationPolicy.NormalizeProcessName(entry.CustomFocusTarget?.TargetProcessName);
+            if (!string.IsNullOrEmpty(targetProcess))
+            {
+                var targets = entry.CatalogDefinition.Launch.GetEffectiveLaunchTargets();
+                var matchedTarget = targets.FirstOrDefault(t =>
+                    t.ProcessNames.Any(p => string.Equals(
+                        CustomApplicationIntegrationPolicy.NormalizeProcessName(p),
+                        targetProcess,
+                        StringComparison.OrdinalIgnoreCase)));
+                if (matchedTarget != null)
+                {
+                    CancelPendingPostLaunchActivation();
+                    return LaunchOrActivatePresetTargets(
+                        entry.CatalogDefinition.PresetApplication,
+                        [matchedTarget],
+                        showFailure: showFailure);
+                }
+            }
+
             return LaunchOrActivatePreset(entry.CatalogDefinition.PresetApplication, showFailure: showFailure);
         }
         if (entry.UserIntegration != null)
@@ -452,28 +524,92 @@ internal static class WindowsApplicationLauncher
         }
     }
 
-    private static string? ResolvePresetLaunchTarget(PresetApplication app, PresetSpec spec)
+    private static string? ResolveLaunchTarget(
+        PresetApplication app,
+        AppLaunchTarget target,
+        bool includeAppNameKeyword,
+        Func<string, bool>? fileExists = null,
+        Func<string, string?>? resolveAppPathRegistry = null,
+        Func<IEnumerable<string>>? enumerateStartMenuShortcuts = null)
     {
-        foreach (string rawPath in spec.CandidatePaths)
+        Func<string, bool> exists = fileExists ?? File.Exists;
+        Func<string, string?> resolveAppPath = resolveAppPathRegistry
+            ?? (exeName => TryResolveAppPathRegistry(exeName, out string? path) ? path : null);
+        Func<IEnumerable<string>> enumerateShortcuts = enumerateStartMenuShortcuts ?? EnumerateStartMenuShortcuts;
+
+        foreach (string rawPath in target.CandidatePaths)
         {
             string expanded = Environment.ExpandEnvironmentVariables(rawPath);
-            if (File.Exists(expanded))
+            if (exists(expanded))
             {
                 return expanded;
             }
         }
 
-        foreach (string exeName in spec.ExeNames)
+        foreach (string exeName in target.ExecutableNames)
         {
-            if (TryResolveAppPathRegistry(exeName, out string? path))
+            string? path = resolveAppPath(exeName);
+            if (!string.IsNullOrWhiteSpace(path))
             {
                 return path;
             }
         }
 
-        if (TryResolveStartMenuShortcut(app, spec.ProcessNames, out string? lnkPath))
+        string[] keywords = target.StartMenuKeywords is { Count: > 0 }
+            ? [.. target.StartMenuKeywords]
+            : includeAppNameKeyword
+                ? [app.ToString(), .. target.ProcessNames]
+                : [.. target.ProcessNames];
+
+        return ResolveStartMenuShortcut(enumerateShortcuts(), keywords);
+    }
+
+    private static IEnumerable<string> EnumerateStartMenuShortcuts()
+    {
+        if (!OperatingSystem.IsWindows()) yield break;
+
+        string[] roots =
+        [
+            Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms)
+        ];
+
+        foreach (string root in roots)
         {
-            return lnkPath;
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
+            IEnumerable<string> files;
+            try
+            {
+                files = Directory.EnumerateFiles(root, "*.lnk", SearchOption.AllDirectories).ToArray();
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (string lnk in files)
+            {
+                yield return lnk;
+            }
+        }
+    }
+
+    internal static string? ResolveStartMenuShortcut(IEnumerable<string> shortcuts, IReadOnlyList<string> keywords)
+    {
+        string[] list = shortcuts as string[] ?? shortcuts.ToArray();
+        if (list.Length == 0 || keywords.Count == 0)
+            return null;
+
+        foreach (string keyword in keywords)
+        {
+            foreach (string lnk in list)
+            {
+                string fileName = Path.GetFileNameWithoutExtension(lnk);
+                if (fileName.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                {
+                    return lnk;
+                }
+            }
         }
 
         return null;
@@ -497,52 +633,6 @@ internal static class WindowsApplicationLauncher
                     if (File.Exists(cleaned))
                     {
                         resolvedPath = cleaned;
-                        return true;
-                    }
-                }
-            }
-            catch { }
-        }
-
-        return false;
-    }
-
-    private static bool TryResolveStartMenuShortcut(PresetApplication app, string[] processNames, out string? shortcutPath)
-    {
-        shortcutPath = null;
-        if (!OperatingSystem.IsWindows()) return false;
-
-        string[] keywords = AppIntegrationCatalog.TryGetByPresetApplication(app, out var integration) &&
-                            integration.Launch.StartMenuKeywords is { Count: > 0 }
-            ? [.. integration.Launch.StartMenuKeywords]
-            : app switch
-            {
-                PresetApplication.WeCom => ["WeCom", "企业微信", "WXWork"],
-                PresetApplication.Feishu => ["Feishu", "飞书", "Lark"],
-                PresetApplication.DingTalk => ["DingTalk", "钉钉"],
-                PresetApplication.VSCode => ["Visual Studio Code"],
-                PresetApplication.WindowsTerminal => ["Terminal", "终端"],
-                PresetApplication.NeteaseMusic => ["网易云音乐", "CloudMusic"],
-                _ => [app.ToString(), .. processNames]
-            };
-
-        string[] roots =
-        [
-            Environment.GetFolderPath(Environment.SpecialFolder.Programs),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms)
-        ];
-
-        foreach (string root in roots)
-        {
-            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
-            try
-            {
-                foreach (string lnk in Directory.EnumerateFiles(root, "*.lnk", SearchOption.AllDirectories))
-                {
-                    string fileName = Path.GetFileNameWithoutExtension(lnk);
-                    if (keywords.Any(k => fileName.Contains(k, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        shortcutPath = lnk;
                         return true;
                     }
                 }
