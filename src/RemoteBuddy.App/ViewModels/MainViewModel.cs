@@ -2954,12 +2954,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (_liveVoiceToken != session.Token || _activeVoiceSession?.Token != session.Token) return;
         }
 
-        if (session.IsAppNative &&
-            session.PinnedWindow != 0 &&
+        if (session.PinnedWindow != 0 &&
+            session.PinnedProcessId != 0 &&
             !AppComposerFocusForTest.IsForeground(session.PinnedWindow, session.PinnedProcessId))
         {
             AppLogger.Info(
-                $"App-native voice start cancelled: foreground changed (app={session.AppNativeName ?? session.AppNativeEntryId}, shortcut='{session.Shortcut}', addr=0x{session.DeviceAddress:X12})",
+                $"Voice start cancelled: foreground changed (appNative={session.IsAppNative}, app={session.AppNativeName ?? session.AppNativeEntryId ?? "global"}, shortcut='{session.Shortcut}', addr=0x{session.DeviceAddress:X12})",
                 "MainViewModel");
             if (StopUndispatchedVoiceSession(session))
                 ActionFeedbackCenter.RecordFailure("voice_shortcut", AppLocalization.Get("Feedback_VoiceInput"), AppLocalization.Get("Feedback_Voice_ForegroundChanged"));
@@ -2976,12 +2976,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 {
                     if (_liveVoiceToken != session.Token || _activeVoiceSession?.Token != session.Token) return;
                 }
-                if (session.IsAppNative &&
-                    session.PinnedWindow != 0 &&
+                if (session.PinnedWindow != 0 &&
+                    session.PinnedProcessId != 0 &&
                     !AppComposerFocusForTest.IsForeground(session.PinnedWindow, session.PinnedProcessId))
                 {
                     AppLogger.Info(
-                        $"App-native voice start cancelled after USB/IP wait: foreground changed (app={session.AppNativeName ?? session.AppNativeEntryId}, shortcut='{session.Shortcut}', addr=0x{session.DeviceAddress:X12})",
+                        $"Voice start cancelled after USB/IP wait: foreground changed (appNative={session.IsAppNative}, app={session.AppNativeName ?? session.AppNativeEntryId ?? "global"}, shortcut='{session.Shortcut}', addr=0x{session.DeviceAddress:X12})",
                         "MainViewModel");
                     if (StopUndispatchedVoiceSession(session))
                         ActionFeedbackCenter.RecordFailure("voice_shortcut", AppLocalization.Get("Feedback_VoiceInput"), AppLocalization.Get("Feedback_Voice_ForegroundChanged"));

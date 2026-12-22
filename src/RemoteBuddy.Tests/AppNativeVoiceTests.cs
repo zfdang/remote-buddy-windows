@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Reflection;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Bluetooth;
@@ -8,6 +9,7 @@ using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Integrations;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
+using RemoteBuddy.Platform.Windows.Input;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
@@ -64,6 +66,9 @@ public class AppNativeVoiceTests
 #pragma warning restore CS0067
 
         public int StopVoiceSessionCount { get; private set; }
+        public int AudioReleaseCount { get; private set; }
+
+        public Action? CaptureVoiceAudioRelease(ulong address) => () => AudioReleaseCount++;
 
         public void RaiseVoiceSessionStarted(ulong addr)
         {
@@ -95,6 +100,34 @@ public class AppNativeVoiceTests
             StopVoiceSessionCount++;
             return Task.FromResult(true);
         }
+        public void Dispose() { }
+    }
+
+    private sealed class StubUsbKeyboardSender : IUsbKeyboardSender
+    {
+        public List<string> DownCalls { get; } = [];
+        public List<string> ClickCalls { get; } = [];
+        public int ReleaseCalls { get; private set; }
+        public bool IsReady { get; set; } = true;
+
+        public bool SendDown(string shortcut)
+        {
+            DownCalls.Add(shortcut);
+            return true;
+        }
+
+        public bool Release()
+        {
+            ReleaseCalls++;
+            return true;
+        }
+
+        public bool SendClick(string shortcut)
+        {
+            ClickCalls.Add(shortcut);
+            return true;
+        }
+
         public void Dispose() { }
     }
 
@@ -812,6 +845,103 @@ public class AppNativeVoiceTests
             Assert.False(notes.NativeVoice.IsActive);
             Assert.Null(notes.NativeVoice.Shortcut);
             Assert.Null(AppIntegrationPolicy.ResolveActiveNativeVoice(config.Current, "Notes", null, null));
+        }
+        finally
+        {
+            CleanupConfigPath(path);
+        }
+    }
+
+    [Fact]
+    public async Task GlobalVoice_CancelsAndReportsError_WhenForegroundChangesDuringPendingVoiceEndWait()
+    {
+        string path = CreateTempConfigPath();
+        try
+        {
+            var config = new ConfigService(path);
+            config.Current.InputTool = new InputToolConfig
+            {
+                Tool = TargetInputTool.Custom,
+                TriggerMode = VoiceTriggerMode.HoldToTalk,
+                Shortcut = "Ctrl+Alt+V"
+            };
+
+            var focus = new StubFocus
+            {
+                ForegroundApp = new CapturedForegroundApp(300, 30, "Notepad", null, null),
+                IsForegroundResult = true
+            };
+            var bt = new StubBluetooth();
+            var sentDowns = new List<string>();
+            using var vm = new MainViewModel(config, bt)
+            {
+                AppComposerFocusForTest = focus,
+                SendVoiceShortcutDownForTest = s => { sentDowns.Add(s); return true; },
+                SendVoiceShortcutUpForTest = _ => true
+            };
+
+            var pendingEnd = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            typeof(MainViewModel).GetField("_pendingVoiceEndTask", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(vm, pendingEnd.Task);
+
+            bt.RaiseVoiceSessionStarted(1);
+            focus.IsForegroundResult = false;
+            pendingEnd.SetResult();
+            await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.Empty(sentDowns);
+            Assert.Equal(0, bt.AudioReleaseCount);
+            Assert.Equal(1, bt.StopVoiceSessionCount);
+        }
+        finally
+        {
+            CleanupConfigPath(path);
+        }
+    }
+
+    [Fact]
+    public async Task GlobalUsbIpVoice_CancelsAndReportsError_WhenForegroundChangesDuringUsbIpWait()
+    {
+        string path = CreateTempConfigPath();
+        try
+        {
+            var config = new ConfigService(path);
+            config.Current.InputTool = new InputToolConfig
+            {
+                Tool = TargetInputTool.DoubaoInput,
+                TriggerMode = VoiceTriggerMode.HoldToTalk,
+                Shortcut = "Ctrl+Alt+O"
+            };
+
+            var focus = new StubFocus
+            {
+                ForegroundApp = new CapturedForegroundApp(301, 31, "Notepad", null, null),
+                IsForegroundResult = true
+            };
+            var bt = new StubBluetooth();
+            using var usb = new StubUsbKeyboardSender();
+            using var vm = new MainViewModel(
+                config,
+                bt,
+                executeMapping: null,
+                loadUsbKeyboard: () => usb,
+                isAdministrator: () => true,
+                activateUsbKeyboard: _ =>
+                {
+                    focus.IsForegroundResult = false;
+                    return true;
+                })
+            {
+                AppComposerFocusForTest = focus
+            };
+
+            bt.RaiseVoiceSessionStarted(1);
+            await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.Empty(usb.DownCalls);
+            Assert.Empty(usb.ClickCalls);
+            Assert.Equal(0, bt.AudioReleaseCount);
+            Assert.Equal(1, bt.StopVoiceSessionCount);
         }
         finally
         {
