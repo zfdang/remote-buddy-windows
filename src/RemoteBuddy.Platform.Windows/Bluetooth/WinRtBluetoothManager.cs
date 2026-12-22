@@ -1473,12 +1473,17 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             sessionId = _currentSessionId;
         }
         long lastAudioPacketTimeMs = Volatile.Read(ref _lastAudioPacketTimeMs);
-        long msSinceLastAudio = lastAudioPacketTimeMs == 0 ? -1 : CurrentTickMs - lastAudioPacketTimeMs;
+        long audioPackets = Volatile.Read(ref _sessionAudioPacketCount);
+        // _lastAudioPacketTimeMs is not cleared at session end; only report recency when the
+        // current session actually delivered audio packets, otherwise it reflects a prior session.
+        long msSinceLastAudio = audioPackets > 0 && lastAudioPacketTimeMs != 0
+            ? CurrentTickMs - lastAudioPacketTimeMs
+            : -1;
         string sessionIdText = sessionId.HasValue ? $"0x{sessionId.Value:X2}" : "none";
         AppLogger.Info(
             $"Device connection status changed: {sender.Name}, connected=False, " +
             $"sessionState={sessionState}, sessionId={sessionIdText}, " +
-            $"audioPackets={Volatile.Read(ref _sessionAudioPacketCount)}, msSinceLastAudio={msSinceLastAudio}",
+            $"audioPackets={audioPackets}, msSinceLastAudio={msSinceLastAudio}",
             "BluetoothManager");
         Disconnect(sender.Name, sender);
     }

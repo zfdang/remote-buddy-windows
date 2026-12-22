@@ -60,6 +60,8 @@ public class HciDisconnectLogTests : IDisposable
     [InlineData(0x13, "RemoteUserTerminated")]
     [InlineData(0x16, "LocalHostTerminated")]
     [InlineData(0x08, "ConnectionTimeout")]
+    [InlineData(0x22, "LmpTimeout")]
+    [InlineData(0x3E, "ConnectionFailedToBeEstablished")]
     [InlineData(0x2F, "Other")]
     public void ProcessPacket_UnmatchedHciDisconnectionComplete_LogsReason(byte reason, string reasonText)
     {
@@ -69,7 +71,30 @@ public class HciDisconnectLogTests : IDisposable
         receiver.ProcessPacket(2, [0x05, 0x04, 0x00, 0x40, 0x00, reason]);
 
         string log = File.ReadAllText(AppLogger.CurrentLogFilePath);
-        Assert.Contains($"ETW HCI disconnection complete: acl=0x0040, hciReason=0x{reason:X2} ({reasonText}), matched=none", log);
+        Assert.Contains($"ETW HCI disconnection complete: acl=0x0040, hciStatus=0x00, hciReason=0x{reason:X2} ({reasonText}), matched=none", log);
+    }
+
+    [Fact]
+    public void ProcessPacket_NonZeroStatusHciDisconnectionComplete_LogsStatusAndSkipsCleanup()
+    {
+        using var receiver = new ChromecastEtwReceiver();
+        const ulong addr = 0x112233445566;
+        receiver.SetSources([new EtwButtonSource(addr, new Guid("00112233-4455-6677-8899-aabbccddeeff"), EtwProtocolKind.GoogleG9N9N)]);
+        var disconnected = new List<ulong>();
+        receiver.DeviceDisconnected += disconnected.Add;
+
+        byte[] request = CreateAclPacket(0x06, 0x0001,
+            [0xFF, 0xFF, 0x00, 0x28, 0xFF, 0xEE, 0xDD, 0xCC, 0xBB, 0xAA, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00],
+            0x0040);
+        byte[] response = CreateAclPacket(0x01, 0x0106, [0x00, 0x0A], 0x0040);
+        receiver.ProcessPacket(4, request);
+        receiver.ProcessPacket(3, response);
+
+        receiver.ProcessPacket(2, [0x05, 0x04, 0x02, 0x40, 0x20, 0x13, 0x00, 0x00]);
+
+        Assert.Empty(disconnected);
+        string log = File.ReadAllText(AppLogger.CurrentLogFilePath);
+        Assert.Contains("ETW HCI disconnection complete: acl=0x0040, hciStatus=0x02, hciReason=0x13 (RemoteUserTerminated), cleanup=skipped", log);
     }
 
     [Fact]
@@ -92,6 +117,6 @@ public class HciDisconnectLogTests : IDisposable
 
         Assert.Equal([addr], disconnected);
         string log = File.ReadAllText(AppLogger.CurrentLogFilePath);
-        Assert.Contains($"ETW HCI disconnection complete: addr=0x{addr:X12}, acl=0x0040, hciReason=0x13 (RemoteUserTerminated)", log);
+        Assert.Contains($"ETW HCI disconnection complete: addr=0x{addr:X12}, acl=0x0040, hciStatus=0x00, hciReason=0x13 (RemoteUserTerminated)", log);
     }
 }
