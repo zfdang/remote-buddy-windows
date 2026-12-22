@@ -171,6 +171,13 @@ public sealed class CatalogApplicationIntegrationConfig : IEquatable<CatalogAppl
         if (left is null && right is null) return true;
         if (left is null || right is null) return false;
         if (left.Kind != right.Kind || left.CapturedAtUtc != right.CapturedAtUtc) return false;
+        if (!string.Equals(
+                CustomApplicationIntegrationPolicy.NormalizeProcessName(left.TargetProcessName),
+                CustomApplicationIntegrationPolicy.NormalizeProcessName(right.TargetProcessName),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
 
         bool uiaEqual = (left.UiAutomation, right.UiAutomation) switch
         {

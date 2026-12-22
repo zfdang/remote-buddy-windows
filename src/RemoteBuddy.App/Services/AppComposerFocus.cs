@@ -127,6 +127,7 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         var entry = AppIntegrationPolicy.FindEntryMatching(config, fg.ProcessName, fg.ExecutablePath, fg.PackageFamilyName);
         if (entry != null &&
             entry.CustomFocusTarget?.IsValid == true &&
+            entry.CustomFocusTarget.MatchesProcessName(fg.ProcessName, fg.ExecutablePath) &&
             (entry.FocusMode == AppFocusMode.Custom || !entry.HasBuiltInFocus))
         {
             return new AppFocusTarget(fg.Window, fg.ProcessId, entry.Id, entry.DisplayName, entry.CustomFocusTarget.Clone());

@@ -698,4 +698,61 @@ public class AppNativeVoiceTests
         Assert.Equal(AppIntegrationEntry.UserId("slack-id"), userResult.IntegrationId);
         Assert.NotNull(userResult.CustomTarget);
     }
+
+    [Fact]
+    public void ChatGptCodexCustomFocusTarget_IsScopedToRecordedProcess()
+    {
+        var config = new AppConfig();
+        string chatgptId = AppIntegrationEntry.CatalogId("chatgpt");
+
+        var codexTarget = new CustomIntegrationInputTarget
+        {
+            Kind = CustomIntegrationTargetKind.WindowCoordinate,
+            TargetProcessName = "Codex.exe",
+            Coordinate = new CustomIntegrationCoordinateTarget
+            {
+                HorizontalRatio = 0.63,
+                VerticalRatio = 0.9,
+                BottomInset = 40
+            }
+        };
+
+        Assert.True(AppIntegrationPolicy.SaveRecordedCustomFocusTarget(config, chatgptId, codexTarget));
+
+        // Codex gets the recorded custom target (with normalized TargetProcessName).
+        var codexResolved = AppIntegrationPolicy.ResolveActiveFocusTarget(config, "Codex", null, null);
+        Assert.NotNull(codexResolved);
+        Assert.True(codexResolved!.IsCustom);
+        Assert.Equal("Codex", codexResolved.CustomTarget?.TargetProcessName);
+        Assert.Equal(0.63, codexResolved.CustomTarget?.Coordinate?.HorizontalRatio);
+
+        // ChatGPT must NOT reuse Codex's coordinates; it falls back to built-in focus.
+        var chatgptResolved = AppIntegrationPolicy.ResolveActiveFocusTarget(config, "ChatGPT", null, null);
+        Assert.NotNull(chatgptResolved);
+        Assert.False(chatgptResolved!.IsCustom);
+        Assert.Equal("chatgpt", chatgptResolved.IntegrationId);
+        Assert.Null(chatgptResolved.CustomTarget);
+
+        // Explicit FocusInput enforces the same process scoping.
+        var codexExplicit = AppComposerFocus.ResolveExplicitFocusTarget(new CapturedForegroundApp(101, 11, "Codex", null, null), config);
+        Assert.NotNull(codexExplicit.CustomTarget);
+        var chatgptExplicit = AppComposerFocus.ResolveExplicitFocusTarget(new CapturedForegroundApp(102, 12, "ChatGPT", null, null), config);
+        Assert.Null(chatgptExplicit.CustomTarget);
+        Assert.Equal("chatgpt", chatgptExplicit.IntegrationId);
+
+        // Reverse direction: ChatGPT-recorded target applies only to ChatGPT, not Codex.
+        var chatgptTarget = codexTarget.Clone();
+        chatgptTarget.TargetProcessName = "ChatGPT";
+        chatgptTarget.Coordinate!.HorizontalRatio = 0.42;
+        Assert.True(AppIntegrationPolicy.SaveRecordedCustomFocusTarget(config, chatgptId, chatgptTarget));
+        Assert.True(AppIntegrationPolicy.ResolveActiveFocusTarget(config, "ChatGPT", null, null)!.IsCustom);
+        Assert.False(AppIntegrationPolicy.ResolveActiveFocusTarget(config, "Codex", null, null)!.IsCustom);
+
+        // Legacy target without TargetProcessName remains compatible with both processes.
+        var unscopedTarget = codexTarget.Clone();
+        unscopedTarget.TargetProcessName = null;
+        Assert.True(AppIntegrationPolicy.SaveRecordedCustomFocusTarget(config, chatgptId, unscopedTarget));
+        Assert.True(AppIntegrationPolicy.ResolveActiveFocusTarget(config, "ChatGPT", null, null)!.IsCustom);
+        Assert.True(AppIntegrationPolicy.ResolveActiveFocusTarget(config, "Codex", null, null)!.IsCustom);
+    }
 }

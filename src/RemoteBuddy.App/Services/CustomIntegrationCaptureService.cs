@@ -109,7 +109,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
                             {
                                 try
                                 {
-                                    if (!TryMatchTargetWindowAtPoint(clickX, clickY, entry, out nint topWindow, out uint pid))
+                                    if (!TryMatchTargetWindowAtPoint(clickX, clickY, entry, out nint topWindow, out uint pid, out string? matchedProcessName))
                                     {
                                         Volatile.Write(ref inspecting, 0);
                                         return;
@@ -120,7 +120,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
                                     if (tcs.Task.IsCompleted)
                                         return;
 
-                                    var result = InspectClickedInput(clickX, clickY, topWindow, pid, entry);
+                                    var result = InspectClickedInput(clickX, clickY, topWindow, pid, entry, matchedProcessName);
                                     tcs.TrySetResult(result);
                                 }
                                 catch (OperationCanceledException)
@@ -224,10 +224,12 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
         int y,
         AppIntegrationEntry entry,
         out nint topWindow,
-        out uint processId)
+        out uint processId,
+        out string? matchedProcessName)
     {
         topWindow = 0;
         processId = 0;
+        matchedProcessName = null;
 
         nint hwnd = WindowFromPoint(new POINT { X = x, Y = y });
         if (hwnd == 0) return false;
@@ -251,8 +253,13 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
         if (!entry.MatchesApplication(procName, exePath, pfn))
             return false;
 
+        string normalized = CustomApplicationIntegrationPolicy.NormalizeProcessName(procName);
+        if (string.IsNullOrEmpty(normalized) && !string.IsNullOrWhiteSpace(exePath))
+            normalized = CustomApplicationIntegrationPolicy.NormalizeProcessName(System.IO.Path.GetFileNameWithoutExtension(exePath));
+
         topWindow = root;
         processId = pid;
+        matchedProcessName = string.IsNullOrEmpty(normalized) ? null : normalized;
         return true;
     }
 
@@ -261,7 +268,8 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
         int clickY,
         nint topWindow,
         uint processId,
-        AppIntegrationEntry entry)
+        AppIntegrationEntry entry,
+        string? targetProcessName)
     {
         if (!GetWindowRect(topWindow, out var winRect))
             return new CustomIntegrationCaptureResult(CustomIntegrationCaptureStatus.Cancelled);
@@ -332,6 +340,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
                     var target = new CustomIntegrationInputTarget
                     {
                         Kind = CustomIntegrationTargetKind.UiAutomation,
+                        TargetProcessName = targetProcessName,
                         UiAutomation = uiaTarget,
                         Coordinate = coordTarget,
                         CapturedAtUtc = DateTimeOffset.UtcNow
@@ -352,6 +361,7 @@ internal sealed class CustomIntegrationCaptureService : ICustomIntegrationCaptur
             var target = new CustomIntegrationInputTarget
             {
                 Kind = CustomIntegrationTargetKind.WindowCoordinate,
+                TargetProcessName = targetProcessName,
                 Coordinate = coordTarget,
                 CapturedAtUtc = DateTimeOffset.UtcNow
             };

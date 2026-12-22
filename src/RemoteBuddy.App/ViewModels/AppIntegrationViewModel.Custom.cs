@@ -87,6 +87,9 @@ public partial class AppIntegrationEntryViewModel : ObservableObject
             }
             if (Entry.CatalogDefinition is { } def && def.Launch.ProcessNames.Count > 0)
             {
+                if (!string.IsNullOrWhiteSpace(Entry.CustomFocusTarget?.TargetProcessName))
+                    return Entry.CustomFocusTarget.TargetProcessName;
+
                 return string.Join(" / ", def.Launch.ProcessNames);
             }
             return DisplayName;

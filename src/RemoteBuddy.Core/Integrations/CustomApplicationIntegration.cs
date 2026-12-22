@@ -194,6 +194,7 @@ public sealed class CustomIntegrationCoordinateTarget
 public sealed class CustomIntegrationInputTarget
 {
     public CustomIntegrationTargetKind Kind { get; set; }
+    public string? TargetProcessName { get; set; }
     public CustomIntegrationUiaTarget? UiAutomation { get; set; }
     public CustomIntegrationCoordinateTarget? Coordinate { get; set; }
     public DateTimeOffset CapturedAtUtc { get; set; } = DateTimeOffset.UtcNow;
@@ -206,13 +207,32 @@ public sealed class CustomIntegrationInputTarget
         _ => false
     };
 
-    public CustomIntegrationInputTarget Clone() => new()
+    public bool MatchesProcessName(string? processName, string? executablePath = null)
     {
-        Kind = Kind,
-        UiAutomation = UiAutomation?.Clone(),
-        Coordinate = Coordinate is { IsValid: true } c ? c.Clone() : null,
-        CapturedAtUtc = CapturedAtUtc
-    };
+        string targetProc = CustomApplicationIntegrationPolicy.NormalizeProcessName(TargetProcessName);
+        if (string.IsNullOrEmpty(targetProc))
+            return true;
+
+        string candidateProc = CustomApplicationIntegrationPolicy.NormalizeProcessName(processName);
+        if (string.IsNullOrEmpty(candidateProc) && !string.IsNullOrWhiteSpace(executablePath))
+            candidateProc = CustomApplicationIntegrationPolicy.NormalizeProcessName(Path.GetFileNameWithoutExtension(executablePath));
+
+        return !string.IsNullOrEmpty(candidateProc) &&
+               string.Equals(targetProc, candidateProc, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public CustomIntegrationInputTarget Clone()
+    {
+        string normalizedProcess = CustomApplicationIntegrationPolicy.NormalizeProcessName(TargetProcessName);
+        return new()
+        {
+            Kind = Kind,
+            TargetProcessName = string.IsNullOrEmpty(normalizedProcess) ? null : normalizedProcess,
+            UiAutomation = UiAutomation?.Clone(),
+            Coordinate = Coordinate is { IsValid: true } c ? c.Clone() : null,
+            CapturedAtUtc = CapturedAtUtc
+        };
+    }
 }
 
 public sealed class CustomApplicationIntegration
@@ -574,7 +594,11 @@ public static class AppIntegrationPolicy
             AppFocusMode.BuiltIn when entry.CatalogDefinition != null =>
                 new ResolvedFocusTarget(entry.CatalogDefinition.Id, entry.DisplayName, IsCustom: false),
             AppFocusMode.Custom when entry.CustomFocusTarget?.IsValid == true =>
-                new ResolvedFocusTarget(entry.Id, entry.DisplayName, IsCustom: true, CustomTarget: entry.CustomFocusTarget.Clone()),
+                entry.CustomFocusTarget.MatchesProcessName(processName, executablePath)
+                    ? new ResolvedFocusTarget(entry.Id, entry.DisplayName, IsCustom: true, CustomTarget: entry.CustomFocusTarget.Clone())
+                    : entry.CatalogDefinition != null
+                        ? new ResolvedFocusTarget(entry.CatalogDefinition.Id, entry.DisplayName, IsCustom: false)
+                        : null,
             _ => null
         };
     }

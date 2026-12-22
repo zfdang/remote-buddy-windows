@@ -55,7 +55,8 @@ internal sealed partial class AppComposerFocus
                 }
                 catch { }
 
-                if (entry.MatchesApplication(procName, exePath, pfn))
+                if (entry.MatchesApplication(procName, exePath, pfn) &&
+                    entry.CustomFocusTarget.MatchesProcessName(procName, exePath))
                 {
                     matchedTarget = new AppFocusTarget(window, pid, entry.Id, entry.DisplayName, entry.CustomFocusTarget.Clone());
                     break;
