@@ -942,6 +942,16 @@ public sealed class ChromecastEtwReceiver : IDisposable
 
     private static bool IsPacketEventKind(byte kind) => kind is HciEvent or AclReceived or AclSent;
 
+    private static string DescribeHciDisconnectReason(byte reason) => reason switch
+    {
+        0x08 => "ConnectionTimeout",
+        0x13 => "RemoteUserTerminated",
+        0x14 => "RemoteLowResources",
+        0x15 => "RemotePowerOff",
+        0x16 => "LocalHostTerminated",
+        _ => "Other"
+    };
+
     internal void ProcessPacket(byte kind, ReadOnlySpan<byte> packet)
     {
         List<ulong>? disconnectedAddrs = null;
@@ -964,6 +974,8 @@ public sealed class ChromecastEtwReceiver : IDisposable
             if (packet is [0x05, 0x04, 0x00, _, _, _, ..])
             {
                 ushort handle = (ushort)(BinaryPrimitives.ReadUInt16LittleEndian(packet[3..]) & 0x0FFF);
+                byte disconnectReason = packet[5];
+                string reasonText = DescribeHciDisconnectReason(disconnectReason);
                 lock (_stateLock)
                 {
                     foreach (var source in _sources)
@@ -987,7 +999,21 @@ public sealed class ChromecastEtwReceiver : IDisposable
                 }
                 if (disconnectedAddrs != null)
                 {
-                    foreach (var addr in disconnectedAddrs) DeviceDisconnected?.Invoke(addr);
+                    foreach (var addr in disconnectedAddrs)
+                    {
+                        AppLogger.Info(
+                            $"ETW HCI disconnection complete: addr=0x{addr:X12}, acl=0x{handle:X4}, " +
+                            $"hciReason=0x{disconnectReason:X2} ({reasonText})",
+                            "ChromecastEtwReceiver");
+                        DeviceDisconnected?.Invoke(addr);
+                    }
+                }
+                else
+                {
+                    AppLogger.Info(
+                        $"ETW HCI disconnection complete: acl=0x{handle:X4}, " +
+                        $"hciReason=0x{disconnectReason:X2} ({reasonText}), matched=none",
+                        "ChromecastEtwReceiver");
                 }
             }
             return;
