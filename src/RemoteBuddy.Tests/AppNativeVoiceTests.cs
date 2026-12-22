@@ -566,24 +566,37 @@ public class AppNativeVoiceTests
                 SendVoiceShortcutUpForTest = _ => true
             };
 
-            // Global bare F5 leaves suppression disabled while idle.
-            Assert.False(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
+            // Global bare F5 + enabled non-F5 app-native voice keeps idle suppression active for pre-voice hold.
+            Assert.True(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
 
-            // App-native Ctrl+M enables suppression for the duration of the session and restores false on end.
+            // App-native Ctrl+M keeps suppression enabled during the session and while enabled after end.
             bt.RaiseVoiceSessionStarted(1);
             await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(2));
             Assert.True(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
             bt.RaiseVoiceSessionEnded(1);
-            Assert.False(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
+            Assert.True(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
 
-            // ResetVoiceState also restores idle/global suppression state.
+            // When foreground falls back to global bare F5, suppression yields for that session,
+            // then restores true while a non-F5 native voice app remains enabled.
+            focus.ForegroundApp = new CapturedForegroundApp(200, 20, "Notepad", null, null);
             bt.RaiseVoiceSessionStarted(1);
             await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(2));
-            Assert.True(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
+            Assert.False(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
             vm.ResetVoiceState();
+            Assert.True(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
+
+            // Disabling the non-F5 native voice integration allows idle suppression to turn off.
+            config.Update(cfg => AppIntegrationPolicy.SetNativeVoice(cfg, AppIntegrationEntry.CatalogId("antigravity"), new AppNativeVoiceConfiguration
+            {
+                IsEnabled = false,
+                Shortcut = "Ctrl+M",
+                GestureMode = AppNativeVoiceGestureMode.Toggle
+            }));
+            vm.UpdateVoiceKeyGuard();
             Assert.False(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
 
             // Conversely, global Ctrl+F5 + app-native bare F5 yields suppression during the session and restores true on end.
+            focus.ForegroundApp = new CapturedForegroundApp(100, 10, "Antigravity", null, null);
             config.Current.InputTool.Shortcut = "Ctrl+F5";
             vm.UpdateVoiceKeyGuard();
             Assert.True(vm.IsVoiceKeyGuardSuppressionEnabledForTest);

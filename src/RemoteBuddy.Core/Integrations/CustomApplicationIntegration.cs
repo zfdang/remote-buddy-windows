@@ -593,6 +593,25 @@ public static class AppIntegrationPolicy
         return (entry.Id, name, entry.NativeVoice.Clone());
     }
 
+    public static bool HasAnyEnabledNonF5NativeVoiceIntegration(AppConfig? config)
+    {
+        if (config == null)
+            return false;
+
+        foreach (var entry in GetUnifiedEntries(config))
+        {
+            if (!entry.IsNativeVoiceActive)
+                continue;
+
+            bool isBareF5 = ShortcutKeyParser.TryParse(entry.NativeVoice.Shortcut, out var mods, out ushort key) &&
+                            key == 0x74 && mods.Count == 0;
+            if (!isBareF5)
+                return true;
+        }
+
+        return false;
+    }
+
     public static void UpdateCatalogConfig(
         AppConfig config,
         string catalogId,

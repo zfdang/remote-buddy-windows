@@ -1878,8 +1878,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (NeedsPhysicalF5Guard(owner))
         {
             Volatile.Write(ref _voiceKeyGuardOwnerAddress, owner);
-            _voiceKeyGuard.Arm();
-            armedEarly = true;
+            armedEarly = _voiceKeyGuard.Arm();
         }
 
         void Update()
@@ -1971,9 +1970,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (NeedsPhysicalF5Guard(owner))
             {
                 Volatile.Write(ref _voiceKeyGuardOwnerAddress, owner);
-                if (!armedEarly)
+                if (_voiceKeyGuard.IsSuppressionEnabled)
                 {
-                    _voiceKeyGuard.Arm();
+                    if (!armedEarly)
+                    {
+                        _voiceKeyGuard.Arm();
+                    }
+                }
+                else if (armedEarly)
+                {
+                    _voiceKeyGuard.DisarmF5Session();
                 }
             }
             SetActiveVoiceSession(session);
@@ -2157,14 +2163,23 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal void UpdateVoiceKeyGuard(string? activeSessionShortcut)
     {
-        string shortcut = activeSessionShortcut
-            ?? _activeVoiceSession?.Shortcut
-            ?? GetEffectiveInputToolConfig().Shortcut
-            ?? string.Empty;
-        bool usesBareF5 = NativeInputSender.TryParseShortcut(shortcut, out var modifiers, out var key) &&
+        static bool IsBareF5(string s) =>
+            NativeInputSender.TryParseShortcut(s, out var modifiers, out var key) &&
             key == 0x74 && modifiers.Count == 0;
-        _voiceKeyGuard.IsSuppressionEnabled = !usesBareF5;
-        AppLogger.Debug($"VoiceKeyGuard updated: SuppressionEnabled={_voiceKeyGuard.IsSuppressionEnabled} (Shortcut='{shortcut}')", "MainViewModel");
+
+        string? sessionShortcut = activeSessionShortcut ?? _activeVoiceSession?.Shortcut;
+        if (sessionShortcut != null)
+        {
+            _voiceKeyGuard.IsSuppressionEnabled = !IsBareF5(sessionShortcut);
+            AppLogger.Debug($"VoiceKeyGuard updated: SuppressionEnabled={_voiceKeyGuard.IsSuppressionEnabled} (SessionShortcut='{sessionShortcut}')", "MainViewModel");
+            return;
+        }
+
+        string globalShortcut = GetEffectiveInputToolConfig().Shortcut ?? string.Empty;
+        bool hasNonF5Native = ActiveOnboardingVm == null &&
+                              AppIntegrationPolicy.HasAnyEnabledNonF5NativeVoiceIntegration(_configService.Current);
+        _voiceKeyGuard.IsSuppressionEnabled = !IsBareF5(globalShortcut) || hasNonF5Native;
+        AppLogger.Debug($"VoiceKeyGuard updated: SuppressionEnabled={_voiceKeyGuard.IsSuppressionEnabled} (GlobalShortcut='{globalShortcut}', HasNonF5Native={hasNonF5Native})", "MainViewModel");
     }
 
     internal bool RawInputRegistered { get; set; }
