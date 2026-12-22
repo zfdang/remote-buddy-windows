@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using RemoteBuddy.Core.Audio;
 using RemoteBuddy.Core.Bluetooth;
+using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Protocols;
 using RemoteBuddy.Core.Remotes;
@@ -458,6 +459,214 @@ public class G10SProBTProtocolTests
         manager.NotifyHidVoiceSearchFallback(0);
         await Task.Delay(60);
         Assert.Equal(0, Volatile.Read(ref openCount));
+    }
+
+    [Fact]
+    public async Task HidVoiceSearchFallback_CrossSourceDuplicate_AudioStartThenRawInputThenHidReader_StaysStreaming()
+    {
+        long now = 1000;
+        using var manager = new WinRtBluetoothManager
+        {
+            ConnectedDeviceNameOverride = "G10_REMOTE",
+            StartAudioHandlerForTest = () => true,
+            TickCountProviderForTest = () => now,
+            HidVoiceSearchFallbackDelayMsForTest = 30
+        };
+        manager.SetReadyForTest();
+
+        int openCount = 0;
+        int closeCount = 0;
+        manager.SendMicrophoneOpenPacketHandlerForTest = _ =>
+        {
+            Interlocked.Increment(ref openCount);
+            return Task.FromResult(GattCommunicationStatus.Success);
+        };
+        manager.SendClosePacketHandlerForTest = _ =>
+        {
+            Interlocked.Increment(ref closeCount);
+            return Task.CompletedTask;
+        };
+
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, 0x03, 0x02, 0x01]);
+        Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
+
+        now = 1010;
+        manager.NotifyHidVoiceSearchFallback(0, isDown: true, HidVoiceSearchSource.RawInput);
+        now = 1015;
+        manager.NotifyHidVoiceSearchFallback(0, isDown: true, HidVoiceSearchSource.HidReader);
+
+        await Task.Delay(80);
+        Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
+        Assert.Equal(0, Volatile.Read(ref openCount));
+        Assert.Equal(0, Volatile.Read(ref closeCount));
+    }
+
+    [Fact]
+    public async Task HidVoiceSearchFallback_CrossSourceDuplicate_RawInputThenAudioStartThenHidReader_StaysStreaming()
+    {
+        long now = 1000;
+        using var manager = new WinRtBluetoothManager
+        {
+            ConnectedDeviceNameOverride = "G10_REMOTE",
+            StartAudioHandlerForTest = () => true,
+            TickCountProviderForTest = () => now,
+            HidVoiceSearchFallbackDelayMsForTest = 30
+        };
+        manager.SetReadyForTest();
+
+        int openCount = 0;
+        int closeCount = 0;
+        manager.SendMicrophoneOpenPacketHandlerForTest = _ =>
+        {
+            Interlocked.Increment(ref openCount);
+            return Task.FromResult(GattCommunicationStatus.Success);
+        };
+        manager.SendClosePacketHandlerForTest = _ =>
+        {
+            Interlocked.Increment(ref closeCount);
+            return Task.CompletedTask;
+        };
+
+        manager.NotifyHidVoiceSearchFallback(0, isDown: true, HidVoiceSearchSource.RawInput);
+        now = 1010;
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, 0x03, 0x02, 0x01]);
+        Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
+
+        now = 1015;
+        manager.NotifyHidVoiceSearchFallback(0, isDown: true, HidVoiceSearchSource.HidReader);
+
+        await Task.Delay(80);
+        Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
+        Assert.Equal(0, Volatile.Read(ref openCount));
+        Assert.Equal(0, Volatile.Read(ref closeCount));
+    }
+
+    [Fact]
+    public async Task HidVoiceSearchFallback_CrossSourceDuplicate_RawInputThenHidReaderThenAudioStart_StaysStreaming()
+    {
+        long now = 1000;
+        using var manager = new WinRtBluetoothManager
+        {
+            ConnectedDeviceNameOverride = "G10_REMOTE",
+            StartAudioHandlerForTest = () => true,
+            TickCountProviderForTest = () => now,
+            HidVoiceSearchFallbackDelayMsForTest = 30
+        };
+        manager.SetReadyForTest();
+
+        int openCount = 0;
+        int closeCount = 0;
+        manager.SendMicrophoneOpenPacketHandlerForTest = _ =>
+        {
+            Interlocked.Increment(ref openCount);
+            return Task.FromResult(GattCommunicationStatus.Success);
+        };
+        manager.SendClosePacketHandlerForTest = _ =>
+        {
+            Interlocked.Increment(ref closeCount);
+            return Task.CompletedTask;
+        };
+
+        manager.NotifyHidVoiceSearchFallback(0, isDown: true, HidVoiceSearchSource.RawInput);
+        now = 1005;
+        manager.NotifyHidVoiceSearchFallback(0, isDown: true, HidVoiceSearchSource.HidReader);
+        now = 1015;
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, 0x03, 0x02, 0x01]);
+        Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
+
+        await Task.Delay(80);
+        Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
+        Assert.Equal(0, Volatile.Read(ref openCount));
+        Assert.Equal(0, Volatile.Read(ref closeCount));
+    }
+
+    [Fact]
+    public async Task HidVoiceSearchFallback_HostMicOpenAnsweredByInteraction03_AllowsFastSecondHidPressToStop()
+    {
+        long now = 1000;
+        using var manager = new WinRtBluetoothManager
+        {
+            ConnectedDeviceNameOverride = "G10_REMOTE",
+            StartAudioHandlerForTest = () => true,
+            TickCountProviderForTest = () => now,
+            HidVoiceSearchFallbackDelayMsForTest = 20
+        };
+        manager.SetReadyForTest();
+
+        var openTcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.SendMicrophoneOpenPacketHandlerForTest = packet =>
+        {
+            openTcs.TrySetResult(packet);
+            return Task.FromResult(GattCommunicationStatus.Success);
+        };
+        var closeTcs = new TaskCompletionSource<byte>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.SendClosePacketHandlerForTest = sessionId =>
+        {
+            closeTcs.TrySetResult(sessionId);
+            return Task.CompletedTask;
+        };
+
+        // 1. First HID 0x0221 press + release with no ATVV -> host sends MIC_OPEN (0C 00).
+        manager.NotifyHidVoiceSearchFallback(0, isDown: true, HidVoiceSearchSource.RawInput);
+        manager.NotifyHidVoiceSearchFallback(0, isDown: true, HidVoiceSearchSource.HidReader);
+        now = 1050;
+        manager.NotifyHidVoiceSearchFallback(0, isDown: false, HidVoiceSearchSource.RawInput);
+        manager.NotifyHidVoiceSearchFallback(0, isDown: false, HidVoiceSearchSource.HidReader);
+        Assert.Equal(new byte[] { 0x0C, 0x00 }, await openTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+
+        // 2. G10S answers Host MIC_OPEN with AUDIO_START (04 03 02 01).
+        now = 1413;
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, 0x03, 0x02, 0x01]);
+        Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
+
+        // 3. Fast second HID-only press within 120ms (even if HidReader arrives first) must stop recording.
+        now = 1450;
+        manager.NotifyHidVoiceSearchFallback(0, isDown: true, HidVoiceSearchSource.HidReader);
+        manager.NotifyHidVoiceSearchFallback(0, isDown: true, HidVoiceSearchSource.RawInput);
+
+        await closeTcs.Task.WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public void CommonPhraseLayout_AllRemoteModels_RoundTripKeyAssignSaveAndReload()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"rb-g10s-phrases-{Guid.NewGuid():N}");
+        string storePath = Path.Combine(tempDir, "common-phrases.json");
+        try
+        {
+            var store = new CommonPhraseStore(storePath);
+            string phraseId = store.SavePhrase(new CommonPhrase { Text = "测试常用语", Label = "测试" }, replacingId: null);
+
+            foreach (RemoteModelType model in Enum.GetValues<RemoteModelType>())
+            {
+                if (model == RemoteModelType.Unknown) continue;
+                var buttons = CommonPhraseStore.GetButtons(model);
+                Assert.NotEmpty(buttons);
+                foreach (var button in buttons)
+                {
+                    string? key = CommonPhraseStore.ToKey(button);
+                    Assert.False(string.IsNullOrWhiteSpace(key), $"{model} phrase button {button} is missing PhraseBindingKey");
+                    Assert.True(CommonPhraseStore.TryFromKey(key, out var parsed));
+                    Assert.Equal(button, parsed);
+
+                    store.Assign(button, phraseId);
+                    Assert.Equal(phraseId, store.GetPhrase(button)?.Id);
+                }
+            }
+
+            Assert.Equal("play_pause", CommonPhraseStore.ToKey(RemoteButton.PlayPause));
+            Assert.Contains(RemoteButton.PlayPause, CommonPhraseStore.AllExtraButtons);
+
+            var reloaded = new CommonPhraseStore(storePath);
+            foreach (var button in CommonPhraseStore.GetButtons(RemoteModelType.G10SProBT))
+            {
+                Assert.Equal(phraseId, reloaded.GetPhrase(button)?.Id);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
     }
 
     [Fact]

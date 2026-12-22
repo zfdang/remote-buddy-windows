@@ -123,6 +123,7 @@ public sealed class RawInputReceiver : IDisposable
 
     public event Action<IntPtr, RemoteButton, bool>? ButtonEvent;
     public event Action<IntPtr>? PhysicalVoiceKeyPressed;
+    public event Action<IntPtr, bool>? PhysicalVoiceKeyStateChanged;
 
     public Func<IntPtr, string, bool>? DeviceFilter { get; set; }
     public Func<IntPtr, string, RemoteModelType>? DeviceModelResolver { get; set; }
@@ -134,6 +135,7 @@ public sealed class RawInputReceiver : IDisposable
     private readonly Dictionary<IntPtr, Dictionary<byte, HashSet<RemoteButton>>> _deviceReportButtons = new();
     private readonly Dictionary<(IntPtr Device, byte ReportId), string> _loggedHidReports = new();
     private readonly HashSet<IntPtr> _devicesHoldingF5 = new();
+    private readonly HashSet<IntPtr> _devicesHoldingVoiceSearch = new();
     private readonly object _lock = new();
 
     public static Guid? GetDeviceContainerId(string devicePath)
@@ -202,6 +204,7 @@ public sealed class RawInputReceiver : IDisposable
     public void ResetDeviceState(IntPtr? hDevice = null)
     {
         var releasesToDispatch = new List<(IntPtr Device, RemoteButton Button)>();
+        var voiceSearchReleases = new List<IntPtr>();
         lock (_lock)
         {
             if (hDevice.HasValue)
@@ -224,6 +227,10 @@ public sealed class RawInputReceiver : IDisposable
                     Marshal.FreeHGlobal(preparsed);
                 }
                 _devicesHoldingF5.Remove(hDevice.Value);
+                if (_devicesHoldingVoiceSearch.Remove(hDevice.Value))
+                {
+                    voiceSearchReleases.Add(hDevice.Value);
+                }
                 foreach (var key in _loggedHidReports.Keys.Where(key => key.Device == hDevice.Value).ToArray())
                     _loggedHidReports.Remove(key);
             }
@@ -244,14 +251,20 @@ public sealed class RawInputReceiver : IDisposable
                 {
                     if (preparsed != IntPtr.Zero) Marshal.FreeHGlobal(preparsed);
                 }
+                voiceSearchReleases.AddRange(_devicesHoldingVoiceSearch);
                 _preparsedDataCache.Clear();
                 _deviceReportButtons.Clear();
                 _devicePathCache.Clear();
                 _devicesHoldingF5.Clear();
+                _devicesHoldingVoiceSearch.Clear();
                 _loggedHidReports.Clear();
             }
         }
 
+        foreach (var dev in voiceSearchReleases)
+        {
+            PhysicalVoiceKeyStateChanged?.Invoke(dev, false);
+        }
         foreach (var (dev, btn) in releasesToDispatch)
         {
             ButtonEvent?.Invoke(dev, btn, false);
@@ -579,6 +592,7 @@ public sealed class RawInputReceiver : IDisposable
 
             int reportSize = (int)dwSizeHid;
             var hidEvents = new List<(RemoteButton Button, bool IsDown, byte ReportId)>();
+            var voiceSearchTransitions = new List<bool>();
             bool notifyVoiceHold = false;
 
             var modelType = DeviceModelResolver?.Invoke(hDevice, devicePath) ?? RemoteModelType.Unknown;
@@ -621,8 +635,13 @@ public sealed class RawInputReceiver : IDisposable
                 for (int i = 0; i < (int)dwCount; i++)
                 {
                     var slice = rawBytes.AsSpan(i * reportSize, reportSize);
-                    if (!filterRejected && remoteDefinition.IsSpecialVoiceSearchHidReport(slice))
+                    bool isSpecialVoiceSearch = remoteDefinition.IsSpecialVoiceSearchHidReport(slice);
+                    if (!filterRejected && isSpecialVoiceSearch)
                     {
+                        if (_devicesHoldingVoiceSearch.Add(hDevice))
+                        {
+                            voiceSearchTransitions.Add(true);
+                        }
                         PhysicalVoiceKeyPressed?.Invoke(hDevice);
                         AppLogger.Info($"{modelType} search Raw Input HID report: hDevice=0x{hDevice:X}, len={slice.Length}, " +
                             $"report={Convert.ToHexString(slice)}, tick={Environment.TickCount64}", "RawInputReceiver");
@@ -643,6 +662,10 @@ public sealed class RawInputReceiver : IDisposable
 
                     var (recognized, currentButtons, voiceHoldPressed) = ResolveHidReport(remoteDefinition, consumerUsages, slice);
                     if (voiceHoldPressed) notifyVoiceHold = true;
+                    if (!isSpecialVoiceSearch && recognized && _devicesHoldingVoiceSearch.Remove(hDevice))
+                    {
+                        voiceSearchTransitions.Add(false);
+                    }
 
                     byte reportId = GetReportId(slice);
                     if (!filterRejected)
@@ -730,6 +753,11 @@ public sealed class RawInputReceiver : IDisposable
                         _deviceReportButtons.Remove(hDevice);
                     }
                 }
+            }
+
+            foreach (bool voiceDown in voiceSearchTransitions)
+            {
+                PhysicalVoiceKeyStateChanged?.Invoke(hDevice, voiceDown);
             }
 
             if (notifyVoiceHold && !filterRejected)
@@ -865,6 +893,7 @@ public sealed class RawInputReceiver : IDisposable
             _deviceReportButtons.Clear();
             _devicePathCache.Clear();
             _devicesHoldingF5.Clear();
+            _devicesHoldingVoiceSearch.Clear();
             _loggedHidReports.Clear();
         }
     }

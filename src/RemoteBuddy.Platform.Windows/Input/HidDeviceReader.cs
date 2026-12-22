@@ -118,12 +118,14 @@ public sealed class HidDeviceReader : IDisposable
 
     public event Action<RemoteButton, bool>? ButtonEvent;
     public event Action? PhysicalVoiceKeyPressed;
+    public event Action<bool>? PhysicalVoiceKeyStateChanged;
     public event Action? ReadEnded;
 
     private SafeFileHandle? _handle;
     private CancellationTokenSource? _cts;
     private Task? _readTask;
     private readonly HashSet<RemoteButton> _pressedButtons = new();
+    private bool _voiceSearchHeld;
     private readonly object _lock = new();
 
     public bool IsRunning => _handle != null && !_handle.IsClosed && !_handle.IsInvalid && _readTask != null && !_readTask.IsCompleted;
@@ -397,8 +399,32 @@ public sealed class HidDeviceReader : IDisposable
     {
         var decoded = definition.DecodeHidReport(report);
         // Search is evidence for the native guard only. ATVV owns the voice session.
-        if (decoded.VoiceHoldPressed || definition.IsSpecialVoiceSearchHidReport(report))
+        bool isVoiceSearch = decoded.VoiceHoldPressed || definition.IsSpecialVoiceSearchHidReport(report);
+        bool? voiceTransition = null;
+        lock (_lock)
+        {
+            if (isVoiceSearch)
+            {
+                if (!_voiceSearchHeld)
+                {
+                    _voiceSearchHeld = true;
+                    voiceTransition = true;
+                }
+            }
+            else if (_voiceSearchHeld && decoded.Recognized)
+            {
+                _voiceSearchHeld = false;
+                voiceTransition = false;
+            }
+        }
+        if (isVoiceSearch)
+        {
             PhysicalVoiceKeyPressed?.Invoke();
+        }
+        if (voiceTransition is { } isDown)
+        {
+            PhysicalVoiceKeyStateChanged?.Invoke(isDown);
+        }
         return decoded;
     }
 
@@ -577,6 +603,7 @@ public sealed class HidDeviceReader : IDisposable
     public void Stop()
     {
         var toRelease = new List<RemoteButton>();
+        bool releaseVoiceSearch = false;
         CancellationTokenSource? cts;
         SafeFileHandle? handle;
         lock (_lock)
@@ -587,6 +614,11 @@ public sealed class HidDeviceReader : IDisposable
             _handle = null;
             ActivePath = null;
             ActiveDeviceInfo = null;
+            if (_voiceSearchHeld)
+            {
+                _voiceSearchHeld = false;
+                releaseVoiceSearch = true;
+            }
             if (_pressedButtons.Count > 0)
             {
                 toRelease.AddRange(_pressedButtons);
@@ -598,6 +630,10 @@ public sealed class HidDeviceReader : IDisposable
         try { handle?.Dispose(); } catch { }
         try { cts?.Dispose(); } catch { }
 
+        if (releaseVoiceSearch)
+        {
+            PhysicalVoiceKeyStateChanged?.Invoke(false);
+        }
         foreach (var btn in toRelease)
         {
             AppLogger.Info($"HidDeviceReader event: {btn} Up (stopped)", "HidDeviceReader");

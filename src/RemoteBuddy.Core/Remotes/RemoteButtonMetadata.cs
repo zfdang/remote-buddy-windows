@@ -37,7 +37,7 @@ public static class RemoteButtonMetadata
         new(RemoteButton.YouTube, "Button_YouTube", "Onboarding_Key_YouTube", "YT", "youtube", IsPhraseExtraButton: true),
         new(RemoteButton.Netflix, "Button_Netflix", "Onboarding_Key_Netflix", "NF", "netflix", IsPhraseExtraButton: true),
         new(RemoteButton.Input, "Button_Input", "Onboarding_Key_Input", "⏏", "input", IsPhraseExtraButton: true),
-        new(RemoteButton.PlayPause, "Button_PlayPause", "Onboarding_Key_PlayPause", "⏯", null),
+        new(RemoteButton.PlayPause, "Button_PlayPause", "Onboarding_Key_PlayPause", "⏯", "play_pause", IsPhraseExtraButton: true),
         new(RemoteButton.LiveTv, "Button_LiveTv", "Onboarding_Key_LiveTv", "TV", "tv", IsPhraseExtraButton: true),
         new(RemoteButton.Custom, "Button_Custom", "Onboarding_Key_Custom", "★", "custom", IsPhraseExtraButton: true),
         new(RemoteButton.PageUp, "Button_PageUp", "Onboarding_Key_PageUp", "⇞", "page_up", IsPhraseExtraButton: true),

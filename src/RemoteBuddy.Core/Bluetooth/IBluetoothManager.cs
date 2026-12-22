@@ -13,6 +13,13 @@ public enum BluetoothSessionState
     Draining
 }
 
+public enum HidVoiceSearchSource
+{
+    Unknown = 0,
+    RawInput,
+    HidReader
+}
+
 public readonly record struct EtwAttributeFilter(
     ushort HidHandleStart = 0,
     ushort HidHandleEnd = 0,
@@ -84,7 +91,7 @@ public interface IBluetoothManager : IDisposable
     void NotifySystemResume() { }
     void NotifyHidDeviceArrival(ulong? address = null) { }
     void NotifyRemoteActivity(ulong address) { }
-    void NotifyHidVoiceSearchFallback(ulong address) { }
+    void NotifyHidVoiceSearchFallback(ulong address, bool isDown = true, HidVoiceSearchSource source = HidVoiceSearchSource.Unknown) { }
     Task<bool> StartVoiceSessionAsync(ulong address) => address == ConnectedDeviceAddress ? StartVoiceSessionAsync() : Task.FromResult(false);
     Task<bool> StopVoiceSessionAsync(ulong address) => address == ConnectedDeviceAddress ? StopVoiceSessionAsync() : Task.FromResult(false);
     void ResetVoiceState() { }

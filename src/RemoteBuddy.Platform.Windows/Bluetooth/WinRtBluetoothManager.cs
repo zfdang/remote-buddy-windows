@@ -50,6 +50,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private static readonly TimeSpan MicCloseWriteTimeout = TimeSpan.FromMilliseconds(1500);
     private const long NoAudioPacketTimeoutMs = 2000;
     private const int DefaultHidVoiceSearchFallbackDelayMs = 120;
+    private const int HidVoiceSearchCrossSourceDedupWindowMs = 150;
 
     private static readonly Guid DeviceInformationServiceUuid = new("0000180A-0000-1000-8000-00805F9B34FB");
     private static readonly Guid ModelNumberUuid = new("00002A24-0000-1000-8000-00805F9B34FB");
@@ -130,6 +131,9 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private System.Threading.Timer? _microphoneOpenFallbackTimer;
     private System.Threading.Timer? _hidVoiceSearchFallbackTimer;
     private long? _unpairedRemoteVoiceSignalAtMs;
+    private readonly HashSet<HidVoiceSearchSource> _heldHidVoiceSearchSources = new();
+    private readonly HashSet<HidVoiceSearchSource> _hidVoiceSearchSourcesSeenInPress = new();
+    private (long TimeMs, HidVoiceSearchSource Source)? _lastHidVoiceSearchPress;
     private long? _hostMicrophoneOpenSentAtMs;
     private bool _hostMicrophoneOpenUsedCaptureMode;
     private bool _hostMicrophoneOpenCanceled;
@@ -1931,7 +1935,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             {
                 ClearHostMicrophoneOpenRequestLocked();
             }
-            CancelHidVoiceSearchFallbackLocked(clearUnpairedSignal: true);
+            CancelHidVoiceSearchFallbackLocked(clearUnpairedSignal: true, clearPressTracking: true);
 
             if (_sessionState == BluetoothSessionState.Opening && !_currentSessionId.HasValue)
             {
@@ -2395,7 +2399,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                (nowMs - sentAt) <= ATVVProtocol.HostOpenAnswerWindowMs;
     }
 
-    public void NotifyHidVoiceSearchFallback(ulong address)
+    public void NotifyHidVoiceSearchFallback(ulong address, bool isDown = true, HidVoiceSearchSource source = HidVoiceSearchSource.Unknown)
     {
         if (address != 0 && CurrentEventAddress != 0 && address != CurrentEventAddress) return;
 
@@ -2407,6 +2411,20 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             {
                 return;
             }
+
+            if (!isDown)
+            {
+                if (source == HidVoiceSearchSource.Unknown)
+                {
+                    _heldHidVoiceSearchSources.Clear();
+                }
+                else
+                {
+                    _heldHidVoiceSearchSources.Remove(source);
+                }
+                return;
+            }
+
             if (_txCharacteristic == null &&
                 SendMicrophoneOpenPacketHandlerForTest == null &&
                 SendClosePacketHandlerForTest == null)
@@ -2414,8 +2432,36 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 return;
             }
 
-            int delayMs = Math.Max(1, HidVoiceSearchFallbackDelayMsForTest);
             long now = CurrentTickMs;
+            if (source != HidVoiceSearchSource.Unknown)
+            {
+                if (!_heldHidVoiceSearchSources.Add(source))
+                {
+                    // Same source repeated a press report before releasing.
+                    return;
+                }
+                if (_heldHidVoiceSearchSources.Count > 1)
+                {
+                    // Another input source is still holding this same physical press.
+                    _hidVoiceSearchSourcesSeenInPress.Add(source);
+                    return;
+                }
+                if (!_hidVoiceSearchSourcesSeenInPress.Contains(source) &&
+                    _lastHidVoiceSearchPress is { } last &&
+                    now >= last.TimeMs &&
+                    (now - last.TimeMs) < HidVoiceSearchCrossSourceDedupWindowMs)
+                {
+                    // Delayed duplicate report from a second source after the first source already released.
+                    _hidVoiceSearchSourcesSeenInPress.Add(source);
+                    return;
+                }
+
+                _hidVoiceSearchSourcesSeenInPress.Clear();
+                _hidVoiceSearchSourcesSeenInPress.Add(source);
+                _lastHidVoiceSearchPress = (now, source);
+            }
+
+            int delayMs = Math.Max(1, HidVoiceSearchFallbackDelayMsForTest);
             if (_unpairedRemoteVoiceSignalAtMs is { } signalAt)
             {
                 _unpairedRemoteVoiceSignalAtMs = null;
@@ -2470,13 +2516,19 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         }
     }
 
-    private void CancelHidVoiceSearchFallbackLocked(bool clearUnpairedSignal = false)
+    private void CancelHidVoiceSearchFallbackLocked(bool clearUnpairedSignal = false, bool clearPressTracking = false)
     {
         _hidVoiceSearchFallbackTimer?.Dispose();
         _hidVoiceSearchFallbackTimer = null;
         if (clearUnpairedSignal)
         {
             _unpairedRemoteVoiceSignalAtMs = null;
+        }
+        if (clearPressTracking)
+        {
+            _heldHidVoiceSearchSources.Clear();
+            _hidVoiceSearchSourcesSeenInPress.Clear();
+            _lastHidVoiceSearchPress = null;
         }
     }
 
@@ -3146,7 +3198,11 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     {
                         if (capturedConnGen != _connectionGeneration) return;
                         observedSessionGeneration = _sessionGeneration;
-                        bool answersHostOpenForFallback = IsAnswerToHostMicrophoneOpenLocked(interaction, CurrentTickMs);
+                        bool answersHostOpenForFallback =
+                            IsAnswerToHostMicrophoneOpenLocked(interaction, CurrentTickMs) ||
+                            (_sessionState == BluetoothSessionState.Opening &&
+                             _hostMicrophoneOpenSentAtMs.HasValue &&
+                             !_hostMicrophoneOpenCanceled);
                         RecordRemoteVoiceSignalLocked(answersHostOpenForFallback);
                         if (_sessionState == BluetoothSessionState.Idle && _smartToggle.IsActive)
                         {
@@ -3625,7 +3681,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             _smartToggle.Reset();
             CancelSmartToggleReopenTimer();
             ClearHostMicrophoneOpenRequestLocked();
-            CancelHidVoiceSearchFallbackLocked(clearUnpairedSignal: true);
+            CancelHidVoiceSearchFallbackLocked(clearUnpairedSignal: true, clearPressTracking: true);
             _prefersCaptureModeMicrophoneOpen = false;
             _hostOpenedStream = false;
             if (_voiceSessionStartedEmitted)

@@ -603,6 +603,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 _bluetoothManager.SessionState is BluetoothSessionState.Opening or BluetoothSessionState.Streaming or BluetoothSessionState.Draining,
             DescribeVoiceSession, ScheduleButtonGesture);
         _rawInputReceiver.PhysicalVoiceKeyPressed += OnRawVoiceKey;
+        _rawInputReceiver.PhysicalVoiceKeyStateChanged += OnRawVoiceKeyStateChanged;
 
         GeneralVm = new GeneralViewModel(_configService, _bluetoothManager, mode => RequestOpenWizard?.Invoke(mode), Navigate);
         DevicesVm = new DevicesViewModel(
@@ -1188,10 +1189,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         reader.PhysicalVoiceKeyPressed += () => RunOnUi(() =>
         {
             if (_hidReaders.GetValueOrDefault(address) == reader && _bluetoothManager.IsDeviceReady(address))
-            {
                 MatchNativePress(device, RemoteButton.Voice, null);
-                _bluetoothManager.NotifyHidVoiceSearchFallback(address);
-            }
+        });
+        reader.PhysicalVoiceKeyStateChanged += isDown => RunOnUi(() =>
+        {
+            if (_hidReaders.GetValueOrDefault(address) == reader && _bluetoothManager.IsDeviceReady(address))
+                _bluetoothManager.NotifyHidVoiceSearchFallback(address, isDown, HidVoiceSearchSource.HidReader);
         });
         reader.ReadEnded += () => RunOnUi(() => RemoveHidReader(address, reader));
         if (!reader.Start(info.Path, info.InputReportByteLength, device.ModelType, info))
@@ -2393,10 +2396,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ulong source = _rawAddresses.GetValueOrDefault(handle);
         if (source != 0 && _bluetoothManager.IsDeviceReady(source) &&
             KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == source) is { } device)
-        {
             MatchNativePress(device, RemoteButton.Voice, null);
-            _bluetoothManager.NotifyHidVoiceSearchFallback(source);
-        }
+    }
+
+    private void OnRawVoiceKeyStateChanged(IntPtr handle, bool isDown)
+    {
+        ulong source = _rawAddresses.GetValueOrDefault(handle);
+        if (source != 0 && _bluetoothManager.IsDeviceReady(source))
+            _bluetoothManager.NotifyHidVoiceSearchFallback(source, isDown, HidVoiceSearchSource.RawInput);
     }
 
     internal bool IsVoiceKeyGuardSuppressionEnabledForTest => _voiceKeyGuard.IsSuppressionEnabled;
@@ -3918,6 +3925,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _bluetoothManager.GattButtonEvent -= OnGattButtonEvent;
         _rawInputReceiver.ButtonEvent -= OnRawButtonEvent;
         _rawInputReceiver.PhysicalVoiceKeyPressed -= OnRawVoiceKey;
+        _rawInputReceiver.PhysicalVoiceKeyStateChanged -= OnRawVoiceKeyStateChanged;
         foreach (var reader in _hidReaders.Values) reader.Dispose();
         _hidReaders.Clear();
         _chromecastButtonReceiver.ButtonEvent -= OnChromecastButtonEvent;

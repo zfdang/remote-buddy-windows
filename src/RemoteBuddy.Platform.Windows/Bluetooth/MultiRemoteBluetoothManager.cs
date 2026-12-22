@@ -271,10 +271,10 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
         _autoReconnect.NotifyRemoteActivity(address);
     }
 
-    public void NotifyHidVoiceSearchFallback(ulong address)
+    public void NotifyHidVoiceSearchFallback(ulong address, bool isDown = true, HidVoiceSearchSource source = HidVoiceSearchSource.Unknown)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
-        _remotes.GetValueOrDefault(address)?.Remote.NotifyHidVoiceSearchFallback(address);
+        _remotes.GetValueOrDefault(address)?.Remote.NotifyHidVoiceSearchFallback(address, isDown, source);
     }
 
     public void RemoveDevice(ulong address)
