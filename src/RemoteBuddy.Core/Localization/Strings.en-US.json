@@ -323,7 +323,7 @@
   "Devices_WakeHint_Desc": "Automatic background retries did not hear from the remote. Press any button on the remote to wake it.",
   "Devices_ConnectFailed_Error": "Failed to connect to \"{0}\": {1}",
   "Devices_RemoveConfirm_Title": "Remove this device?",
-  "Devices_RemoveConfirm_Message": "Remove \"{0}\"?\n\nThis deletes its button mappings and microphone gain in Remote Buddy and stops auto-reconnect.\nWindows Bluetooth pairing is preserved; using Add Device can rediscover and add it again.",
+  "Devices_RemoveConfirm_Message": "Remove \"{0}\"?\n\nThis deletes its button mappings and microphone gain in Remote Buddy and stops auto-reconnect (Windows Bluetooth pairing is not removed).\n\nOnly remove this device if you no longer use it. For connection issues, remove and re-pair it in Windows Bluetooth Settings instead—no need to remove it here. Reconnecting or running Add Device again will not create a duplicate for the same remote and will keep all existing settings.",
   "RemoteAlias_FieldTitle": "Remote name",
   "RemoteAlias_Edit": "Edit alias",
   "RemoteAlias_EditForDevice": "Edit alias for {0}",
