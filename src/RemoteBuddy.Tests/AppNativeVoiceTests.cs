@@ -528,4 +528,110 @@ public class AppNativeVoiceTests
             CleanupConfigPath(path);
         }
     }
+
+    [Fact]
+    public async Task VoiceKeyGuard_TracksAppNativeShortcutDuringSessionAndRestoresGlobalOnEndOrReset()
+    {
+        string path = CreateTempConfigPath();
+        try
+        {
+            var config = new ConfigService(path);
+            config.Current.InputTool = new InputToolConfig
+            {
+                Tool = TargetInputTool.Custom,
+                TriggerMode = VoiceTriggerMode.HoldToTalk,
+                Shortcut = "F5"
+            };
+            config.Update(cfg =>
+            {
+                AppIntegrationPolicy.SetFocusMode(cfg, AppIntegrationEntry.CatalogId("antigravity"), AppFocusMode.Off);
+                AppIntegrationPolicy.SetNativeVoice(cfg, AppIntegrationEntry.CatalogId("antigravity"), new AppNativeVoiceConfiguration
+                {
+                    IsEnabled = true,
+                    Shortcut = "Ctrl+M",
+                    GestureMode = AppNativeVoiceGestureMode.Toggle
+                });
+            });
+
+            var focus = new StubFocus
+            {
+                ForegroundApp = new CapturedForegroundApp(100, 10, "Antigravity", null, null)
+            };
+            var bt = new StubBluetooth();
+            using var vm = new MainViewModel(config, bt)
+            {
+                AppComposerFocusForTest = focus,
+                SendVoiceShortcutClickForTest = _ => true,
+                SendVoiceShortcutDownForTest = _ => true,
+                SendVoiceShortcutUpForTest = _ => true
+            };
+
+            // Global bare F5 leaves suppression disabled while idle.
+            Assert.False(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
+
+            // App-native Ctrl+M enables suppression for the duration of the session and restores false on end.
+            bt.RaiseVoiceSessionStarted(1);
+            await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.True(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
+            bt.RaiseVoiceSessionEnded(1);
+            Assert.False(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
+
+            // ResetVoiceState also restores idle/global suppression state.
+            bt.RaiseVoiceSessionStarted(1);
+            await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.True(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
+            vm.ResetVoiceState();
+            Assert.False(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
+
+            // Conversely, global Ctrl+F5 + app-native bare F5 yields suppression during the session and restores true on end.
+            config.Current.InputTool.Shortcut = "Ctrl+F5";
+            vm.UpdateVoiceKeyGuard();
+            Assert.True(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
+
+            config.Update(cfg =>
+            {
+                AppIntegrationPolicy.SetNativeVoice(cfg, AppIntegrationEntry.CatalogId("antigravity"), new AppNativeVoiceConfiguration
+                {
+                    IsEnabled = true,
+                    Shortcut = "F5",
+                    GestureMode = AppNativeVoiceGestureMode.Toggle
+                });
+            });
+            bt.RaiseVoiceSessionStarted(1);
+            await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
+            bt.RaiseVoiceSessionEnded(1);
+            Assert.True(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
+        }
+        finally
+        {
+            CleanupConfigPath(path);
+        }
+    }
+
+    [Fact]
+    public void Dispose_UnsubscribesAppIntegrationSettingsChangedHandler()
+    {
+        string path = CreateTempConfigPath();
+        try
+        {
+            var config = new ConfigService(path);
+            config.Current.InputTool.Shortcut = "F5";
+            var vm = new MainViewModel(config, new StubBluetooth());
+            var appIntegrationVm = vm.AppIntegrationVm;
+            Assert.False(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
+
+            vm.Dispose();
+
+            // Mutate global shortcut to non-F5 and trigger AppIntegrationVm.SettingsChanged.
+            // If Dispose leaked the handler, UpdateVoiceKeyGuard would flip suppression to true.
+            config.Current.InputTool.Shortcut = "Ctrl+F5";
+            appIntegrationVm.DisableAll();
+            Assert.False(vm.IsVoiceKeyGuardSuppressionEnabledForTest);
+        }
+        finally
+        {
+            CleanupConfigPath(path);
+        }
+    }
 }

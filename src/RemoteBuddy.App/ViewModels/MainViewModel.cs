@@ -642,11 +642,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _configService,
             captureService: null,
             testFocusHandler: (entry, ct) => AppComposerFocusForTest.TestFocusCustomIntegrationAsync(entry, ct));
-        AppIntegrationVm.SettingsChanged += () =>
-        {
-            CancelPendingAppFocus();
-            UpdateVoiceKeyGuard();
-        };
+        AppIntegrationVm.SettingsChanged += OnAppIntegrationSettingsChanged;
         AboutVm = new AboutViewModel(
             _configService,
             Services.WindowsRelease.FetchAsync,
@@ -1933,17 +1929,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         CloseCommonPhraseOverlay();
             }
 
-            UpdateVoiceKeyGuard();
-            // RC001/RC003 can emit a native F5 without a source-bearing Raw Input
-            // event. Scope the fallback to the verified affected models.
-            if (NeedsPhysicalF5Guard(owner))
-            {
-                Volatile.Write(ref _voiceKeyGuardOwnerAddress, owner);
-                if (!armedEarly)
-                {
-                    _voiceKeyGuard.Arm();
-                }
-            }
             var currentConfig = GetEffectiveInputToolConfig();
             ActiveVoiceSession session;
             AppFocusTarget? focusTarget = null;
@@ -1979,6 +1964,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     Tool: currentConfig.Tool,
                     UsesUsbIp: currentConfig.UsesUsbIpShortcut,
                     ReleaseAudio: releaseAudio);
+            }
+            UpdateVoiceKeyGuard(session.Shortcut);
+            // RC001/RC003 can emit a native F5 without a source-bearing Raw Input
+            // event. Scope the fallback to the verified affected models.
+            if (NeedsPhysicalF5Guard(owner))
+            {
+                Volatile.Write(ref _voiceKeyGuardOwnerAddress, owner);
+                if (!armedEarly)
+                {
+                    _voiceKeyGuard.Arm();
+                }
             }
             SetActiveVoiceSession(session);
             ActiveOnboardingVm?.BeginTranscriptionTrial();
@@ -2060,6 +2056,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 {
                     _activeVoiceSession = null;
                 }
+                UpdateVoiceKeyGuard();
                 AppLogger.Info($"Voice session ended: Device=0x{session.DeviceAddress:X12}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}'", "MainViewModel");
                 EndVoiceShortcut(session, allowAsync: true);
             }
@@ -2150,9 +2147,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public void UpdateVoiceKeyGuard()
+    private void OnAppIntegrationSettingsChanged()
     {
-        string shortcut = GetEffectiveInputToolConfig().Shortcut ?? string.Empty;
+        CancelPendingAppFocus();
+        UpdateVoiceKeyGuard();
+    }
+
+    public void UpdateVoiceKeyGuard() => UpdateVoiceKeyGuard(null);
+
+    internal void UpdateVoiceKeyGuard(string? activeSessionShortcut)
+    {
+        string shortcut = activeSessionShortcut
+            ?? _activeVoiceSession?.Shortcut
+            ?? GetEffectiveInputToolConfig().Shortcut
+            ?? string.Empty;
         bool usesBareF5 = NativeInputSender.TryParseShortcut(shortcut, out var modifiers, out var key) &&
             key == 0x74 && modifiers.Count == 0;
         _voiceKeyGuard.IsSuppressionEnabled = !usesBareF5;
@@ -2368,6 +2376,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             MatchNativePress(device, RemoteButton.Voice, null);
     }
 
+    internal bool IsVoiceKeyGuardSuppressionEnabledForTest => _voiceKeyGuard.IsSuppressionEnabled;
     internal bool IsPhysicalF5GuardEnabledForTest => _voiceKeyGuard.IsPhysicalF5SuppressionEnabled;
     internal IReadOnlyCollection<int> SuppressedNativeVirtualKeysForTest => _voiceKeyGuard.SuppressedVirtualKeys;
     internal ulong VoiceKeyGuardOwnerAddressForTest => Volatile.Read(ref _voiceKeyGuardOwnerAddress);
@@ -2761,6 +2770,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             session = _activeVoiceSession;
             _activeVoiceSession = null;
         }
+        UpdateVoiceKeyGuard();
         if (session is { } activeSession)
         {
             EndVoiceShortcut(activeSession, allowAsync: false);
@@ -2792,6 +2802,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         CurrentAudioLevel = 0f;
         _voiceKeyGuard.Clear();
         Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
+        UpdateVoiceKeyGuard();
         CloseCommonPhraseOverlay();
 
         // Pure reset: never emit a ClickToToggle stop click (which would flip an out-of-phase
@@ -3904,7 +3915,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ClearObservedButtonSources();
         ResetGestures();
         GeneralVm.PreferencesChanged -= OnGeneralPreferencesChanged;
-        AppIntegrationVm.SettingsChanged -= CancelPendingAppFocus;
+        AppIntegrationVm.SettingsChanged -= OnAppIntegrationSettingsChanged;
         AppIntegrationVm.Dispose();
         SettingsVm.PreferencesChanged -= OnSettingsPreferencesChanged;
         AboutVm.ResetUpdateCheck();
