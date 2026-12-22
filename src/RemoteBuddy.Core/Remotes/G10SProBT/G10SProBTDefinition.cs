@@ -28,7 +28,8 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         SupportsAtvvMicExtendKeepalive: true,
         SuppressesBrowserHomeKey: true,
         RequiresAudioDcBlocker: true,
-        StopsOnSecondPressAudioStart: true);
+        StopsOnSecondPressAudioStart: true,
+        SupportsHidVoiceSearchFallback: true);
 
     private static readonly RemoteCommonPhraseLayout SharedLayout = new(
         SupportsBaseButtons: false,

@@ -39,16 +39,18 @@ public sealed class PcmPostprocessor
             _preceding = last;
             _previous = value;
 
-            double processed = filtered;
+            int scaled;
             if (removeDC)
             {
-                double y = processed - _dcPrevInput + DcBlockerPole * _dcPrevOutput;
-                _dcPrevInput = processed;
+                double y = filtered - _dcPrevInput + DcBlockerPole * _dcPrevOutput;
+                _dcPrevInput = filtered;
                 _dcPrevOutput = y;
-                processed = y;
+                scaled = (int)Math.Round(y * safeGain, MidpointRounding.ToEven);
             }
-
-            int scaled = (int)Math.Round(processed * safeGain, MidpointRounding.ToEven);
+            else
+            {
+                scaled = (int)MathF.Round(filtered * safeGain, MidpointRounding.ToEven);
+            }
             samples[i] = (short)Math.Clamp(scaled, short.MinValue, short.MaxValue);
         }
     }

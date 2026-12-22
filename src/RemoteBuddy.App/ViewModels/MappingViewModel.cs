@@ -514,8 +514,7 @@ public partial class MappingViewModel : ObservableObject
     public bool IsG9N9NLayout => SelectedDevice?.ModelType is RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleZTKAIR57;
     public bool IsGY3LELayout => SelectedDevice?.ModelType == RemoteModelType.GoogleGY3LE;
     public bool IsT1 => SelectedDevice?.ModelType == RemoteModelType.T1Remote;
-    public bool IsG10SProBT => SelectedDevice?.ModelType == RemoteModelType.G10SProBT;
-    public bool IsXiaomi => SelectedDevice != null && !IsG9N9N && !IsT1 && !IsG10SProBT;
+    public bool IsXiaomi => SelectedDevice != null && !IsG9N9N && !IsT1 && SelectedDevice.ModelType != RemoteModelType.G10SProBT;
 
     public string DeviceNote => SelectedDevice == null
         ? AppLocalization.Get("Mapping_DeviceNote_Empty")
@@ -572,7 +571,6 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(IsG9N9NLayout));
         OnPropertyChanged(nameof(IsGY3LELayout));
         OnPropertyChanged(nameof(IsT1));
-        OnPropertyChanged(nameof(IsG10SProBT));
         OnPropertyChanged(nameof(IsXiaomi));
     }
 
@@ -632,7 +630,6 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(IsG9N9NLayout));
         OnPropertyChanged(nameof(IsGY3LELayout));
         OnPropertyChanged(nameof(IsT1));
-        OnPropertyChanged(nameof(IsG10SProBT));
         OnPropertyChanged(nameof(IsXiaomi));
         if (!_isSyncingDevices)
         {
@@ -1203,7 +1200,6 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(IsG9N9NLayout));
         OnPropertyChanged(nameof(IsGY3LELayout));
         OnPropertyChanged(nameof(IsT1));
-        OnPropertyChanged(nameof(IsG10SProBT));
         OnPropertyChanged(nameof(IsXiaomi));
     }
 

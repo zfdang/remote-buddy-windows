@@ -768,9 +768,9 @@ public sealed class RawInputReceiver : IDisposable
                     currentButtons.Add(btn);
                 }
             }
-            // Only mark recognized if at least one usage mapped to a button; intentionally
-            // ignored usages (such as 0x0221 AC Search) must not synthesize a release frame.
-            recognized = currentButtons.Count > 0;
+            // Intentionally ignored special voice-search reports (such as G10S 0x0221 AC Search)
+            // must not synthesize a release frame; preserve prior behavior for all other reports.
+            recognized = currentButtons.Count > 0 || !remoteDefinition.IsSpecialVoiceSearchHidReport(slice);
         }
 
         // 2. Fallback to model-appropriate protocol report parser

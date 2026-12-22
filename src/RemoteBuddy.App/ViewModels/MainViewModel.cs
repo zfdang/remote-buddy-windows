@@ -1188,7 +1188,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         reader.PhysicalVoiceKeyPressed += () => RunOnUi(() =>
         {
             if (_hidReaders.GetValueOrDefault(address) == reader && _bluetoothManager.IsDeviceReady(address))
+            {
                 MatchNativePress(device, RemoteButton.Voice, null);
+                _bluetoothManager.NotifyHidVoiceSearchFallback(address);
+            }
         });
         reader.ReadEnded += () => RunOnUi(() => RemoveHidReader(address, reader));
         if (!reader.Start(info.Path, info.InputReportByteLength, device.ModelType, info))
@@ -2390,7 +2393,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ulong source = _rawAddresses.GetValueOrDefault(handle);
         if (source != 0 && _bluetoothManager.IsDeviceReady(source) &&
             KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == source) is { } device)
+        {
             MatchNativePress(device, RemoteButton.Voice, null);
+            _bluetoothManager.NotifyHidVoiceSearchFallback(source);
+        }
     }
 
     internal bool IsVoiceKeyGuardSuppressionEnabledForTest => _voiceKeyGuard.IsSuppressionEnabled;

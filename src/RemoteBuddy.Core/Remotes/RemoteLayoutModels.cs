@@ -51,4 +51,5 @@ public sealed record RemoteCapabilities(
     bool SupportsAtvvMicExtendKeepalive = false,
     bool SuppressesBrowserHomeKey = false,
     bool RequiresAudioDcBlocker = false,
-    bool StopsOnSecondPressAudioStart = false);
+    bool StopsOnSecondPressAudioStart = false,
+    bool SupportsHidVoiceSearchFallback = false);
