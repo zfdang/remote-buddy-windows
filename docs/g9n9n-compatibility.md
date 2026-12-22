@@ -14,10 +14,12 @@
 | **小米遥控器 (`RC001` 等同系)** | VID `2717` | BLE GATT ATVV（`AB5E0001`） | Raw Input + Xiaomi HID/ETW 解析 | 协议共享实现，**Windows 真机验收待补** |
 | **G9N9N — 8 字节索引批次 (`0x0110`)** | `18D1:9450`（ATT 句柄 `0x0029`） | BLE GATT ATVV（`0x08 -> MIC_OPEN -> 0x04`） | BthPort ETW 解析 8 字节索引 `[code, 0..0]`（命中 `0x0029` 后自动锁定） | **已在 Windows 11 真机验证** |
 | **G9N9N — 规范 Report 1 两字节/三字节批次 (`0x0110 / FW 26.2`)** | `18D1:9450`，`HID 0x0110` / 固件 `26.2` | 同上 ATVV 语音链路 | BthPort ETW 解析 2 字节索引 `[code, slot2]` 与含 ID 3 字节 `[0x01, code, slot2]`（均解码首键 `code`） | 协议实现并通过单元测试，**对应批次 Windows 真机验收待补** |
-| **G9N9N — 1 字节短包批次 (`A0 / FW 26.7` 含 `26.7-JP`、`26.7-GLOBAL`, `0x0110 / FW 26.0`)** | `18D1:9450`，硬件 `PVT/MP`，如句柄 `0x0046` | ATVV 语音链路（`ATT MTU 247`）；`26.7-GLOBAL` 实测**拒绝主机主动 `MIC_OPEN`（回 `0C 0F FF`）**，不支持智能切换免提 | BthPort ETW 直接解析 1 字节索引 `[code]` 与 `[0x00]` 松开（以及 2 字节 `[c1, c2]`，解码首键 `c1`） | `26.7-GLOBAL` 已收 Probe（[#169](https://github.com/zfdang/remote-buddy-windows/issues/169)）：**不支持主动开麦、兼容性差，不推荐购买**；仅按住说话可用 |
+| **G9N9N — 1 字节短包批次 (`A0 / FW 26.6` `26.6-GLOBAL`, `0x0110`)** | `18D1:9450`，`DIS 2A24=A0`，固件 `26.6` / 软件 `26.6-GLOBAL`，硬件 `PVT/MP`，`HID 0x0110`（见 [remote-buddy#492](https://github.com/zfdang/remote-buddy/issues/492)） | ATVV v1.0（16 kHz / 160B 帧）；macOS `ci=12 (15ms)` 下按住与 `0C 00` 开麦均卡在 ~30.05 ms（~32–33 帧/秒，丢约 1/3 帧），人声断续失真（独立 CoreBluetooth 客户端可复现）；Windows 端尚未实测 | Report ID `1` 声明 3B、实发 1B 短包（macOS 经 `BTLEServer` 日志实测 12 键）；Windows 走 BthPort ETW 1 字节索引解析 | **Windows 真机验收待补**；macOS 已收 Probe 与对照实测（[#492](https://github.com/zfdang/remote-buddy/issues/492)），语音掉帧严重，**不推荐新购** |
+| **G9N9N — 1 字节短包批次 (`A0 / FW 26.7` 含 `26.7-JP`、`26.7-GLOBAL`, `0x0110 / FW 26.0`)** | `18D1:9450`，硬件 `PVT/MP`，如句柄 `0x0046` | ATVV 语音链路（`ATT MTU 247`）；`26.7-GLOBAL` 实测**拒绝主机主动 `MIC_OPEN`（回 `0C 0F FF`）**，不支持智能切换免提 | BthPort ETW 直接解析 1 字节索引 `[code]` 与 `[0x00]` 松开（以及 2 字节 `[c1, c2]`，解码首键 `c1`） | `26.7-GLOBAL` 已收 Probe（[#169](https://github.com/zfdang/remote-buddy-windows/issues/169)）：**不支持主动开麦、兼容性差，不推荐新购**；仅按住说话可用 |
 | **G9N9N — 韩国产 `A3 / FW 26.0` 直发 `AudioStart` 批次 (`0x0110`)** | `18D1:9450`，`DIS 2A24=A3`，固件 `26.0`，硬件 `CR PVT/MP`，`HID 0x0110`（见 [#118](https://github.com/zfdang/remote-buddy-windows/issues/118)） | BLE GATT ATVV v1.0（`frame_size=240` / 16 kHz，**不发 `0x08` 直接发送 `0x04 03 02 <sid> -> 0x00 02`**；主机 `0x0C 00 -> 0x04 00 02 00` 正常） | BthPort ETW 在 `attr=0x0046` 实测 1 字节载荷（如主页 `0A` / 松开 `00`），按 1 字节索引解析 | 智能切换双路径已适配并通过单元测试，**全键与智能切换真机验收待补** |
 | **G9N9N — `HID 0x011B` Report 2 批次** | `18D1:9450`，`HID 0x011B`（DIS `HID_MOUSE`，固件 `0.0.1`，见 [#344](https://github.com/zfdang/remote-buddy/issues/344)） | 同上 ATVV 语音链路 | BthPort ETW 解析 2 字节/3 字节小端 Consumer Usage（及含 ID `0x02` 3 字节） | **已在 Windows 11 真机验证**（按键映射 + 语音链路，报文见下文） |
-| **Google `GY3LE`** | 同系候选名称识别 | BLE GATT ATVV | 按 G9N9N 同系列规则解析 | **Windows 真机验收待补** |
+| **G9N9N 外观 — `ZTKA-IR57` 非标准批次 (`18D1:9451 / HID 0x0105 / FW V3.4.2.1`)** | `18D1:9451`，`HID 0x0105`，`DIS 2A24=ZTKA-IR57`，固件 `V3.4.2.1` / 软件 `V1.04` / 硬件 `PVT`，广播名 `Google TV Remote`（与 `GY3LE` 共用 `18D1:9451`，按 `2A24` 区分；见 [remote-buddy#374](https://github.com/zfdang/remote-buddy/issues/374)） | BLE GATT ATVV（8 kHz IMA-ADPCM / 134B 帧，升采样至 16 kHz），支持按住说话与点按免提 | BthPort ETW 解析 Report ID `2` 紧凑 2 字节码 `01`–`0D`，音量走 Report ID `1`（6 字节） | 协议实现并通过单元测试，**Windows 真机验收待补**；macOS 端 [#374](https://github.com/zfdang/remote-buddy/issues/374) 用户已实测可用，因采样率仅 8 kHz 且属罕见非标准批次，**不推荐新购** |
+| **Google `GY3LE`** | `18D1:9451`（`2A24` 非 `ZTKA-IR57` 或读取失败时归入 `GY3LE`）及同系候选名称识别 | BLE GATT ATVV | 按 G9N9N 同系列规则解析 | **Windows 真机验收待补** |
 | **T1-Remote** | VID `620A` / PID `0407` | BLE GATT ATVV（16 kHz / 8 kHz 等） | Raw Input / 直接 HID / ETW | **Windows 真机验收待补** |
 
 ---
@@ -26,7 +28,7 @@
 
 市面上的 G9N9N 兼容款尽管同为 `18D1:9450`、DIS 型号常见 `A0` / `A3`，甚至 HID Version 同为 `0x0110`，仍存在三种主要 HID 报告实现差异：
 
-1. **`A0 / 固件 26.7` 短报告批次（及现象一致的 `0x0110 / 26.0 CR PVT/MP`、`A3 / 26.0`）**：HID 描述符声明 Report 1 含两个 8 位槽位（不含 ID 应为 2 字节），但单按和松开只在 ATT 线上发 **1 字节**（如上 `03`、松开 `00`，句柄 `0x0046`）；仅双键同时按下才凑齐 2 字节。
+1. **`A0 / 固件 26.7` 与 `A0 / 26.6-GLOBAL` 短报告批次（及现象一致的 `0x0110 / 26.0 CR PVT/MP`、`A3 / 26.0`）**：HID 描述符声明 Report 1 含两个 8 位槽位（不含 ID 应为 2 字节），但单按和松开只在 ATT 线上发 **1 字节**（如上 `03`、松开 `00`，句柄 `0x0046`）；仅双键同时按下才凑齐 2 字节。
 2. **`HID 0x011B` Report 2 批次**：使用 Report ID `2` 的 16-bit 小端 Consumer Usage 编码，描述符声明不含 ID 3 字节，但固件实际仅发送 **2 字节**（如上 `42 00`、松开 `00 00`）。
 
 `0x011B` 的智能切换模式兼容固件延迟上报语音键短按的情况：若遥控器在按下后 `1.0–1.5 秒`主动发送 `AUDIO_STOP`，且本次按压未收到音频包，则尝试重开麦克风进入免提。此外，该批次固件会忽略 `MIC_EXTEND` 并在约 60 秒后静默断流；应用不再对其做 55 秒主动续传，断流后由全型号通用的 4 秒无音频包看门狗自动发送 `MIC_CLOSE` 并正常结束会话。该批次已在 Windows 11 真机验证，可正常工作。
@@ -58,6 +60,14 @@
 - **两个常见 Windows 枚举误判**：
   1. **`0x1812` 显示 0 特征**：由 Windows HOGP 驱动独占所致，第三方枚举返回空或 `AccessDenied` 属正常现象，不代表设备没有 HID；Remote Buddy 仅读取服务级 `StartHandle` 计算 `hidRange`，不依赖枚举 `0x1812` 内部特征。
   2. **`AB5E0001` 枚举 0 特征或全服务为空**：常见原因是 Windows 蓝牙绑定/GATT 缓存损坏（重新配对可恢复，应用亦会在缓存失败时自动以 `BluetoothCacheMode.Uncached` 重试）、另一程序占用该服务，或遥控器处于休眠/断链状态。
+
+### macOS 实测记录：`A0 / 26.6-GLOBAL`（[remote-buddy#492](https://github.com/zfdang/remote-buddy/issues/492)）
+
+用户随 [remote-buddy#492](https://github.com/zfdang/remote-buddy/issues/492) 在 macOS 27.3（Apple Silicon）提交了完整 Probe 及退出 Remote Buddy 后的独立 CoreBluetooth 对照实验，揭示该国际版固件存在严重的音频帧率受限问题：
+
+- **DIS 与 PnP 身份**：广播名 `Chromecast Remote`，`2A29=Google Inc.`，`2A24=A0`，`2A26=26.6`，`2A27=PVT/MP`，`2A28=26.6-GLOBAL`，`2A50=18D1:9450`（`version=0x0110`）。
+- **普通按键**：Report ID `1` 声明 3 字节、实际发送 1 字节短报告（macOS 端通过 `BTLEServer` 日志实测捕获 12 键）。
+- **ATVV 语音掉帧实测**：协商为 ATVV v1.0 16 kHz / 160B 帧，同步帧 `0A 02` 的大端 16 位帧号在编码端按正常 ~50 帧/秒递增（900 ms 增长 47 帧），但在 macOS `ci=12 (LEHID-15ms)` 下主机实收通知间隔中位数死锁在 ~30.05 ms——按住说话实测 102 包 / 3120 ms（≈ 32.37 包/秒），主机 `0C 00` 开麦实测 71 包 / 2176 ms（≈ 32.17 包/秒），约 1/3 帧丢失导致人声断续失真，且在独立 CoreBluetooth 客户端中稳定复现。Windows 端尚无该批次实测样本；**整体不推荐新购此批次。**
 
 ### Windows 11（26300）`A0 / 26.7-GLOBAL` 实测 Probe 记录（[#169](https://github.com/zfdang/remote-buddy-windows/issues/169)）
 
@@ -121,7 +131,7 @@ DoubaoInput（`RAlt`）与 WeChatInput（`Ctrl+F5`）两种工具均发射成功
 | 载荷类别 | 长度 | 格式特征 | 松开报文 | 适用批次 |
 | --- | --- | --- | --- | --- |
 | **8 字节索引 (`Indexed8Byte`)** | 8 字节 | `[idx, 0, 0, 0, 0, 0, 0, 0]`，`idx = 1..17` | `00 00 00 00 00 00 00 00` | Windows 实测 `0x0029` 样机 |
-| **1 字节索引 (`Indexed1Byte`)** | 1 字节 | `[idx]`，`idx = 1..17` | `00` | `A0 / 26.7`（实测抓包）、`A3 / 26.0`（`attr=0x0046`）、`0x0110 / 26.0` |
+| **1 字节索引 (`Indexed1Byte`)** | 1 字节 | `[idx]`，`idx = 1..17` | `00` | `A0 / 26.7`（实测抓包）、`A0 / 26.6-GLOBAL`、`A3 / 26.0`（`attr=0x0046`）、`0x0110 / 26.0` |
 | **2 字节索引 (`Indexed2Byte`)** | 2 字节 | `[idx1, idx2]`，`idx1 = 1..17, idx2 = 0..17`（遥控器不支持双键组合映射，仅解码首键 `idx1`） | `00 00` (`Release2Byte`) | `0x0110 / 26.2`、`26.7` 两字节载荷 |
 | **2 字节 / 3 字节 Consumer Usage (`ConsumerUsage2Byte` / `ConsumerUsage3Byte`)** | 2 或 3 字节 | 小端 16-bit Consumer Usage `[lo, hi]` 或 `[lo, hi, 00]` | `00 00` 或 `00 00 00` | `HID 0x011B`（短 2 字节或合规 3 字节） |
 | **含 Report ID 3 字节 (`ReportId3Byte`)** | 3 字节 | 首字节 `0x01`（双索引）或 `0x02`（2 字节 Usage） | `01 00 00` / `02 00 00` | 显式带 Report ID 头的特征值 |
