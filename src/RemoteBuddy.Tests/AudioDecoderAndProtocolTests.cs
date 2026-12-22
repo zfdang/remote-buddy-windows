@@ -1167,30 +1167,75 @@ public class AudioDecoderAndProtocolTests
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        using var manager = new WinRtBluetoothManager();
         byte[] capsPacket = [0x0B, 0x01, 0x00, 0x02, 0x03, 0x00, 0xA0];
-        manager.HandleControlPacketForTest(capsPacket);
-        manager.SetConnectedDeviceInformationForTest(new RemoteDeviceInformation(
+        var caps = ATVVProtocol.ParseCapabilities(capsPacket);
+
+        byte[] climbFrame = new byte[160];
+        Array.Fill(climbFrame, (byte)0x77);
+
+        // Repeating [0x48, 0x84, 0x08] has zero net stepIndex drift (+1, +1, -2 per 3 bytes),
+        // so continuous decoding stays at high stepIndex while a reset-to-zero decoder stays near 0.
+        byte[] probeCycle = [0x48, 0x84, 0x08];
+        byte[] probeFrame = new byte[160];
+        for (int i = 0; i < probeFrame.Length; i++) probeFrame[i] = probeCycle[i % probeCycle.Length];
+
+        var continuousRef = new ImaAdpcmDecoder();
+        var resetRef = new ImaAdpcmDecoder();
+        short[] scratch = new short[320];
+        for (int i = 0; i < 16; i++)
+        {
+            continuousRef.Decode(climbFrame, scratch);
+            resetRef.Decode(climbFrame, scratch);
+        }
+        continuousRef.Decode(probeFrame, scratch);
+        resetRef.Reset();
+        resetRef.Decode(probeFrame, scratch);
+        Assert.NotEqual((continuousRef.Predictor, continuousRef.StepIndex), (resetRef.Predictor, resetRef.StepIndex));
+
+        using var a0Manager = new WinRtBluetoothManager();
+        a0Manager.HandleControlPacketForTest(capsPacket);
+        a0Manager.SetConnectedDeviceInformationForTest(new RemoteDeviceInformation(
             BluetoothAddress: 0x112233445566,
-            VoiceCapabilities: ATVVProtocol.ParseCapabilities(capsPacket),
+            VoiceCapabilities: caps,
             ModelNumber: "A0",
             FirmwareRevision: "26.2",
             PnpId: (0x18D1, 0x9450),
             ProductVersion: 0x0110));
 
-        byte[] frame = new byte[160];
-        Array.Fill(frame, (byte)0x77);
         for (int i = 0; i < 16; i++)
         {
-            Assert.True(manager.EnqueueAudioPacketForTest(frame, frameSize: 160));
+            Assert.True(a0Manager.EnqueueAudioPacketForTest(climbFrame, frameSize: 160));
         }
 
-        // Contiguous zero AUDIO_SYNC at frame 16 (issue #184)
-        manager.HandleControlPacketForTest([0x0A, 0x02, 0x00, 0x10, 0x00, 0x00, 0x00]);
-        Assert.True(manager.EnqueueAudioPacketForTest(frame, frameSize: 160));
-        await manager.FlushAudioPipelineForTestAsync(frameSize: 160);
+        // Contiguous zero AUDIO_SYNC at frame 16 (issue #184) must be ignored on A0 / 26.2
+        a0Manager.HandleControlPacketForTest([0x0A, 0x02, 0x00, 0x10, 0x00, 0x00, 0x00]);
+        Assert.True(a0Manager.EnqueueAudioPacketForTest(probeFrame, frameSize: 160));
+        await a0Manager.FlushAudioPipelineForTestAsync(frameSize: 160);
 
-        Assert.Equal(1, manager.IgnoredContiguousZeroSyncCountForTest);
-        Assert.True(manager.DecoderStateForTest.StepIndex > 0);
+        Assert.Equal(1, a0Manager.IgnoredContiguousZeroSyncCountForTest);
+        Assert.Equal((continuousRef.Predictor, continuousRef.StepIndex), a0Manager.DecoderStateForTest);
+
+        // Unaffected hardware (A3 / 26.5) must still apply the zero AUDIO_SYNC reset
+        using var a3Manager = new WinRtBluetoothManager();
+        a3Manager.HandleControlPacketForTest(capsPacket);
+        a3Manager.SetConnectedDeviceInformationForTest(new RemoteDeviceInformation(
+            BluetoothAddress: 0x112233445566,
+            VoiceCapabilities: caps,
+            ModelNumber: "A3",
+            FirmwareRevision: "26.5",
+            PnpId: (0x18D1, 0x9450),
+            ProductVersion: 0x011B));
+
+        for (int i = 0; i < 16; i++)
+        {
+            Assert.True(a3Manager.EnqueueAudioPacketForTest(climbFrame, frameSize: 160));
+        }
+
+        a3Manager.HandleControlPacketForTest([0x0A, 0x02, 0x00, 0x10, 0x00, 0x00, 0x00]);
+        Assert.True(a3Manager.EnqueueAudioPacketForTest(probeFrame, frameSize: 160));
+        await a3Manager.FlushAudioPipelineForTestAsync(frameSize: 160);
+
+        Assert.Equal(0, a3Manager.IgnoredContiguousZeroSyncCountForTest);
+        Assert.Equal((resetRef.Predictor, resetRef.StepIndex), a3Manager.DecoderStateForTest);
     }
 }
