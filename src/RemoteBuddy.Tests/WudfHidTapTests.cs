@@ -97,7 +97,7 @@ public class WudfHidTapTests
         var defaultMap = g10s.CreateDefaultMappings().ToDictionary(m => m.Button);
         byte[] defaultKbd = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g10s, defaultMap);
         Assert.Contains((byte)0x65, defaultKbd); // Menu defaults to OpenCommonPhrases -> suppressed
-        Assert.DoesNotContain((byte)0x52, defaultKbd); // Up defaults to DirectPassthrough -> not suppressed
+        Assert.Contains((byte)0x52, defaultKbd); // Up defaults to explicit ArrowUp -> suppressed
 
         // Unified per-device key ownership: remapping G10S Up suppresses UsageUp (0x52) on that remote.
         defaultMap[RemoteButton.Up].SingleClick = new ConfiguredButtonAction { Action = ButtonAction.VolumeUp };
@@ -105,13 +105,13 @@ public class WudfHidTapTests
         Assert.Contains((byte)0x65, g10sUpdated);
         Assert.Contains((byte)0x52, g10sUpdated);
 
-        // Xiaomi RC003 suppresses UsageF5 (0x3E) for its voice key while leaving DirectPassthrough keys unsuppressed.
+        // Xiaomi RC003 suppresses UsageF5 (0x3E) for its voice key plus all explicit default mappings.
         var xiaomi = new XiaomiRC003Remote();
         var xiaomiMap = xiaomi.CreateDefaultMappings().ToDictionary(m => m.Button);
         byte[] xiaomiKbd = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(xiaomi, xiaomiMap);
         Assert.Contains(HidKeyboardUsageMap.UsageF5, xiaomiKbd);
-        Assert.DoesNotContain((byte)0x52, xiaomiKbd); // Up defaults to DirectPassthrough
-        Assert.DoesNotContain((byte)0x28, xiaomiKbd); // Ok defaults to DirectPassthrough
+        Assert.Contains((byte)0x52, xiaomiKbd); // Up defaults to ArrowUp
+        Assert.Contains((byte)0x28, xiaomiKbd); // Ok defaults to ReturnKey
 
         // Remapping a key to DirectPassthrough or Disabled stops suppressing it; per-app overrides re-enable suppression.
         var g9n9n = new GoogleG9N9NRemote();
@@ -269,7 +269,9 @@ public class WudfHidTapTests
         Assert.Contains("const SCRIPT_TOKEN = \"abc123\";", script);
         Assert.Contains("0x80018483", script);
         Assert.Contains("const INTERCEPT_PROTOCOL = 2;", script);
-        Assert.Contains("HOGP_INDEXED_USAGES", script);
+        Assert.DoesNotContain("HOGP_INDEXED_USAGES", script);
+        Assert.Contains("const intercepted = true;", script);
+        Assert.Contains("dataPtr.writeByteArray(zeroed);", script);
         Assert.Contains("processHogpBuffer", script);
         Assert.Contains("hogpTargetMacs", script);
         Assert.Contains("macHex.match(/../g).reverse().join", script);

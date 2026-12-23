@@ -1156,6 +1156,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal void HandleDeviceButton(ulong address, RemoteButton button, bool isDown, InputSource source = InputSource.Direct)
     {
         if (_isNewRemoteProbeActive) return;
+        if (source is InputSource.RawInput or InputSource.HidReader && IsWudfTapActive(address))
+        {
+            LogButtonRoute("native HID disabled (hook-only)");
+            return;
+        }
         if (!_bluetoothManager.IsDeviceReady(address))
         {
             LogButtonRoute("device not ready");

@@ -483,18 +483,7 @@ public static class WudfGadgetScript
             return new NativeFunction(obj.readPointer().add(slot * Process.pointerSize).readPointer(), ret, argTypes);
           }
 
-          const HOGP_INDEXED_USAGES = [
-            0x019E, 0x00CD, 0x0042, 0x0043, 0x0044, 0x0045, 0x0041, 0x00E2,
-            0x0221, 0x0223, 0x0224, 0x00E9, 0x00EA, 0x0077, 0x0078, 0x0079, 0x0089
-          ];
-
-          function isHogpIndexSuppressed(idx, target) {
-            if (idx < 1 || idx > HOGP_INDEXED_USAGES.length) return false;
-            const usage = HOGP_INDEXED_USAGES[idx - 1];
-            return target.consumerUsages.has(usage) || (idx === 17 && target.consumerUsages.has(0x0189));
-          }
-
-          function processHogpBuffer(buf, target) {
+          function processHogpBuffer(buf) {
             let access = ptr(0);
             try {
               if (buf.isNull()) {
@@ -527,35 +516,12 @@ public static class WudfGadgetScript
               }
               const dataPtr = dataOut.readPointer();
               const bytes = new Uint8Array(dataPtr.readByteArray(len));
-              let intercepted = false;
-
-              if (len === 8 && bytes[1] === 0 && bytes[2] === 0 && bytes[3] === 0 &&
-                  bytes[4] === 0 && bytes[5] === 0 && bytes[6] === 0 && bytes[7] === 0) {
-                if (isHogpIndexSuppressed(bytes[0], target)) {
-                  dataPtr.writeU8(0);
-                  intercepted = true;
-                }
-              } else if (len === 2) {
-                const usage = bytes[0] | (bytes[1] << 8);
-                if (bytes[1] === 0 && isHogpIndexSuppressed(bytes[0], target)) {
-                  dataPtr.writeByteArray([0, 0]);
-                  intercepted = true;
-                } else if (usage !== 0 && target.consumerUsages.has(usage)) {
-                  dataPtr.writeByteArray([0, 0]);
-                  intercepted = true;
-                }
-              } else if (len === 3) {
-                if (bytes[0] === 0x01 && bytes[2] === 0 && isHogpIndexSuppressed(bytes[1], target)) {
-                  dataPtr.add(1).writeByteArray([0, 0]);
-                  intercepted = true;
-                } else if (bytes[0] === 0x02) {
-                  const usage = bytes[1] | (bytes[2] << 8);
-                  if (usage !== 0 && target.consumerUsages.has(usage)) {
-                    dataPtr.add(1).writeByteArray([0, 0]);
-                    intercepted = true;
-                  }
-                }
-              }
+              // All HID input from a configured target remote is intercepted in WUDFHost and
+              // replayed by the app through its default/configured mappings; no native HID passthrough.
+              const intercepted = true;
+              const zeroed = new Uint8Array(len);
+              if (len >= 3 && (bytes[0] === 0x01 || bytes[0] === 0x02)) zeroed[0] = bytes[0];
+              dataPtr.writeByteArray(zeroed);
 
               return { bytes, intercepted };
             } finally {
@@ -578,7 +544,7 @@ public static class WudfGadgetScript
                   return;
                 }
                 hogpDiag.mac_matches++;
-                const processed = processHogpBuffer(args[2], target);
+                const processed = processHogpBuffer(args[2]);
                 if (processed === null) {
                   hogpDiag.buffer_failures++;
                   return;
