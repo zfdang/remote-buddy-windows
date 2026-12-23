@@ -656,6 +656,7 @@ public class G10SProBTProtocolTests
             var store = new CommonPhraseStore(storePath);
             string phraseId = store.SavePhrase(new CommonPhrase { Text = "测试常用语", Label = "测试" }, replacingId: null);
 
+            // Verify initial defaults across every model before mutating store bindings.
             foreach (RemoteModelType model in Enum.GetValues<RemoteModelType>())
             {
                 if (model == RemoteModelType.Unknown) continue;
@@ -668,7 +669,16 @@ public class G10SProBTProtocolTests
                     Assert.NotNull(defaultPhrase);
                     Assert.True(defaultPhraseIds.Add(defaultPhrase.Id),
                         $"{model} has duplicate default phrase '{defaultPhrase.Id}' on button {button}");
+                }
+            }
 
+            foreach (RemoteModelType model in Enum.GetValues<RemoteModelType>())
+            {
+                if (model == RemoteModelType.Unknown) continue;
+                var buttons = CommonPhraseStore.GetButtons(model);
+                Assert.NotEmpty(buttons);
+                foreach (var button in buttons)
+                {
                     string? key = CommonPhraseStore.ToKey(button);
                     Assert.False(string.IsNullOrWhiteSpace(key), $"{model} phrase button {button} is missing PhraseBindingKey");
                     Assert.True(CommonPhraseStore.TryFromKey(key, out var parsed));
