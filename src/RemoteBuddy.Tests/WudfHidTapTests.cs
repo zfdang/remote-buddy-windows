@@ -272,6 +272,8 @@ public class WudfHidTapTests
         Assert.Contains("HOGP_INDEXED_USAGES", script);
         Assert.Contains("processHogpBuffer", script);
         Assert.Contains("hogpTargetMacs", script);
+        Assert.Contains("macHex.match(/../g).reverse().join", script);
+        Assert.Contains("hogp_diag", script);
         Assert.Contains("boundCopyHandles", script);
         Assert.Contains("RemoteBuddy physical remote v1", script);
         Assert.Contains("orig.and(uint64(\"0x8000000000000000\"))", script);

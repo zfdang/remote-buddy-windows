@@ -91,6 +91,7 @@ public static class WudfGadgetScript
         const sourceCallsites = new Map();
         const sourceVtables = new Map();
         let copyHealth = { ioctl_calls: 0, layout_matches: 0, intercepted_reports: 0, copy_failures: 0, last_ntstatus: 0 };
+        let hogpDiag = { calls: 0, mac_matches: 0, mac_mismatches: 0, buffer_failures: 0, reports_emitted: 0, first_mac: "", first_raw: "", first_error: "" };
 
         function asciiBytes(text) {
           const result = [];
@@ -462,8 +463,17 @@ public static class WudfGadgetScript
             hogpTargetMacs.clear();
             return;
           }
-          hogpTargetMacs = macMap instanceof Map ? macMap : new Map();
+          hogpTargetMacs = new Map();
+          if (macMap instanceof Map) {
+            macMap.forEach((key, macHex) => {
+              if (typeof macHex !== "string" || !/^[a-f0-9]{12}$/.test(macHex)) return;
+              hogpTargetMacs.set(macHex, key);
+              const reversed = macHex.match(/../g).reverse().join("");
+              hogpTargetMacs.set(reversed, key);
+            });
+          }
           hogpAddressOffset = addrOffset;
+          hogpDiag = { calls: 0, mac_matches: 0, mac_mismatches: 0, buffer_failures: 0, reports_emitted: 0, first_mac: "", first_raw: "", first_error: "" };
           const callback = mod.base.add(rva);
           const iidBytes = new Uint8Array([0xef, 0x0f, 0x5a, 0x90, 0x53, 0xbc, 0xdf, 0x11, 0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda]);
           const iid = Memory.alloc(16);
@@ -487,16 +497,34 @@ public static class WudfGadgetScript
           function processHogpBuffer(buf, target) {
             let access = ptr(0);
             try {
-              if (buf.isNull()) return null;
+              if (buf.isNull()) {
+                if (hogpDiag.first_error === "") hogpDiag.first_error = "null_buffer";
+                return null;
+              }
               const lenOut = Memory.alloc(4);
-              if (vmethod(buf, 7, "int", ["pointer", "pointer"])(buf, lenOut) !== 0) return null;
+              const lenHr = vmethod(buf, 7, "int", ["pointer", "pointer"])(buf, lenOut);
+              if (lenHr !== 0) {
+                if (hogpDiag.first_error === "") hogpDiag.first_error = "get_length_hr=0x" + (lenHr >>> 0).toString(16);
+                return null;
+              }
               const len = lenOut.readU32();
-              if (len === 0 || len > 64) return null;
+              if (len === 0 || len > 64) {
+                if (hogpDiag.first_error === "") hogpDiag.first_error = "invalid_len=" + len;
+                return null;
+              }
               const accessOut = Memory.alloc(Process.pointerSize);
-              if (vmethod(buf, 0, "int", ["pointer", "pointer", "pointer"])(buf, iid, accessOut) !== 0) return null;
+              const qiHr = vmethod(buf, 0, "int", ["pointer", "pointer", "pointer"])(buf, iid, accessOut);
+              if (qiHr !== 0) {
+                if (hogpDiag.first_error === "") hogpDiag.first_error = "qi_byte_access_hr=0x" + (qiHr >>> 0).toString(16);
+                return null;
+              }
               access = accessOut.readPointer();
               const dataOut = Memory.alloc(Process.pointerSize);
-              if (vmethod(access, 3, "int", ["pointer", "pointer"])(access, dataOut) !== 0) return null;
+              const byteHr = vmethod(access, 3, "int", ["pointer", "pointer"])(access, dataOut);
+              if (byteHr !== 0) {
+                if (hogpDiag.first_error === "") hogpDiag.first_error = "get_buffer_hr=0x" + (byteHr >>> 0).toString(16);
+                return null;
+              }
               const dataPtr = dataOut.readPointer();
               const bytes = new Uint8Array(dataPtr.readByteArray(len));
               let intercepted = false;
@@ -538,19 +566,32 @@ public static class WudfGadgetScript
           hogpInterceptor = Interceptor.attach(callback, {
             onEnter(args) {
               try {
+                hogpDiag.calls++;
                 if (!interceptionActive()) return;
                 const adapter = args[0];
                 const mac = hex(adapter.add(hogpAddressOffset), 6);
+                if (hogpDiag.first_mac === "") hogpDiag.first_mac = mac;
                 const sourceKey = hogpTargetMacs.get(mac);
                 const target = sourceKey ? targets.get(sourceKey) : null;
-                if (!target) return;
+                if (!target) {
+                  hogpDiag.mac_mismatches++;
+                  return;
+                }
+                hogpDiag.mac_matches++;
                 const processed = processHogpBuffer(args[2], target);
-                if (processed === null) return;
+                if (processed === null) {
+                  hogpDiag.buffer_failures++;
+                  return;
+                }
                 const { bytes, intercepted } = processed;
                 let hexStr = "";
                 for (let i = 0; i < bytes.length; i++) hexStr += bytes[i].toString(16).padStart(2, "0");
+                hogpDiag.reports_emitted++;
+                if (hogpDiag.first_raw === "") hogpDiag.first_raw = hexStr;
                 emit({ kind: "hogp_report", raw: hexStr, len: bytes.length, intercepted, source_key: sourceKey, mac });
-              } catch (_err) {
+              } catch (err) {
+                hogpDiag.buffer_failures++;
+                if (hogpDiag.first_error === "") hogpDiag.first_error = String(err);
                 emit({ kind: "error", code: "hogp_callback_exception" });
               }
             }
@@ -949,6 +990,7 @@ public static class WudfGadgetScript
               intercept_ready: interceptionReady,
               hogp_hook_state: hogpHookState,
               target_count: targets.size,
+              hogp_diag: Object.assign({}, hogpDiag),
               copy_health: Object.assign({}, copyHealth, { source_bound: boundCopyHandles.size })
             });
           }

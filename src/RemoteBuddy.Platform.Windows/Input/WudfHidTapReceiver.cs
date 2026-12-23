@@ -69,6 +69,7 @@ public sealed class WudfHidTapReceiver : IDisposable
     private volatile bool _isAuthenticated;
     private volatile bool _hookInstalled;
     private string _hogpHookState = "idle";
+    private string _lastHogpHeartbeatSummary = string.Empty;
     private string _sourceEntryStatus = "unknown";
     private string _lastReason = string.Empty;
     private Task _statusDispatchChain = Task.CompletedTask;
@@ -313,6 +314,7 @@ public sealed class WudfHidTapReceiver : IDisposable
         _hookInstalled = false;
         _hogpHookState = "idle";
         _sourceEntryStatus = "unknown";
+        _lastHogpHeartbeatSummary = string.Empty;
         _targets.Clear();
         _addressesBySourceKey.Clear();
         _activeKeyboardUsages.Clear();
@@ -481,6 +483,12 @@ public sealed class WudfHidTapReceiver : IDisposable
                         {
                             lock (_lock) _hogpHookState = hs;
                         }
+                        string heartbeatSummary = FormatHogpHeartbeat(root);
+                        if (!string.Equals(heartbeatSummary, _lastHogpHeartbeatSummary, StringComparison.Ordinal))
+                        {
+                            _lastHogpHeartbeatSummary = heartbeatSummary;
+                            AppLogger.Info($"WUDFHost Gadget heartbeat: {heartbeatSummary}", "WudfHidTapReceiver");
+                        }
                         break;
                     case "error":
                         string code = TryGetString(root, "code", out string? errCode) ? errCode : "unknown";
@@ -619,6 +627,7 @@ public sealed class WudfHidTapReceiver : IDisposable
 
         string? detail = TryGetString(root, "detail", out string? d) && !string.IsNullOrEmpty(d) ? d : null;
         bool accepted = TryGetBoolean(root, "accepted", out bool acc) && acc;
+        AppLogger.Info($"WUDFHost Gadget enable ack: accepted={accepted}, hogpState={detail ?? "unchanged"}", "WudfHidTapReceiver");
 
         bool reEnabled = false;
         string hogpState;
@@ -860,6 +869,29 @@ public sealed class WudfHidTapReceiver : IDisposable
         AppLogger.Info($"WUDFHost HOGP report: len={report.Length}, intercepted={intercepted}, raw={rawHex}, addr=0x{address:X12}", "WudfHidTapReceiver");
         RawEventReceived?.Invoke(new WudfTapRawEvent(address, "hogp_report", rawHex, report.Length, intercepted));
         HogpReportReceived?.Invoke(address, report);
+    }
+
+    private static string FormatHogpHeartbeat(JsonElement root)
+    {
+        string state = TryGetString(root, "hogp_hook_state", out var s) ? s : "unknown";
+        int targetCount = TryGetInt32(root, "target_count", out var tc) ? tc : 0;
+        if (!root.TryGetProperty("hogp_diag", out var diag) || diag.ValueKind != JsonValueKind.Object)
+            return $"hogpState={state}, targets={targetCount}";
+
+        int calls = TryGetInt32(diag, "calls", out var c) ? c : 0;
+        int matches = TryGetInt32(diag, "mac_matches", out var m) ? m : 0;
+        int mismatches = TryGetInt32(diag, "mac_mismatches", out var mm) ? mm : 0;
+        int bufferFailures = TryGetInt32(diag, "buffer_failures", out var bf) ? bf : 0;
+        int emitted = TryGetInt32(diag, "reports_emitted", out var re) ? re : 0;
+        string firstMac = TryGetString(diag, "first_mac", out var fm) ? fm : string.Empty;
+        string firstRaw = TryGetString(diag, "first_raw", out var fr) ? fr : string.Empty;
+        string firstError = TryGetString(diag, "first_error", out var fe) ? fe : string.Empty;
+
+        return $"hogpState={state}, targets={targetCount}, calls={calls}, macMatches={matches}, macMismatches={mismatches}, " +
+               $"bufferFailures={bufferFailures}, reports={emitted}" +
+               (string.IsNullOrEmpty(firstMac) ? string.Empty : $", firstMac={firstMac}") +
+               (string.IsNullOrEmpty(firstRaw) ? string.Empty : $", firstRaw={firstRaw}") +
+               (string.IsNullOrEmpty(firstError) ? string.Empty : $", firstError={firstError}");
     }
 
     private static bool TryGetString(JsonElement root, string name, out string value)
