@@ -658,9 +658,20 @@ public static class ButtonActionCatalog
         bool detailed = false,
         RemoteModelType? modelType = null)
     {
+        if (modelType is { } mt && RemoteDevice.IsSystemOwnedPowerButton(mt, button))
+        {
+            return AppLocalization.Get("Action_SystemManaged");
+        }
+
+        if (modelType is { } singleOnlyModel && trigger != ButtonTrigger.SingleClick &&
+            RemoteDevice.IsSingleClickOnlyButton(singleOnlyModel, button))
+        {
+            return AppLocalization.Get("Action_Unsupported");
+        }
+
         if (trigger != ButtonTrigger.SingleClick && singleClick.Action == ButtonAction.DirectPassthrough)
         {
-            return detailed ? AppLocalization.Get("Passthrough_LockedDetailed") : "-";
+            return detailed ? AppLocalization.Get("Passthrough_LockedDetailed") : "—";
         }
 
         if (configured.Action == ButtonAction.Disabled)

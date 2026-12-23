@@ -16,7 +16,6 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
-    private HwndSource? _hwndSource;
     private MainViewModel? _subscribedViewModel;
 
     public bool IsExplicitExit { get; set; } = false;

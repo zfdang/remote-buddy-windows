@@ -144,9 +144,9 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.DirectPassthrough);
         AddDefaultMapping(list, RemoteButton.Right, ButtonAction.DirectPassthrough);
         AddDefaultMapping(list, RemoteButton.Down, ButtonAction.DirectPassthrough);
-        AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, longPressOverride: ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView, longPressOverride: ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.Menu, ButtonAction.OpenCommonPhrases, longPressOverride: ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, longPressOverride: ButtonAction.Disabled, doubleClickOverride: ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView, longPressOverride: ButtonAction.Disabled, doubleClickOverride: ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Menu, ButtonAction.OpenCommonPhrases, longPressOverride: ButtonAction.Disabled, doubleClickOverride: ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.PageUp, ButtonAction.DirectPassthrough);
         AddDefaultMapping(list, RemoteButton.PageDown, ButtonAction.DirectPassthrough);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);

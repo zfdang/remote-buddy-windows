@@ -376,20 +376,29 @@ public partial class MappingViewModel : ObservableObject
     public bool HasUrlTestFeedback => !string.IsNullOrEmpty(UrlTestFeedback);
     public bool IsSingleClickOnlyButton(RemoteButton button) =>
         SelectedDevice != null && RemoteDevice.IsSingleClickOnlyButton(SelectedDevice.ModelType, button);
+    public bool IsGestureLockedByDirectPassthrough(RemoteButton button, ButtonTrigger trigger) =>
+        trigger != ButtonTrigger.SingleClick &&
+        GetConfiguredAction(button, ButtonTrigger.SingleClick).Action == ButtonAction.DirectPassthrough;
+    public bool CanEditGesture(RemoteButton button, ButtonTrigger trigger) =>
+        !(SelectedDevice != null && RemoteDevice.IsSystemOwnedPowerButton(SelectedDevice.ModelType, button)) &&
+        (!IsSingleClickOnlyButton(button) || trigger == ButtonTrigger.SingleClick) &&
+        !IsGestureLockedByDirectPassthrough(button, trigger);
     public bool IsEditingSingleClickOnly => EditingButton is { } btn && IsSingleClickOnlyButton(btn);
-    public bool CanSelectDoubleClick => !IsEditingSingleClickOnly;
-    public bool CanSelectLongPress => !IsEditingSingleClickOnly;
+    public bool CanSelectDoubleClick =>
+        EditingButton is { } btn && CanEditGesture(btn, ButtonTrigger.DoubleClick);
+    public bool CanSelectLongPress =>
+        EditingButton is { } btn && CanEditGesture(btn, ButtonTrigger.LongPress);
     public bool IsSystemPowerLocked =>
         SelectedDevice != null && EditingButton is { } powerBtn &&
         RemoteDevice.IsSystemOwnedPowerButton(SelectedDevice.ModelType, powerBtn);
     public bool IsNativeKeyboardLocked => IsSystemPowerLocked;
     public bool CanRestoreEditingDefault =>
-        !IsNativeKeyboardLocked && EditingButton is { } button && EditingTrigger is { } trigger &&
+        !IsNativeKeyboardLocked && !IsDirectPassthroughLockActive && EditingButton is { } button && EditingTrigger is { } trigger &&
         (!IsSingleClickOnlyButton(button) || trigger == ButtonTrigger.SingleClick) &&
         (ActiveApplicationProfile is { } profile
             ? profile.OverridesTrigger(button, trigger)
             : trigger is ButtonTrigger.SingleClick or ButtonTrigger.LongPress);
-    public bool CanClearEditingAction => !IsNativeKeyboardLocked;
+    public bool CanClearEditingAction => !IsNativeKeyboardLocked && !IsDirectPassthroughLockActive;
 
     public bool IsEditingSingleClick
     {
@@ -456,7 +465,7 @@ public partial class MappingViewModel : ObservableObject
                EditingConfiguredAction.DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard;
         set
         {
-            if (IsNativeKeyboardLocked || GetEditingGesture() is not { Action: ButtonAction.CustomShortcut } gesture) return;
+            if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { Action: ButtonAction.CustomShortcut } gesture) return;
             if (value && (string.IsNullOrWhiteSpace(gesture.Configured.Shortcut) ||
                 !UsbIpKeyboard.TryEncodeShortcut(gesture.Configured.Shortcut, out _, out _)))
                 return;
@@ -734,7 +743,8 @@ public partial class MappingViewModel : ObservableObject
 
     private void BeginEdit(RemoteButton button, ButtonTrigger trigger, bool scrollIntoView)
     {
-        if (trigger != ButtonTrigger.SingleClick && IsSingleClickOnlyButton(button))
+        if (trigger != ButtonTrigger.SingleClick &&
+            (IsSingleClickOnlyButton(button) || IsGestureLockedByDirectPassthrough(button, trigger)))
             trigger = ButtonTrigger.SingleClick;
 
         SelectButton(button);
@@ -770,7 +780,7 @@ public partial class MappingViewModel : ObservableObject
     public void SwitchEditingTrigger(ButtonTrigger trigger)
     {
         if (EditingButton is not { } btn || EditingTrigger == trigger) return;
-        if (trigger != ButtonTrigger.SingleClick && IsSingleClickOnlyButton(btn)) return;
+        if (!CanEditGesture(btn, trigger)) return;
         BeginEdit(btn, trigger, scrollIntoView: false);
     }
 
@@ -797,7 +807,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void SelectAction(ButtonAction action)
     {
-        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
 
         if (ButtonActionCatalog.UsesShortcut(action))
         {
@@ -820,14 +830,14 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void SelectHoldRepeat()
     {
-        if (IsNativeKeyboardLocked || EditingTrigger != ButtonTrigger.LongPress) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || EditingTrigger != ButtonTrigger.LongPress) return;
         SelectAction(ButtonAction.RepeatSingleClick);
     }
 
     [RelayCommand]
     public void RestoreDefaultAction()
     {
-        if (IsNativeKeyboardLocked || EditingButton is not { } btn || EditingTrigger is not { } trig || SelectedDevice == null) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || EditingButton is not { } btn || EditingTrigger is not { } trig || SelectedDevice == null) return;
         if (trig == ButtonTrigger.DoubleClick && !IsApplicationMapping) return;
         if (GetEditingGesture() is not { } gesture) return;
 
@@ -849,7 +859,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void ClearEditingAction()
     {
-        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
         gesture.Clear();
         SyncSubEditorInputs(ConfiguredButtonAction.DirectPassthrough);
         RefreshEditorCollections();
@@ -859,14 +869,14 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void OpenShortcutPicker()
     {
-        if (IsNativeKeyboardLocked) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive) return;
         var current = EditingConfiguredAction;
         if (ButtonActionCatalog.UsesShortcut(current.Action)) RequestOpenShortcutPicker?.Invoke(current.Action, current.Shortcut);
     }
 
     public void ApplyCustomShortcut(string? shortcut, ButtonAction? action = null, ShortcutDeliveryMode? deliveryMode = null)
     {
-        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
         var targetAction = action ?? (ButtonActionCatalog.UsesShortcut(gesture.Action) ? gesture.Action : ButtonAction.CustomShortcut);
         if (!ButtonActionCatalog.UsesShortcut(targetAction)) return;
         string? normalized = string.IsNullOrWhiteSpace(shortcut) ? null : shortcut.Trim();
@@ -901,7 +911,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void ClearCustomShortcut()
     {
-        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
         ShortcutValidationError = string.Empty;
         var next = gesture.Configured.Clone();
         next.Shortcut = null;
@@ -937,7 +947,7 @@ public partial class MappingViewModel : ObservableObject
 
     public void AddCustomApplication(string executablePath, string? applicationUserModelId = null, string? catalogName = null)
     {
-        if (IsNativeKeyboardLocked || string.IsNullOrWhiteSpace(executablePath) || GetEditingGesture() is not { } gesture) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || string.IsNullOrWhiteSpace(executablePath) || GetEditingGesture() is not { } gesture) return;
         string normalizedPath = executablePath.Trim();
         var applications = _config.Current.CustomApplications;
         var existing = applicationUserModelId == null ? null : applications.FirstOrDefault(a =>
@@ -973,7 +983,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void SelectCustomApplication(string profileId)
     {
-        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
         var targetProfile = _config.Current.CustomApplications
             .FirstOrDefault(a => string.Equals(a.Id, profileId, StringComparison.Ordinal));
         var next = gesture.Configured.Clone();
@@ -1007,6 +1017,7 @@ public partial class MappingViewModel : ObservableObject
         _config.Update(cfg => cfg.RemoveCustomApplicationProfile(profileId));
         _drafts.Clear();
         LoadMappings();
+        UsbKeyboardRequirementChanged?.Invoke();
         if (editingButton is { } btn)
         {
             SelectButton(btn);

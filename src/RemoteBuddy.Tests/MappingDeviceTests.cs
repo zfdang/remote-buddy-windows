@@ -256,7 +256,7 @@ public class MappingDeviceTests
 
         var vm = new MappingViewModel(config);
         Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick));
-        Assert.Equal("-", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress));
+        Assert.Equal("—", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress));
         Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick));
 
         vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
@@ -294,10 +294,14 @@ public class MappingDeviceTests
             Assert.Contains("不拦截", vm.DirectPassthroughHelpText);
 
             // Secondary triggers are locked while SingleClick is DirectPassthrough
+            Assert.False(vm.CanEditGesture(RemoteButton.Right, ButtonTrigger.DoubleClick));
+            Assert.False(vm.CanEditGesture(RemoteButton.Right, ButtonTrigger.LongPress));
+            Assert.False(vm.CanSelectDoubleClick);
+            Assert.False(vm.CanSelectLongPress);
             vm.BeginEdit(RemoteButton.Right, ButtonTrigger.LongPress);
-            Assert.True(vm.IsDirectPassthroughLockActive);
-            Assert.Equal("-", vm.GetActionSummary(RemoteButton.Right, ButtonTrigger.LongPress));
-            Assert.Contains("不拦截", vm.DirectPassthroughActiveNote);
+            Assert.Equal(ButtonTrigger.SingleClick, vm.EditingTrigger);
+            Assert.Equal("—", vm.GetActionSummary(RemoteButton.Right, ButtonTrigger.LongPress));
+            Assert.Contains("不会拦截", vm.DirectPassthroughActiveNote);
 
             // OK SingleClick exposes unified DirectPassthrough
             vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
@@ -306,8 +310,9 @@ public class MappingDeviceTests
             Assert.Equal(1, vm.ActionGridColumns);
             vm.SelectAction(ButtonAction.DirectPassthrough);
             Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick));
+            Assert.False(vm.CanEditGesture(RemoteButton.Ok, ButtonTrigger.DoubleClick));
             vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.DoubleClick);
-            Assert.True(vm.IsDirectPassthroughLockActive);
+            Assert.Equal(ButtonTrigger.SingleClick, vm.EditingTrigger);
 
             // Switching category restores 3-column grid
             vm.BeginEdit(RemoteButton.Right, ButtonTrigger.SingleClick);
@@ -502,9 +507,9 @@ public class MappingDeviceTests
         var mapping = new ButtonMapping { Button = RemoteButton.Up };
         var item = new MappingItemViewModel(mapping);
 
-        Assert.Equal("未设置", item.SingleClickSummary);
-        Assert.Equal("未设置", item.LongPressSummary);
-        Assert.Equal("未设置", item.DoubleClickSummary);
+        Assert.Equal("按键直通", item.SingleClickSummary);
+        Assert.Equal("—", item.LongPressSummary);
+        Assert.Equal("—", item.DoubleClickSummary);
         Assert.False(item.SingleClick.IsConfigured);
 
         item.SingleClick.Action = ButtonAction.CustomShortcut;
@@ -521,9 +526,9 @@ public class MappingDeviceTests
         Assert.True(item.DoubleClick.IsConfigured);
 
         item.Clear();
-        Assert.Equal("未设置", item.SingleClickSummary);
-        Assert.Equal("未设置", item.LongPressSummary);
-        Assert.Equal("未设置", item.DoubleClickSummary);
+        Assert.Equal("按键直通", item.SingleClickSummary);
+        Assert.Equal("—", item.LongPressSummary);
+        Assert.Equal("—", item.DoubleClickSummary);
     }
 
     [Fact]
@@ -562,6 +567,7 @@ public class MappingDeviceTests
     {
         var mapping = new ButtonMapping { Button = RemoteButton.Up };
         var item = new MappingItemViewModel(mapping);
+        item.SingleClick.Action = ButtonAction.OpenUrl;
 
         Assert.False(item.LongPress.ShowRepeatNeedsClickWarning);
         item.LongPress.Action = ButtonAction.RepeatSingleClick;
@@ -1364,6 +1370,80 @@ public class MappingDeviceTests
         finally
         {
             AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
+
+    [Fact]
+    public void DirectPassthrough_LocksSecondaryTriggersWhilePreservingSavedActionsAcrossGlobalAndAppScopes()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-passthrough-lock-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                Name = "G9N9N",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+
+            var vm = new MappingViewModel(config);
+
+            void VerifyLockAndRestore(RemoteButton button)
+            {
+                vm.BeginEdit(button, ButtonTrigger.SingleClick);
+                vm.SelectAction(ButtonAction.ArrowUp);
+                vm.SwitchEditingTrigger(ButtonTrigger.DoubleClick);
+                Assert.Equal(ButtonTrigger.DoubleClick, vm.EditingTrigger);
+                vm.SelectAction(ButtonAction.Copy);
+                vm.SwitchEditingTrigger(ButtonTrigger.LongPress);
+                Assert.Equal(ButtonTrigger.LongPress, vm.EditingTrigger);
+                vm.SelectAction(ButtonAction.PlayPause);
+
+                // Switch SingleClick to DirectPassthrough -> DoubleClick & LongPress are locked.
+                vm.SwitchEditingTrigger(ButtonTrigger.SingleClick);
+                vm.SelectAction(ButtonAction.DirectPassthrough);
+                Assert.False(vm.CanEditGesture(button, ButtonTrigger.DoubleClick));
+                Assert.False(vm.CanEditGesture(button, ButtonTrigger.LongPress));
+                Assert.False(vm.CanSelectDoubleClick);
+                Assert.False(vm.CanSelectLongPress);
+                Assert.Equal("—", vm.GetActionSummary(button, ButtonTrigger.DoubleClick));
+                Assert.Equal("—", vm.GetActionSummary(button, ButtonTrigger.LongPress));
+
+                // Attempting to edit or switch to DoubleClick/LongPress stays on SingleClick.
+                vm.SwitchEditingTrigger(ButtonTrigger.DoubleClick);
+                Assert.Equal(ButtonTrigger.SingleClick, vm.EditingTrigger);
+                vm.SwitchEditingTrigger(ButtonTrigger.LongPress);
+                Assert.Equal(ButtonTrigger.SingleClick, vm.EditingTrigger);
+                vm.BeginEdit(button, ButtonTrigger.DoubleClick);
+                Assert.Equal(ButtonTrigger.SingleClick, vm.EditingTrigger);
+                vm.BeginEdit(button, ButtonTrigger.LongPress);
+                Assert.Equal(ButtonTrigger.SingleClick, vm.EditingTrigger);
+
+                // Switching SingleClick back to a mapped action unlocks and preserves saved DoubleClick/LongPress.
+                vm.SelectAction(ButtonAction.ArrowUp);
+                Assert.True(vm.CanEditGesture(button, ButtonTrigger.DoubleClick));
+                Assert.True(vm.CanEditGesture(button, ButtonTrigger.LongPress));
+                Assert.True(vm.CanSelectDoubleClick);
+                Assert.True(vm.CanSelectLongPress);
+                Assert.Equal(ButtonAction.Copy, vm.GetConfiguredAction(button, ButtonTrigger.DoubleClick).Action);
+                Assert.Equal(ButtonAction.PlayPause, vm.GetConfiguredAction(button, ButtonTrigger.LongPress).Action);
+            }
+
+            // 1. Global scope
+            VerifyLockAndRestore(RemoteButton.Up);
+
+            // 2. Per-application scope
+            vm.AddApplicationMapping(@"C:\Apps\demo.exe");
+            VerifyLockAndRestore(RemoteButton.Down);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }
     }
 }

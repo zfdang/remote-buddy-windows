@@ -98,6 +98,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<(ulong Address, RemoteButton Button), bool> _buttonLogicalDown = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), InputSource> _activePressSource = new();
     internal Func<long> GetTickCount64ForTest { get; set; } = static () => Environment.TickCount64;
+    internal Func<int, Action, Action> ScheduleButtonGestureForTest { get; set; } = ScheduleButtonGesture;
     private readonly CommonPhraseStore _commonPhraseStore;
     private readonly CommonPhraseRouting _commonPhraseRouting = new();
     private bool _isCommonPhraseOverlayOpen;
@@ -256,6 +257,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnMappingsChanged()
     {
+        ResetGestures();
         UpdateUsbKeyboardRequirement();
         SyncWudfTapUsagesForReadyDevices();
     }
@@ -1310,7 +1312,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (!_gestures.TryGetValue(address, out var gestures))
         {
-            gestures = new RemoteButtonGestures(ScheduleButtonGesture, (btn, assignment) =>
+            gestures = new RemoteButtonGestures(ScheduleButtonGestureForTest, (btn, assignment) =>
             {
                 if (_bluetoothManager.IsDeviceReady(address))
                     ExecuteMappedButton(address, btn, assignment);
@@ -1322,9 +1324,39 @@ public partial class MainViewModel : ObservableObject, IDisposable
             LogButtonRoute("mapping gesture queued");
             bool singleClickOnly = RemoteDevice.IsSingleClickOnlyButton(sourceDevice.ModelType, button);
             if (usesApplicationOverride && foreground is { } target)
-                gestures.HandleDown(mapping, target.IsCurrentApplication, target.ExecutablePath, singleClickOnly);
+            {
+                gestures.HandleDown(
+                    mapping,
+                    stillForeground: () =>
+                    {
+                        var current = CaptureForegroundApplicationForTest();
+                        return current is { } fg &&
+                            (fg.ProcessId == target.ProcessId ||
+                             (target.PackageFamilyName is not null &&
+                              string.Equals(target.PackageFamilyName, fg.PackageFamilyName, StringComparison.OrdinalIgnoreCase)) ||
+                             (target.ExecutablePath is not null &&
+                              string.Equals(target.ExecutablePath, fg.ExecutablePath, StringComparison.OrdinalIgnoreCase)));
+                    },
+                    applicationScope: target.ExecutablePath,
+                    singleClickOnly: singleClickOnly);
+            }
+            else if (sourceDevice.ApplicationButtonProfiles.Count != 0)
+            {
+                gestures.HandleDown(
+                    mapping,
+                    stillForeground: () =>
+                    {
+                        var current = CaptureForegroundApplicationForTest();
+                        sourceDevice.ResolveButtonMapping(button, current?.ExecutablePath, current?.PackageFamilyName, out bool nowUsesOverride);
+                        return !nowUsesOverride;
+                    },
+                    applicationScope: null,
+                    singleClickOnly: singleClickOnly);
+            }
             else
+            {
                 gestures.HandleDown(mapping, singleClickOnly: singleClickOnly);
+            }
         }
         else LogButtonRoute("no mapping assigned");
 

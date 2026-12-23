@@ -894,7 +894,7 @@ public class MainViewModelTests
     }
 
     [Fact]
-    public void XiaomiRC003_NativeKeyboardNavigationKeys_SkipOverlappingSyntheticActions()
+    public void XiaomiRC003_MappedNavigationKeysExecute_WhileDirectPassthroughSkipsSyntheticActions()
     {
         string path = Path.Combine(Path.GetTempPath(), $"xiaomi-custom-{Guid.NewGuid():N}.json");
         try
@@ -918,6 +918,11 @@ public class MainViewModelTests
                     },
                     new ButtonMapping
                     {
+                        Button = RemoteButton.Right,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                    },
+                    new ButtonMapping
+                    {
                         Button = RemoteButton.Ok,
                         SingleClick = new ConfiguredButtonAction { Action = ButtonAction.ReturnKey },
                         LongPress = new ConfiguredButtonAction { Action = ButtonAction.CommandReturn }
@@ -936,16 +941,15 @@ public class MainViewModelTests
 
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Left, true);
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Left, false);
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Right, true);
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Right, false);
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, true);
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, false);
-
-            // Native keyboard keys (Left, Ok) must NOT emit overlapping synthetic actions
-            Assert.Empty(executedActions);
-
-            // Other Xiaomi buttons still execute mapped actions
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Home, true);
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Home, false);
-            Assert.Equal(new[] { ButtonAction.TaskView }, executedActions);
+
+            // Mapped keys execute normally under unified per-device ownership; DirectPassthrough emits no synthetic action.
+            Assert.Equal([ButtonAction.CustomShortcut, ButtonAction.ReturnKey, ButtonAction.TaskView], executedActions);
         }
         finally
         {
@@ -3145,7 +3149,7 @@ public class MainViewModelTests
                     {
                         Button = RemoteButton.Left,
                         SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Space },
-                        LongPress = new ConfiguredButtonAction { Action = ButtonAction.Enter }
+                        LongPress = new ConfiguredButtonAction { Action = ButtonAction.ReturnKey }
                     }
                 ]
             };
@@ -3823,6 +3827,254 @@ public class MainViewModelTests
 
             Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
             Assert.Contains("USB/IP", vm.ActionFeedbackCenter.CurrentPresentation?.Message);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void MappingChangeToDirectPassthrough_DuringHoldRepeat_StopsFurtherRepeats()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-gesture-cancel-repeat-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong addr = 0x4754514C6FCC;
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Right,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.ArrowRight },
+                        LongPress = new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            bt.ReadyAddresses.Add(addr);
+            var clock = new ControlledClock();
+            var executed = new List<ButtonAction>();
+            using var vm = new MainViewModel(config, bt, a => executed.Add(a.Action))
+            {
+                ScheduleButtonGestureForTest = clock.Schedule
+            };
+
+            vm.HandleDeviceButton(addr, RemoteButton.Right, true);
+            Assert.Equal([ButtonAction.ArrowRight], executed);
+            clock.AdvanceTo(350);
+            Assert.Equal(2, executed.Count);
+
+            // Switch Right to DirectPassthrough while still held -> active repeat timer must cancel.
+            vm.MappingVm.BeginEdit(RemoteButton.Right, ButtonTrigger.SingleClick);
+            vm.MappingVm.SelectAction(ButtonAction.DirectPassthrough);
+
+            clock.AdvanceTo(1000);
+            Assert.Equal(2, executed.Count);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void MappingChangeToDirectPassthrough_DuringDoubleClickWindow_CancelsPendingSingleClick()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-gesture-cancel-dbl-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong addr = 0x4754514C6FCC;
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Home,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TaskView },
+                        DoubleClick = new ConfiguredButtonAction { Action = ButtonAction.Copy }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            bt.ReadyAddresses.Add(addr);
+            var clock = new ControlledClock();
+            var executed = new List<ButtonAction>();
+            using var vm = new MainViewModel(config, bt, a => executed.Add(a.Action))
+            {
+                ScheduleButtonGestureForTest = clock.Schedule
+            };
+
+            vm.HandleDeviceButton(addr, RemoteButton.Home, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Home, false);
+            Assert.Empty(executed);
+
+            // Switch Home to DirectPassthrough before the 300ms double-click window expires.
+            vm.MappingVm.BeginEdit(RemoteButton.Home, ButtonTrigger.SingleClick);
+            vm.MappingVm.SelectAction(ButtonAction.DirectPassthrough);
+
+            clock.AdvanceTo(400);
+            Assert.Empty(executed);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void MappingChange_DuringPendingLongPress_CancelsOldLongPressAction()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-gesture-cancel-lp-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong addr = 0x4754514C6FCC;
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Ok,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.ReturnKey },
+                        LongPress = new ConfiguredButtonAction { Action = ButtonAction.CommandReturn }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            bt.ReadyAddresses.Add(addr);
+            var clock = new ControlledClock();
+            var executed = new List<ButtonAction>();
+            using var vm = new MainViewModel(config, bt, a => executed.Add(a.Action))
+            {
+                ScheduleButtonGestureForTest = clock.Schedule
+            };
+
+            vm.HandleDeviceButton(addr, RemoteButton.Ok, true);
+            clock.AdvanceTo(200);
+            Assert.Empty(executed);
+
+            // Rebind Ok LongPress while held -> old pending long-press timer must cancel.
+            vm.MappingVm.BeginEdit(RemoteButton.Ok, ButtonTrigger.LongPress);
+            vm.MappingVm.SelectAction(ButtonAction.PlayPause);
+
+            clock.AdvanceTo(700);
+            Assert.Empty(executed);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void ForegroundAppSwitch_BetweenGenericAndAppOverride_StopsActiveGesture()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-gesture-cancel-fg-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong addr = 0x4754514C6FCC;
+            const string chromeExe = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
+            const string notepadExe = @"C:\Windows\System32\notepad.exe";
+
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Right,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.ArrowRight },
+                        LongPress = new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick }
+                    }
+                ],
+                ApplicationButtonProfiles =
+                [
+                    new ApplicationButtonProfile
+                    {
+                        ExecutablePath = chromeExe,
+                        Overrides =
+                        [
+                            new ButtonMapping
+                            {
+                                Button = RemoteButton.Right,
+                                SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                            }
+                        ]
+                    }
+                ]
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            bt.ReadyAddresses.Add(addr);
+            var clock = new ControlledClock();
+            var executed = new List<ButtonAction>();
+            ForegroundApplication? activeForeground = new ForegroundApplication(100, notepadExe, null, 0x1001);
+            using var vm = new MainViewModel(config, bt, a => executed.Add(a.Action))
+            {
+                ScheduleButtonGestureForTest = clock.Schedule,
+                CaptureForegroundApplicationForTest = () => activeForeground
+            };
+
+            // 1. Start hold-repeat in Notepad (generic mapping), then switch foreground to Chrome (DirectPassthrough override).
+            vm.HandleDeviceButton(addr, RemoteButton.Right, true);
+            Assert.Equal([ButtonAction.ArrowRight], executed);
+            clock.AdvanceTo(350);
+            Assert.Equal(2, executed.Count);
+
+            activeForeground = new ForegroundApplication(200, chromeExe, null, 0x2002);
+            clock.AdvanceTo(800);
+            Assert.Equal(2, executed.Count);
+            vm.HandleDeviceButton(addr, RemoteButton.Right, false);
+
+            // 2. Start long-press in Chrome with a mapped app override, then switch foreground to Notepad.
+            dev.ApplicationButtonProfiles[0].Overrides[0] = new ButtonMapping
+            {
+                Button = RemoteButton.Right,
+                SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Copy },
+                LongPress = new ConfiguredButtonAction { Action = ButtonAction.Paste }
+            };
+            executed.Clear();
+            activeForeground = new ForegroundApplication(200, chromeExe, null, 0x2002);
+            vm.HandleDeviceButton(addr, RemoteButton.Right, true);
+            clock.AdvanceTo(1000);
+            activeForeground = new ForegroundApplication(100, notepadExe, null, 0x1001);
+            clock.AdvanceTo(1600);
+            Assert.Empty(executed);
         }
         finally
         {

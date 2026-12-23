@@ -619,4 +619,52 @@ public class ConfigServiceTests : IDisposable
         Assert.DoesNotContain("FocusStrategy", savedJson);
         Assert.DoesNotContain("FocusShortcut", savedJson);
     }
+
+    [Fact]
+    public void Load_SkipsObsoleteOrUnknownPreferredButtonChannelSourcesWithoutCorruptingConfig()
+    {
+        string path = Path.Combine(_tempDir, "config.json");
+        File.WriteAllText(path, """
+        {
+          "Version": 1,
+          "HasCompletedOnboarding": true,
+          "SelectedDeviceId": "DEV_G9",
+          "Devices": [
+            {
+              "Id": "DEV_G9",
+              "BluetoothAddress": 78427466788812,
+              "Name": "Chromecast Remote",
+              "ModelType": "GoogleG9N9N",
+              "Mappings": [
+                {
+                  "Button": "Home",
+                  "SingleClick": { "Action": "TaskView" }
+                }
+              ],
+              "PreferredButtonChannels": {
+                "Home": { "Source": "Etw", "ModelType": "GoogleG9N9N" },
+                "Back": { "Source": 4, "ModelType": "GoogleG9N9N" },
+                "Mute": { "Source": "RawInput", "ModelType": "GoogleG9N9N", "Firmware": "26.5" },
+                "UnknownButton": { "Source": "RawInput", "ModelType": "GoogleG9N9N" }
+              }
+            }
+          ]
+        }
+        """);
+
+        var service = new ConfigService(path);
+
+        Assert.True(service.Current.HasCompletedOnboarding);
+        Assert.Equal("DEV_G9", service.Current.SelectedDeviceId);
+        Assert.Empty(Directory.GetFiles(_tempDir, "config.json.corrupt.*"));
+
+        var device = Assert.Single(service.Current.Devices);
+        Assert.Equal(ButtonAction.TaskView,
+            device.Mappings.Single(m => m.Button == RemoteButton.Home).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Single(device.PreferredButtonChannels);
+        Assert.Equal(OrdinaryButtonCaptureSource.RawInput, device.PreferredButtonChannels[RemoteButton.Mute].Source);
+        Assert.Equal("26.5", device.PreferredButtonChannels[RemoteButton.Mute].Firmware);
+        Assert.False(device.PreferredButtonChannels.ContainsKey(RemoteButton.Home));
+        Assert.False(device.PreferredButtonChannels.ContainsKey(RemoteButton.Back));
+    }
 }

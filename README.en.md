@@ -120,7 +120,7 @@ Button mappings also support **per-application overrides**: choose an installed 
 
 Under **Custom → Temporary Voice Shortcut**, you can bind a button or gesture to temporarily toggle an alternate voice shortcut (one press enables it, another press restores the default, waiting if dictation is currently active while keeping the current trigger mode).
 
-Single-click on D-pad (`↑` / `↓` / `←` / `→`) and **OK** (`Space` / `VK 0x20`) for non-native-keyboard remotes (such as Chromecast `G9N9N` / `GY3LE`) can be set to **Direct Key Passthrough**—sending key-down immediately on press and key-up on release with Windows key-repeat conversion (double-click and long-press gestures are locked while passthrough is active). See [Input & Hotkey Specification](docs/input-and-hotkeys.md) (Chinese) for details.
+For any remappable remote button, setting **Single Click** to **Direct Key Passthrough** leaves that key untouched in the `WUDFHost.exe` driver-host hook so Windows handles it natively without interception or synthetic key injection; while Direct Key Passthrough is active, **Double Click** and **Long Press** are locked (any previously saved gestures are preserved and resume if Single Click is switched back). See [Input & Hotkey Specification](docs/input-and-hotkeys.md) (Chinese) for details.
 
 ---
 

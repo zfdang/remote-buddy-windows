@@ -38,7 +38,7 @@ public sealed class ButtonActionCatalogTests
         Assert.Null(ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Back));
 
         Assert.Contains("不拦截", ButtonActionCatalog.GetDirectPassthroughHelpText(RemoteButton.Ok));
-        Assert.Contains("不拦截", ButtonActionCatalog.GetDirectPassthroughActiveNote(RemoteButton.Ok));
+        Assert.Contains("不会拦截", ButtonActionCatalog.GetDirectPassthroughActiveNote(RemoteButton.Ok));
 
         var okMapping = new ButtonMapping
         {
@@ -48,8 +48,8 @@ public sealed class ButtonActionCatalogTests
             LongPress = new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick }
         };
         Assert.Equal(ButtonAction.DirectPassthrough, okMapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
-        Assert.Equal(ButtonAction.Disabled, okMapping.GetEffectiveAction(ButtonTrigger.DoubleClick).Action);
-        Assert.Equal(ButtonAction.Disabled, okMapping.GetEffectiveAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.DirectPassthrough, okMapping.GetEffectiveAction(ButtonTrigger.DoubleClick).Action);
+        Assert.Equal(ButtonAction.DirectPassthrough, okMapping.GetEffectiveAction(ButtonTrigger.LongPress).Action);
 
         var backMapping = new ButtonMapping
         {
@@ -110,8 +110,11 @@ public sealed class ButtonActionCatalogTests
         Assert.Equal("按键直通", ButtonActionCatalog.FormatActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick, passthrough, passthrough, detailed: true));
         Assert.Equal("按键直通", ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, passthrough, passthrough));
         Assert.Equal("按键直通", ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, passthrough, passthrough, detailed: true));
-        Assert.Equal("-", ButtonActionCatalog.FormatActionSummary(RemoteButton.Up, ButtonTrigger.DoubleClick, ConfiguredButtonAction.Disabled, passthrough));
-        Assert.Equal("-", ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress, ConfiguredButtonAction.Disabled, passthrough));
+        Assert.Equal("—", ButtonActionCatalog.FormatActionSummary(RemoteButton.Up, ButtonTrigger.DoubleClick, ConfiguredButtonAction.Disabled, passthrough));
+        Assert.Equal("—", ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress, ConfiguredButtonAction.Disabled, passthrough));
+        Assert.Equal("系统管理", ButtonActionCatalog.FormatActionSummary(RemoteButton.Power, ButtonTrigger.SingleClick, ConfiguredButtonAction.Disabled, ConfiguredButtonAction.Disabled, modelType: RemoteModelType.G10SProBT));
+        Assert.Equal("不支持", ButtonActionCatalog.FormatActionSummary(RemoteButton.Back, ButtonTrigger.DoubleClick, ConfiguredButtonAction.Disabled, new ConfiguredButtonAction { Action = ButtonAction.Escape }, modelType: RemoteModelType.G10SProBT));
+        Assert.Equal("不支持", ButtonActionCatalog.FormatActionSummary(RemoteButton.Back, ButtonTrigger.LongPress, ConfiguredButtonAction.Disabled, new ConfiguredButtonAction { Action = ButtonAction.Escape }, modelType: RemoteModelType.G10SProBT));
 
         var copy = new ConfiguredButtonAction { Action = ButtonAction.Copy };
         Assert.Equal("复制", ButtonActionCatalog.FormatActionSummary(RemoteButton.Home, ButtonTrigger.SingleClick, copy, copy));
@@ -200,7 +203,7 @@ public sealed class ButtonActionCatalogTests
             SingleClick = withArgs,
             LongPress = new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick }
         };
-        Assert.Equal(ButtonAction.Disabled, mappingWithArgs.GetEffectiveAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.DirectPassthrough, mappingWithArgs.GetEffectiveAction(ButtonTrigger.LongPress).Action);
 
         var mappingWithoutArgs = new ButtonMapping
         {

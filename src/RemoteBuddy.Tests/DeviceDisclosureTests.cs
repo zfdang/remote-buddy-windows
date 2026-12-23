@@ -11,7 +11,7 @@ public class DeviceDisclosureTests
 {
     [Theory]
     [InlineData(AppLocalization.ChineseCode, "管理员", "保持普通用户模式")]
-    [InlineData(AppLocalization.EnglishCode, "administrator", "standard user mode")]
+    [InlineData(AppLocalization.EnglishCode, "administrator", "stay in standard user mode")]
     public void AdministratorNoticesDiscloseDriverHostAndAdminRequirement(string language, string requiredRole, string disallowedAdvice)
     {
         foreach (string key in new[] { "Env_Admin_Bullet_DriverHost", "General_Tip_RunAsAdmin_Summary" })
