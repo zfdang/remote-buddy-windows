@@ -1139,7 +1139,7 @@ public class MainViewModelTests
 
             vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Left, true, MainViewModel.InputSource.WudfTap);
             vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Ok, true, MainViewModel.InputSource.RawInput);
-            Assert.Contains("WUDFHost.exe", first.OrdinaryButtonCaptureSummary);
+            Assert.Contains("Frida", first.OrdinaryButtonCaptureSummary);
             Assert.Equal(OrdinaryButtonCaptureSource.RawInput | OrdinaryButtonCaptureSource.DirectHid |
                 OrdinaryButtonCaptureSource.WudfTap, first.OrdinaryButtonCaptureSources);
 
@@ -2811,7 +2811,7 @@ public class MainViewModelTests
             // Once ordinary buttons are decoded via WudfTap/HID, the summary reflects the combined sources.
             device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Decoded;
             device.OrdinaryButtonCaptureSources |= OrdinaryButtonCaptureSource.WudfTap;
-            Assert.Contains("WUDFHost.exe", device.OrdinaryButtonCaptureSummary);
+            Assert.Contains("Frida", device.OrdinaryButtonCaptureSummary);
             Assert.Contains("GATT", device.OrdinaryButtonCaptureSummary);
         }
         finally

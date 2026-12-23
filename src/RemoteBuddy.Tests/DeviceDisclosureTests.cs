@@ -18,7 +18,8 @@ public class DeviceDisclosureTests
         {
             string notice = AppLocalization.GetTable(language)[key];
             Assert.Contains("Frida Gadget", notice);
-            Assert.Contains("WUDFHost.exe", notice);
+            Assert.Contains("Frida", notice);
+            Assert.DoesNotContain("WUDFHost.exe", notice);
             Assert.Contains(requiredRole, notice, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(disallowedAdvice, notice, StringComparison.OrdinalIgnoreCase);
         }
@@ -35,21 +36,21 @@ public class DeviceDisclosureTests
             AppLocalization.SetLanguage(language);
             var device = new RemoteDevice { OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Decoded };
             device.OrdinaryButtonCaptureSources = OrdinaryButtonCaptureSource.WudfTap;
-            Assert.Contains("WUDFHost.exe", device.OrdinaryButtonCaptureSummary);
+            Assert.Contains("Frida", device.OrdinaryButtonCaptureSummary);
             Assert.DoesNotContain(standard, device.OrdinaryButtonCaptureSummary);
 
             device.OrdinaryButtonCaptureSources |= OrdinaryButtonCaptureSource.Gatt;
-            Assert.Contains("WUDFHost.exe", device.OrdinaryButtonCaptureSummary);
+            Assert.Contains("Frida", device.OrdinaryButtonCaptureSummary);
             Assert.DoesNotContain(standard, device.OrdinaryButtonCaptureSummary);
             Assert.Contains("GATT", device.OrdinaryButtonCaptureSummary);
 
             device.OrdinaryButtonCaptureSources |= OrdinaryButtonCaptureSource.RawInput;
             Assert.Contains(standard, device.OrdinaryButtonCaptureSummary);
-            Assert.Contains("WUDFHost.exe", device.OrdinaryButtonCaptureSummary);
+            Assert.Contains("Frida", device.OrdinaryButtonCaptureSummary);
 
             device.OrdinaryButtonCaptureSources = OrdinaryButtonCaptureSource.DirectHid;
             Assert.Contains(standard, device.OrdinaryButtonCaptureSummary);
-            Assert.DoesNotContain("WUDFHost.exe", device.OrdinaryButtonCaptureSummary);
+            Assert.DoesNotContain("Frida", device.OrdinaryButtonCaptureSummary);
         }
         finally
         {
