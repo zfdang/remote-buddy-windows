@@ -208,20 +208,26 @@ public class G10SProBTProtocolTests
         Assert.True(def.NativeKeys.TryGetValue(RemoteButton.Voice, out var voicePolicy));
         Assert.Equal(NativeKeyBehavior.BrowserSearch, voicePolicy.Behavior);
 
-        // The 8 HID Keyboard buttons default to DirectPassthrough (not intercepted) and can be remapped via WUDFHost.
-        RemoteButton[] keyboardButtons =
-        [
-            RemoteButton.Up, RemoteButton.Down, RemoteButton.Left, RemoteButton.Right,
-            RemoteButton.Ok, RemoteButton.PageUp, RemoteButton.PageDown, RemoteButton.Delete
-        ];
+        // The 8 HID Keyboard buttons are intercepted by the hook and replayed through
+        // explicit in-app default mappings that match their native HID keys.
+        Dictionary<RemoteButton, ButtonAction> keyboardDefaults = new()
+        {
+            [RemoteButton.Up] = ButtonAction.ArrowUp,
+            [RemoteButton.Down] = ButtonAction.ArrowDown,
+            [RemoteButton.Left] = ButtonAction.ArrowLeft,
+            [RemoteButton.Right] = ButtonAction.ArrowRight,
+            [RemoteButton.Ok] = ButtonAction.ReturnKey,
+            [RemoteButton.PageUp] = ButtonAction.PageUp,
+            [RemoteButton.PageDown] = ButtonAction.PageDown,
+            [RemoteButton.Delete] = ButtonAction.DeleteBackward
+        };
 
         var mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.G10SProBT);
         Assert.Equal(16, mappings.Count);
-        foreach (var btn in keyboardButtons)
+        foreach (var (btn, expected) in keyboardDefaults)
         {
             var mapping = Assert.Single(mappings, m => m.Button == btn);
-            Assert.Equal(ButtonAction.DirectPassthrough, mapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
-            Assert.Equal(ButtonAction.DirectPassthrough, mapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+            Assert.Equal(expected, mapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         }
 
         // Menu defaults to OpenCommonPhrases on single click with long press disabled (hardware toggles backlight).

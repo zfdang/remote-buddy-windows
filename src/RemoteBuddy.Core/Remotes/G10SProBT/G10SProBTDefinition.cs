@@ -130,8 +130,8 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();
-        // HID Keyboard keys (Up/Down/Left/Right/Ok/PageUp/PageDown/Delete) default to DirectPassthrough
-        // (not intercepted) and can be remapped at any time via the per-device WUDFHost hook.
+        // All HID buttons are intercepted by the Frida hook and replayed by the app with
+        // their native key equivalents; no button relies on native HID passthrough.
         // Menu intercepts UsageApplication (0x65) in WUDFHost and opens Common Phrases on single click;
         // its long press toggles hardware backlight in firmware, so long press stays Disabled.
         // Power belongs to COL03 HID System Control (0x81 SystemPowerDown): Windows handles it in the
@@ -139,19 +139,19 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         // Back shares a physical key with Home (long press emits Home in firmware), so Back stays single-click.
         AddDefaultMapping(list, RemoteButton.Power, ButtonAction.Disabled, longPressOverride: ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.PlayPause, ButtonAction.PlayPause);
-        AddDefaultMapping(list, RemoteButton.Up, ButtonAction.DirectPassthrough);
-        AddDefaultMapping(list, RemoteButton.Left, ButtonAction.DirectPassthrough);
-        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.DirectPassthrough);
-        AddDefaultMapping(list, RemoteButton.Right, ButtonAction.DirectPassthrough);
-        AddDefaultMapping(list, RemoteButton.Down, ButtonAction.DirectPassthrough);
+        AddDefaultMapping(list, RemoteButton.Up, ButtonAction.ArrowUp);
+        AddDefaultMapping(list, RemoteButton.Left, ButtonAction.ArrowLeft);
+        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.ReturnKey);
+        AddDefaultMapping(list, RemoteButton.Right, ButtonAction.ArrowRight);
+        AddDefaultMapping(list, RemoteButton.Down, ButtonAction.ArrowDown);
         AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, longPressOverride: ButtonAction.Disabled, doubleClickOverride: ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView, longPressOverride: ButtonAction.Disabled, doubleClickOverride: ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.Menu, ButtonAction.OpenCommonPhrases, longPressOverride: ButtonAction.Disabled, doubleClickOverride: ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.PageUp, ButtonAction.DirectPassthrough);
-        AddDefaultMapping(list, RemoteButton.PageDown, ButtonAction.DirectPassthrough);
+        AddDefaultMapping(list, RemoteButton.PageUp, ButtonAction.PageUp);
+        AddDefaultMapping(list, RemoteButton.PageDown, ButtonAction.PageDown);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.VolumeDown, ButtonAction.VolumeDown);
-        AddDefaultMapping(list, RemoteButton.Delete, ButtonAction.DirectPassthrough);
+        AddDefaultMapping(list, RemoteButton.Delete, ButtonAction.DeleteBackward);
         AddDefaultMapping(list, RemoteButton.Mute, ButtonAction.VolumeMute);
         return list;
     }

@@ -68,14 +68,14 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();
-        // Arrow keys and OK default to DirectPassthrough (not intercepted) and can be remapped
-        // per-device via the WUDFHost hook without touching physical PC keyboards.
+        // All HID buttons are intercepted by the Frida hook and replayed by the app with
+        // their native key equivalents; no button relies on native HID passthrough.
         AddDefaultMapping(list, RemoteButton.Power, ButtonAction.DeleteBackward);
-        AddDefaultMapping(list, RemoteButton.Up, ButtonAction.DirectPassthrough);
-        AddDefaultMapping(list, RemoteButton.Left, ButtonAction.DirectPassthrough);
-        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.DirectPassthrough);
-        AddDefaultMapping(list, RemoteButton.Right, ButtonAction.DirectPassthrough);
-        AddDefaultMapping(list, RemoteButton.Down, ButtonAction.DirectPassthrough);
+        AddDefaultMapping(list, RemoteButton.Up, ButtonAction.ArrowUp);
+        AddDefaultMapping(list, RemoteButton.Left, ButtonAction.ArrowLeft);
+        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.ReturnKey);
+        AddDefaultMapping(list, RemoteButton.Right, ButtonAction.ArrowRight);
+        AddDefaultMapping(list, RemoteButton.Down, ButtonAction.ArrowDown);
         AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, ButtonAction.DeleteLine);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView);

@@ -48,13 +48,15 @@ public enum ButtonAction
     Refresh = 26,
     CloseWindow = 27,
     QuitApp = 28,
-    ArrowUp = 29,
-    ArrowDown = 30,
-    ArrowLeft = 31,
-    ArrowRight = 32,
-    ScrollUp = 33,
-    ScrollDown = 34,
-    MinimizeWindow = 35,
+        ArrowUp = 29,
+        ArrowDown = 30,
+        ArrowLeft = 31,
+        ArrowRight = 32,
+        ScrollUp = 33,
+        ScrollDown = 34,
+        MinimizeWindow = 35,
+        PageUp = 36,
+        PageDown = 37,
 
     // System & Media
     AppSwitcher = 50,
@@ -307,6 +309,8 @@ public static class ButtonActionCatalog
         ButtonAction.ArrowDown or
         ButtonAction.ArrowLeft or
         ButtonAction.ArrowRight or
+        ButtonAction.PageUp or
+        ButtonAction.PageDown or
         ButtonAction.ScrollUp or
         ButtonAction.ScrollDown or
         ButtonAction.VolumeUp or
@@ -391,6 +395,7 @@ public static class ButtonActionCatalog
                 ButtonAction.SelectAll or ButtonAction.Undo or ButtonAction.Redo or ButtonAction.Find or
                 ButtonAction.Save or ButtonAction.Refresh or ButtonAction.CloseWindow or ButtonAction.QuitApp or
                 ButtonAction.ArrowUp or ButtonAction.ArrowDown or ButtonAction.ArrowLeft or ButtonAction.ArrowRight or
+                ButtonAction.PageUp or ButtonAction.PageDown or
                 ButtonAction.ScrollUp or ButtonAction.ScrollDown or ButtonAction.MinimizeWindow => ButtonActionCategory.BasicKeys,
             ButtonAction.AppSwitcher or ButtonAction.TaskView or ButtonAction.ShowDesktop or
                 ButtonAction.NotificationCenter or ButtonAction.SystemSearch or ButtonAction.DesktopLeft or
@@ -444,6 +449,8 @@ public static class ButtonActionCatalog
         ButtonAction.ArrowDown => AppLocalization.Get("Action_ArrowDown"),
         ButtonAction.ArrowLeft => AppLocalization.Get("Action_ArrowLeft"),
         ButtonAction.ArrowRight => AppLocalization.Get("Action_ArrowRight"),
+        ButtonAction.PageUp => AppLocalization.Get("Action_PageUp"),
+        ButtonAction.PageDown => AppLocalization.Get("Action_PageDown"),
         ButtonAction.ScrollUp => AppLocalization.Get("Action_ScrollUp"),
         ButtonAction.ScrollDown => AppLocalization.Get("Action_ScrollDown"),
         ButtonAction.AppSwitcher => AppLocalization.Get("Action_AppSwitcher"),
@@ -516,6 +523,8 @@ public static class ButtonActionCatalog
         ButtonAction.ArrowDown => "↓",
         ButtonAction.ArrowLeft => "←",
         ButtonAction.ArrowRight => "→",
+        ButtonAction.PageUp => "PgUp",
+        ButtonAction.PageDown => "PgDn",
         ButtonAction.AppSwitcher => "Alt+Tab",
         ButtonAction.TaskView => "Win+Tab",
         ButtonAction.ShowDesktop => "Win+D",
@@ -552,6 +561,8 @@ public static class ButtonActionCatalog
         ButtonAction.ArrowDown => "Down",
         ButtonAction.ArrowLeft => "Left",
         ButtonAction.ArrowRight => "Right",
+        ButtonAction.PageUp => "PageUp",
+        ButtonAction.PageDown => "PageDown",
         ButtonAction.AppSwitcher => "Alt+Tab",
         ButtonAction.TaskView => "Win+Tab",
         ButtonAction.ShowDesktop => "Win+D",
@@ -736,6 +747,8 @@ public static class ButtonActionCatalog
             ButtonAction.ArrowDown => "↓",
             ButtonAction.ArrowLeft => "←",
             ButtonAction.ArrowRight => "→",
+            ButtonAction.PageUp => "PgUp",
+            ButtonAction.PageDown => "PgDn",
             ButtonAction.DeleteBackward => "⌫",
             ButtonAction.VolumeUp => "Vol+",
             ButtonAction.VolumeDown => "Vol-",
@@ -771,6 +784,8 @@ public static class ButtonActionCatalog
             "DOWN" => ButtonAction.ArrowDown,
             "LEFT" => ButtonAction.ArrowLeft,
             "RIGHT" => ButtonAction.ArrowRight,
+            "PAGEUP" or "PGUP" => ButtonAction.PageUp,
+            "PAGEDOWN" or "PGDN" => ButtonAction.PageDown,
             "ALT+TAB" => ButtonAction.AppSwitcher,
             "WIN+TAB" => ButtonAction.TaskView,
             "WIN+D" => ButtonAction.ShowDesktop,

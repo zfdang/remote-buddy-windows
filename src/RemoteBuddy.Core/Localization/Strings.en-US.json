@@ -645,6 +645,8 @@
   "Action_QuitApp": "Quit App",
   "Action_ArrowUp": "Arrow Up",
   "Action_ArrowDown": "Arrow Down",
+  "Action_PageUp": "Page Up",
+  "Action_PageDown": "Page Down",
   "Action_ArrowLeft": "Arrow Left",
   "Action_ArrowRight": "Arrow Right",
   "Action_ScrollUp": "Scroll Up",

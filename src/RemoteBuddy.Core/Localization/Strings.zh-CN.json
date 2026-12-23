@@ -645,6 +645,8 @@
   "Action_QuitApp": "退出应用",
   "Action_ArrowUp": "方向上",
   "Action_ArrowDown": "方向下",
+  "Action_PageUp": "上一页 (PageUp)",
+  "Action_PageDown": "下一页 (PageDown)",
   "Action_ArrowLeft": "方向左",
   "Action_ArrowRight": "方向右",
   "Action_ScrollUp": "向上滚动",

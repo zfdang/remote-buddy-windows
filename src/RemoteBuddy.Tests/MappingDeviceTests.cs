@@ -27,12 +27,19 @@ public class MappingDeviceTests
         Assert.Equal(11, rc003.Count);
         Assert.Equal(ButtonAction.DeleteBackward, rc003.Single(m => m.Button == RemoteButton.Power).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.RepeatSingleClick, rc003.Single(m => m.Button == RemoteButton.Power).GetConfiguredAction(ButtonTrigger.LongPress).Action);
-        // Xiaomi OK and directional keys default to DirectPassthrough (not intercepted) and can be remapped via WUDFHost.
-        foreach (var nativeBtn in new[] { RemoteButton.Ok, RemoteButton.Up, RemoteButton.Down, RemoteButton.Left, RemoteButton.Right })
+        // Xiaomi HID keys are intercepted by the hook and replayed with their native equivalents.
+        Dictionary<RemoteButton, ButtonAction> nativeDefaults = new()
+        {
+            [RemoteButton.Ok] = ButtonAction.ReturnKey,
+            [RemoteButton.Up] = ButtonAction.ArrowUp,
+            [RemoteButton.Down] = ButtonAction.ArrowDown,
+            [RemoteButton.Left] = ButtonAction.ArrowLeft,
+            [RemoteButton.Right] = ButtonAction.ArrowRight
+        };
+        foreach (var (nativeBtn, expected) in nativeDefaults)
         {
             var mapping = rc003.Single(m => m.Button == nativeBtn);
-            Assert.All(Enum.GetValues<ButtonTrigger>(), t =>
-                Assert.Equal(ButtonAction.DirectPassthrough, mapping.GetConfiguredAction(t).Action));
+            Assert.Equal(expected, mapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         }
         Assert.Equal(ButtonAction.Escape, rc003.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.DeleteLine, rc003.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
@@ -85,7 +92,7 @@ public class MappingDeviceTests
     [InlineData(RemoteModelType.Unknown)]
     [InlineData(RemoteModelType.XiaomiRC001)]
     [InlineData(RemoteModelType.XiaomiRC003)]
-    public void XiaomiDefaults_RepeatOnlyPowerAndVolume_WhileOkAndArrowsDefaultToDirectPassthrough(RemoteModelType model)
+    public void XiaomiDefaults_RepeatDirectionsPowerAndVolume_WhileOkReplaysReturnKey(RemoteModelType model)
     {
         var mappings = RemoteDevice.CreateDefaultMappings(model);
         var repeatButtons = mappings
@@ -94,9 +101,13 @@ public class MappingDeviceTests
             .Order()
             .ToArray();
 
-        RemoteButton[] expected = [RemoteButton.Power, RemoteButton.VolumeUp, RemoteButton.VolumeDown];
+        RemoteButton[] expected =
+        [
+            RemoteButton.Up, RemoteButton.Down, RemoteButton.Left, RemoteButton.Right,
+            RemoteButton.Power, RemoteButton.VolumeUp, RemoteButton.VolumeDown
+        ];
         Assert.Equal(expected.Order().ToArray(), repeatButtons);
-        Assert.Equal(ButtonAction.DirectPassthrough, mappings.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.ReturnKey, mappings.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.DeleteLine, mappings.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
     }
 
@@ -258,9 +269,9 @@ public class MappingDeviceTests
             var vm = new MappingViewModel(config);
             Assert.Contains(vm.CurrentMappings, m => m.Button == RemoteButton.Ok);
             Assert.Contains(vm.CurrentMappings, m => m.Button == RemoteButton.Up);
-            Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick));
-            Assert.Equal("—", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress));
-            Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick));
+            Assert.Equal("回车", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick));
+            Assert.Equal("未设置", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress));
+            Assert.Equal("↑", vm.GetActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick));
 
             vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
             Assert.False(vm.IsNativeKeyboardLocked);
