@@ -1,0 +1,654 @@
+// Copyright (C) 2026 Remote Buddy Contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using RemoteBuddy.Core.Diagnostics;
+using RemoteBuddy.Core.Models;
+
+namespace RemoteBuddy.Platform.Windows.Input;
+
+public enum WudfTapStatus
+{
+    Idle,
+    Starting,
+    Connected,
+    Unavailable,
+    Failed,
+    Disconnected
+}
+
+public sealed record WudfTapTargetConfig(
+    ulong BluetoothAddress,
+    string SourceKey,
+    bool ExclusiveSourceVerified,
+    byte[] SuppressedKeyboardUsages,
+    ushort[] SuppressedConsumerUsages,
+    HidOverGattLayout? HogpLayout = null);
+
+/// <summary>
+/// Loopback control and event server for the Frida Gadget injected into WUDFHost.exe.
+/// Enforces per-session token authentication and a fail-open lease so native input
+/// resumes automatically if the application exits or disconnects.
+/// </summary>
+public sealed class WudfHidTapReceiver : IDisposable
+{
+    public const int DefaultLeaseMs = 4000;
+    public const int LeaseRenewIntervalMs = 1500;
+
+    public event Action<ulong, RemoteButton, bool, bool>? KeyboardButtonEvent;
+    public event Action<ulong, RemoteButton, bool, bool>? ConsumerButtonEvent;
+    public event Action<ulong, byte[]>? HogpReportReceived;
+    public event Action<WudfTapStatus, string>? StatusChanged;
+
+    private readonly object _lock = new();
+    private readonly HashSet<byte> _activeKeyboardUsages = [];
+    private ushort _activeConsumerUsage;
+    private TcpListener? _listener;
+    private TcpClient? _client;
+    private StreamWriter? _writer;
+    private CancellationTokenSource? _cts;
+    private Task? _acceptTask;
+    private Timer? _leaseTimer;
+    private WudfTapTargetConfig? _target;
+    private string _sessionToken = string.Empty;
+    private volatile WudfTapStatus _status = WudfTapStatus.Idle;
+    private volatile bool _isAuthenticated;
+    private volatile bool _hookInstalled;
+    private string _hogpHookState = "idle";
+    private string _lastReason = string.Empty;
+
+    public WudfTapStatus Status => _status;
+    public bool IsActive => _status == WudfTapStatus.Connected && _isAuthenticated && _hookInstalled;
+    public bool IsHogpHookReady => IsActive && string.Equals(_hogpHookState, "ready", StringComparison.OrdinalIgnoreCase);
+    public string LastReason => _lastReason;
+    public int ListenPort { get; private set; }
+    internal string SessionTokenForTest => _sessionToken;
+    public ulong ActiveBluetoothAddress => Volatile.Read(ref _target)?.BluetoothAddress ?? 0;
+
+    public IReadOnlyCollection<byte> ActiveSuppressedKeyboardUsages
+    {
+        get
+        {
+            var t = Volatile.Read(ref _target);
+            return t != null && IsActive ? t.SuppressedKeyboardUsages : [];
+        }
+    }
+
+    public IReadOnlyCollection<ushort> ActiveSuppressedConsumerUsages
+    {
+        get
+        {
+            var t = Volatile.Read(ref _target);
+            return t != null && IsActive ? t.SuppressedConsumerUsages : [];
+        }
+    }
+
+    public bool StartServer(WudfTapTargetConfig target, string? sessionToken = null)
+    {
+        lock (_lock)
+        {
+            StopLocked();
+            _target = target;
+            _sessionToken = string.IsNullOrWhiteSpace(sessionToken)
+                ? Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant()
+                : sessionToken;
+            _isAuthenticated = false;
+            _hookInstalled = false;
+            _hogpHookState = "idle";
+
+            try
+            {
+                _listener = new TcpListener(IPAddress.Loopback, 0);
+                _listener.Start(1);
+                ListenPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
+                _cts = new CancellationTokenSource();
+                SetStatusLocked(WudfTapStatus.Starting, "listening");
+                _acceptTask = Task.Run(() => AcceptLoopAsync(_listener, _cts.Token));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"WudfHidTapReceiver failed to bind loopback listener: {ex.Message}", "WudfHidTapReceiver");
+                SetStatusLocked(WudfTapStatus.Failed, "listen_failed");
+                return false;
+            }
+        }
+    }
+
+    public WudfInjectResult StartAndInject(
+        int hostPid,
+        WudfTapTargetConfig target,
+        Func<int, int, string, WudfInjectResult>? injector = null)
+    {
+        if (!StartServer(target))
+            return new(WudfInjectResultKind.Failed, "listen_failed");
+
+        var result = (injector ?? WudfHostInjector.EnsureInjected)(hostPid, ListenPort, _sessionToken);
+        if (!result.Succeeded)
+        {
+            Stop();
+            SetStatus(
+                result.Kind == WudfInjectResultKind.Skipped ? WudfTapStatus.Unavailable : WudfTapStatus.Failed,
+                result.Reason);
+        }
+        return result;
+    }
+
+    public void UpdateSuppressedUsages(byte[] keyboardUsages, ushort[] consumerUsages)
+    {
+        WudfTapTargetConfig? updated;
+        StreamWriter? writer;
+        lock (_lock)
+        {
+            if (_target == null) return;
+            updated = _target with
+            {
+                SuppressedKeyboardUsages = keyboardUsages,
+                SuppressedConsumerUsages = consumerUsages
+            };
+            _target = updated;
+            writer = _isAuthenticated ? _writer : null;
+        }
+
+        if (writer != null)
+        {
+            SendJsonSafe(writer, new
+            {
+                kind = "intercept_control",
+                action = "update_usages",
+                protocol = WudfGadgetScript.InterceptProtocolVersion,
+                keyboard_usages = updated.SuppressedKeyboardUsages,
+                consumer_usages = updated.SuppressedConsumerUsages
+            });
+        }
+    }
+
+    public void Stop()
+    {
+        lock (_lock)
+        {
+            StopLocked();
+        }
+    }
+
+    private void StopLocked()
+    {
+        _leaseTimer?.Dispose();
+        _leaseTimer = null;
+
+        if (_writer != null && _isAuthenticated)
+        {
+            SendJsonSafe(_writer, new
+            {
+                kind = "intercept_control",
+                action = "disable",
+                protocol = WudfGadgetScript.InterceptProtocolVersion
+            });
+        }
+
+        try { _cts?.Cancel(); } catch { }
+        try { _client?.Close(); } catch { }
+        try { _listener?.Stop(); } catch { }
+        _writer?.Dispose();
+        _writer = null;
+        _client = null;
+        _listener = null;
+        _cts?.Dispose();
+        _cts = null;
+        _isAuthenticated = false;
+        _hookInstalled = false;
+        _hogpHookState = "idle";
+        _activeKeyboardUsages.Clear();
+        _activeConsumerUsage = 0;
+        ListenPort = 0;
+        SetStatusLocked(WudfTapStatus.Idle, "stopped");
+    }
+
+    private void SetStatus(WudfTapStatus status, string reason)
+    {
+        lock (_lock) SetStatusLocked(status, reason);
+    }
+
+    private void SetStatusLocked(WudfTapStatus status, string reason)
+    {
+        _lastReason = reason;
+        if (_status == status) return;
+        _status = status;
+        var handler = StatusChanged;
+        if (handler != null)
+        {
+            ThreadPool.QueueUserWorkItem(_ => handler(status, reason));
+        }
+    }
+
+    private async Task AcceptLoopAsync(TcpListener listener, CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                var client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+                client.NoDelay = true;
+
+                lock (_lock)
+                {
+                    if (ct.IsCancellationRequested)
+                    {
+                        client.Close();
+                        return;
+                    }
+                    _client?.Close();
+                    _client = client;
+                    _writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+                    _isAuthenticated = false;
+                }
+
+                await ReadClientLoopAsync(client, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+        catch (SocketException ex) when (ct.IsCancellationRequested || ex.SocketErrorCode == SocketError.OperationAborted) { }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"WudfHidTapReceiver accept loop error: {ex.Message}", "WudfHidTapReceiver");
+        }
+    }
+
+    private async Task ReadClientLoopAsync(TcpClient client, CancellationToken ct)
+    {
+        using var reader = new StreamReader(client.GetStream(), Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 4096, leaveOpen: true);
+        try
+        {
+            while (!ct.IsCancellationRequested && client.Connected)
+            {
+                string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                if (line == null) break;
+                if (line.Length > 65536) break;
+
+                HandleIncomingLine(line, client);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (IOException) { }
+        catch (ObjectDisposedException) { }
+        finally
+        {
+            List<RemoteButton> releaseKeyboard = [];
+            RemoteButton releaseConsumer = RemoteButton.None;
+            ulong address = 0;
+
+            lock (_lock)
+            {
+                if (ReferenceEquals(_client, client))
+                {
+                    _leaseTimer?.Dispose();
+                    _leaseTimer = null;
+                    _isAuthenticated = false;
+                    _hookInstalled = false;
+                    address = _target?.BluetoothAddress ?? 0;
+                    foreach (byte usage in _activeKeyboardUsages)
+                    {
+                        var btn = HidKeyboardUsageMap.MapKeyboardUsage(usage);
+                        if (btn != RemoteButton.None) releaseKeyboard.Add(btn);
+                    }
+                    _activeKeyboardUsages.Clear();
+                    if (_activeConsumerUsage != 0)
+                    {
+                        releaseConsumer = HidKeyboardUsageMap.MapConsumerUsage(_activeConsumerUsage);
+                        _activeConsumerUsage = 0;
+                    }
+                    if (!ct.IsCancellationRequested)
+                    {
+                        SetStatusLocked(WudfTapStatus.Disconnected, "client_disconnected");
+                    }
+                }
+            }
+
+            if (address != 0)
+            {
+                foreach (var btn in releaseKeyboard) KeyboardButtonEvent?.Invoke(address, btn, false, true);
+                if (releaseConsumer != RemoteButton.None) ConsumerButtonEvent?.Invoke(address, releaseConsumer, false, true);
+            }
+        }
+    }
+
+    private void HandleIncomingLine(string line, TcpClient client)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(line);
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("kind", out var kindProp))
+                return;
+
+            string? kind = kindProp.GetString();
+            if (kind == "ready")
+            {
+                HandleReady(root, client);
+                return;
+            }
+
+            if (!_isAuthenticated)
+                return;
+
+            switch (kind)
+            {
+                case "copy_candidate":
+                    HandleCopyCandidate(root);
+                    break;
+                case "keyboard_report":
+                    HandleKeyboardReport(root);
+                    break;
+                case "consumer_report":
+                    HandleConsumerReport(root);
+                    break;
+                case "hogp_report":
+                    HandleHogpReport(root);
+                    break;
+                case "control_ack":
+                    if (root.TryGetProperty("detail", out var detailProp))
+                    {
+                        string? detail = detailProp.GetString();
+                        if (root.TryGetProperty("action", out var actProp) && actProp.GetString() == "enable" && !string.IsNullOrEmpty(detail))
+                        {
+                            lock (_lock) _hogpHookState = detail;
+                        }
+                    }
+                    break;
+                case "heartbeat":
+                    if (root.TryGetProperty("hogp_hook_state", out var hogpProp))
+                    {
+                        string? hs = hogpProp.GetString();
+                        if (!string.IsNullOrEmpty(hs))
+                        {
+                            lock (_lock) _hogpHookState = hs;
+                        }
+                    }
+                    break;
+                case "error":
+                    string code = root.TryGetProperty("code", out var errProp) ? errProp.GetString() ?? "unknown" : "unknown";
+                    AppLogger.Warn($"WUDFHost Gadget reported error: code={code}", "WudfHidTapReceiver");
+                    break;
+                case "intercept_expired":
+                    AppLogger.Warn("WUDFHost Gadget interception lease expired; passthrough restored", "WudfHidTapReceiver");
+                    break;
+            }
+        }
+    }
+
+    private void HandleReady(JsonElement root, TcpClient client)
+    {
+        string providedToken = root.TryGetProperty("token", out var tokProp) ? tokProp.GetString() ?? string.Empty : string.Empty;
+        if (!TokenMatches(_sessionToken, providedToken))
+        {
+            AppLogger.Warn("WudfHidTapReceiver rejected client with invalid session token", "WudfHidTapReceiver");
+            try { client.Close(); } catch { }
+            return;
+        }
+
+        int protocol = root.TryGetProperty("protocol", out var protoProp) ? protoProp.GetInt32() : 0;
+        if (protocol != WudfGadgetScript.InterceptProtocolVersion)
+        {
+            AppLogger.Warn($"WudfHidTapReceiver rejected protocol mismatch: got={protocol}, expected={WudfGadgetScript.InterceptProtocolVersion}", "WudfHidTapReceiver");
+            try { client.Close(); } catch { }
+            return;
+        }
+
+        bool hookInstalled = root.TryGetProperty("hook_installed", out var hookProp) && hookProp.GetBoolean();
+        string hogpState = root.TryGetProperty("hogp_hook_state", out var hsProp) ? hsProp.GetString() ?? "idle" : "idle";
+        int remotePid = root.TryGetProperty("pid", out var pidProp) ? pidProp.GetInt32() : 0;
+
+        WudfTapTargetConfig? target;
+        StreamWriter? writer;
+        lock (_lock)
+        {
+            _isAuthenticated = true;
+            _hookInstalled = hookInstalled;
+            _hogpHookState = hogpState;
+            target = _target;
+            writer = _writer;
+            SetStatusLocked(hookInstalled ? WudfTapStatus.Connected : WudfTapStatus.Failed, hookInstalled ? "ready" : "hook_not_installed");
+            _leaseTimer?.Dispose();
+            if (hookInstalled)
+            {
+                _leaseTimer = new Timer(_ => SendRenew(), null, LeaseRenewIntervalMs, LeaseRenewIntervalMs);
+            }
+        }
+
+        AppLogger.Info($"WudfHidTapReceiver authenticated WUDFHost PID={remotePid}, hookInstalled={hookInstalled}, hogpState={hogpState}", "WudfHidTapReceiver");
+
+        if (hookInstalled && target != null && writer != null)
+        {
+            object? hogpLayoutPayload = null;
+            if (target.HogpLayout is { } layout)
+            {
+                hogpLayoutPayload = new
+                {
+                    rva = layout.OnReportValueChangedRva,
+                    address_offset = layout.AddressOffset,
+                    mac_bytes = WudfHostLocator.ToReversedMacBytes(target.BluetoothAddress)
+                };
+            }
+
+            SendJsonSafe(writer, new
+            {
+                kind = "intercept_control",
+                action = "enable",
+                protocol = WudfGadgetScript.InterceptProtocolVersion,
+                lease_ms = DefaultLeaseMs,
+                selected_key = target.SourceKey,
+                exclusive_source_verified = target.ExclusiveSourceVerified,
+                keyboard_usages = target.SuppressedKeyboardUsages,
+                consumer_usages = target.SuppressedConsumerUsages,
+                hogp_layout = hogpLayoutPayload
+            });
+        }
+    }
+
+    private void SendRenew()
+    {
+        StreamWriter? writer;
+        lock (_lock)
+        {
+            if (!_isAuthenticated || !_hookInstalled || _writer == null)
+                return;
+            writer = _writer;
+        }
+
+        SendJsonSafe(writer, new
+        {
+            kind = "intercept_control",
+            action = "renew",
+            protocol = WudfGadgetScript.InterceptProtocolVersion,
+            lease_ms = DefaultLeaseMs
+        });
+    }
+
+    private void HandleCopyCandidate(JsonElement root)
+    {
+        string? handle = root.TryGetProperty("handle", out var h) ? h.GetString() : null;
+        int epoch = root.TryGetProperty("epoch", out var e) ? e.GetInt32() : 0;
+        string? sourceKey = root.TryGetProperty("source_key", out var sk) ? sk.GetString() : null;
+
+        bool accept = false;
+        StreamWriter? writer;
+        lock (_lock)
+        {
+            writer = _writer;
+            if (_target != null && !string.IsNullOrEmpty(handle) && epoch > 0)
+            {
+                accept = string.Equals(sourceKey, _target.SourceKey, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        if (writer != null && !string.IsNullOrEmpty(handle))
+        {
+            SendJsonSafe(writer, new
+            {
+                kind = "intercept_control",
+                action = accept ? "bind_copy_handle" : "reject_copy_handle",
+                protocol = WudfGadgetScript.InterceptProtocolVersion,
+                handle,
+                epoch
+            });
+            AppLogger.Info($"WudfHidTapReceiver copy candidate {(accept ? "bound" : "rejected")}: handle={handle}, epoch={epoch}", "WudfHidTapReceiver");
+        }
+    }
+
+    private void HandleKeyboardReport(JsonElement root)
+    {
+        if (!root.TryGetProperty("raw", out var rawProp)) return;
+        string? rawHex = rawProp.GetString();
+        if (string.IsNullOrEmpty(rawHex) || rawHex.Length != HidKeyboardUsageMap.KeyboardReportLength * 2)
+            return;
+
+        byte[] report;
+        try { report = Convert.FromHexString(rawHex); }
+        catch (FormatException) { return; }
+
+        if (!HidKeyboardUsageMap.TryReadKeyboardUsages(report, out var currentUsages))
+            return;
+
+        ulong address;
+        var transitions = new List<(RemoteButton Button, bool IsDown)>();
+        lock (_lock)
+        {
+            address = _target?.BluetoothAddress ?? 0;
+            if (address == 0) return;
+
+            var suppressedSet = _target?.SuppressedKeyboardUsages.ToHashSet() ?? [];
+            currentUsages.IntersectWith(suppressedSet);
+
+            foreach (byte prev in _activeKeyboardUsages)
+            {
+                if (!currentUsages.Contains(prev))
+                {
+                    var btn = HidKeyboardUsageMap.MapKeyboardUsage(prev);
+                    if (btn != RemoteButton.None) transitions.Add((btn, false));
+                }
+            }
+            foreach (byte cur in currentUsages)
+            {
+                if (!_activeKeyboardUsages.Contains(cur))
+                {
+                    var btn = HidKeyboardUsageMap.MapKeyboardUsage(cur);
+                    if (btn != RemoteButton.None) transitions.Add((btn, true));
+                }
+            }
+
+            _activeKeyboardUsages.Clear();
+            foreach (byte cur in currentUsages) _activeKeyboardUsages.Add(cur);
+        }
+
+        foreach (var (btn, isDown) in transitions)
+        {
+            AppLogger.Info($"WUDFHost keyboard event: {btn} {(isDown ? "Down" : "Up")} (raw={rawHex}, addr=0x{address:X12})", "WudfHidTapReceiver");
+            KeyboardButtonEvent?.Invoke(address, btn, isDown, true);
+        }
+    }
+
+    private void HandleConsumerReport(JsonElement root)
+    {
+        if (!root.TryGetProperty("raw", out var rawProp)) return;
+        string? rawHex = rawProp.GetString();
+        if (string.IsNullOrEmpty(rawHex) || rawHex.Length != HidKeyboardUsageMap.ConsumerReportLength * 2)
+            return;
+
+        byte[] report;
+        try { report = Convert.FromHexString(rawHex); }
+        catch (FormatException) { return; }
+
+        if (!HidKeyboardUsageMap.TryReadConsumerUsage(report, out ushort usage))
+            return;
+
+        bool intercepted = root.TryGetProperty("intercepted", out var intProp) && intProp.GetBoolean();
+        ulong address;
+        var transitions = new List<(RemoteButton Button, bool IsDown)>();
+        lock (_lock)
+        {
+            address = _target?.BluetoothAddress ?? 0;
+            if (address == 0) return;
+
+            if (_activeConsumerUsage != 0 && _activeConsumerUsage != usage)
+            {
+                var prevBtn = HidKeyboardUsageMap.MapConsumerUsage(_activeConsumerUsage);
+                if (prevBtn != RemoteButton.None) transitions.Add((prevBtn, false));
+                _activeConsumerUsage = 0;
+            }
+            if (usage != 0 && _activeConsumerUsage != usage)
+            {
+                var curBtn = HidKeyboardUsageMap.MapConsumerUsage(usage);
+                if (curBtn != RemoteButton.None)
+                {
+                    _activeConsumerUsage = usage;
+                    transitions.Add((curBtn, true));
+                }
+            }
+        }
+
+        foreach (var (btn, isDown) in transitions)
+        {
+            AppLogger.Info($"WUDFHost consumer event: {btn} {(isDown ? "Down" : "Up")} (usage=0x{usage:X4}, intercepted={intercepted}, raw={rawHex}, addr=0x{address:X12})", "WudfHidTapReceiver");
+            ConsumerButtonEvent?.Invoke(address, btn, isDown, intercepted);
+        }
+    }
+
+    private void HandleHogpReport(JsonElement root)
+    {
+        if (!root.TryGetProperty("raw", out var rawProp)) return;
+        string? rawHex = rawProp.GetString();
+        if (string.IsNullOrEmpty(rawHex) || rawHex.Length == 0 || rawHex.Length % 2 != 0)
+            return;
+
+        byte[] report;
+        try { report = Convert.FromHexString(rawHex); }
+        catch (FormatException) { return; }
+
+        ulong address = ActiveBluetoothAddress;
+        if (address == 0) return;
+
+        AppLogger.Info($"WUDFHost HOGP report: len={report.Length}, raw={rawHex}, addr=0x{address:X12}", "WudfHidTapReceiver");
+        HogpReportReceived?.Invoke(address, report);
+    }
+
+    private static bool TokenMatches(string expected, string actual)
+    {
+        if (string.IsNullOrEmpty(expected) || string.IsNullOrEmpty(actual))
+            return false;
+        byte[] a = Encoding.UTF8.GetBytes(expected);
+        byte[] b = Encoding.UTF8.GetBytes(actual);
+        return a.Length == b.Length && CryptographicOperations.FixedTimeEquals(a, b);
+    }
+
+    private static void SendJsonSafe(StreamWriter writer, object payload)
+    {
+        try
+        {
+            string line = JsonSerializer.Serialize(payload);
+            lock (writer)
+            {
+                writer.WriteLine(line);
+            }
+        }
+        catch { }
+    }
+
+    public void Dispose()
+    {
+        Stop();
+    }
+}

@@ -119,7 +119,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         set => _usbKeyboardDriver.SetKeyboardForTest(value);
     }
 
-    internal enum InputSource { Direct, RawInput, HidReader, Etw, Gatt }
+    internal enum InputSource { Direct, RawInput, HidReader, Etw, Gatt, WudfTap }
 
     private const int DirectPassthroughWatchdogMilliseconds = 60_000;
 
@@ -967,12 +967,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var directVks = policies
             .Where(policy => policy.Method == NativeKeyMethod.DirectSuppress)
             .Select(policy => policy.VirtualKey)
+            .Where(vk => !IsVirtualKeyInterceptedByWudfTap(ready, vk))
             .Distinct()
             .OrderBy(static vk => vk)
             .ToArray();
         var suppressedNativeVks = policies
             .Where(policy => policy.Method == NativeKeyMethod.MatchRemoteReport)
             .Select(policy => policy.VirtualKey)
+            .Where(vk => !IsVirtualKeyInterceptedByWudfTap(ready, vk))
             .Distinct()
             .OrderBy(static vk => vk)
             .ToArray();
@@ -1053,6 +1055,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         var devices = KnownRemotes().DistinctBy(device => device.BluetoothAddress).ToArray();
         var ready = devices.Where(device => _bluetoothManager.IsDeviceReady(device.BluetoothAddress)).ToArray();
+        SyncWudfTapReceivers(ready);
         UpdateNativeKeyGuard(ready);
         bool physicalF5SuppressionEnabled = ready.Any(device => NeedsPhysicalF5Guard(device.BluetoothAddress));
         if (_voiceKeyGuard.IsPhysicalF5SuppressionEnabled != physicalF5SuppressionEnabled)
@@ -1843,6 +1846,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             if (!anyConnected || address == 0)
             {
+                DisposeWudfTapReceivers();
                 ClearObservedButtonSources();
                 ResetGestures();
                 _rawInputReceiver.ResetDeviceState();
@@ -1854,6 +1858,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             else
             {
+                DisposeWudfTapReceiver(address);
                 ClearObservedButtonSources(address);
                 ResetDeviceGestures(address);
                 lock (_etwProbeLock)
@@ -2762,7 +2767,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (captureSource == OrdinaryButtonCaptureSource.Etw)
             EnvironmentVm.ReportDecodedEtwButton(address);
-        else if (captureSource is OrdinaryButtonCaptureSource.RawInput or OrdinaryButtonCaptureSource.DirectHid)
+        else if (captureSource is OrdinaryButtonCaptureSource.RawInput or OrdinaryButtonCaptureSource.DirectHid or OrdinaryButtonCaptureSource.WudfTap)
             EnvironmentVm.ReportDecodedStandardButton(address);
 
         bool newlyObserved = sourceDevice.OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.Decoded ||
@@ -3989,6 +3994,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _chromecastButtonReceiver.UnexpectedDisconnect -= OnEtwUnexpectedDisconnect;
         _chromecastButtonReceiver.StatusChanged -= OnEtwStatusChanged;
         CancelEtwTasks();
+        DisposeWudfTapReceivers();
         _chromecastButtonReceiver.Dispose();
 
         ResetVoiceShortcutToPrimary();

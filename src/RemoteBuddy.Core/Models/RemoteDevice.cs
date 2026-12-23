@@ -54,7 +54,8 @@ public enum OrdinaryButtonCaptureSource
     RawInput = 1,
     DirectHid = 2,
     Etw = 4,
-    Gatt = 8
+    Gatt = 8,
+    WudfTap = 16
 }
 
 public sealed record ButtonChannelPreference(
@@ -321,7 +322,7 @@ public partial class RemoteDevice : ObservableObject
                 return AppLocalization.Get(gatt ? "Device_Capture_GattOnly" : "Device_Capture_Unverified");
 
             bool hid = (OrdinaryButtonCaptureSources &
-                (OrdinaryButtonCaptureSource.RawInput | OrdinaryButtonCaptureSource.DirectHid)) != 0;
+                (OrdinaryButtonCaptureSource.RawInput | OrdinaryButtonCaptureSource.DirectHid | OrdinaryButtonCaptureSource.WudfTap)) != 0;
             bool etw = OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.Etw);
             if (hid && etw)
                 return AppLocalization.Get(gatt ? "Device_Capture_HidAndEtwWithGatt" : "Device_Capture_HidAndEtw");

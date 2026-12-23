@@ -1,0 +1,240 @@
+// Copyright (C) 2026 Remote Buddy Contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using RemoteBuddy.Core.Diagnostics;
+using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Remotes;
+using RemoteBuddy.Platform.Windows.Input;
+
+namespace RemoteBuddy.App.ViewModels;
+
+public partial class MainViewModel
+{
+    private readonly Dictionary<ulong, WudfHidTapReceiver> _wudfTapReceivers = [];
+    private readonly Dictionary<ulong, HashSet<RemoteButton>> _wudfHogpHeldButtons = [];
+    private readonly HashSet<int> _wudfClaimedHostPids = [];
+    private readonly HashSet<ulong> _wudfUnavailableLogged = [];
+    private string? _loggedHidOverGattSha256;
+
+    internal Func<ulong, WudfHidTapReceiver?>? WudfTapReceiverOverrideForTest { get; set; }
+
+    private static bool IsWudfTapSupportedHost()
+    {
+        if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+            return false;
+
+        string procName = Process.GetCurrentProcess().ProcessName;
+        return !procName.Contains("testhost", StringComparison.OrdinalIgnoreCase) &&
+               !procName.Contains("vstest", StringComparison.OrdinalIgnoreCase) &&
+               !procName.Contains("xunit", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal bool IsVirtualKeyInterceptedByWudfTap(IReadOnlyList<RemoteDevice> ready, int virtualKey)
+    {
+        var consumers = ready
+            .Where(device => ResolveEffectiveRemote(device).Definition.NativeKeys.Values.Any(p => p.VirtualKey == virtualKey))
+            .ToArray();
+        if (consumers.Length == 0)
+            return false;
+
+        bool hasKbdUsage = HidKeyboardUsageMap.TryGetKeyboardUsageForVirtualKey(virtualKey, out byte kbdUsage);
+        bool hasConsumerUsage = HidKeyboardUsageMap.TryGetConsumerUsageForVirtualKey(virtualKey, out ushort consumerUsage);
+        if (!hasKbdUsage && !hasConsumerUsage)
+            return false;
+
+        foreach (var device in consumers)
+        {
+            var receiver = WudfTapReceiverOverrideForTest?.Invoke(device.BluetoothAddress)
+                ?? _wudfTapReceivers.GetValueOrDefault(device.BluetoothAddress);
+            if (receiver == null || !receiver.IsActive)
+                return false;
+
+            bool intercepted =
+                (hasKbdUsage && receiver.ActiveSuppressedKeyboardUsages.Contains(kbdUsage)) ||
+                (hasConsumerUsage && receiver.ActiveSuppressedConsumerUsages.Contains(consumerUsage));
+            if (!intercepted)
+                return false;
+        }
+
+        return true;
+    }
+
+    private void SyncWudfTapReceivers(IReadOnlyList<RemoteDevice> ready)
+    {
+        var readyAddresses = ready.Select(d => d.BluetoothAddress).ToHashSet();
+        foreach (ulong stale in _wudfTapReceivers.Keys.Where(addr => !readyAddresses.Contains(addr)).ToArray())
+        {
+            DisposeWudfTapReceiver(stale);
+        }
+
+        if (!IsWudfTapSupportedHost() || !IsAdministratorForTest() || FridaGadgetAssets.FindBundledDllPath() == null)
+            return;
+
+        HidOverGattLayout? cachedHogpLayout = null;
+        if (HidOverGattLayouts.TryResolveFromFile(HidOverGattLayouts.DefaultModulePath, out var resolvedLayout, out string dllSha256))
+        {
+            cachedHogpLayout = resolvedLayout;
+            if (!string.Equals(_loggedHidOverGattSha256, dllSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                _loggedHidOverGattSha256 = dllSha256;
+                AppLogger.Info($"Matched built-in hidovergatt.dll layout: sha256={dllSha256}, build={resolvedLayout.BuildVersion ?? "unknown"}, rva=0x{resolvedLayout.OnReportValueChangedRva:X}, addrOffset={resolvedLayout.AddressOffset}", "MainViewModel");
+            }
+        }
+        else if (!string.IsNullOrEmpty(dllSha256) && !string.Equals(_loggedHidOverGattSha256, dllSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            _loggedHidOverGattSha256 = dllSha256;
+            AppLogger.Info($"hidovergatt.dll sha256={dllSha256} is not in built-in layout table (no PDB download); UMDF_COPY_IOCTL remains available and ETW fallback is preserved", "MainViewModel");
+        }
+
+        foreach (var device in ready)
+        {
+            ulong address = device.BluetoothAddress;
+            var (_, definition) = ResolveEffectiveRemote(device);
+            var mappings = device.Mappings?.ToDictionary(m => m.Button);
+            byte[] kbdUsages = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(definition, mappings);
+            ushort[] consumerUsages = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(definition);
+
+            if (_wudfTapReceivers.TryGetValue(address, out var existing))
+            {
+                existing.UpdateSuppressedUsages(kbdUsages, consumerUsages);
+                continue;
+            }
+
+            if (!WudfHostLocator.TryFindHost(address, device.ContainerId, out var hostTarget, out string locateReason))
+            {
+                if (_wudfUnavailableLogged.Add(address))
+                {
+                    AppLogger.Info($"WUDFHost tap unavailable for addr=0x{address:X12}: reason={locateReason}; falling back to ETW/RawInput", "MainViewModel");
+                }
+                continue;
+            }
+
+            if (_wudfClaimedHostPids.Contains(hostTarget.HostPid))
+            {
+                if (_wudfUnavailableLogged.Add(address))
+                {
+                    AppLogger.Info($"WUDFHost PID {hostTarget.HostPid} already hosts an active tap; keeping addr=0x{address:X12} on ETW/RawInput fallback", "MainViewModel");
+                }
+                continue;
+            }
+
+            if (string.IsNullOrEmpty(hostTarget.SourceKey))
+                continue;
+
+            bool exclusive = WudfHostLocator.IsHostExclusiveForDevice(hostTarget.HostPid, hostTarget.ContainerId);
+            var hogpLayout = definition.Capabilities.UsesGoogleEtwCapture ? cachedHogpLayout : null;
+            var config = new WudfTapTargetConfig(
+                address,
+                hostTarget.SourceKey,
+                exclusive,
+                kbdUsages,
+                consumerUsages,
+                hogpLayout);
+
+            var receiver = new WudfHidTapReceiver();
+            receiver.KeyboardButtonEvent += OnWudfKeyboardButton;
+            receiver.ConsumerButtonEvent += OnWudfConsumerButton;
+            receiver.HogpReportReceived += OnWudfHogpReport;
+            receiver.StatusChanged += (status, reason) => OnWudfTapStatusChanged(address, hostTarget.HostPid, status, reason);
+
+            _wudfTapReceivers[address] = receiver;
+            _wudfClaimedHostPids.Add(hostTarget.HostPid);
+
+            int pid = hostTarget.HostPid;
+            _ = Task.Run(() =>
+            {
+                var result = receiver.StartAndInject(pid, config);
+                AppLogger.Info($"WUDFHost tap start result: addr=0x{address:X12}, hostPid={pid}, kind={result.Kind}, reason={result.Reason}, win32Error={result.Win32Error}, exclusive={exclusive}, hogpLayout={hogpLayout.HasValue}", "MainViewModel");
+                if (!result.Succeeded)
+                {
+                    RunOnUi(() =>
+                    {
+                        if (_wudfTapReceivers.TryGetValue(address, out var current) && ReferenceEquals(current, receiver))
+                        {
+                            _wudfClaimedHostPids.Remove(pid);
+                            DisposeWudfTapReceiver(address);
+                        }
+                    });
+                }
+            });
+        }
+    }
+
+    private void OnWudfTapStatusChanged(ulong address, int hostPid, WudfTapStatus status, string reason) => RunOnUi(() =>
+    {
+        AppLogger.Info($"WUDFHost tap status changed: addr=0x{address:X12}, hostPid={hostPid}, status={status}, reason={reason}", "MainViewModel");
+        var ready = KnownRemotes()
+            .DistinctBy(d => d.BluetoothAddress)
+            .Where(d => _bluetoothManager.IsDeviceReady(d.BluetoothAddress))
+            .ToArray();
+        UpdateNativeKeyGuard(ready);
+    });
+
+    private void OnWudfKeyboardButton(ulong address, RemoteButton button, bool isDown, bool intercepted)
+    {
+        RunOnUi(() => HandleDeviceButton(address, button, isDown, InputSource.WudfTap));
+    }
+
+    private void OnWudfConsumerButton(ulong address, RemoteButton button, bool isDown, bool intercepted)
+    {
+        RunOnUi(() => HandleDeviceButton(address, button, isDown, InputSource.WudfTap));
+    }
+
+    private void OnWudfHogpReport(ulong address, byte[] report)
+    {
+        RunOnUi(() =>
+        {
+            var device = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address);
+            if (device == null) return;
+
+            var (_, definition) = ResolveEffectiveRemote(device);
+            var decoded = definition.DecodeHidReport(report);
+            if (!decoded.Recognized) return;
+
+            if (!_wudfHogpHeldButtons.TryGetValue(address, out var held))
+            {
+                held = [];
+                _wudfHogpHeldButtons[address] = held;
+            }
+
+            var current = new HashSet<RemoteButton>(decoded.Buttons);
+            foreach (var btn in held.Except(current).ToArray())
+            {
+                held.Remove(btn);
+                HandleDeviceButton(address, btn, false, InputSource.WudfTap);
+            }
+            foreach (var btn in current)
+            {
+                if (held.Add(btn))
+                {
+                    HandleDeviceButton(address, btn, true, InputSource.WudfTap);
+                }
+            }
+        });
+    }
+
+    private void DisposeWudfTapReceiver(ulong address)
+    {
+        if (_wudfTapReceivers.Remove(address, out var receiver))
+        {
+            receiver.KeyboardButtonEvent -= OnWudfKeyboardButton;
+            receiver.ConsumerButtonEvent -= OnWudfConsumerButton;
+            receiver.HogpReportReceived -= OnWudfHogpReport;
+            receiver.Dispose();
+        }
+        _wudfHogpHeldButtons.Remove(address);
+        _wudfUnavailableLogged.Remove(address);
+        ClearObservedButtonSources(address, InputSource.WudfTap);
+    }
+
+    private void DisposeWudfTapReceivers()
+    {
+        foreach (ulong address in _wudfTapReceivers.Keys.ToArray())
+        {
+            DisposeWudfTapReceiver(address);
+        }
+        _wudfClaimedHostPids.Clear();
+    }
+}

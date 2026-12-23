@@ -126,9 +126,12 @@ BLE 遥控器 (hidovergatt.dll)
 
 ### Remote Buddy 选型策略
 
-1. **当前生产默认**：坚持**零注入、不装第三方驱动、仅使用微软公开 API**。COL01 高频原生键盘键（`↑↓←→ / OK / PageUp / PageDown / Delete`）保持系统原生直通，避免误伤电脑键盘；COL02 消费控制键与极低频键（如 G10S `Menu`）由应用接管。
-2. **低成本进阶实验选项**：若后续确有进阶用户强烈需要全键接管，可评估将 **Interception C API** 作为**可选检测后端**（应用不内置分发任何第三方驱动；已自行安装原版 `Interception`、`OpenInputBridge` 或付费购买 `Interception-V2` 的用户可启用，但项目本身不依赖也不内置付费驱动）。
-3. **长期正式产品路线**：若具备企业资质与预算申请 EV 证书及微软 Hardware Dev Center 签名，可优先参考 **`Applet-LLC/OpenInputBridge`**（MIT，已跑通 `oib_kbd` / `oib_mou` 双驱动拆分与 Win11 x64/ARM64 WHQL/HLK 流水线）与 **`OmniSoundsLab/HandtaK`**（MIT，按设备独立 `off / observe / suppress` 与 Fail-Open 机制）的设计，并收窄改造为仅挂载目标遥控器的 **KMDF Device-level UpperFilter 驱动**（`KeyMouseFilter` 可作为辅助参考）。这些项目显著降低了 WDK 开发与认证门槛，但并未消除驱动签名的硬门槛。
+1. **当前采用的用户态驱动进程 Hook 路线（`WUDFHost.exe` + Frida Gadget）**：
+   - 使用构建期校验下载的官方 `Frida Gadget 17.15.3`（Windows x64，`native/RemoteBuddyHidTap.dll`），在管理员权限下按 PnP `ContainerID` / 蓝牙 MAC 精确注入目标 `WUDFHost.exe`；
+   - **内置 `microsoft.bluetooth.profiles.hidovergatt.dll` SHA-256 布局表（无 PDB）**：内置 104 个 Windows 10/11 版本的 `(OnReportValueChanged RVA, AddressOffset)` 映射，**不联网下载也不解析 PDB**；未命中内置表时明确记录 DLL SHA-256 并保持回退路径；
+   - **选择性原地清零 + Fail-Open 租约**：在 `UMDF_COPY_IOCTL (0x80018483)` 处仅清零当前遥控器已接管/映射的 HID Usage（保留未映射/禁用键原生直通），通过本地回环令牌认证与 `<= 5000 ms` 租约保活，应用退出或断开立即恢复系统原生直通；
+   - **安全回退**：非管理员、ARM64、DLL 缺失/被安全软件拦截或驱动哈希未命中时，自动回退至现有 BthPort ETW + Raw Input + `RemoteVoiceKeyGuard` 路径（保留 G9N9N `0x011B` BthPort 恢复能力）。
+2. **长期正式产品路线**：若后续具备企业资质与预算申请 EV 证书及微软 Hardware Dev Center 签名，可评估以 **KMDF Device-level UpperFilter 驱动**替代用户态注入，参考 `Applet-LLC/OpenInputBridge` 与 `OmniSoundsLab/HandtaK` 的设计。
 
 ---
 

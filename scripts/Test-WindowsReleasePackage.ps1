@@ -23,10 +23,12 @@ $requiredNotices = @(
     'THIRD_PARTY_NOTICES.md'
     'licenses/HIDMaestro-LICENSE.txt'
     'licenses/HIDMaestro-THIRD-PARTY-NOTICES.txt'
+    'licenses/Frida-17.15.3-COPYING.txt'
     'licenses/dotnet/NETCore-LICENSE.TXT'
     'licenses/dotnet/NETCore-THIRD-PARTY-NOTICES.TXT'
     'licenses/dotnet/WindowsDesktop-LICENSE.TXT'
     'licenses/dotnet/WPF-THIRD-PARTY-NOTICES.TXT'
+    'native/RemoteBuddyHidTap.dll'
 )
 foreach ($notice in $requiredNotices) {
     $path = Join-Path $ExtractTo $notice

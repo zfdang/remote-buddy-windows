@@ -23,6 +23,7 @@ public partial class MainViewModel
 
     private static Channel CaptureSource(InputSource source) => source switch
     {
+        InputSource.WudfTap => Channel.WudfTap,
         InputSource.HidReader => Channel.DirectHid,
         InputSource.RawInput => Channel.RawInput,
         InputSource.Gatt => Channel.Gatt,
@@ -32,6 +33,7 @@ public partial class MainViewModel
 
     private static InputSource? Winner(Channel mask)
     {
+        if ((mask & Channel.WudfTap) != 0) return InputSource.WudfTap;
         if ((mask & Channel.DirectHid) != 0) return InputSource.HidReader;
         if ((mask & Channel.RawInput) != 0) return InputSource.RawInput;
         if ((mask & Channel.Gatt) != 0) return InputSource.Gatt;
@@ -41,6 +43,7 @@ public partial class MainViewModel
 
     private bool CanRestore(ulong address, Channel channel) => channel switch
     {
+        Channel.WudfTap => _wudfTapReceivers.GetValueOrDefault(address)?.IsActive == true,
         Channel.DirectHid => _hidReaders.GetValueOrDefault(address)?.IsRunning == true,
         Channel.RawInput => RawInputRegistered && _bluetoothManager.IsDeviceReady(address),
         Channel.Gatt => _bluetoothManager.IsDeviceReady(address),

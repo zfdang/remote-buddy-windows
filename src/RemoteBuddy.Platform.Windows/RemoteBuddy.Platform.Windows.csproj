@@ -5,6 +5,10 @@
     <HidMaestroVersion>2.3.0</HidMaestroVersion>
     <HidMaestroDirectory>$(MSBuildProjectDirectory)/obj/hidmaestro/$(HidMaestroVersion)</HidMaestroDirectory>
     <HidMaestroArchive>HIDMaestro-v$(HidMaestroVersion).zip</HidMaestroArchive>
+    <FridaGadgetVersion>17.15.3</FridaGadgetVersion>
+    <FridaGadgetDirectory>$(MSBuildProjectDirectory)/obj/frida-gadget/$(FridaGadgetVersion)</FridaGadgetDirectory>
+    <FridaGadgetArchive>frida-gadget-$(FridaGadgetVersion)-windows-x86_64.dll.xz</FridaGadgetArchive>
+    <FridaGadgetDll>RemoteBuddyHidTap.dll</FridaGadgetDll>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,6 +21,8 @@
     <Reference Include="HIDMaestro.Core" HintPath="$(HidMaestroDirectory)/HIDMaestro.Core.dll" />
     <None Include="$(HidMaestroDirectory)/LICENSE" Link="licenses/HIDMaestro-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="$(HidMaestroDirectory)/THIRD-PARTY-NOTICES.txt" Link="licenses/HIDMaestro-THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(FridaGadgetDirectory)/$(FridaGadgetDll)" Link="native/$(FridaGadgetDll)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="$(MSBuildProjectDirectory)/../../licenses/Frida-17.15.3-COPYING.txt" Link="licenses/Frida-17.15.3-COPYING.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="GetHidMaestro" BeforeTargets="ResolveAssemblyReferences;GetCopyToOutputDirectoryItems" Condition="'$(DesignTimeBuild)' != 'true'"
@@ -28,6 +34,22 @@
                     Hash="FDDB61B76D076AA2CF508A46C1E30E23AA75B4AE622D52B15E7259959FD12295" />
     <Unzip SourceFiles="$(HidMaestroDirectory)/$(HidMaestroArchive)" DestinationFolder="$(HidMaestroDirectory)" />
     <Touch Files="$(HidMaestroDirectory)/HIDMaestro.Core.dll;$(HidMaestroDirectory)/LICENSE;$(HidMaestroDirectory)/THIRD-PARTY-NOTICES.txt" />
+  </Target>
+
+  <Target Name="GetFridaGadget" BeforeTargets="GetCopyToOutputDirectoryItems;PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="$(MSBuildProjectFullPath)" Outputs="$(FridaGadgetDirectory)/$(FridaGadgetDll)">
+    <MakeDir Directories="$(FridaGadgetDirectory)" />
+    <DownloadFile SourceUrl="https://github.com/frida/frida/releases/download/$(FridaGadgetVersion)/$(FridaGadgetArchive)"
+                  DestinationFolder="$(FridaGadgetDirectory)" Condition="!Exists('$(FridaGadgetDirectory)/$(FridaGadgetArchive)')" />
+    <VerifyFileHash File="$(FridaGadgetDirectory)/$(FridaGadgetArchive)" Algorithm="SHA256"
+                    Hash="B566D70189B6D551AD8F4E0BEA24DE08A3D4C0F559BB35B2BDB67D45182240C2" />
+    <Exec Condition="'$(OS)' != 'Windows_NT'"
+          Command="xz -dc &quot;$(FridaGadgetDirectory)/$(FridaGadgetArchive)&quot; &gt; &quot;$(FridaGadgetDirectory)/$(FridaGadgetDll).tmp&quot; &amp;&amp; mv -f &quot;$(FridaGadgetDirectory)/$(FridaGadgetDll).tmp&quot; &quot;$(FridaGadgetDirectory)/$(FridaGadgetDll)&quot;" />
+    <Exec Condition="'$(OS)' == 'Windows_NT'"
+          Command="pwsh -NoProfile -NonInteractive -File &quot;$(MSBuildProjectDirectory)/../../scripts/Expand-FridaGadget.ps1&quot; -Archive &quot;$(FridaGadgetDirectory)/$(FridaGadgetArchive)&quot; -Destination &quot;$(FridaGadgetDirectory)/$(FridaGadgetDll)&quot;" />
+    <VerifyFileHash File="$(FridaGadgetDirectory)/$(FridaGadgetDll)" Algorithm="SHA256"
+                    Hash="6FCA4007B2284C765A6C15C967A741F536B5865BF83867326A54029A3B752748" />
+    <Touch Files="$(FridaGadgetDirectory)/$(FridaGadgetDll)" />
   </Target>
 
   <ItemGroup>

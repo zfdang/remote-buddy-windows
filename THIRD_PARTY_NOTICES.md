@@ -89,3 +89,12 @@ The Remote Buddy release ZIP does not contain VB-CABLE. When a user requests ins
 - **HIDMaestro 2.3.0 (MIT):** [matching source archive](https://github.com/hifihedgehog/HIDMaestro/archive/refs/tags/v2.3.0.tar.gz) and [binary release](https://github.com/hifihedgehog/HIDMaestro/releases/tag/v2.3.0).
 - **usbip-win2 0.9.8.1 (BSD-2-Clause):** [matching driver source](https://github.com/vadimgrn/usbip-win2/archive/refs/tags/v.0.9.8.1.tar.gz) and [signed driver release](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1). The SDK also identifies the exact ARM64 build in its accompanying notes.
 - The release includes the SDK's unmodified license and third-party notices in the `licenses` directory. Remote Buddy explicitly selects the USB/IP backend for the Doubao and Chatterfly voice-shortcut virtual keyboard.
+
+---
+
+## 5. Frida Gadget
+
+- **Source:** <https://github.com/frida/frida>
+- **Version:** 17.15.3 (Windows x86_64)
+- **License:** wxWindows Library Licence, Version 3.1 (see `licenses/Frida-17.15.3-COPYING.txt`)
+- Remote Buddy fetches the official `frida-gadget-17.15.3-windows-x86_64.dll.xz` release asset at build time, verifies its SHA-256 digest, and ships the verified binary at `native/RemoteBuddyHidTap.dll` for optional per-device HID report interception inside `WUDFHost.exe`.
