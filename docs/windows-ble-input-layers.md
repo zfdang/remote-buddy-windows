@@ -13,16 +13,16 @@
    │
    ▼ (无线 BLE ATT / L2CAP)
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ 第 1 层：蓝牙核心传输与跟踪层 (BthPort.sys / HCI / L2CAP / ATT / ETW)   │
-│  · 可见：原始 ACL 包、连接句柄 (0x0E01)、ATT Opcode 与句柄 (0x0029)      │
-│  · 方案：BthPort ETW Event 402 (HCIRAW) / 过滤驱动                       │
+│ 第 1 层：蓝牙核心传输层 (BthPort.sys / HCI / L2CAP / ATT)                │
+│  · 可见：原始 ACL 包、连接句柄、ATT Opcode 与句柄                         │
+│  · 早期 ETW Event 402 采集已从生产代码移除                               │
 └─────────────────────────────────────────────────────────────────────────┘
    │
    ▼ (UMDF HidOverGatt 驱动解包 GATT Report)
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ 第 2 层：用户态 HID-over-GATT 驱动层 (WUDFHost.exe / hidovergatt.dll)   │
-│  · 可见：驱动内部的完整 HID 报告、宿主 PID、ContainerID / 蓝牙 MAC       │
-│  · 方案：Frida / Frida Gadget Hook (备选未采用)                          │
+│  · 可见：完整 HID 报告、宿主 PID、ContainerID / 蓝牙 MAC                 │
+│  · 方案：Frida Gadget Hook（当前生产主力，报告清零并上报原始报文）        │
 └─────────────────────────────────────────────────────────────────────────┘
    │                                  │
    │ (私有服务直接交给 WinRT)         │ (标准 0x1812 HID 服务被系统接管)
@@ -47,28 +47,22 @@
 
 ## 二、各层次的能力边界与典型方案
 
-### 第 1 层：蓝牙核心传输与 ETW 跟踪层（`BthPort.sys` / L2CAP / ATT）
-- **能拿到什么信号**：
-  蓝牙控制器与系统 `BthPort.sys` 交换的底层包（HCI Event、ACL 收/发数据包），再往里可以解析出 L2CAP CID `0x0004`（ATT 协议通道）中的 ATT 通知（如 `0x1B` Notification）、特征值句柄（如 G9N9N 的 `0x0029`、小米的 `0x0064`）与原始 HID 字节。
-- **核心优势**：
-  - **零进程注入**，属于微软官方开放的诊断跟踪机制；
-  - 信号发生在 Windows HID 翻译器之前，因此**被系统键盘驱动吞掉的键也能看到**（例如小米 RC003 返回键 Usage `0xF1`、音量键 `0x80`/`0x81`，以及 G9N9N 的全量按键）。
-- **天然短板与挑战**：
-  1. **只有连接句柄，没有设备地址**：ACL 包头里的连接编号（例如 `0x0E01`）是临时会话句柄，需要宿主应用通过发送可识别的 GATT 查询（如随机 UUID 探针）把连接句柄绑定到具体的物理蓝牙地址。
-  2. **不同 Windows 版本吐包行为不一致**：在部分 Windows 10 环境（如 `10.0.19045`）下，Event 402 可能正常输出入站 `AclReceived` 按键通知却省略出站 `AclSent` 探针包；另有部分系统或驱动场景可能出现只保留包头而裁剪载荷字节（脱敏）。
-  3. **只读旁路**：可以读取原始按键，但无法阻断 Windows 下游继续产生系统按键响应；且通常需要管理员提权和启用 BthPort 敏感事件日志配置。
+### 第 1 层：蓝牙核心传输层（`BthPort.sys` / L2CAP / ATT）
+- **能拿到什么信号**：蓝牙控制器与 `BthPort.sys` 交换的底层 HCI / ACL 包与 ATT 通知。
+- **早期角色**：曾通过 BthPort ETW Event 402 补取被系统吞掉的键（小米 `0xF1`/`0x80`/`0x81`、G9N9N 全量按键），但存在连接句柄归属需探针关联、不同 Windows 版本裁剪载荷、只读无法阻断原生键等限制。
+- **现状**：**生产代码已完全移除 ETW 采集**（`WH_KEYBOARD_LL` 同时移除），仅历史兼容性测试与少量死代码残留。
 
 ---
 
 ### 第 2 层：用户态 HID-over-GATT 驱动层（`WUDFHost.exe`）
-- **能拿到什么信号**：
-  Windows 用户态驱动框架宿主进程 `WUDFHost.exe` 加载的 `microsoft.bluetooth.profiles.hidovergatt.dll` 内部回调与设备复制 IOCTL（详见 [Frida Gadget HID 采集方案调研](frida-gadget-hid-tap-design.md)）。
+- **能拿到什么信号**：Windows 用户态驱动宿主进程 `WUDFHost.exe` 内的 `microsoft.bluetooth.profiles.hidovergatt.dll` 回调与 `UMDF_COPY_IOCTL` 复制缓冲区（详见 [Frida Gadget 驱动宿主 HID 拦截设计](frida-gadget-hid-tap-design.md)）。
 - **核心优势**：
-  - 处于 `BthPort` 与 Windows 键盘类翻译器之间的关键咽喉，既能拿到未经系统吞键的完整原始报告，又能直接从 PnP 注册表与驱动内存对象读取精确的 `ContainerID` 和蓝牙 MAC；
-  - 在 IOCTL 复制点甚至可以在驱动把报告上报给系统前原地清空内容，从而**阻止触发系统原生键**（例如系统级截获与屏蔽）。
-- **天然短板与挑战**：
-  - 属于**高侵入性私有内存 Hook**，依赖未公开的微软 C++ 符号偏移、PDB 符号下载或大量版本哈希表；
-  - 极易触发杀毒软件、Defender / EDR 或系统代码完整性策略拦截，生命周期管理复杂。**本项目仅作架构储备，现阶段不采用**。
+  - 处于 `BthPort` 与 Windows 键盘类翻译器之间的咽喉，可拿到未经系统吞键的完整原始报告，并从 PnP 注册表与驱动内存读取精确的 `ContainerID` 和蓝牙 MAC；
+  - 可在报告上抛给系统前**整包就地清零**，只把原始报文上报 App，从而同时实现按设备精确阻断与映射／直通。
+- **工程约束**：
+  - 通过内置 104 个 `hidovergatt.dll` SHA-256 布局表定位私有回调 RVA 与地址偏移，不联网下载 PDB；
+  - 需管理员权限加载 Frida Gadget，按 `HostPid` 单 Gadget 同宿主多设备复用，带令牌认证与 5 秒租约保活；
+  - 注入系统进程可能被第三方安全软件拦截，界面统一以「Frida 注入」呈现状态。
 
 ---
 
@@ -106,26 +100,20 @@
 
 | 层次 | 代表技术 | 能拿到被系统吞掉的键吗？ | 如何绑定到指定物理遥控器 | 能否阻断原生按键传递 | 权限 / 系统风险 | 本项目采用定位 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **第 1 层：蓝牙核心/ETW** | BthPort ETW Event 402 | **能**（原始 ATT 通知字节） | 出站探针 UUID / 入站探针应答关联 ACL 句柄 | 否 | 需管理员开启跟踪；受不同系统 Event 402 实现影响 | **普通键主力／补齐路径**（G9N9N 主采；RC003 补抓返回与音量键） |
-| **第 2 层：UMDF 驱动内部** | Frida / Gadget Hook `WUDFHost.exe` | **能**（最完整原始 HID 报告） | PnP 注册表 `HostPid` + MAC / `ContainerID` | **能**（可原地清零） | 高：注入系统进程、依赖私有偏移/PDB、易被杀软拦截 | **备选储备，暂不采用** |
+| **第 1 层：蓝牙核心/ETW** | BthPort ETW Event 402 | 能（原始 ATT 通知字节） | 出站探针 UUID / 入站应答关联 ACL 句柄 | 否 | 载荷受系统版本影响 | **生产已移除**（历史参考） |
+| **第 2 层：UMDF 驱动内部** | Frida Gadget Hook `WUDFHost.exe` | **能**（最完整原始 HID 报告） | PnP 注册表 `HostPid` + 正/反序 MAC / `ContainerID` | **能**（一律清零并上报 App） | 需管理员权限与内置 DLL 布局表；可能被安全软件拦截 | **所有目标遥控器普通键主力** |
 | **第 3 层：WinRT GATT API** | `BluetoothLEDevice` / GATT 订阅 | HID (`0x1812`) 通常受阻；**私有服务全可见** | 直接绑定目标蓝牙对象 | 否（私有服务不会被 OS 当按键） | 低：微软官方第一方公开 API | **ATVV 语音键与麦克风音频唯一主力路径** |
-| **第 4 层：HID / Raw Input** | `HidDeviceReader`、`WM_INPUT` | **部分不能**（依赖 OS 翻译与独占策略） | `hDevice` / 设备路径 / `ContainerID` | 否（仅只读监听） | 低：标准公开 API，无需提权 | **小米 RC003 标准普通键主力 + G9N9N 辅助验证** |
-| **第 5 层：窗口与快捷键层** | `WM_KEYDOWN`、`WH_KEYBOARD_LL` | 不能（已被丢弃的键不会到达） | **无物理来源身份** | 全局 Hook 可做全局拦截 | 低～中（受 UIPI 权限边界约束） | **仅做向导局部交互辅助，不作为多遥控器归属依据** |
+| **第 4 层：HID / Raw Input** | `HidDeviceReader`、`WM_INPUT` | **部分不能**（依赖 OS 翻译与独占策略） | `hDevice` / 设备路径 / `ContainerID` | 否（仅只读监听） | 低：标准公开 API，无需提权 | **Hook 生效时忽略；仅作非 Hook 设备与向导验证** |
+| **第 5 层：窗口与快捷键层** | `WM_KEYDOWN`、`SendInput` | 不能（Hook 已清零） | **无物理来源身份** | 全局 Hook 已移除 | 低～中（受 UIPI 权限边界约束） | **仅由 App 输出映射与直通键，不作为输入来源** |
 
 ---
 
 ## 四、项目中的实际组合策略
 
-理解这套分层模型后，很容易看清当前代码为什么采用“按信号与设备分层混合采集”：
-
-1. **同一只遥控器同时走多个层次，并不矛盾**
-   - **语音与麦克风（第 3 层）** 始终走公开的 WinRT ATVV 服务，最稳、不抢占、不依赖 ETW 是否工作；这也是为什么即使某个环境普通键失灵，语音键通常依然可用。
-   - **普通按键（第 4 层为主 + 第 1 层补全/兜底）**：
-     - 对 **小米 RC003**：大部分常用键系统翻译完好，走第 4 层 Raw Input 最稳；只把被系统吞掉的返回键与音量键下沉到第 1 层 ETW，并通过特征句柄 `0x0064` 白名单防止双重触发。
-     - 对 **Google G9N9N**，BthPort ETW 是普通键的主要来源，直接 HID 和 Raw Input 是补充。看不到出站探测时，可以结合探测窗口内的入站应答与合法按键通知推断连接归属。没有入站应答时，兜底需在同一连接和属性上看到完整的按下、松开通知，且只有一个就绪设备符合解码条件。
-2. **明确不跨越的技术边界**
-   - 第 1 层（ETW）+ 第 3 层（WinRT）+ 第 4 层（Raw Input / Direct HID）全部使用微软公开支持的接口，**不注入第三方代码到 `WUDFHost.exe`**，不引入私有二进制偏移维护成本。
-   - 当且仅当未来某代 Windows 系统更新彻底锁死了第 1 层 Event 402 的载荷交付且第 4 层也无法替代时，才依据 [Frida Gadget HID 采集方案调研](frida-gadget-hid-tap-design.md) 评估第 2 层的可行性。
+1. **语音与麦克风（第 3 层）**：始终走公开的 WinRT ATVV 服务，稳定、不抢占、不依赖 HID Hook 状态。
+2. **普通按键（第 2 层）**：所有已配置遥控器默认由 `WUDFHost.exe` 内单 Gadget 按 MAC 认领并**全清零**，原始报告送 App；App 按型号解码后执行映射，或对五键发送配置键码的 `KeyDown`/`KeyUp`。Hook 生效时忽略 Raw Input / 直接 HID，避免双重触发。
+3. **输入与输出分离**：Hook 层永不向系统发键，系统原生 HID 不再产生按键；App 是唯一的按键输出方，因此常用语面板可以使用全部按键（包括方向键与 OK）。
+4. **探测与新硬件验证**：「新遥控器探测」复用同一 `WudfHidTapReceiver` 采集 `hogp_report` / `keyboard_report` / `consumer_report` 原始 hex，主 App 在探测期间暂停自身 Hook。
 
 ---
 
@@ -134,6 +122,6 @@
 - [同类 Windows 蓝牙遥控器方案技术实现对比](remote-voice-implementations-comparison.md)
 - [Windows 遥控器输入实现](windows-remote-input.md)
 - [Remote Buddy 软件架构设计](architecture.md)
-- [Frida / Frida Gadget 驱动层 HID 采集方案调研（暂不采用）](frida-gadget-hid-tap-design.md)
+- [Frida Gadget 驱动宿主 HID 拦截设计](frida-gadget-hid-tap-design.md)
 - [G9N9N 按键与 Windows 报告](g9n9n-buttons.md)
 - [小米 RC003 按键说明](xiaomi-rc003-buttons.md)

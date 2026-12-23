@@ -74,7 +74,7 @@ BLE 遥控器 (hidovergatt.dll)
   2. **安装与设备上限**：需要管理员权限安装并**重启电脑**才能生效；驱动本身最多支持监控 10 个键盘设备。
   3. **反作弊与安全软件冲突**：由于属于全局拦截所有键盘的 `kbdclass` UpperFilter，部分游戏反作弊系统（如 Valorant Vanguard、FACEIT 等）会拒绝启动或拦截。
   4. **维护与 HVCI 兼容性**：驱动已多年未更新，在启用 Windows 11 **内核隔离 / HVCI（内存完整性）** 的部分机器上存在兼容风险。
-- **若采用时的建议形态**：不要把驱动打包进默认安装包，而是做成**“可选高级后端”**——检测到用户自行安装了 `Interception` 时自动启用按设备全键接管，未安装时保持现有原生直通模式。
+- **若采用时的建议形态**：不要把驱动打包进默认安装包，而是做成**“可选高级后端”**——检测到用户自行安装了 `Interception` 时自动启用按设备全键接管，未安装时保持现有 `WUDFHost.exe` Frida Gadget Hook 路径。
 
 ### 3.3 路线 B：自研最小化 KMDF 过滤驱动（基于微软 `kbfiltr`）
 
@@ -104,13 +104,14 @@ BLE 遥控器 (hidovergatt.dll)
 
 ---
 
-## 4. 用户态驱动进程 Hook 方案（Frida 注入 `WUDFHost.exe`）
+## 4. 用户态驱动进程 Hook 方案（**当前采用**：Frida Gadget 注入 `WUDFHost.exe`）
 
-同源项目 `ZSTDJan/windows-remote-mic-app` 与 `HZDavy/MoteDeck` 采用了向 Windows UMDF 驱动宿主进程 `WUDFHost.exe` 注入 **Frida / Frida Gadget DLL** 的方式：
+同源项目 `ZSTDJan/windows-remote-mic-app` 与 `HZDavy/MoteDeck` 同样采用向 UMDF 驱动宿主进程 `WUDFHost.exe` 注入 Frida Gadget 的方式。Remote Buddy 已将其作为生产输入架构：
 
-- **原理**：在 `WUDFHost.exe` 内 Hook `DeviceIoControl` / `NtDeviceIoControlFile`（拦截 `UMDF_COPY_IOCTL = 0x80018483`）或 `microsoft.bluetooth.profiles.hidovergatt.dll` 的 `HogpGattAdapter::OnReportValueChanged`；在报告上抛给 `kbdhid.sys` 前按 `ContainerID` 或蓝牙 MAC 确认设备归属并就地清零缓冲区。
-- **效果**：无需内核签名和重启，也能做到 0 延迟、按物理设备精确阻断。
-- **代价**：向系统驱动宿主进程注入代码**极易触发 Windows Defender / 杀毒软件 / EDR 告警拦截**，一旦异常可能导致蓝牙驱动宿主崩溃；且依赖未公开的私有 C++ 符号偏移与 PDB 下载，Windows 更新可能随时破坏兼容性。详见 [Frida / Frida Gadget 驱动层采集方案调研](frida-gadget-hid-tap-design.md)。
+- **原理**：在 `WUDFHost.exe` 内 Hook `DeviceIoControl` / `NtDeviceIoControlFile`（`UMDF_COPY_IOCTL = 0x80018483`，9B 键盘 / 3B Consumer）与 `microsoft.bluetooth.profiles.hidovergatt.dll` 的 `HogpGattAdapter::OnReportValueChanged`；按 PnP `ContainerID`、`HostPid`（DWORD/QWORD）与 6B 蓝牙 MAC（正/反序）确认设备归属，**目标设备报告一律整包清零并上报原始报文**。
+- **输出职责**：Hook 永不向系统发键；所有输出由 App 完成——非直通键执行映射，仅 `Up/Down/Left/Right/Ok` 五键按可配置键码发送 `KeyDown`/`KeyUp` 与连发。
+- **工程实现**：内置 **104 个** Windows 10/11 `hidovergatt.dll` SHA-256 布局表（不下载 PDB）；按 `HostPid` 单 Gadget 同宿主多设备复用；本地回环令牌认证与 `<= 5000 ms` 租约保活；脚本 `rb-wudf-tap-3`。
+- **代价与边界**：需管理员权限；向系统驱动宿主注入可能被第三方安全软件拦截；`hidovergatt.dll` 未命中内置布局表时仅剩 9B/3B copy 兜底通道，短报告设备会失去按键。详见 [Frida Gadget 驱动宿主 HID 拦截设计](frida-gadget-hid-tap-design.md)。
 
 ---
 
@@ -118,20 +119,20 @@ BLE 遥控器 (hidovergatt.dll)
 
 | 方案 | 物理设备区分 | 按键延迟 | 杀软 / 反作弊风险 | 安装 / 重启要求 | 维护与分发门槛 |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **`WH_KEYBOARD_LL` 直接拦截** | 否（会误伤 PC 键盘） | 0 ms | 低 | 无 | 仅适合 `Menu` 等极低频键 |
-| **ETW + 120 ms 延迟匹配** | 是 | **高（拖慢 PC 键盘）** | 低 | 需管理员开启 ETW | 不适合高频键盘键 |
-| **Frida Hook `WUDFHost.exe`** | 是 | ~0 ms | **高（Defender/EDR）** | 无 | 依赖私有 DLL 偏移 / PDB，怕系统更新 |
+| **`WH_KEYBOARD_LL` 直接拦截** | 否（会误伤 PC 键盘） | 0 ms | 低 | 无 | 已移除 |
+| **ETW + 120 ms 延迟匹配** | 是 | **高（拖慢 PC 键盘）** | 低 | 需管理员开启 ETW | 已移除 |
+| **Frida Hook `WUDFHost.exe`（当前采用）** | 是 | ~0 ms | 中（第三方安全软件可能拦截） | 需管理员权限，无需重启 | 内置 104 个 DLL SHA-256 布局，无 PDB 下载 |
 | **可选集成 `Interception`** | 是 | ~0 ms | **中～高（部分反作弊）** | 需另装驱动并重启 | 授权限制、年久失修、HVCI 风险 |
 | **自研 KMDF 设备级过滤驱动** | 是 | **0 ms** | **最低** | 需安装驱动（无需全局重启） | **需 EV 证书 + 微软官方签名** |
 
 ### Remote Buddy 选型策略
 
 1. **当前采用的用户态驱动进程 Hook 路线（`WUDFHost.exe` + Frida Gadget）**：
-   - 使用构建期校验下载的官方 `Frida Gadget 17.15.3`（Windows x64，`native/RemoteBuddyHidTap.dll`），在管理员权限下按 PnP `ContainerID` / 蓝牙 MAC 精确注入目标 `WUDFHost.exe`；
-   - **内置 `microsoft.bluetooth.profiles.hidovergatt.dll` SHA-256 布局表（无 PDB）**：内置 104 个 Windows 10/11 版本的 `(OnReportValueChanged RVA, AddressOffset)` 映射，**不联网下载也不解析 PDB**；未命中内置表时明确记录 DLL SHA-256 并保持回退路径；
-   - **选择性原地清零 + Fail-Open 租约**：在 `UMDF_COPY_IOCTL (0x80018483)`（9B 键盘 / 3B Consumer 报告）以及 `HogpGattAdapter::OnReportValueChanged`（G9N9N/GY3LE 的 8B 索引报告与短包 Consumer 报告）处，仅就地清零当前遥控器已接管/映射的 HID Usage（保留未映射/直通键原生送达 Windows），通过本地回环令牌认证与 `<= 5000 ms` 租约保活，应用退出或断开立即恢复系统原生直通；
-   - **统一单设备按键归属（Unified Per-Device Key Ownership）**：管理员权限为完整功能的必要运行形态，已彻底移除全局 `WH_KEYBOARD_LL` 钩子与 BthPort ETW 捕获。所有可拦截按键默认设为 `DirectPassthrough`（不拦截，原样交由 Windows 处理），一旦映射为任意动作即在 `WUDFHost.exe` 中仅针对该遥控器就地清零（含小米语音 F5），物理 PC 键盘完全不受影响。
-2. **长期正式产品路线**：若后续具备企业资质与预算申请 EV 证书及微软 Hardware Dev Center 签名，可评估以 **KMDF Device-level UpperFilter 驱动**替代用户态注入，参考 `Applet-LLC/OpenInputBridge` 与 `OmniSoundsLab/HandtaK` 的设计。
+   - 使用随包分发的官方 `Frida Gadget 17.15.3`（Windows x64，`native/RemoteBuddyHidTap.dll`，固定哈希校验），管理员权限下按 PnP `ContainerID` / `HostPid` / 蓝牙 MAC 注入；
+   - **内置 `microsoft.bluetooth.profiles.hidovergatt.dll` SHA-256 布局表（无 PDB）**：104 个 Windows 10/11 版本的 `(OnReportValueChanged RVA, AddressOffset)` 映射，不联网下载也不解析 PDB；未命中时明确记录 DLL SHA-256 并保持 `UMDF_COPY_IOCTL` 兜底；
+   - **一律清零 + Fail-Open 租约**：目标遥控器在 HOGP 回调与 `UMDF_COPY_IOCTL` 路径上的报告全部就地清零并上报原始报文，通过本地回环令牌认证与 `<= 5000 ms` 租约保活，应用退出或断开立即恢复系统原生输入；
+   - **输出统一由 App 负责**：配置升 v2，忽略旧映射重建默认配置。非直通键执行映射；仅五键（Up/Down/Left/Right/Ok）支持直通，App 按可配置键码发送 `KeyDown`/`KeyUp` 与连发，Ok 默认 `Space`。管理员权限为完整功能必要形态，已彻底移除全局 `WH_KEYBOARD_LL` 钩子与 BthPort ETW 捕获，物理 PC 键盘完全不受影响。
+2. **长期演进路线**：若后续具备企业资质与预算申请 EV 证书及微软 Hardware Dev Center 签名，可评估以 **KMDF Device-level UpperFilter 驱动**替代用户态注入，参考 `Applet-LLC/OpenInputBridge` 与 `OmniSoundsLab/HandtaK` 的设计。
 
 ---
 
@@ -139,6 +140,6 @@ BLE 遥控器 (hidovergatt.dll)
 
 - [G10S Pro BT 按键、HID 报告与 Windows 处理策略](g10s-pro-bt-buttons.md)
 - [Windows 蓝牙遥控器信号处理分层架构总结](windows-ble-input-layers.md)
-- [Frida / Frida Gadget 驱动层 HID 采集方案调研（暂不采用）](frida-gadget-hid-tap-design.md)
+- [Frida Gadget 驱动宿主 HID 拦截设计](frida-gadget-hid-tap-design.md)
 - [按键监听与快捷键注入规范](input-and-hotkeys.md)
 - [同类 Windows 蓝牙遥控器方案技术实现对比](remote-voice-implementations-comparison.md)

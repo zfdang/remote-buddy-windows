@@ -75,7 +75,7 @@ Remote Buddy captures remote input via Windows Bluetooth and input APIs and disp
    > **About administrator privileges and button handling**
    >
    > Running as Administrator is required for Remote Buddy to operate in full:
-   > - Remote Buddy automatically loads Frida Gadget into the Windows driver host process `WUDFHost.exe` to read remote button reports per device and suppress mapped keys in place (keys set to Direct Passthrough pass straight to Windows natively);
+   > - Remote Buddy automatically loads Frida Gadget into the Windows driver host process `WUDFHost.exe` to read remote button reports per device, **zeroes every report and forwards the raw bytes only to the app**, which owns all output (the hook never emits keys to Windows; physical PC keyboards are unaffected);
    > - Prepares the USB/IP driver and activates the virtual keyboard on first dictation when using Doubao or Tencent Chatterfly;
    > - Crosses Windows **UIPI** boundaries so shortcuts work reliably in elevated terminals or admin windows;
    > - Enables in-app VB-CABLE driver installation and Bluetooth adapter restarts during troubleshooting.
@@ -92,13 +92,14 @@ For troubleshooting (pairing issues, IME configuration, button capture details),
 
 | Model | Ordinary Button Capture on Windows | Voice & Hardware Verification Status |
 | :--- | :--- | :--- |
-| **Google Chromecast Remote (G9N9N)** | Reads HID-over-GATT notifications and HID reports via the `WUDFHost.exe` driver-host hook; also accepts Raw Input / HID events with valid handles | ATVV (Smart Toggle hands-free default, 5-minute auto-stop configurable from General). Verified on Windows 11 for voice and ordinary buttons |
-| **Xiaomi Bluetooth Remote 2 Pro (`RC003`)** | Per-device `WUDFHost.exe` driver-host hook captures D-pad, OK, Home, Back, Volume+/-, and voice F5 (without affecting physical PC keyboards); unmapped buttons pass through natively | ATVV (Hold-to-talk; firmware limits each session to ~60s). Verified on Windows 11 for voice and ordinary buttons |
+| **Google Chromecast Remote (G9N9N)** | `WUDFHost.exe` driver-host hook claims HOGP reports by MAC, zeroes them, and forwards raw bytes to the app for model-specific decoding | ATVV (Smart Toggle hands-free default, 5-minute auto-stop configurable from General). Verified on Windows 11 for voice and ordinary buttons |
+| **Xiaomi Bluetooth Remote 2 Pro (`RC003`)** | `WUDFHost.exe` driver-host hook takes over D-pad, OK, Home, Back, Volume+/-, and voice F5 (without affecting physical PC keyboards) | ATVV (Hold-to-talk; firmware limits each session to ~60s). Verified on Windows 11 for voice and ordinary buttons |
+| **G10S Pro BT (`G10_REMOTE`)** | `WUDFHost.exe` hook zeroes 9-byte keyboard and 3-byte Consumer reports via HOGP / `UMDF_COPY_IOCTL`; system power and air mouse stay OS-owned | ATVV (Tap-to-toggle hands-free). Verified on Windows 11 for setup wizard and ordinary buttons |
 | **Xiaomi Bluetooth Remote 2 (`RC001`)** | Shares the Xiaomi handler path; specific key reports pending independent validation | ATVV. Windows hardware acceptance pending |
-| **Google TV Streamer Remote (`GY3LE`)** | Includes model detection and `WUDFHost.exe` / HID capture paths; full coverage pending independent validation | ATVV compatible. Windows hardware acceptance pending |
-| **T1 Air-Mouse & Keyboard Voice Remote (`T1-Remote`)** | Includes `T1RemoteProtocol` decoder; rear QWERTY keyboard and air mouse pass through natively | ATVV (Tap-to-toggle hands-free). Windows hardware acceptance pending |
+| **Google TV Streamer Remote (`GY3LE`)** | Includes model detection and hook decoding paths; full coverage pending independent validation | ATVV compatible. Windows hardware acceptance pending |
+| **T1 Air-Mouse & Keyboard Voice Remote (`T1-Remote`)** | Includes `T1RemoteProtocol` decoding and hook capture paths; air mouse stays OS-owned | ATVV (Tap-to-toggle hands-free). Windows hardware acceptance pending |
 
-Multi-remote coexistence with one Xiaomi `RC003` and one Google `G9N9N` connected simultaneously has been verified on Windows 11: ordinary buttons follow each remote's independent mapping while the voice channel operates on a first-come occupancy rule. See [Windows Remote Input Implementation](docs/windows-remote-input.md) (Chinese) for detailed logs and troubleshooting order.
+Multi-remote coexistence with Xiaomi `RC003`, Google `G9N9N`, and `G10S Pro BT` connected under the same WUDFHost has been verified on Windows 11: ordinary buttons follow each remote's independent mapping while the voice channel operates on a first-come occupancy rule. See [Windows Remote Input Implementation](docs/windows-remote-input.md) (Chinese) for detailed logs and troubleshooting order.
 
 ---
 
@@ -120,14 +121,16 @@ Button mappings also support **per-application overrides**: choose an installed 
 
 Under **Custom → Temporary Voice Shortcut**, you can bind a button or gesture to temporarily toggle an alternate voice shortcut (one press enables it, another press restores the default, waiting if dictation is currently active while keeping the current trigger mode).
 
-For any remappable remote button, setting **Single Click** to **Direct Key Passthrough** leaves that key untouched in the `WUDFHost.exe` driver-host hook so Windows handles it natively without interception or synthetic key injection; while Direct Key Passthrough is active, **Double Click** and **Long Press** are locked (any previously saved gestures are preserved and resume if Single Click is switched back). See [Input & Hotkey Specification](docs/input-and-hotkeys.md) (Chinese) for details.
+**Direct Key Passthrough is limited to five buttons: `Up / Down / Left / Right / Ok`**, matching the macOS implementation. The hook always zeroes reports and never emits keys; for passthrough buttons the app sends `KeyDown`/`KeyUp` with repeat using a configurable virtual key code (Ok defaults to `Space`) and does not run a mapping. Other buttons cannot be set to passthrough, and there is no "Restore Passthrough" action; "Clear Action" applies only to Double Click / Long Press. The common-phrase panel can therefore use every button. See [Input & Hotkey Specification](docs/input-and-hotkeys.md) (Chinese) for details.
 
 ---
 
 ## Architecture & Tech Stack
 
 ```text
-Ordinary buttons → `WUDFHost.exe` driver-host hook (primary, per-device suppression / native passthrough) or Raw Input / Direct HID → Routed by Bluetooth address → Single / Double / Long-press actions (SendInput)
+Ordinary buttons → `WUDFHost.exe` single Gadget hook (MAC-matched, always zeroed & forwarded)
+                 → App decodes by model and routes by Bluetooth address
+                 → Five passthrough buttons emit configured KeyDown/KeyUp; others run mappings (SendInput)
 Voice button     → BLE GATT ATVV control notifications   → Voice session lock          → SendInput or USB/IP virtual keyboard (Doubao / Chatterfly)
 Microphone audio → ATVV audio notifications              → Pure C# IMA ADPCM decoder   → WASAPI Render → VB-CABLE Virtual Mic → Input tool
 ```
@@ -139,24 +142,24 @@ Microphone audio → ATVV audio notifications              → Pure C# IMA ADPCM
 | **Bluetooth** | Native Windows 10/11 WinRT BLE API (`Windows.Devices.Bluetooth`) |
 | **Audio Decoding & Output** | Pure C# IMA ADPCM decoder (with `AUDIO_SYNC` alignment) + [NAudio](https://github.com/naudio/NAudio) WASAPI Render stream |
 | **Virtual Microphone** | [VB-CABLE](https://vb-audio.com/Cable/) (WHQL-signed virtual audio cable; downloaded and checksum-verified on demand—not redistributed) |
-| **Input Capture & Injection** | `WUDFHost.exe` + Frida Gadget per-device driver-host tap, Win32 `RegisterRawInputDevices` / `SendInput` (40-byte x64 aligned), plus `HIDMaestro` / `usbip-win2` USB/IP virtual keyboard for Doubao and Chatterfly |
+| **Input Interception & Injection** | `WUDFHost.exe` + Frida Gadget single-Gadget multi-device MAC-matched tap (zeroes all target reports), Win32 `SendInput` (40-byte x64 aligned; mappings, five-button passthrough key codes, and non-USB/IP voice shortcuts), plus `HIDMaestro` / `usbip-win2` USB/IP virtual keyboard for Doubao and Chatterfly |
 
 ---
 
 ## Documentation (`docs/`, Chinese)
 
-- [Windows Remote Input Implementation](docs/windows-remote-input.md) · Compares Xiaomi RC003 and Chromecast G9N9N ordinary keys, voice signaling, device binding, and multi-remote concurrency
-- [G9N9N Compatibility & Diagnostic Logs](docs/g9n9n-compatibility.md) · Report formats and which local log lines to inspect when ordinary buttons fail
+- [Windows Remote Input Implementation](docs/windows-remote-input.md) · Hook report paths, model-specific decoding, and multi-remote concurrency rules
+- [G9N9N Compatibility & Diagnostic Logs](docs/g9n9n-compatibility.md) · Report formats across hardware batches, historical captures, and current Hook log checks
 - Both local runtime logs and **Copy Diagnostics** retain device/software versions, remote button/HID/ATT reports, shortcuts, stack traces, paths, and error context, while excluding audio waveforms, transcripts, typed text, and clipboard contents at collection time.
-- [Windows BLE Input Layers](docs/windows-ble-input-layers.md) · Signal visibility across BthPort ETW, user-mode HID-over-GATT, WinRT GATT, and Raw Input
-- [Frida / Frida Gadget Driver-Level Tap Design](docs/frida-gadget-hid-tap-design.md) · Alternative `WUDFHost.exe` HID-over-GATT hook design and maintenance tradeoffs
+- [Windows BLE Input Layers](docs/windows-ble-input-layers.md) · Signal visibility across Bluetooth core, UMDF Hook, WinRT GATT, and Raw Input
+- [Frida Gadget Driver-Host HID Interception Design](docs/frida-gadget-hid-tap-design.md) · Single-Gadget multi-device reuse, full-zeroing HOGP / `UMDF_COPY_IOCTL` policy, and passthrough semantics
 - [Windows Native Keyboard Interception Options](docs/windows-keyboard-interception-options.md) · Evaluates user-mode hooks, kernel keyboard filter drivers (Interception / custom KMDF), and UMDF injection tradeoffs
 - [Doubao Voice Hotkeys & USB/IP Virtual Keyboard](docs/doubao-voice-hotkeys.md) · Explains `LLKHF_INJECTED` filtering, USB/IP keyboard path, and acceptance checks
 - [Virtual Audio & Driver Integration](docs/virtual-audio-and-driver.md) · Windows DSE constraints, VB-CABLE detection states, and WASAPI streaming design
-- [Input Listening & Hotkey Injection Spec](docs/input-and-hotkeys.md) · Raw Input vs. remapping boundaries, Pre-roll / Drain timing guarantees, and UIPI notes
-- [Xiaomi RC003 Buttons & Windows Reports](docs/xiaomi-rc003-buttons.md) · Raw Input key codes, ETW-recovered keys, and default mappings
+- [Input Listening & Hotkey Injection Spec](docs/input-and-hotkeys.md) · Five-button passthrough, Pre-roll / Drain timing guarantees, and UIPI notes
+- [Xiaomi RC003 Buttons & Windows Reports](docs/xiaomi-rc003-buttons.md) · Keyboard usages (including `0xF1`/`0x80`/`0x81`) and default mappings
 - [G9N9N Buttons & Windows Reports](docs/g9n9n-buttons.md) · HID indices, Consumer Usages, Smart Toggle behavior, and default mappings
-- [G10S Pro BT Buttons & Windows Reports](docs/g10s-pro-bt-buttons.md) · HID collections, Report 1/2/3 mappings, power/Menu interception, and full-interception roadmap
+- [G10S Pro BT Buttons & Windows Reports](docs/g10s-pro-bt-buttons.md) · HID collections, Report 1/2/3 mappings, and full Hook interception
 - [ATVV Protocol Reference](docs/device-protocols.md) · [Software Architecture](docs/architecture.md)
 
 ---
