@@ -105,7 +105,7 @@ public class WudfHidTapTests
         Assert.Contains((byte)0x52, g10sUpdated);
 
         // Xiaomi RC003 suppresses UsageF5 (0x3E) for its voice key while leaving DirectPassthrough keys unsuppressed.
-        var xiaomi = new XiaomiRC003Definition();
+        var xiaomi = new XiaomiRC003Remote();
         var xiaomiMap = xiaomi.CreateDefaultMappings().ToDictionary(m => m.Button);
         byte[] xiaomiKbd = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(xiaomi, xiaomiMap);
         Assert.Contains(HidKeyboardUsageMap.UsageF5, xiaomiKbd);
@@ -516,7 +516,7 @@ public class WudfHidTapTests
     [Fact]
     public void EnvironmentViewModel_WudfDiagnostics_PreservesRawMetadataAndActionableHints()
     {
-        string previousLanguage = AppLocalization.CurrentLanguage;
+        string previousLanguage = AppLocalization.LanguageSetting;
         try
         {
             AppLocalization.SetLanguage("zh-CN");
