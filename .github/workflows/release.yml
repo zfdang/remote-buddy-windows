@@ -106,7 +106,7 @@ jobs:
             Get-ChildItem -LiteralPath $publishDirectory -File -Recurse | Sort-Object FullName -CaseSensitive | ForEach-Object {
               $name = [IO.Path]::GetRelativePath($publishDirectory, $_.FullName).Replace('\', '/')
               $entry = $zip.CreateEntry($name, 'Optimal')
-              $entry.LastWriteTime = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+              $entry.LastWriteTime = [DateTimeOffset]::new($_.LastWriteTimeUtc, [TimeSpan]::Zero)
               $target = $entry.Open()
               $source = $_.OpenRead()
               try { $source.CopyTo($target) }

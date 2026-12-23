@@ -90,10 +90,11 @@ try {
     $zip = [IO.Compression.ZipFile]::Open($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination), 'Create')
     try {
         foreach ($name in $files) {
+            $sourcePath = Join-Path $stage $name
             $entry = $zip.CreateEntry($name, 'NoCompression')
-            $entry.LastWriteTime = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+            $entry.LastWriteTime = [DateTimeOffset]::new([IO.File]::GetLastWriteTimeUtc($sourcePath), [TimeSpan]::Zero)
             $stream = $entry.Open()
-            $sourceStream = [IO.File]::OpenRead((Join-Path $stage $name))
+            $sourceStream = [IO.File]::OpenRead($sourcePath)
             try { $sourceStream.CopyTo($stream) }
             finally {
                 $sourceStream.Dispose()
