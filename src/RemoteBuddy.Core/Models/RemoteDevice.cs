@@ -801,6 +801,7 @@ public class AppConfig
             VoiceAutoStopOptions.Contains(value) ? value : DefaultVoiceAutoStopMinutes);
     }
 
+    public const int CurrentVersion = 2;
     public int Version { get; set; } = 1;
     public string Language { get; set; } = "system"; // "system", "zh-CN", "en-US"
     public bool LaunchAtStartup { get; set; } = false;

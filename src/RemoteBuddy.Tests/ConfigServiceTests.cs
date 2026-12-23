@@ -375,7 +375,7 @@ public class ConfigServiceTests : IDisposable
     }
 
     [Fact]
-    public void Load_MigratesLegacyV1ButtonMappings_ToConfiguredButtonActions()
+    public void Load_UpgradesLegacyV1Config_DiscardingOldButtonMappings()
     {
         string path = Path.Combine(_tempDir, "legacy-config.json");
         File.WriteAllText(path, """
@@ -413,19 +413,20 @@ public class ConfigServiceTests : IDisposable
         var service = new ConfigService(path);
         var dev = Assert.Single(service.Current.Devices);
         var home = dev.Mappings.Single(m => m.Button == RemoteButton.Home);
+        Assert.Equal(2, service.Current.Version);
         Assert.Equal(ButtonAction.TaskView, home.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
-        Assert.Equal(ButtonAction.TextSnippet, home.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
-        Assert.Equal("你好", home.GetConfiguredAction(ButtonTrigger.DoubleClick).Text);
-        Assert.Equal(ButtonAction.PlayPause, home.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.DirectPassthrough, home.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+        Assert.Equal(ButtonAction.DirectPassthrough, home.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
         var power = dev.Mappings.Single(m => m.Button == RemoteButton.Power);
-        Assert.Equal(ButtonAction.CustomShortcut, power.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
-        Assert.Equal("Ctrl+Alt+P", power.GetConfiguredAction(ButtonTrigger.SingleClick).Shortcut);
+        Assert.Equal(ButtonAction.DeleteBackward, power.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.NotEqual(ButtonAction.CustomShortcut, power.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.RepeatSingleClick, power.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
         service.Save();
         string savedJson = File.ReadAllText(path);
         Assert.DoesNotContain("ClickAction", savedJson);
+        Assert.DoesNotContain("Ctrl+Alt+P", savedJson);
         Assert.Contains("SingleClick", savedJson);
     }
 
@@ -547,7 +548,7 @@ public class ConfigServiceTests : IDisposable
         string dirtyPath = Path.Combine(_tempDir, "usbip-dirty.json");
         File.WriteAllText(dirtyPath, """
         {
-          "Version": 1,
+          "Version": 2,
           "Devices": [
             {
               "Id": "g9",
@@ -626,7 +627,7 @@ public class ConfigServiceTests : IDisposable
         string path = Path.Combine(_tempDir, "config.json");
         File.WriteAllText(path, """
         {
-          "Version": 1,
+          "Version": 2,
           "HasCompletedOnboarding": true,
           "SelectedDeviceId": "DEV_G9",
           "Devices": [
