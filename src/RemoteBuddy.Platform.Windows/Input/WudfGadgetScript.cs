@@ -7,15 +7,15 @@ namespace RemoteBuddy.Platform.Windows.Input;
 
 /// <summary>
 /// Builds the Frida Gadget configuration file and JavaScript hook script loaded inside WUDFHost.exe.
-/// Supports both selective UMDF_COPY_IOCTL (0x80018483) interception/in-place suppression and
-/// optional HogpGattAdapter::OnReportValueChanged observation using built-in DLL layouts (no PDB).
+/// All HID reports from configured target remotes are zeroed in place and forwarded to the app,
+/// via UMDF_COPY_IOCTL (0x80018483) and/or HogpGattAdapter::OnReportValueChanged (built-in DLL layouts).
 /// </summary>
 public static class WudfGadgetScript
 {
     public const int InterceptProtocolVersion = 2;
     public const uint UmdfCopyIoctl = 0x80018483;
     public const int MaxInterceptLeaseMs = 5000;
-    public const string ScriptBuildId = "rb-wudf-tap-2";
+    public const string ScriptBuildId = "rb-wudf-tap-3";
 
     public static string BuildConfigJson(int port, string sessionToken)
     {
@@ -608,13 +608,11 @@ public static class WudfGadgetScript
             if (bound === undefined) {
               bound = {
                 key: candidate.key,
-                interceptionReady: candidate.prebound === true || candidate.neutral,
-                hadSuppressedKeyboard: false,
-                hadSuppressedConsumer: false
+                interceptionReady: true
               };
               boundCopyHandles.set(candidate.handle, bound);
             } else {
-              bound.interceptionReady = bound.interceptionReady || candidate.prebound === true || candidate.neutral;
+              bound.interceptionReady = true;
             }
             pendingCopyCandidates.delete(candidate.handle);
             syncInterceptionReady();
@@ -670,52 +668,23 @@ public static class WudfGadgetScript
           ack(action, true, "enabled", hogpHookState);
         }
 
-        function processKeyboardCopy(ptrOut, target, boundState) {
+        // Unified with processHogpBuffer: every HID report from a bound target is zeroed in place
+        // and emitted to the app; the app decides mappings and configured direct passthrough keys.
+        function processKeyboardCopy(ptrOut, sourceKey) {
           const original = new Uint8Array(ptrOut.readByteArray(EXPECTED_KBD_LENGTH));
-          if (original[0] !== 0x01 || original[2] !== 0x00) return null;
-          let rawHex = "";
-          for (let i = 0; i < EXPECTED_KBD_LENGTH; i++) rawHex += original[i].toString(16).padStart(2, "0");
-          const isNeutral = rawHex.slice(6) === "000000000000";
-          if (!boundState.interceptionReady) {
-            if (!isNeutral) return null;
-            boundState.interceptionReady = true;
-            syncInterceptionReady();
-          }
-          const kept = [];
-          const suppressed = [];
-          for (let i = 3; i < EXPECTED_KBD_LENGTH; i++) {
-            const code = original[i];
-            if (code === 0) continue;
-            if (target.keyboardUsages.has(code)) suppressed.push(code);
-            else kept.push(code);
-          }
-          const shouldEmit = suppressed.length > 0 || boundState.hadSuppressedKeyboard;
-          if (!shouldEmit) return null;
-          if (suppressed.length > 0) {
-            const patched = [0, 0, 0, 0, 0, 0];
-            for (let i = 0; i < kept.length && i < 6; i++) patched[i] = kept[i];
-            ptrOut.add(3).writeByteArray(patched);
-          }
-          boundState.hadSuppressedKeyboard = suppressed.length > 0;
-          return { kind: "keyboard_report", raw: rawHex, original: Array.from(original), suppressed, kept };
+          if (original[0] !== 0x01) return null;
+          const rawHex = Array.from(original).map(b => b.toString(16).padStart(2, "0")).join("");
+          ptrOut.add(1).writeByteArray(new Uint8Array(EXPECTED_KBD_LENGTH - 1));
+          return { kind: "keyboard_report", raw: rawHex, original: Array.from(original), intercepted: true, source_key: sourceKey };
         }
 
-        function processConsumerCopy(ptrOut, target, boundState) {
+        function processConsumerCopy(ptrOut, sourceKey) {
           const original = new Uint8Array(ptrOut.readByteArray(EXPECTED_CONSUMER_LENGTH));
           if (original[0] !== 0x02) return null;
           const usage = original[1] | (original[2] << 8);
           const rawHex = Array.from(original).map(b => b.toString(16).padStart(2, "0")).join("");
-          if (!boundState.interceptionReady) {
-            if (usage !== 0) return null;
-            boundState.interceptionReady = true;
-            syncInterceptionReady();
-          }
-          const match = usage !== 0 && target.consumerUsages.has(usage);
-          const shouldEmit = match || boundState.hadSuppressedConsumer;
-          if (!shouldEmit) return null;
-          if (match) ptrOut.add(1).writeByteArray([0, 0]);
-          boundState.hadSuppressedConsumer = match;
-          return { kind: "consumer_report", raw: rawHex, original: Array.from(original), usage, intercepted: match };
+          ptrOut.add(1).writeByteArray([0, 0]);
+          return { kind: "consumer_report", raw: rawHex, original: Array.from(original), usage, intercepted: true, source_key: sourceKey };
         }
 
         function installHook() {
@@ -768,7 +737,6 @@ public static class WudfGadgetScript
               this.capture = false;
               this.ownedEvent = null;
               this.copyCandidate = null;
-              this.boundState = null;
               this.boundKey = null;
               this.captureEpoch = copyHandleEpoch;
               if (args[5].toUInt32() !== UMDF_COPY_IOCTL) return;
@@ -790,12 +758,12 @@ public static class WudfGadgetScript
                 // Only prebind when the exact device-stack callsite proved ownership.
                 // Exclusive-host fallback always waits for explicit bind_copy_handle.
                 const prebound = source.kind === "device" && targets.has(source.key);
-                const candidate = { handle: handleStr, epoch: ++copyHandleEpoch, neutral: false, announced: false, source_kind: source.kind, source_key: source.key, prebound };
+                const candidate = { handle: handleStr, epoch: ++copyHandleEpoch, announced: false, source_kind: source.kind, source_key: source.key, prebound };
                 pendingCopyCandidates.set(handleStr, candidate);
                 this.copyCandidate = candidate;
                 this.captureEpoch = copyHandleEpoch;
                 if (prebound) {
-                  bound = { key: source.key, interceptionReady: true, hadSuppressedKeyboard: false, hadSuppressedConsumer: false };
+                  bound = { key: source.key, interceptionReady: true };
                   boundCopyHandles.set(handleStr, bound);
                   syncInterceptionReady();
                 } else {
@@ -805,20 +773,18 @@ public static class WudfGadgetScript
                 // The handle changed device ownership; fail closed for this handle.
                 boundCopyHandles.delete(handleStr);
                 syncInterceptionReady();
-                const candidate = { handle: handleStr, epoch: ++copyHandleEpoch, neutral: false, announced: false, source_kind: source.kind, source_key: source.key, prebound: false };
+                const candidate = { handle: handleStr, epoch: ++copyHandleEpoch, announced: false, source_kind: source.kind, source_key: source.key, prebound: false };
                 pendingCopyCandidates.set(handleStr, candidate);
                 this.copyCandidate = candidate;
                 this.captureEpoch = copyHandleEpoch;
                 return;
               }
-              const target = targets.get(bound.key);
-              if (target === undefined) return;
+              if (!targets.has(bound.key)) return;
               this.boundKey = bound.key;
-              this.boundState = bound;
               try {
                 this.ownedEvent = outLen === EXPECTED_KBD_LENGTH
-                  ? processKeyboardCopy(args[8], target, bound)
-                  : processConsumerCopy(args[8], target, bound);
+                  ? processKeyboardCopy(args[8], bound.key)
+                  : processConsumerCopy(args[8], bound.key);
               } catch (_err) {
                 lastHookError = "copy_entry_exception";
               }
@@ -827,15 +793,9 @@ public static class WudfGadgetScript
               if (!this.capture || this.output.isNull()) return;
               const status = retval.toUInt32();
               const candidate = this.copyCandidate;
-              if (this.captureEpoch === copyHandleEpoch && candidate !== null && candidate === pendingCopyCandidates.get(candidate.handle) && status === 0) {
-                if (candidate.prebound !== true && this.outLen === EXPECTED_KBD_LENGTH) {
-                  const raw = hex(this.output, EXPECTED_KBD_LENGTH);
-                  candidate.neutral = raw.startsWith("010000") && raw.slice(6) === "000000000000";
-                }
-                if (!candidate.announced) {
-                  candidate.announced = true;
-                  emit({ kind: "copy_candidate", handle: candidate.handle, epoch: candidate.epoch, protocol: INTERCEPT_PROTOCOL, source_kind: candidate.source_kind, source_key: candidate.source_key });
-                }
+              if (this.captureEpoch === copyHandleEpoch && candidate !== null && candidate === pendingCopyCandidates.get(candidate.handle) && status === 0 && !candidate.announced) {
+                candidate.announced = true;
+                emit({ kind: "copy_candidate", handle: candidate.handle, epoch: candidate.epoch, protocol: INTERCEPT_PROTOCOL, source_kind: candidate.source_kind, source_key: candidate.source_key });
               }
               if (status !== 0) {
                 copyHealth.copy_failures++;

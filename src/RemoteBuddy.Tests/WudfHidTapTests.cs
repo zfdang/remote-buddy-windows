@@ -302,6 +302,13 @@ public class WudfHidTapTests
         Assert.DoesNotContain("HOGP_INDEXED_USAGES", script);
         Assert.Contains("const intercepted = true;", script);
         Assert.Contains("dataPtr.writeByteArray(zeroed);", script);
+        Assert.Contains("processKeyboardCopy", script);
+        Assert.Contains("processConsumerCopy", script);
+        Assert.Contains("ptrOut.add(1).writeByteArray(new Uint8Array(EXPECTED_KBD_LENGTH - 1));", script);
+        Assert.Contains("ptrOut.add(1).writeByteArray([0, 0]);", script);
+        Assert.DoesNotContain("keyboardUsages.has", script);
+        Assert.DoesNotContain("consumerUsages.has", script);
+        Assert.DoesNotContain("candidate.neutral", script);
         Assert.Contains("processHogpBuffer", script);
         Assert.Contains("hogpTargetMacs", script);
         Assert.Contains("macHex.match(/../g).reverse().join", script);
@@ -491,6 +498,61 @@ public class WudfHidTapTests
             Assert.Contains(kbdEvents, e => e.Btn == RemoteButton.Menu && !e.Down && e.Intercepted);
         }
         Assert.Contains(consumerEvents, e => e.Btn == RemoteButton.VolumeUp && e.Down && e.Intercepted);
+    }
+
+    [Fact]
+    public async Task WudfHidTapReceiver_DispatchesAllTargetKeyboardUsagesRegardlessOfSuppressionSet()
+    {
+        ulong mac = 0x961B5CF862EB;
+        string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("11111111-2222-3333-4444-555555555555"));
+        // Suppression set intentionally omits arrow/return usages: the Hook zeroes all reports and
+        // the receiver must still dispatch them so the app can apply default mappings or passthrough.
+        var target = new WudfTapTargetConfig(mac, sourceKey, true, [0x65], [0x00E9]);
+
+        using var receiver = new WudfHidTapReceiver();
+        var downTcs = new TaskCompletionSource<RemoteButton>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var upTcs = new TaskCompletionSource<RemoteButton>(TaskCreationOptions.RunContinuationsAsynchronously);
+        receiver.KeyboardButtonEvent += (_, btn, isDown, _) =>
+        {
+            if (isDown) downTcs.TrySetResult(btn);
+            else upTcs.TrySetResult(btn);
+        };
+
+        Assert.True(receiver.StartServer(target));
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+        using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "ready",
+            token = receiver.SessionTokenForTest,
+            pid = 4200,
+            hook_installed = true,
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+        Assert.NotNull(await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(receiver.IsActive);
+
+        // G10S Left arrow (0x50) in a 9-byte UMDF_COPY_IOCTL keyboard report.
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "keyboard_report",
+            raw = "010000500000000000",
+            intercepted = true,
+            source_key = sourceKey
+        }));
+        Assert.Equal(RemoteButton.Left, await downTcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "keyboard_report",
+            raw = "010000000000000000",
+            intercepted = true,
+            source_key = sourceKey
+        }));
+        Assert.Equal(RemoteButton.Left, await upTcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
     [Fact]

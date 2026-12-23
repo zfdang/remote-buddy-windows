@@ -764,15 +764,14 @@ public sealed class WudfHidTapReceiver : IDisposable
         var transitions = new List<(RemoteButton Button, bool IsDown)>();
         lock (_lock)
         {
-            if (address == 0 || !_targets.TryGetValue(address, out var target)) return;
+            // The Hook zeroes every report from configured targets and forwards the raw bytes;
+            // dispatch all decoded keyboard usages and let the app resolve mappings/passthrough.
+            if (address == 0 || !_targets.ContainsKey(address)) return;
             if (!_activeKeyboardUsages.TryGetValue(address, out var active))
             {
                 active = [];
                 _activeKeyboardUsages[address] = active;
             }
-
-            var suppressedSet = target.SuppressedKeyboardUsages.ToHashSet();
-            currentUsages.IntersectWith(suppressedSet);
 
             foreach (byte prev in active)
             {
