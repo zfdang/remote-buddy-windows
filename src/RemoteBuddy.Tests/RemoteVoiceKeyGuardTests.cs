@@ -940,4 +940,85 @@ public class RemoteVoiceKeyGuardTests
             Marshal.FreeHGlobal(packet);
         }
     }
+
+    [Theory]
+    [InlineData(0x100, 0x101)]
+    [InlineData(0x104, 0x105)]
+    public void DirectSuppress_BlocksVK_APPSWithoutReplayAndDispatchesButtonEdges(int down, int up)
+    {
+        const int vkApps = 0x5D;
+        var events = new List<(int Vk, bool Down)>();
+        var heldModifiers = new HashSet<ushort>();
+        using var guard = new RemoteVoiceKeyGuard(() => false)
+        {
+            ScheduleNative = (_, _) => () => { },
+            ReplayNativeClick = _ => throw new InvalidOperationException("Direct suppression must not replay"),
+            DirectNativeKeyEvent = (vk, isDown) => events.Add((vk, isDown)),
+            IsKeyDownForTest = heldModifiers.Contains
+        };
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            bool IsBlocked(int message, int flags = 0, nuint extra = 0)
+            {
+                for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+                Marshal.WriteInt32(packet, 0, vkApps);
+                Marshal.WriteInt32(packet, 4, 0x5D);
+                Marshal.WriteInt32(packet, 8, flags);
+                Marshal.WriteIntPtr(packet, 16, (nint)extra);
+                return (IntPtr)callback.Invoke(guard, [0, (IntPtr)message, packet])! == (IntPtr)1;
+            }
+
+            guard.SetSuppressedVirtualKeys([]);
+            guard.SetDirectlySuppressedVirtualKeys([vkApps, 0x74]);
+            Assert.Equal([vkApps], guard.DirectlySuppressedVirtualKeys); // F5 is excluded.
+
+            // Injected, synthetic, and Alt-modified events must pass through without dispatching or sticking.
+            Assert.False(IsBlocked(down, flags: 0x10));
+            Assert.False(IsBlocked(down, extra: NativeInputSender.SyntheticEventMarker));
+            Assert.False(IsBlocked(down, flags: 0x20));
+            Assert.False(IsBlocked(up, flags: 0x80));
+            Assert.Empty(events);
+
+            // Ctrl/Shift/Win-modified physical keyboard shortcuts must pass through cleanly,
+            // including key-up after the modifier is released first.
+            ushort[] modifiers =
+            [
+                NativeInputSender.VK_LCONTROL,
+                NativeInputSender.VK_RCONTROL,
+                NativeInputSender.VK_LSHIFT,
+                0xA1, // VK_RSHIFT
+                NativeInputSender.VK_LWIN,
+                NativeInputSender.VK_RWIN
+            ];
+            foreach (ushort modifier in modifiers)
+            {
+                heldModifiers.Add(modifier);
+                Assert.False(IsBlocked(down));
+                heldModifiers.Remove(modifier);
+                Assert.False(IsBlocked(up, flags: 0x80));
+            }
+            Assert.Empty(events);
+
+            Assert.True(IsBlocked(down));
+            Assert.True(IsBlocked(down)); // hardware auto-repeat
+            // Pressing a modifier mid-hold still consumes and dispatches the balanced key-up.
+            heldModifiers.Add(NativeInputSender.VK_LCONTROL);
+            Assert.True(IsBlocked(up, flags: 0x80));
+            heldModifiers.Remove(NativeInputSender.VK_LCONTROL);
+            Assert.Equal([(vkApps, true), (vkApps, true), (vkApps, false)], events);
+
+            // Clearing DirectSuppress mid-hold still consumes and dispatches the balanced key-up.
+            Assert.True(IsBlocked(down));
+            guard.SetDirectlySuppressedVirtualKeys([]);
+            Assert.True(IsBlocked(up, flags: 0x80));
+            Assert.False(IsBlocked(down));
+            Assert.Equal([(vkApps, true), (vkApps, true), (vkApps, false), (vkApps, true), (vkApps, false)], events);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(packet);
+        }
+    }
 }

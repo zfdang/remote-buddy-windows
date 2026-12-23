@@ -248,8 +248,15 @@
 
                             <!-- Native Keyboard Lock Notice -->
                             <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,8"
-                                    Visibility="{Binding IsNativeKeyboardLocked, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    Visibility="{Binding ShowNativeKeyboardLockedNotice, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <TextBlock Text="{resources:Loc Mapping_NativeLockedNotice}"
+                                           FontSize="12.5" Foreground="{DynamicResource Palette_A9D7FF}" TextWrapping="Wrap"/>
+                            </Border>
+
+                            <!-- System-Owned Power Key Lock Notice -->
+                            <Border Background="{DynamicResource Palette_1B2B3F}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,8"
+                                    Visibility="{Binding IsSystemPowerLocked, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="{resources:Loc Mapping_SystemPowerLockedNotice}"
                                            FontSize="12.5" Foreground="{DynamicResource Palette_A9D7FF}" TextWrapping="Wrap"/>
                             </Border>
 

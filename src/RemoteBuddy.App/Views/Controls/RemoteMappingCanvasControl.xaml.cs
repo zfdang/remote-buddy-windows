@@ -459,6 +459,10 @@ public partial class RemoteMappingCanvasControl : UserControl
         RemoteButton.Netflix => "N",
         RemoteButton.Input => "⏏",
         RemoteButton.Custom => "★",
+        RemoteButton.PlayPause => "⏯",
+        RemoteButton.PageUp => "⇞",
+        RemoteButton.PageDown => "⇟",
+        RemoteButton.Delete => "⌫",
         _ => "•"
     };
 }

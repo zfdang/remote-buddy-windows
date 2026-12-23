@@ -792,6 +792,9 @@ public static class ButtonActionCatalog
                 RemoteButton.Right => AppLocalization.Get("Native_Passthrough_Right"),
                 RemoteButton.Ok => AppLocalization.Get("Native_Passthrough_Ok"),
                 RemoteButton.Menu => AppLocalization.Get("Native_Passthrough_Menu"),
+                RemoteButton.PageUp => AppLocalization.Get("Native_Passthrough_PageUp"),
+                RemoteButton.PageDown => AppLocalization.Get("Native_Passthrough_PageDown"),
+                RemoteButton.Delete => AppLocalization.Get("Native_Passthrough_Delete"),
                 _ => AppLocalization.Get("Native_Passthrough_Other")
             };
         }

@@ -660,6 +660,10 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         get
         {
             var device = SelectedDevice ?? _config.Current.Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
+            if (device != null && (device.IsG10SProBT || device.IsT1))
+            {
+                return AppLocalization.Get("Onboarding_Step7_PressCue_TapToggle");
+            }
             bool isSmartToggle = device != null &&
                 RemoteCatalog.Get(device.ModelType).Capabilities.SupportsSmartToggleVoiceMode &&
                 device.VoiceButtonMode == G9N9NVoiceButtonMode.SmartToggle;

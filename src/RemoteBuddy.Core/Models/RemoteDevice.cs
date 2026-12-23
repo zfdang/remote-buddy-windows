@@ -19,7 +19,8 @@ public enum RemoteModelType
     GoogleG9N9N = 4,
     GoogleGY3LE,
     GoogleZTKAIR57,
-    T1Remote
+    T1Remote,
+    G10SProBT
 }
 
 public enum G9N9NVoiceButtonMode
@@ -366,7 +367,9 @@ public partial class RemoteDevice : ObservableObject
     [JsonIgnore]
     public bool IsT1 => ModelType == RemoteModelType.T1Remote;
     [JsonIgnore]
-    public bool IsXiaomi => !IsG9N9N && !IsT1;
+    public bool IsG10SProBT => ModelType == RemoteModelType.G10SProBT;
+    [JsonIgnore]
+    public bool IsXiaomi => !IsG9N9N && !IsT1 && !IsG10SProBT;
 
     public bool MatchesPhysicalDevice(RemoteDevice? other)
     {
@@ -492,6 +495,7 @@ public partial class RemoteDevice : ObservableObject
         OnPropertyChanged(nameof(IsG9N9NLayout));
         OnPropertyChanged(nameof(IsGY3LELayout));
         OnPropertyChanged(nameof(IsT1));
+        OnPropertyChanged(nameof(IsG10SProBT));
         OnPropertyChanged(nameof(IsXiaomi));
         OnPropertyChanged(nameof(IllustrationSource));
     }
@@ -550,7 +554,15 @@ public partial class RemoteDevice : ObservableObject
 
     public static bool IsNativeKeyboardPassthroughButton(RemoteModelType type, RemoteButton button) =>
         HasNativeKeyboardNavigation(type) &&
-        button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or RemoteButton.Ok or RemoteButton.Menu;
+        (button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or RemoteButton.Ok
+            or RemoteButton.PageUp or RemoteButton.PageDown or RemoteButton.Delete ||
+         (button == RemoteButton.Menu && type != RemoteModelType.G10SProBT));
+
+    // G10S Pro BT Power is a COL03 HID System Control report (0x81 SystemPowerDown)
+    // handled directly by the Windows kernel power manager. User-mode hooks and
+    // Raw Input never receive it, so the app cannot remap this button.
+    public static bool IsSystemOwnedPowerButton(RemoteModelType type, RemoteButton button) =>
+        type == RemoteModelType.G10SProBT && button == RemoteButton.Power;
 
     public static ConfiguredButtonAction GetDefaultAction(
         RemoteModelType type,
