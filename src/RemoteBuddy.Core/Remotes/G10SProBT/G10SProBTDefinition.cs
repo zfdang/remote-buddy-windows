@@ -75,6 +75,7 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
             [RemoteButton.VolumeUp] = NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeUp),
             [RemoteButton.VolumeDown] = NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeDown),
             [RemoteButton.PlayPause] = NativeKeyPolicy.Mapped(NativeKeyBehavior.MediaPlayPause),
+            [RemoteButton.Menu] = NativeKeyPolicy.Mapped(NativeKeyBehavior.Apps),
         };
 
     public override RemoteModelType ModelType => RemoteModelType.G10SProBT;
@@ -127,8 +128,9 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();
-        // HID Keyboard keys (Up/Down/Left/Right/Ok/Menu/PageUp/PageDown/Delete) keep native Windows
+        // HID Keyboard keys (Up/Down/Left/Right/Ok/PageUp/PageDown/Delete) keep native Windows
         // keyboard input so Raw Input does not double-fire synthetic actions alongside OS keystrokes.
+        // Menu suppresses VK_APPS (0x5D) via RemoteVoiceKeyGuard and opens Common Phrases on single click.
         // Back shares a physical key with Home (long press emits Home in firmware), so Back stays single-click.
         AddDefaultMapping(list, RemoteButton.Power, ButtonAction.CloseWindow, longPressOverride: ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.PlayPause, ButtonAction.PlayPause);
@@ -139,7 +141,7 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         AddDefaultMapping(list, RemoteButton.Down, ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape);
         AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView);
-        AddDefaultMapping(list, RemoteButton.Menu, ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Menu, ButtonAction.OpenCommonPhrases, longPressOverride: ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.PageUp, ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.PageDown, ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);

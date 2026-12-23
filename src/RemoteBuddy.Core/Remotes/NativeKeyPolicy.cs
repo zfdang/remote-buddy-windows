@@ -6,6 +6,7 @@ namespace RemoteBuddy.Core.Remotes;
 // Values are the corresponding Windows virtual key codes.
 public enum NativeKeyBehavior
 {
+    Apps = 0x5D,
     Refresh = 0x74,
     BrowserBack = 0xA6,
     BrowserSearch = 0xAA,

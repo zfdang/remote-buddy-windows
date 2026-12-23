@@ -205,19 +205,25 @@ public class G10SProBTProtocolTests
 
         Assert.True(def.NativeKeys.TryGetValue(RemoteButton.PlayPause, out var playPausePolicy));
         Assert.Equal(NativeKeyBehavior.MediaPlayPause, playPausePolicy.Behavior);
+        Assert.True(def.NativeKeys.TryGetValue(RemoteButton.Menu, out var menuPolicy));
+        Assert.Equal(NativeKeyBehavior.Apps, menuPolicy.Behavior);
         Assert.True(def.NativeKeys.TryGetValue(RemoteButton.Voice, out var voicePolicy));
         Assert.Equal(NativeKeyBehavior.BrowserSearch, voicePolicy.Behavior);
 
-        // All 9 HID Keyboard buttons keep native Windows keyboard passthrough.
+        // The 8 remaining HID Keyboard buttons keep native Windows keyboard passthrough;
+        // Menu is unlocked on G10S Pro BT via VK_APPS (0x5D) guard while staying native on T1/Xiaomi.
         RemoteButton[] nativeKeyboardButtons =
         [
             RemoteButton.Up, RemoteButton.Down, RemoteButton.Left, RemoteButton.Right,
-            RemoteButton.Ok, RemoteButton.Menu, RemoteButton.PageUp, RemoteButton.PageDown, RemoteButton.Delete
+            RemoteButton.Ok, RemoteButton.PageUp, RemoteButton.PageDown, RemoteButton.Delete
         ];
         foreach (var btn in nativeKeyboardButtons)
         {
             Assert.True(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.G10SProBT, btn));
         }
+        Assert.False(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.G10SProBT, RemoteButton.Menu));
+        Assert.True(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.T1Remote, RemoteButton.Menu));
+        Assert.True(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.XiaomiRC003, RemoteButton.Menu));
         Assert.False(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.G10SProBT, RemoteButton.Back));
         Assert.False(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.G10SProBT, RemoteButton.Home));
         Assert.False(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.G10SProBT, RemoteButton.PlayPause));
@@ -230,6 +236,11 @@ public class G10SProBTProtocolTests
             Assert.Equal(ButtonAction.Disabled, mapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
             Assert.Equal(ButtonAction.Disabled, mapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
         }
+
+        // Menu defaults to OpenCommonPhrases on single click with long press disabled (hardware toggles backlight).
+        var menuMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Menu);
+        Assert.Equal(ButtonAction.OpenCommonPhrases, menuMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.Disabled, menuMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
         // Power defaults to CloseWindow (Ctrl+W) on single click with long press disabled.
         var powerMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Power);

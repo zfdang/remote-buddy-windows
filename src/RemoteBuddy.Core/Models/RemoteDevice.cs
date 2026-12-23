@@ -554,8 +554,9 @@ public partial class RemoteDevice : ObservableObject
 
     public static bool IsNativeKeyboardPassthroughButton(RemoteModelType type, RemoteButton button) =>
         HasNativeKeyboardNavigation(type) &&
-        button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or RemoteButton.Ok or RemoteButton.Menu
-            or RemoteButton.PageUp or RemoteButton.PageDown or RemoteButton.Delete;
+        (button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or RemoteButton.Ok
+            or RemoteButton.PageUp or RemoteButton.PageDown or RemoteButton.Delete ||
+         (button == RemoteButton.Menu && type != RemoteModelType.G10SProBT));
 
     public static ConfiguredButtonAction GetDefaultAction(
         RemoteModelType type,
