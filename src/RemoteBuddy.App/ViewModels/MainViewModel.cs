@@ -1816,8 +1816,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 }
                 foreach (var handle in _rawAddresses.Where(pair => pair.Value == address).Select(pair => pair.Key).ToArray())
                 {
-                    _rawAddresses.Remove(handle);
                     _rawInputReceiver.ResetDeviceState(handle);
+                    _rawAddresses.Remove(handle);
                 }
             }
         }
