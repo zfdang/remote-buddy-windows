@@ -145,6 +145,19 @@ public class WudfHidTapTests
         Assert.Contains((ushort)0x0223, consumers); // Home
         Assert.Contains((ushort)0x0224, consumers); // Back
         Assert.Contains((ushort)0x00E9, consumers); // VolumeUp
+
+        // G9N9N / GY3LE consumer usages (for 8-byte indexed HOGP suppression) follow mapped vs DirectPassthrough.
+        g9Map[RemoteButton.Up].SingleClick = new ConfiguredButtonAction { Action = ButtonAction.VolumeUp };
+        g9Map[RemoteButton.YouTube].SingleClick = new ConfiguredButtonAction { Action = ButtonAction.OpenCommonPhrases };
+        g9Map[RemoteButton.Input].SingleClick = new ConfiguredButtonAction { Action = ButtonAction.OpenCommonPhrases };
+        g9Map[RemoteButton.Netflix].SingleClick = ConfiguredButtonAction.DirectPassthrough;
+        ushort[] g9Consumers = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(g9n9n, g9Map);
+        Assert.Contains((ushort)0x0042, g9Consumers); // Up
+        Assert.Contains((ushort)0x0077, g9Consumers); // YouTube
+        Assert.Contains((ushort)0x0089, g9Consumers); // Input
+        Assert.Contains((ushort)0x0189, g9Consumers); // Input alternate
+        Assert.Contains((ushort)0x0221, g9Consumers); // Voice (always suppressed)
+        Assert.DoesNotContain((ushort)0x0078, g9Consumers); // Netflix is DirectPassthrough
     }
 
     [Fact]
@@ -227,6 +240,8 @@ public class WudfHidTapTests
         Assert.Contains("const SCRIPT_PORT = 45678;", script);
         Assert.Contains("const SCRIPT_TOKEN = \"abc123\";", script);
         Assert.Contains("0x80018483", script);
+        Assert.Contains("HOGP_INDEXED_USAGES", script);
+        Assert.Contains("processHogpBuffer", script);
         Assert.Contains("RemoteBuddy physical remote v1", script);
         Assert.Contains("orig.and(uint64(\"0x8000000000000000\"))", script);
         Assert.DoesNotContain("orig.and(ptr(", script);
@@ -256,9 +271,11 @@ public class WudfHidTapTests
         var kbdEvents = new List<(ulong Addr, RemoteButton Btn, bool Down, bool Intercepted)>();
         var consumerEvents = new List<(ulong Addr, RemoteButton Btn, bool Down, bool Intercepted)>();
         var hogpReports = new List<(ulong Addr, byte[] Data)>();
+        var rawEvents = new List<WudfTapRawEvent>();
         var readyTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var hogpTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hogpReleaseTcs = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         receiver.KeyboardButtonEvent += (a, b, d, i) =>
         {
@@ -267,11 +284,13 @@ public class WudfHidTapTests
             else releaseTcs.TrySetResult();
         };
         receiver.ConsumerButtonEvent += (a, b, d, i) => consumerEvents.Add((a, b, d, i));
+        receiver.RawEventReceived += raw => { lock (rawEvents) rawEvents.Add(raw); };
         receiver.HogpReportReceived += (a, data) =>
         {
             hogpReports.Add((a, data));
             hogpTcs.TrySetResult();
         };
+        receiver.HogpReleaseAllRequested += a => hogpReleaseTcs.TrySetResult(a);
 
         Assert.True(receiver.StartServer(target));
         Assert.True(receiver.ListenPort > 0);
@@ -370,21 +389,27 @@ public class WudfHidTapTests
             Assert.NotNull(updateLine);
             Assert.Contains("update_usages", updateLine);
 
-            // HOGP 8-byte indexed report still succeeds after malformed lines.
+            // HOGP 8-byte indexed report still succeeds after malformed lines and preserves intercepted flag.
             await writer.WriteLineAsync(JsonSerializer.Serialize(new
             {
                 kind = "hogp_report",
                 raw = "0300000000000000",
-                len = 8
+                len = 8,
+                intercepted = true
             }));
             await hogpTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
             Assert.Single(hogpReports);
             Assert.Equal(8, hogpReports[0].Data.Length);
+            lock (rawEvents)
+            {
+                Assert.Contains(rawEvents, e => e.Kind == "hogp_report" && e.Intercepted && e.ByteCount == 8);
+            }
         }
 
-        // Disconnecting while Menu is held must synthesize a release edge (fail-open).
+        // Disconnecting while Menu is held must synthesize a release edge and request HOGP release (fail-open).
         await releaseTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(mac, await hogpReleaseTcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
         lock (kbdEvents)
         {
             Assert.Contains(kbdEvents, e => e.Btn == RemoteButton.Menu && e.Down && e.Intercepted);
@@ -423,6 +448,7 @@ public class WudfHidTapTests
         using var receiver = new WudfHidTapReceiver();
         var downTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var upTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hogpReleaseTcs = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
         var expiredStatusTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         receiver.KeyboardButtonEvent += (_, btn, isDown, _) =>
@@ -430,6 +456,7 @@ public class WudfHidTapTests
             if (btn == RemoteButton.Menu && isDown) downTcs.TrySetResult();
             if (btn == RemoteButton.Menu && !isDown) upTcs.TrySetResult();
         };
+        receiver.HogpReleaseAllRequested += a => hogpReleaseTcs.TrySetResult(a);
         receiver.StatusChanged += (status, reason) =>
         {
             if (status == WudfTapStatus.Disconnected && reason.StartsWith("intercept_expired:", StringComparison.Ordinal))
@@ -458,6 +485,7 @@ public class WudfHidTapTests
 
         await writer.WriteLineAsync(JsonSerializer.Serialize(new { kind = "intercept_expired", reason = "lease_timeout" }));
         await upTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(mac, await hogpReleaseTcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
         string expiredReason = await expiredStatusTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal("intercept_expired:lease_timeout", expiredReason);

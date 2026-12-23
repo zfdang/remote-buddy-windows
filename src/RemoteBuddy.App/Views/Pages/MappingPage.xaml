@@ -217,6 +217,10 @@
                                                                         <Setter Property="Foreground" Value="White"/>
                                                                         <Setter Property="FontWeight" Value="SemiBold"/>
                                                                     </Trigger>
+                                                                    <Trigger Property="IsEnabled" Value="False">
+                                                                        <Setter Property="Opacity" Value="0.42"/>
+                                                                        <Setter Property="Cursor" Value="Arrow"/>
+                                                                    </Trigger>
                                                                 </ControlTemplate.Triggers>
                                                             </ControlTemplate>
                                                         </Setter.Value>
@@ -231,12 +235,14 @@
                                                          Style="{StaticResource TriggerSwitchRadioStyle}"
                                                          Content="{resources:Loc Trigger_Double}"
                                                          Margin="2,0"
-                                                         Visibility="{Binding CanSelectDoubleClick, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                         Visibility="{Binding ShowSecondaryTriggerTabs, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                         IsEnabled="{Binding CanSelectDoubleClick}"
                                                          IsChecked="{Binding IsEditingDoubleClick, Mode=TwoWay}"/>
                                             <RadioButton GroupName="MappingTriggerSwitch"
                                                          Style="{StaticResource TriggerSwitchRadioStyle}"
                                                          Content="{resources:Loc Trigger_Long}"
-                                                         Visibility="{Binding CanSelectLongPress, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                         Visibility="{Binding ShowSecondaryTriggerTabs, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                         IsEnabled="{Binding CanSelectLongPress}"
                                                          IsChecked="{Binding IsEditingLongPress, Mode=TwoWay}"/>
                                         </StackPanel>
                                     </Border>

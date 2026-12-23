@@ -310,6 +310,7 @@ public partial class MappingViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsEditorOpen))]
     [NotifyPropertyChangedFor(nameof(EditingButtonDisplayName))]
     [NotifyPropertyChangedFor(nameof(CanRestoreEditingDefault))]
+    [NotifyPropertyChangedFor(nameof(ShowSecondaryTriggerTabs))]
     private RemoteButton? _editingButton;
 
     [ObservableProperty]
@@ -384,6 +385,8 @@ public partial class MappingViewModel : ObservableObject
         (!IsSingleClickOnlyButton(button) || trigger == ButtonTrigger.SingleClick) &&
         !IsGestureLockedByDirectPassthrough(button, trigger);
     public bool IsEditingSingleClickOnly => EditingButton is { } btn && IsSingleClickOnlyButton(btn);
+    public bool ShowSecondaryTriggerTabs =>
+        EditingButton is { } btn && !IsSingleClickOnlyButton(btn) && !IsSystemPowerLocked;
     public bool CanSelectDoubleClick =>
         EditingButton is { } btn && CanEditGesture(btn, ButtonTrigger.DoubleClick);
     public bool CanSelectLongPress =>
@@ -428,7 +431,12 @@ public partial class MappingViewModel : ObservableObject
     public ConfiguredButtonAction EditingConfiguredAction =>
         GetEditingGesture()?.Configured ?? ConfiguredButtonAction.DirectPassthrough;
 
-    public bool IsEditingDisabled => !IsNativeKeyboardLocked && EditingConfiguredAction.Action == ButtonAction.Disabled;
+    public bool IsEditingDisabled =>
+        !IsNativeKeyboardLocked &&
+        !IsDirectPassthroughLockActive &&
+        (EditingConfiguredAction.Action == ButtonAction.Disabled ||
+         (EditingTrigger is { } trig && trig != ButtonTrigger.SingleClick &&
+          EditingConfiguredAction.Action == ButtonAction.DirectPassthrough));
 
     public bool IsDirectPassthroughLockActive =>
         !IsNativeKeyboardLocked &&
@@ -1489,6 +1497,7 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(EditingConfiguredAction));
         OnPropertyChanged(nameof(IsNativeKeyboardLocked));
         OnPropertyChanged(nameof(IsEditingSingleClickOnly));
+        OnPropertyChanged(nameof(ShowSecondaryTriggerTabs));
         OnPropertyChanged(nameof(CanSelectDoubleClick));
         OnPropertyChanged(nameof(CanSelectLongPress));
         OnPropertyChanged(nameof(IsSystemPowerLocked));

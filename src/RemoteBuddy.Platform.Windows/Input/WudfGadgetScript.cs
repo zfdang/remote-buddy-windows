@@ -473,7 +473,18 @@ public static class WudfGadgetScript
             return new NativeFunction(obj.readPointer().add(slot * Process.pointerSize).readPointer(), ret, argTypes);
           }
 
-          function readBufferBytes(buf) {
+          const HOGP_INDEXED_USAGES = [
+            0x019E, 0x00CD, 0x0042, 0x0043, 0x0044, 0x0045, 0x0041, 0x00E2,
+            0x0221, 0x0223, 0x0224, 0x00E9, 0x00EA, 0x0077, 0x0078, 0x0079, 0x0089
+          ];
+
+          function isHogpIndexSuppressed(idx) {
+            if (idx < 1 || idx > HOGP_INDEXED_USAGES.length) return false;
+            const usage = HOGP_INDEXED_USAGES[idx - 1];
+            return suppressedConsumerUsages.has(usage) || (idx === 17 && suppressedConsumerUsages.has(0x0189));
+          }
+
+          function processHogpBuffer(buf) {
             let access = ptr(0);
             try {
               if (buf.isNull()) return null;
@@ -486,7 +497,39 @@ public static class WudfGadgetScript
               access = accessOut.readPointer();
               const dataOut = Memory.alloc(Process.pointerSize);
               if (vmethod(access, 3, "int", ["pointer", "pointer"])(access, dataOut) !== 0) return null;
-              return new Uint8Array(dataOut.readPointer().readByteArray(len));
+              const dataPtr = dataOut.readPointer();
+              const bytes = new Uint8Array(dataPtr.readByteArray(len));
+              let intercepted = false;
+
+              if (len === 8 && bytes[1] === 0 && bytes[2] === 0 && bytes[3] === 0 &&
+                  bytes[4] === 0 && bytes[5] === 0 && bytes[6] === 0 && bytes[7] === 0) {
+                if (isHogpIndexSuppressed(bytes[0])) {
+                  dataPtr.writeU8(0);
+                  intercepted = true;
+                }
+              } else if (len === 2) {
+                const usage = bytes[0] | (bytes[1] << 8);
+                if (bytes[1] === 0 && isHogpIndexSuppressed(bytes[0])) {
+                  dataPtr.writeByteArray([0, 0]);
+                  intercepted = true;
+                } else if (usage !== 0 && suppressedConsumerUsages.has(usage)) {
+                  dataPtr.writeByteArray([0, 0]);
+                  intercepted = true;
+                }
+              } else if (len === 3) {
+                if (bytes[0] === 0x01 && bytes[2] === 0 && isHogpIndexSuppressed(bytes[1])) {
+                  dataPtr.add(1).writeByteArray([0, 0]);
+                  intercepted = true;
+                } else if (bytes[0] === 0x02) {
+                  const usage = bytes[1] | (bytes[2] << 8);
+                  if (usage !== 0 && suppressedConsumerUsages.has(usage)) {
+                    dataPtr.add(1).writeByteArray([0, 0]);
+                    intercepted = true;
+                  }
+                }
+              }
+
+              return { bytes, intercepted };
             } finally {
               if (!access.isNull()) vmethod(access, 2, "uint32", ["pointer"])(access);
             }
@@ -499,11 +542,12 @@ public static class WudfGadgetScript
                 const adapter = args[0];
                 const addr = new Uint8Array(adapter.add(hogpAddressOffset).readByteArray(6));
                 for (let i = 0; i < 6; i++) if (addr[i] !== hogpTargetMac[i]) return;
-                const bytes = readBufferBytes(args[2]);
-                if (bytes === null) return;
+                const processed = processHogpBuffer(args[2]);
+                if (processed === null) return;
+                const { bytes, intercepted } = processed;
                 let hexStr = "";
                 for (let i = 0; i < bytes.length; i++) hexStr += bytes[i].toString(16).padStart(2, "0");
-                emit({ kind: "hogp_report", raw: hexStr, len: bytes.length, source_key: selectedSourceKey });
+                emit({ kind: "hogp_report", raw: hexStr, len: bytes.length, intercepted, source_key: selectedSourceKey });
               } catch (_err) {
                 emit({ kind: "error", code: "hogp_callback_exception" });
               }

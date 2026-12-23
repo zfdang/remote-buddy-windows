@@ -49,6 +49,7 @@ public sealed class WudfHidTapReceiver : IDisposable
     public event Action<ulong, RemoteButton, bool, bool>? KeyboardButtonEvent;
     public event Action<ulong, RemoteButton, bool, bool>? ConsumerButtonEvent;
     public event Action<ulong, byte[]>? HogpReportReceived;
+    public event Action<ulong>? HogpReleaseAllRequested;
     public event Action<WudfTapRawEvent>? RawEventReceived;
     public event Action<WudfTapStatus, string>? StatusChanged;
 
@@ -339,6 +340,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             {
                 foreach (var btn in releaseKeyboard) KeyboardButtonEvent?.Invoke(address, btn, false, true);
                 if (releaseConsumer != RemoteButton.None) ConsumerButtonEvent?.Invoke(address, releaseConsumer, false, true);
+                HogpReleaseAllRequested?.Invoke(address);
             }
         }
     }
@@ -574,6 +576,7 @@ public sealed class WudfHidTapReceiver : IDisposable
         {
             foreach (var btn in releaseKeyboard) KeyboardButtonEvent?.Invoke(address, btn, false, true);
             if (releaseConsumer != RemoteButton.None) ConsumerButtonEvent?.Invoke(address, releaseConsumer, false, true);
+            HogpReleaseAllRequested?.Invoke(address);
         }
 
         if (writer != null && target != null)
@@ -750,8 +753,9 @@ public sealed class WudfHidTapReceiver : IDisposable
         ulong address = ActiveBluetoothAddress;
         if (address == 0) return;
 
-        AppLogger.Info($"WUDFHost HOGP report: len={report.Length}, raw={rawHex}, addr=0x{address:X12}", "WudfHidTapReceiver");
-        RawEventReceived?.Invoke(new WudfTapRawEvent(address, "hogp_report", rawHex, report.Length, false));
+        bool intercepted = TryGetBoolean(root, "intercepted", out bool ic) && ic;
+        AppLogger.Info($"WUDFHost HOGP report: len={report.Length}, intercepted={intercepted}, raw={rawHex}, addr=0x{address:X12}", "WudfHidTapReceiver");
+        RawEventReceived?.Invoke(new WudfTapRawEvent(address, "hogp_report", rawHex, report.Length, intercepted));
         HogpReportReceived?.Invoke(address, report);
     }
 

@@ -222,4 +222,32 @@ public class G9N9NProtocolTests
         Assert.False(G9N9NProtocol.TryParseVendorTvKeyNotification([0x00, 0x01, 0x1A], out _, out _));
         Assert.False(G9N9NProtocol.TryParseVendorTvKeyNotification([0x00, 0x00, 0xFF], out _, out _));
     }
+
+    [Fact]
+    public void TryParseReport_ParsesEightByteIndexedHogpReports_ForG9N9NAndGY3LE()
+    {
+        // 8-byte indexed HOGP press: index 3 = Up (0x0042)
+        byte[] up8 = [0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+        Assert.True(G9N9NProtocol.TryParseReport(up8, out var upButtons, RemoteModelType.GoogleG9N9N));
+        Assert.Equal([RemoteButton.Up], upButtons);
+
+        // 8-byte indexed HOGP press: index 17 (0x11) = Input on G9N9N, Custom on GY3LE
+        byte[] idx17 = [0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+        Assert.True(G9N9NProtocol.TryParseReport(idx17, out var g9Input, RemoteModelType.GoogleG9N9N));
+        Assert.Equal([RemoteButton.Input], g9Input);
+        Assert.True(G9N9NProtocol.TryParseReport(idx17, out var gyCustom, RemoteModelType.GoogleGY3LE));
+        Assert.Equal([RemoteButton.Custom], gyCustom);
+
+        // 8-byte indexed HOGP release (all zeros)
+        byte[] release8 = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+        Assert.True(G9N9NProtocol.TryParseReport(release8, out var releaseButtons, RemoteModelType.GoogleG9N9N));
+        Assert.Empty(releaseButtons);
+
+        // Non-zero trailing byte or out-of-range index must not be accepted as 8-byte indexed report
+        byte[] badTail = [0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00];
+        Assert.False(G9N9NProtocol.TryParseReport(badTail, out _, RemoteModelType.GoogleG9N9N));
+
+        byte[] outOfRange = [0x12, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+        Assert.False(G9N9NProtocol.TryParseReport(outOfRange, out _, RemoteModelType.GoogleG9N9N));
+    }
 }

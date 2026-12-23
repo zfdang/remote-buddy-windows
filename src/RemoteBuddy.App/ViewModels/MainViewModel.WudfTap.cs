@@ -131,6 +131,7 @@ public partial class MainViewModel
             receiver.KeyboardButtonEvent += OnWudfKeyboardButton;
             receiver.ConsumerButtonEvent += OnWudfConsumerButton;
             receiver.HogpReportReceived += OnWudfHogpReport;
+            receiver.HogpReleaseAllRequested += OnWudfHogpReleaseAll;
             int pid = hostTarget.HostPid;
             receiver.StatusChanged += (status, reason) => OnWudfTapStatusChanged(receiver, address, pid, status, reason);
 
@@ -228,6 +229,22 @@ public partial class MainViewModel
         });
     }
 
+    private void OnWudfHogpReleaseAll(ulong address)
+    {
+        RunOnUi(() => ReleaseWudfHogpHeldButtons(address));
+    }
+
+    private void ReleaseWudfHogpHeldButtons(ulong address)
+    {
+        if (!_wudfHogpHeldButtons.Remove(address, out var held) || held.Count == 0)
+            return;
+
+        foreach (var btn in held.ToArray())
+        {
+            HandleDeviceButton(address, btn, false, InputSource.WudfTap);
+        }
+    }
+
     private void SyncWudfTapUsagesForReadyDevices()
     {
         if (_wudfTapReceivers.Count == 0) return;
@@ -254,10 +271,11 @@ public partial class MainViewModel
             receiver.KeyboardButtonEvent -= OnWudfKeyboardButton;
             receiver.ConsumerButtonEvent -= OnWudfConsumerButton;
             receiver.HogpReportReceived -= OnWudfHogpReport;
+            receiver.HogpReleaseAllRequested -= OnWudfHogpReleaseAll;
             receiver.Dispose();
         }
         _wudfReceiverHostPids.Remove(address);
-        _wudfHogpHeldButtons.Remove(address);
+        ReleaseWudfHogpHeldButtons(address);
         _wudfUnavailableLogged.Remove(address);
         ClearObservedButtonSources(address, InputSource.WudfTap);
     }

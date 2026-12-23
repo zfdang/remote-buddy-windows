@@ -168,6 +168,9 @@ public static class HidKeyboardUsageMap
     private static bool ShouldSuppressAction(ButtonAction action) =>
         action is not (ButtonAction.DirectPassthrough or ButtonAction.Disabled);
 
+    private static bool IsGoogleHogpModel(RemoteModelType modelType) =>
+        modelType is RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleGY3LE or RemoteModelType.GoogleZTKAIR57;
+
     private static bool TryResolveKeyboardUsage(IRemoteDefinition definition, RemoteButton button, out byte usage)
     {
         if (TryGetKeyboardUsage(button, out usage))
@@ -176,12 +179,63 @@ public static class HidKeyboardUsageMap
                TryGetKeyboardUsageForVirtualKey(policy.VirtualKey, out usage);
     }
 
-    private static bool TryResolveConsumerUsage(IRemoteDefinition definition, RemoteButton button, out ushort usage)
+    private static void AddResolvedConsumerUsages(IRemoteDefinition definition, RemoteButton button, SortedSet<ushort> target)
     {
-        if (TryGetConsumerUsage(button, out usage))
-            return true;
-        return definition.NativeKeys.TryGetValue(button, out var policy) &&
-               TryGetConsumerUsageForVirtualKey(policy.VirtualKey, out usage);
+        if (TryGetConsumerUsage(button, out ushort usage))
+        {
+            target.Add(usage);
+        }
+
+        if (definition.NativeKeys.TryGetValue(button, out var policy) &&
+            TryGetConsumerUsageForVirtualKey(policy.VirtualKey, out ushort nativeUsage))
+        {
+            target.Add(nativeUsage);
+        }
+
+        if (!IsGoogleHogpModel(definition.ModelType))
+            return;
+
+        switch (button)
+        {
+            case RemoteButton.Power:
+                target.Add(0x019E);
+                break;
+            case RemoteButton.Up:
+                target.Add(0x0042);
+                break;
+            case RemoteButton.Down:
+                target.Add(0x0043);
+                break;
+            case RemoteButton.Left:
+                target.Add(0x0044);
+                break;
+            case RemoteButton.Right:
+                target.Add(0x0045);
+                break;
+            case RemoteButton.Ok:
+                target.Add(0x0041);
+                break;
+            case RemoteButton.Voice:
+            case RemoteButton.Menu:
+                target.Add(ConsumerAcSearch);
+                break;
+            case RemoteButton.YouTube:
+                target.Add(0x0077);
+                break;
+            case RemoteButton.Netflix:
+                target.Add(0x0078);
+                break;
+            case RemoteButton.Input:
+                target.Add(0x0089);
+                target.Add(0x0189);
+                break;
+            case RemoteButton.Custom:
+                target.Add(0x0079);
+                target.Add(0x0089);
+                target.Add(0x0189);
+                target.Add(0x022A);
+                break;
+        }
     }
 
     /// <summary>
@@ -258,26 +312,27 @@ public static class HidKeyboardUsageMap
         {
             result.Add(voiceUsage);
         }
+        else if (IsGoogleHogpModel(definition.ModelType))
+        {
+            result.Add(ConsumerAcSearch);
+        }
 
         if (mappings == null)
         {
-            foreach (var (_, policy) in definition.NativeKeys)
+            foreach (var (button, _) in definition.NativeKeys)
             {
-                if (TryGetConsumerUsageForVirtualKey(policy.VirtualKey, out ushort usage))
-                    result.Add(usage);
+                AddResolvedConsumerUsages(definition, button, result);
             }
             return [.. result];
         }
 
         foreach (var (button, mapping) in mappings)
         {
-            if (!TryResolveConsumerUsage(definition, button, out ushort usage))
-                continue;
             if (ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action) ||
                 ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.DoubleClick).Action) ||
                 ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.LongPress).Action))
             {
-                result.Add(usage);
+                AddResolvedConsumerUsages(definition, button, result);
             }
         }
 
@@ -287,13 +342,11 @@ public static class HidKeyboardUsageMap
             {
                 foreach (var ov in profile.Overrides ?? [])
                 {
-                    if (!TryResolveConsumerUsage(definition, ov.Button, out ushort usage))
-                        continue;
                     if (ShouldSuppressAction(ov.GetEffectiveAction(ButtonTrigger.SingleClick).Action) ||
                         ShouldSuppressAction(ov.GetEffectiveAction(ButtonTrigger.DoubleClick).Action) ||
                         ShouldSuppressAction(ov.GetEffectiveAction(ButtonTrigger.LongPress).Action))
                     {
-                        result.Add(usage);
+                        AddResolvedConsumerUsages(definition, ov.Button, result);
                     }
                 }
             }

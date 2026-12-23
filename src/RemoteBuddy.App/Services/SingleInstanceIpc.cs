@@ -78,7 +78,7 @@ internal static class SingleInstanceIpc
 
         AppLogger.Info("Another Remote Buddy instance is running; elevated launch will replace it.", nameof(SingleInstanceIpc));
 
-        // Prefer graceful exit first so a compatible build cleanly stops its ETW trace session and releases Bluetooth.
+        // Prefer graceful exit first so a compatible build cleanly stops its WUDFHost tap and releases Bluetooth.
         if (trySignalExit(exitRequestEventName))
         {
             AppLogger.Info("Signaled existing Remote Buddy instance to exit gracefully; waiting for mutex release.", nameof(SingleInstanceIpc));
