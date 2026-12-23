@@ -1648,4 +1648,42 @@ public class MappingDeviceTests
             if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }
     }
+
+    [Fact]
+    public void SelectedPassthroughKeyUsage_DoesNotRebuildOptionsOrLoop()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-passthrough-usage-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var device = new RemoteDevice { Id = "mi", Name = "Xiaomi", ModelType = RemoteModelType.XiaomiRC003 };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+
+            var vm = new MappingViewModel(config);
+            vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
+            vm.SelectCategory(ButtonActionCategory.DirectPassthrough);
+            vm.SelectAction(ButtonAction.DirectPassthrough);
+
+            var options = vm.PassthroughKeyOptions;
+            int optionNotifications = 0;
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(vm.PassthroughKeyOptions)) optionNotifications++;
+            };
+
+            vm.SelectedPassthroughKeyUsage = 0x28;
+            Assert.Equal((byte)0x28, vm.SelectedPassthroughKeyUsage);
+            Assert.Same(options, vm.PassthroughKeyOptions);
+            Assert.Equal(0, optionNotifications);
+            Assert.Equal((byte)0x28, new ConfigService(path).Current.Devices.Single()
+                .Mappings.Single(m => m.Button == RemoteButton.Ok)
+                .GetConfiguredAction(ButtonTrigger.SingleClick).PassthroughUsage);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
 }

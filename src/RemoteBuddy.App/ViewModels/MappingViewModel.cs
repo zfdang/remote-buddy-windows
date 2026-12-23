@@ -360,6 +360,13 @@ public partial class MappingViewModel : ObservableObject
     public ObservableCollection<ActionOptionViewModel> VisibleActionOptions { get; } = new();
     public ObservableCollection<CustomApplicationItemViewModel> CustomApplications { get; } = new();
 
+    // Rebuilding the ComboBox ItemsSource on every setter call re-triggers TwoWay SelectedValue
+    // binding and caused an infinite save loop / crash. Cache until the edited button or language changes.
+    private IReadOnlyList<PassthroughKeyOption>? _passthroughKeyOptionsCache;
+    private RemoteButton? _passthroughKeyOptionsButton;
+    private string? _passthroughKeyOptionsLanguage;
+    private bool _updatingPassthroughKeyUsage;
+
     // The common-phrase category is laid out as two groups instead of the plain action grid.
     public ActionOptionViewModel? PhraseOpenOption =>
         VisibleActionOptions.FirstOrDefault(option => option.Action == ButtonAction.OpenCommonPhrases);
@@ -480,9 +487,16 @@ public partial class MappingViewModel : ObservableObject
     {
         get
         {
+            var button = EditingButton ?? RemoteButton.Ok;
+            string language = AppLocalization.EffectiveLanguage;
+            if (_passthroughKeyOptionsCache is not null &&
+                _passthroughKeyOptionsButton == EditingButton &&
+                _passthroughKeyOptionsLanguage == language)
+                return _passthroughKeyOptionsCache;
+
             string defaultLabel = AppLocalization.Format("Mapping_PassthroughUsageDefault",
-                ButtonActionCatalog.GetDirectPassthroughKeyLabel(EditingButton ?? RemoteButton.Ok));
-            return
+                ButtonActionCatalog.GetDirectPassthroughKeyLabel(button));
+            _passthroughKeyOptionsCache =
             [
                 new PassthroughKeyOption(0, defaultLabel),
                 new PassthroughKeyOption(0x2C, "Space (0x2C)"),
@@ -497,6 +511,9 @@ public partial class MappingViewModel : ObservableObject
                 new PassthroughKeyOption(0x4B, "PageUp (0x4B)"),
                 new PassthroughKeyOption(0x4E, "PageDown (0x4E)")
             ];
+            _passthroughKeyOptionsButton = EditingButton;
+            _passthroughKeyOptionsLanguage = language;
+            return _passthroughKeyOptionsCache;
         }
     }
 
@@ -505,13 +522,24 @@ public partial class MappingViewModel : ObservableObject
         get => GetEditingGesture()?.Configured.PassthroughUsage ?? 0;
         set
         {
+            if (_updatingPassthroughKeyUsage) return;
             if (IsDirectPassthroughLockActive || IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
             var updated = gesture.Configured.Clone();
             if (updated.PassthroughUsage == value) return;
-            updated.PassthroughUsage = value;
-            updated.Normalize();
-            gesture.SetConfigured(updated);
-            NotifyEditorProperties();
+            _updatingPassthroughKeyUsage = true;
+            try
+            {
+                updated.PassthroughUsage = value;
+                updated.Normalize();
+                gesture.SetConfigured(updated);
+                OnPropertyChanged(nameof(ShowDirectPassthroughHelp));
+                OnPropertyChanged(nameof(ShowDirectPassthroughKeyEditor));
+                OnPropertyChanged(nameof(SelectedPassthroughKeyUsage));
+            }
+            finally
+            {
+                _updatingPassthroughKeyUsage = false;
+            }
         }
     }
     public bool ShowGenericActionGrid => ShowCategoryGrid && SelectedCategory != ButtonActionCategory.CommonPhrases;
@@ -609,6 +637,7 @@ public partial class MappingViewModel : ObservableObject
         foreach (var item in CurrentMappings)
             item.RefreshLocalization();
         RefreshEditorCollections();
+        RefreshPassthroughKeyOptions();
         NotifyEditorProperties();
         OnPropertyChanged(nameof(DeviceNote));
         OnPropertyChanged(nameof(MappingNotice));
@@ -814,6 +843,7 @@ public partial class MappingViewModel : ObservableObject
         SelectButton(button);
         EditingButton = button;
         EditingTrigger = trigger;
+        RefreshPassthroughKeyOptions();
 
         var configured = GetConfiguredAction(button, trigger);
         var visibleFilters = ButtonActionCatalog.GetVisibleCategories(button, trigger);
@@ -1546,6 +1576,14 @@ public partial class MappingViewModel : ObservableObject
         }
     }
 
+    private void RefreshPassthroughKeyOptions()
+    {
+        _passthroughKeyOptionsCache = null;
+        _passthroughKeyOptionsButton = null;
+        _passthroughKeyOptionsLanguage = null;
+        OnPropertyChanged(nameof(PassthroughKeyOptions));
+    }
+
     private void NotifyEditorProperties()
     {
         OnPropertyChanged(nameof(EditingTriggerDisplayName));
@@ -1573,7 +1611,6 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(DirectPassthroughHelpText));
         OnPropertyChanged(nameof(DirectPassthroughActiveNote));
         OnPropertyChanged(nameof(ShowDirectPassthroughKeyEditor));
-        OnPropertyChanged(nameof(PassthroughKeyOptions));
         OnPropertyChanged(nameof(SelectedPassthroughKeyUsage));
         OnPropertyChanged(nameof(ShowGenericActionGrid));
         OnPropertyChanged(nameof(ShowPhraseActionRow));
