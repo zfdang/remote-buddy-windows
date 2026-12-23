@@ -1140,7 +1140,9 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             if (address == 0) return false;
         }
 
-        AppLogger.Debug($"Vendor TV-control GATT button: addr=0x{address:X12}, button={button}, isDown={isDown}, bytes={Convert.ToHexString(data)}", "BluetoothManager");
+        int handle = 0;
+        try { handle = characteristic?.AttributeHandle ?? 0; } catch { }
+        AppLogger.Info($"Vendor TV-control GATT button: addr=0x{address:X12}, button={button}, isDown={isDown}, handle=0x{handle:X4}, bytes={Convert.ToHexString(data)}", "BluetoothManager");
         GattButtonEvent?.Invoke(address, button, isDown);
         return true;
     }
