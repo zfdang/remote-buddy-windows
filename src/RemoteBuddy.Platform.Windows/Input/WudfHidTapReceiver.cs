@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Remotes;
 
 namespace RemoteBuddy.Platform.Windows.Input;
 
@@ -52,6 +53,12 @@ public sealed class WudfHidTapReceiver : IDisposable
     public event Action<ulong>? HogpReleaseAllRequested;
     public event Action<WudfTapRawEvent>? RawEventReceived;
     public event Action<WudfTapStatus, string>? StatusChanged;
+
+    /// <summary>
+    /// Optional per-address remote definition resolver so vendor-private keyboard usages
+    /// (e.g. Xiaomi 0xF1 Back, 0x80/0x81 volume) are decoded from Hook reports.
+    /// </summary>
+    public Func<ulong, IRemoteDefinition?>? DefinitionResolver { get; set; }
 
     private readonly object _lock = new();
     private readonly Dictionary<ulong, WudfTapTargetConfig> _targets = [];
@@ -761,6 +768,10 @@ public sealed class WudfHidTapReceiver : IDisposable
         if (!HidKeyboardUsageMap.TryReadKeyboardUsages(report, out var currentUsages))
             return;
 
+        IRemoteDefinition? definition = null;
+        try { definition = DefinitionResolver?.Invoke(address); }
+        catch (Exception ex) { AppLogger.Warn($"WudfHidTapReceiver definition resolver failed for 0x{address:X12}: {ex.Message}", "WudfHidTapReceiver"); }
+
         var transitions = new List<(RemoteButton Button, bool IsDown)>();
         lock (_lock)
         {
@@ -777,7 +788,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             {
                 if (!currentUsages.Contains(prev))
                 {
-                    var btn = HidKeyboardUsageMap.MapKeyboardUsage(prev);
+                    var btn = MapKeyboardButton(definition, address, prev);
                     if (btn != RemoteButton.None) transitions.Add((btn, false));
                 }
             }
@@ -785,7 +796,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             {
                 if (!active.Contains(cur))
                 {
-                    var btn = HidKeyboardUsageMap.MapKeyboardUsage(cur);
+                    var btn = MapKeyboardButton(definition, address, cur);
                     if (btn != RemoteButton.None) transitions.Add((btn, true));
                 }
             }
@@ -799,6 +810,15 @@ public sealed class WudfHidTapReceiver : IDisposable
             AppLogger.Info($"WUDFHost keyboard event: {btn} {(isDown ? "Down" : "Up")} (raw={rawHex}, addr=0x{address:X12})", "WudfHidTapReceiver");
             KeyboardButtonEvent?.Invoke(address, btn, isDown, true);
         }
+    }
+
+    private static RemoteButton MapKeyboardButton(IRemoteDefinition? definition, ulong address, byte usage)
+    {
+        if (definition is not null)
+            return HidKeyboardUsageMap.MapKeyboardUsage(definition, usage);
+        return address != 0
+            ? HidKeyboardUsageMap.MapKeyboardUsageWithVendorFallback(usage)
+            : HidKeyboardUsageMap.MapKeyboardUsage(usage);
     }
 
     private void HandleConsumerReport(JsonElement root)

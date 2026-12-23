@@ -154,6 +154,10 @@ public partial class MainViewModel
             }
 
             var receiver = new WudfHidTapReceiver();
+            receiver.DefinitionResolver = address =>
+                KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address) is { } resolvedDevice
+                    ? ResolveEffectiveRemote(resolvedDevice).Definition
+                    : null;
             receiver.KeyboardButtonEvent += OnWudfKeyboardButton;
             receiver.ConsumerButtonEvent += OnWudfConsumerButton;
             receiver.HogpReportReceived += OnWudfHogpReport;

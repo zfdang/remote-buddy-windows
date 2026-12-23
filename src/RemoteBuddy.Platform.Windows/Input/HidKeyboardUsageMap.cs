@@ -91,6 +91,41 @@ public static class HidKeyboardUsageMap
         _ => RemoteButton.None
     };
 
+    /// <summary>
+    /// Resolves a 1-byte keyboard usage for a specific remote definition, including
+    /// vendor-private codes such as Xiaomi's 0xF1 Back and 0x80/0x81 volume keys.
+    /// </summary>
+    public static RemoteButton MapKeyboardUsage(IRemoteDefinition definition, byte usage)
+    {
+        if (definition.ModelType is RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003 &&
+            Core.Protocols.XiaomiProtocol.KeyboardUsages.TryGetValue(usage, out var protocolButton) &&
+            protocolButton != RemoteButton.None)
+        {
+            return protocolButton;
+        }
+
+        return MapKeyboardUsage(usage);
+    }
+
+    /// <summary>
+    /// Fallback for Hook keyboard reports when no device definition resolver is available:
+    /// standard HID usages first, then vendor-private Xiaomi codes that cannot collide
+    /// with <see cref="MapKeyboardUsage(byte)"/>.
+    /// </summary>
+    public static RemoteButton MapKeyboardUsageWithVendorFallback(byte usage)
+    {
+        var standard = MapKeyboardUsage(usage);
+        if (standard != RemoteButton.None) return standard;
+
+        if (usage is 0xF1 or 0x4A or 0x80 or 0x81 or 0x35 or 0x66 &&
+            Core.Protocols.XiaomiProtocol.KeyboardUsages.TryGetValue(usage, out var protocolButton))
+        {
+            return protocolButton;
+        }
+
+        return RemoteButton.None;
+    }
+
     public static bool TryGetConsumerUsage(RemoteButton button, out ushort usage)
     {
         usage = button switch

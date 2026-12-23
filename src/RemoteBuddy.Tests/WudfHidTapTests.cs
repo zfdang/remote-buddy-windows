@@ -8,6 +8,7 @@ using Microsoft.Win32;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Remotes;
 using RemoteBuddy.Core.Remotes.G10SProBT;
 using RemoteBuddy.Core.Remotes.GoogleG9N9N;
 using RemoteBuddy.Core.Remotes.Xiaomi;
@@ -921,5 +922,82 @@ public class WudfHidTapTests
         {
             AppLocalization.SetLanguage(previousLanguage);
         }
+    }
+
+    [Theory]
+    [InlineData(0xF1, RemoteButton.Back)]
+    [InlineData(0x4A, RemoteButton.Home)]
+    [InlineData(0x80, RemoteButton.VolumeUp)]
+    [InlineData(0x81, RemoteButton.VolumeDown)]
+    [InlineData(0x35, RemoteButton.LiveTv)]
+    [InlineData(0x66, RemoteButton.Power)]
+    [InlineData(0x52, RemoteButton.Up)]
+    public async Task WudfHidTapReceiver_DispatchesXiaomiVendorKeyboardUsages(byte usage, RemoteButton button)
+    {
+        ulong mac = 0xC05D39C2CC72;
+        string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("abc08819-8161-53bd-9f78-4bd79cfb5009"));
+        var target = new WudfTapTargetConfig(mac, sourceKey, false, [usage], [], null);
+        using var receiver = new WudfHidTapReceiver
+        {
+            DefinitionResolver = _ => RemoteCatalog.Get(RemoteModelType.XiaomiRC003)
+        };
+        var events = new List<(RemoteButton Button, bool IsDown)>();
+        var downTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var upTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        receiver.KeyboardButtonEvent += (_, btn, isDown, _) =>
+        {
+            lock (events) events.Add((btn, isDown));
+            if (isDown) downTcs.TrySetResult();
+            else upTcs.TrySetResult();
+        };
+
+        Assert.True(receiver.StartServer(target));
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+        using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "ready",
+            token = receiver.SessionTokenForTest,
+            pid = 4200,
+            hook_installed = true,
+            hogp_hook_state = "ready",
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+        Assert.NotNull(await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "keyboard_report",
+            raw = $"010000{usage:x2}0000000000",
+            intercepted = true,
+            source_key = sourceKey
+        }));
+        await downTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "keyboard_report",
+            raw = "010000000000000000",
+            intercepted = true,
+            source_key = sourceKey
+        }));
+        await upTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal([(button, true), (button, false)], events);
+    }
+
+    [Fact]
+    public void HidKeyboardUsageMap_MapsVendorPrivateUsagesOnlyForXiaomiDefinitions()
+    {
+        var xiaomi = RemoteCatalog.Get(RemoteModelType.XiaomiRC003);
+        var g10s = RemoteCatalog.Get(RemoteModelType.G10SProBT);
+        Assert.Equal(RemoteButton.Back, HidKeyboardUsageMap.MapKeyboardUsage(xiaomi, 0xF1));
+        Assert.Equal(RemoteButton.VolumeUp, HidKeyboardUsageMap.MapKeyboardUsage(xiaomi, 0x80));
+        Assert.Equal(RemoteButton.VolumeDown, HidKeyboardUsageMap.MapKeyboardUsage(xiaomi, 0x81));
+        Assert.Equal(RemoteButton.None, HidKeyboardUsageMap.MapKeyboardUsage(g10s, 0xF1));
+        Assert.Equal(RemoteButton.Back, HidKeyboardUsageMap.MapKeyboardUsageWithVendorFallback(0xF1));
+        Assert.Equal(RemoteButton.VolumeUp, HidKeyboardUsageMap.MapKeyboardUsageWithVendorFallback(0x80));
     }
 }
