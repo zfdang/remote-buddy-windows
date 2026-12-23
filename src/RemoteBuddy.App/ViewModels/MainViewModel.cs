@@ -2688,10 +2688,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (mapping is not null)
         {
             LogButtonRoute("mapping gesture queued");
+            bool singleClickOnly = RemoteDevice.IsSingleClickOnlyButton(sourceDevice.ModelType, button);
             if (usesApplicationOverride && foreground is { } target)
-                gestures.HandleDown(mapping, target.IsCurrentApplication, target.ExecutablePath);
+                gestures.HandleDown(mapping, target.IsCurrentApplication, target.ExecutablePath, singleClickOnly);
             else
-                gestures.HandleDown(mapping);
+                gestures.HandleDown(mapping, singleClickOnly: singleClickOnly);
         }
         else LogButtonRoute("no mapping assigned");
 

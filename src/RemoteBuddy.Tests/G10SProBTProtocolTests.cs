@@ -257,6 +257,17 @@ public class G10SProBTProtocolTests
         Assert.Equal(ButtonAction.Escape, backMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.Disabled, backMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
+        // Back/Home share one physical key and Menu long press toggles backlight in hardware,
+        // so app-level DoubleClick/LongPress gestures must be unavailable on all three.
+        foreach (var btn in new[] { RemoteButton.Back, RemoteButton.Home, RemoteButton.Menu })
+        {
+            Assert.True(RemoteDevice.IsSingleClickOnlyButton(RemoteModelType.G10SProBT, btn));
+            Assert.False(RemoteDevice.IsSingleClickOnlyButton(RemoteModelType.T1Remote, btn));
+            Assert.False(RemoteDevice.IsSingleClickOnlyButton(RemoteModelType.GoogleG9N9N, btn));
+        }
+        Assert.False(RemoteDevice.IsSingleClickOnlyButton(RemoteModelType.G10SProBT, RemoteButton.PlayPause));
+        Assert.False(RemoteDevice.IsSingleClickOnlyButton(RemoteModelType.G10SProBT, RemoteButton.VolumeUp));
+
         var device = new RemoteDevice { ModelType = RemoteModelType.G10SProBT };
         Assert.True(device.IsG10SProBT);
         Assert.False(device.IsT1);

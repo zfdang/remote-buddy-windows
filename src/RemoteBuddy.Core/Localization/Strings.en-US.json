@@ -605,7 +605,7 @@
   "Mapping_DeviceNote_GY3LE": "Google TV Streamer (GY3LE) supports single, double, and long-press actions; the voice button is reserved for the remote mic.",
   "Mapping_DeviceNote_G9N9N": "Chromecast (G9N9N) supports single, double, and long-press actions; the voice button is reserved for the remote mic.",
   "Mapping_DeviceNote_T1": "The 6 front buttons on the T1 air-mouse remote can be customized; the voice button is reserved for the remote mic.",
-  "Mapping_DeviceNote_G10S": "Arrows, OK, Page Up/Down, and Delete keep native Windows keyboard input; Menu opens Common Phrases on single click; Power is owned by Windows sleep/shutdown and cannot be remapped; remaining front-panel buttons can be customized (tap Back or hold for Home on the same key), and the voice button is reserved for the remote mic.",
+  "Mapping_DeviceNote_G10S": "Arrows, OK, Page Up/Down, and Delete keep native Windows keyboard input; Menu opens Common Phrases on single click; Power is owned by Windows sleep/shutdown and cannot be remapped; tap Back or hold ~3s for Home on the same key, and holding Menu toggles backlight in hardware, so Back, Home, and Menu support single-click actions only; remaining front-panel buttons can be customized with single, double, and long press, and the voice button is reserved for the remote mic.",
   "Mapping_DeviceNote_Xiaomi": "Arrow keys, OK, and Menu keep native Windows keyboard input; remaining buttons support single, double, and long-press actions, and the voice button is reserved for the remote mic.",
   "Mapping_ShortcutUnrecognizedFull": "Unrecognized shortcut \"{0}\". Use formats like Ctrl+C, Alt+Tab, or F11.",
   "Mapping_ShortcutUnrecognized": "Unrecognized shortcut \"{0}\"",

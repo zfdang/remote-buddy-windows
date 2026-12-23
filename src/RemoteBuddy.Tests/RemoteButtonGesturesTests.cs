@@ -31,6 +31,7 @@ public sealed class RemoteButtonGesturesTests
         }
 
         public void Down() => Gestures.HandleDown(Mapping);
+        public void DownSingleClickOnly() => Gestures.HandleDown(Mapping, singleClickOnly: true);
         public void Up() => Gestures.HandleUp(Mapping.Button);
         public void Tap() { Down(); Up(); }
 
@@ -240,5 +241,30 @@ public sealed class RemoteButtonGesturesTests
 
         gestures.HandleDown(mapping);
         Assert.Equal(1, fireCount);
+    }
+
+    [Fact]
+    public void SingleClickOnlyIgnoresConfiguredDoubleAndLongPress()
+    {
+        var fixture = new Fixture();
+        fixture.Mapping.Button = RemoteButton.Back;
+        fixture.Mapping.SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Escape };
+        fixture.Mapping.DoubleClick = new ConfiguredButtonAction { Action = ButtonAction.TaskView };
+        fixture.Mapping.LongPress = new ConfiguredButtonAction { Action = ButtonAction.DeleteLine };
+
+        fixture.DownSingleClickOnly();
+        Assert.Equal([ButtonAction.Escape], fixture.Fired);
+        fixture.Advance(1000);
+        fixture.Up();
+
+        // Two quick taps must not wait for DoubleClick or schedule a delayed SingleClick.
+        fixture.DownSingleClickOnly();
+        fixture.Up();
+        fixture.DownSingleClickOnly();
+        fixture.Up();
+        Assert.Equal([ButtonAction.Escape, ButtonAction.Escape, ButtonAction.Escape], fixture.Fired);
+
+        fixture.Advance(1000);
+        Assert.Equal(3, fixture.Fired.Count);
     }
 }

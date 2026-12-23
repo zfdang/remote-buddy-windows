@@ -605,7 +605,7 @@
   "Mapping_DeviceNote_GY3LE": "Google TV Streamer (GY3LE) 支持自定义单击、双击和长按动作；语音键固定用于遥控器麦克风。",
   "Mapping_DeviceNote_G9N9N": "Chromecast (G9N9N) 支持自定义单击、双击和长按动作；语音键固定用于遥控器麦克风。",
   "Mapping_DeviceNote_T1": "T1 飞鼠遥控器正面 6 颗按键支持自定义；语音键固定用于遥控器麦克风。",
-  "Mapping_DeviceNote_G10S": "方向键、确定、翻页与删除键保留 Windows 原生键盘行为；菜单键短按打开常用语；电源键由 Windows 系统直接处理（睡眠/关机），无法重映射；其余正面按键支持自定义（返回短按与主页长按共用同一按键），语音键固定用于遥控器麦克风。",
+  "Mapping_DeviceNote_G10S": "方向键、确定、翻页与删除键保留 Windows 原生键盘行为；菜单键短按打开常用语；电源键由 Windows 系统直接处理（睡眠/关机），无法重映射；返回（短按）与主页（长按 3 秒）共用同一按键、菜单键长按由硬件切换背光，因此这三个按键仅支持单击动作；其余正面按键支持自定义单击、双击与长按，语音键固定用于遥控器麦克风。",
   "Mapping_DeviceNote_Xiaomi": "方向键、确定键和菜单键保留 Windows 原生键盘行为；其余按键可分别自定义单击、双击与长按动作，语音键固定用于遥控器麦克风。",
   "Mapping_ShortcutUnrecognizedFull": "无法识别快捷键「{0}」，请使用如 Ctrl+C、Alt+Tab、F11 等格式",
   "Mapping_ShortcutUnrecognized": "无法识别快捷键「{0}」",
