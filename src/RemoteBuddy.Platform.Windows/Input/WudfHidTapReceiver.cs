@@ -479,6 +479,9 @@ public sealed class WudfHidTapReceiver : IDisposable
                     case "consumer_report":
                         HandleConsumerReport(root);
                         break;
+                    case "raw_copy_report":
+                        HandleRawCopyReport(root);
+                        break;
                     case "hogp_report":
                         HandleHogpReport(root);
                         break;
@@ -874,6 +877,28 @@ public sealed class WudfHidTapReceiver : IDisposable
             AppLogger.Info($"WUDFHost consumer event: {btn} {(isDown ? "Down" : "Up")} (usage=0x{usage:X4}, intercepted={intercepted}, raw={rawHex}, addr=0x{address:X12})", "WudfHidTapReceiver");
             ConsumerButtonEvent?.Invoke(address, btn, isDown, intercepted);
         }
+    }
+
+    /// <summary>
+    /// Forwards non-9/3-byte zeroed Hook copy reports (e.g. G9N9N indexed Consumer frames)
+    /// to the protocol decoder via HogpReportReceived instead of the generic usage table.
+    /// </summary>
+    private void HandleRawCopyReport(JsonElement root)
+    {
+        if (!TryGetString(root, "raw", out string? rawHex) || rawHex.Length == 0 || rawHex.Length % 2 != 0)
+            return;
+
+        byte[] report;
+        try { report = Convert.FromHexString(rawHex); }
+        catch (FormatException) { return; }
+        if (report.Length > 64) return;
+
+        ulong address = ResolveAddress(TryGetString(root, "source_key", out string? sk) ? sk : null);
+        if (address == 0) return;
+
+        bool intercepted = TryGetBoolean(root, "intercepted", out bool ic) && ic;
+        RawEventReceived?.Invoke(new WudfTapRawEvent(address, "raw_copy_report", rawHex, report.Length, intercepted));
+        HogpReportReceived?.Invoke(address, report);
     }
 
     private void HandleHogpReport(JsonElement root)

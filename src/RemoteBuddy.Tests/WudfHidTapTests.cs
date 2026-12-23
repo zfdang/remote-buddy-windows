@@ -1060,4 +1060,66 @@ public class WudfHidTapTests
         Assert.True(receiver.IsActive);
         Assert.Equal(new byte[] { 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, Assert.Single(reports));
     }
+
+    [Fact]
+    public void WudfGadgetScript_ForwardsZeroedRawCopyReportsForProtocolDecoding()
+    {
+        string script = WudfGadgetScript.BuildScriptSource(45678, "abc123");
+        Assert.Contains("const MAX_COPY_REPORT_LENGTH = 64;", script);
+        Assert.Contains("function processRawCopy(ptrOut, len, sourceKey)", script);
+        Assert.Contains("kind: \"raw_copy_report\"", script);
+        Assert.Contains("if (len >= 3 && (original[0] === 0x01 || original[0] === 0x02)) zeroed[0] = original[0];", script);
+        Assert.Contains("ptrOut.writeByteArray(zeroed);", script);
+        Assert.Contains("processRawCopy(args[8], outLen, bound.key)", script);
+    }
+
+    [Fact]
+    public async Task WudfHidTapReceiver_RawCopyReport_ReachesG9N9NProtocolDecoder()
+    {
+        ulong mac = 0x4754514CA28D;
+        string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("214c9c6c-f98c-589b-8b1d-586954933a37"));
+        var target = new WudfTapTargetConfig(mac, sourceKey, false, [], [], null);
+        using var receiver = new WudfHidTapReceiver();
+        var reports = new List<byte[]>();
+        var reportTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int keyboardEvents = 0;
+        int consumerEvents = 0;
+        receiver.HogpReportReceived += (_, data) => { lock (reports) reports.Add(data); reportTcs.TrySetResult(); };
+        receiver.KeyboardButtonEvent += (_, _, _, _) => keyboardEvents++;
+        receiver.ConsumerButtonEvent += (_, _, _, _) => consumerEvents++;
+
+        Assert.True(receiver.StartServer(target));
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+        using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "ready",
+            token = receiver.SessionTokenForTest,
+            pid = 3804,
+            hook_installed = true,
+            hogp_hook_state = "ready",
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+        Assert.NotNull(await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+
+        // G9N9N 8-byte indexed Consumer report: index 3 -> Up (0x0042).
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "raw_copy_report",
+            raw = "0300000000000000",
+            len = 8,
+            intercepted = true,
+            source_key = sourceKey
+        }));
+        await reportTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var report = Assert.Single(reports);
+        var decoded = new GoogleG9N9NRemote().DecodeHidReport(report);
+        Assert.True(decoded.Recognized);
+        Assert.Contains(RemoteButton.Up, decoded.Buttons);
+        Assert.Equal(0, keyboardEvents);
+        Assert.Equal(0, consumerEvents);
+    }
 }

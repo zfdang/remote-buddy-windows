@@ -52,6 +52,7 @@ public static class WudfGadgetScript
         const UMDF_COPY_IOCTL = __UMDF_COPY_IOCTL__;
         const EXPECTED_KBD_LENGTH = 9;
         const EXPECTED_CONSUMER_LENGTH = 3;
+        const MAX_COPY_REPORT_LENGTH = 64;
         const INTERCEPT_PROTOCOL = __INTERCEPT_PROTOCOL__;
         const SCRIPT_BUILD_ID = "__SCRIPT_BUILD_ID__";
         const HEARTBEAT_INTERVAL_MS = 5000;
@@ -716,6 +717,17 @@ public static class WudfGadgetScript
           return { kind: "consumer_report", raw: rawHex, original: Array.from(original), usage, intercepted: true, source_key: sourceKey };
         }
 
+        // Indexed Consumer/HOGP payloads (e.g. G9N9N/GY3LE/ZTKA-IR57) are forwarded verbatim
+        // after zeroing so the app can decode them with definition.DecodeHidReport.
+        function processRawCopy(ptrOut, len, sourceKey) {
+          const original = new Uint8Array(ptrOut.readByteArray(len));
+          const zeroed = new Uint8Array(len);
+          if (len >= 3 && (original[0] === 0x01 || original[0] === 0x02)) zeroed[0] = original[0];
+          ptrOut.writeByteArray(zeroed);
+          const rawHex = Array.from(original).map(b => b.toString(16).padStart(2, "0")).join("");
+          return { kind: "raw_copy_report", raw: rawHex, len, intercepted: true, source_key: sourceKey };
+        }
+
         function installHook() {
           if (hookInstalled) return;
           initializeSourceApi();
@@ -742,7 +754,7 @@ public static class WudfGadgetScript
                 const inLen = args[3].toUInt32();
                 const outLen = args[5].toUInt32();
                 const frame = { handle: args[0], metadata: args[2], inputLength: inLen, buffer: args[4], outputLength: outLen, key: null };
-                if (args[1].toUInt32() === UMDF_COPY_IOCTL && inLen === 8 && (outLen === EXPECTED_KBD_LENGTH || outLen === EXPECTED_CONSUMER_LENGTH)) {
+                if (args[1].toUInt32() === UMDF_COPY_IOCTL && inLen === 8 && outLen >= 1 && outLen <= MAX_COPY_REPORT_LENGTH) {
                   frame.key = resolveCopyDevice(this.context, this.returnAddress, args[0]);
                 }
                 const tid = Process.getCurrentThreadId();
@@ -773,7 +785,7 @@ public static class WudfGadgetScript
               const inLen = args[7].toUInt32();
               const outLen = args[9].toUInt32();
               if (!interceptionActive() || inLen !== 8 || args[6].isNull() || args[8].isNull()) return;
-              if (outLen !== EXPECTED_KBD_LENGTH && outLen !== EXPECTED_CONSUMER_LENGTH) return;
+              if (outLen < 1 || outLen > MAX_COPY_REPORT_LENGTH) return;
               if (args[6].add(4).readU8() !== 2 || args[6].add(5).readU8() !== 1) return;
               const source = copySource(args);
               if (source === null) return;
@@ -813,7 +825,9 @@ public static class WudfGadgetScript
               try {
                 this.ownedEvent = outLen === EXPECTED_KBD_LENGTH
                   ? processKeyboardCopy(args[8], bound.key)
-                  : processConsumerCopy(args[8], bound.key);
+                  : outLen === EXPECTED_CONSUMER_LENGTH
+                    ? processConsumerCopy(args[8], bound.key)
+                    : processRawCopy(args[8], outLen, bound.key);
               } catch (_err) {
                 lastHookError = "copy_entry_exception";
               }
