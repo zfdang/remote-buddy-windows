@@ -9,8 +9,9 @@ Remote Buddy for Windows 是面向 Windows 10/11 的纯软件版硬件语音桥�
 ## 一、系统工作流与运行拓扑
 
 ```text
-普通键 → Raw Input／直接 HID 或 BthPort ETW
-       → 匹配物理遥控器 → 该设备的手势与映射 → SendInput
+普通键 → WUDFHost.exe 内 Frida Gadget Hook（HOGP 回调 / UMDF_COPY_IOCTL）
+       → 按 MAC 归属到物理遥控器，报告一律清零并上报原始报文
+       → App 按型号解码 → 直通五键发配置键码 KeyDown/KeyUp，其余执行映射 → SendInput
 
 语音键 → WinRT GATT 的 ATVV 控制通知
        → 共用语音占用仲裁 → 输入法快捷键（SendInput 或豆包 USB/IP 虚拟键盘）
@@ -20,7 +21,7 @@ Remote Buddy for Windows 是面向 Windows 10/11 的纯软件版硬件语音桥�
        → VB-CABLE 录音端（CABLE Output）→ 目标输入法
 ```
 
-小米 RC003 的多数普通键走 Raw Input，返回和音量加减由 ETW 补取。G9N9N 实测主要依靠 ETW。连接和按键状态按物理设备隔离，多个设备共用一条语音输出。详细对照见 [Windows 遥控器输入实现](windows-remote-input.md)。
+所有目标遥控器默认由驱动宿主 Hook 统一清零并只向 App 上报原始报告；Hook 不向系统发送任何按键，输出全部由 App 按 v2 配置决定。物理键盘不受影响，Raw Input / 直接 HID 在 Hook 生效时忽略。连接和按键状态按物理设备隔离，同一 `WUDFHost.exe` 宿主下的多只遥控器共用一个 Gadget，多个设备共用一条语音输出。详细设计见 [Frida Gadget 驱动宿主 HID 拦截设计](frida-gadget-hid-tap-design.md) 与 [Windows 遥控器输入实现](windows-remote-input.md)。
 
 ---
 
@@ -36,7 +37,7 @@ Remote Buddy for Windows 是面向 Windows 10/11 的纯软件版硬件语音桥�
 | **音频推流** | **NAudio (基于 WASAPI Render)** | 成熟的低延迟音频写入库，以共享模式（Shared Event-Driven）将解码后的 PCM 音频推入虚拟声卡端点。 |
 | **音频解码** | **纯 C# 实现 IMA ADPCM 解码器** | 纯内存计算，结合 `Span<byte>` 与查表法，实现 `AUDIO_SYNC` 状态同步与动态会话恢复。 |
 | **虚拟麦克风** | **VB-CABLE** | 向导和「权限与驱动」使用同一个安装入口。应用优先从 Remote Buddy 网站下载固定版本，失败时回退到 VB-Audio，校验文件后启动官方安装程序。 |
-| **按键监控与注入** | **Raw Input、直接 HID、BthPort ETW、`SendInput`、USB/IP 虚拟键盘** | 采集来源可确认的普通键，通过 `SendInput` 执行普通按键映射和非 USB/IP 语音快捷键（受 UIPI 权限边界约束）。豆包与 Chatterfly 通过应用自动管理的 `HIDMaestro` / `usbip-win2` USB/IP 虚拟键盘发送。 |
+| **按键拦截与注入** | **Frida Gadget 注入 `WUDFHost.exe`（管理员权限）、`SendInput`、USB/IP 虚拟键盘** | 在 UMDF 驱动宿主内按 MAC 拦截目标遥控器的全部 HID 报告并清零，原始报告回传 App；App 通过 `SendInput` 执行映射、以及直通五键（Up/Down/Left/Right/Ok）的可配置键码与连发（受 UIPI 权限边界约束）。豆包与 Chatterfly 通过应用自动管理的 `HIDMaestro` / `usbip-win2` USB/IP 虚拟键盘发送语音快捷键。 |
 | **打包与分发** | **自包含单文件 ZIP** | 通过 GitHub Actions 产出 `x64` 自包含单文件可执行程序并附带许可证文件及 `SHA256SUMS.txt` 打包发布，无需额外安装包。 |
 
 ---
@@ -46,7 +47,7 @@ Remote Buddy for Windows 是面向 Windows 10/11 的纯软件版硬件语音桥�
 | 模块 | 职责 |
 | --- | --- |
 | [RemoteBuddy.Core](../src/RemoteBuddy.Core/) | ATVV 报文、IMA ADPCM 解码、按键手势、设备和映射模型 |
-| [RemoteBuddy.Platform.Windows](../src/RemoteBuddy.Platform.Windows/) | WinRT BLE、按设备连接管理、语音占用、Raw Input／HID／ETW、WASAPI 和快捷键注入 |
+| [RemoteBuddy.Platform.Windows](../src/RemoteBuddy.Platform.Windows/) | WinRT BLE、按设备连接管理、语音占用、WUDFHost Hook（`WudfHostLocator` / `WudfGadgetScript` / `WudfHidTapReceiver`）、WASAPI 和快捷键注入 |
 | [RemoteBuddy.App](../src/RemoteBuddy.App/) | WPF 客户端、设备连接与向导、按地址分发按键和加载各设备映射、输入法联动 |
 | [RemoteBuddy.Tests](../src/RemoteBuddy.Tests/) | 报文解析、设备隔离、语音会话及映射回归测试 |
 
@@ -73,7 +74,7 @@ Remote Buddy for Windows 是面向 Windows 10/11 的纯软件版硬件语音桥�
 
 ## 四、线程模型与并发隔离
 
-Raw Input 由主窗口或当前向导窗口的 `WM_INPUT` 消息入口处理。ETW 和直接 HID 接收器在后台读取，采集到的按键事件交给 WPF 调度器执行按设备分发和手势识别。各设备的 WinRT GATT 回调分别处理 ATVV 控制与音频。共享语音仲裁在启动音频输出前取得占用，避免多个设备同时写入虚拟麦克风。
+`WudfHidTapReceiver` 通过本地回环 TCP 接收 `WUDFHost.exe` 内 Gadget 发来的原始 HID 报告（按 `HostPid` 每宿主一个 receiver、多设备复用），经 WPF 调度器执行按设备分发、型号解码和手势识别。Raw Input / 直接 HID 在 Hook 生效时忽略，仅作为非 Hook 设备的输入来源。各设备的 WinRT GATT 回调分别处理 ATVV 控制与音频。共享语音仲裁在启动音频输出前取得占用，避免多个设备同时写入虚拟麦克风。
 
 ---
 
@@ -87,7 +88,7 @@ Raw Input 由主窗口或当前向导窗口的 `WM_INPUT` 消息入口处理。E
   * 进程生命周期与异常（未捕获异常、启动参数、平台信息）；
   * BLE 扫描发现、连接协商与 GATT 特征订阅状态；
   * ATVV 协议握手、会话状态流转（`Opening` -> `Streaming` -> `Draining` -> `Idle`）；
-  * Raw Input 设备注册、Container ID 匹配、ETW 会话及设备绑定、遥控器按键与映射动作分发；
+  * `WUDFHost.exe` 宿主定位（`HostPid` / `ContainerID` / MAC）、Gadget 注入与租约状态、HOGP / `UMDF_COPY_IOCTL` 原始报文与拦截标志、遥控器按键与映射动作分发；
   * 虚拟声卡驱动审计（VB-CABLE Ready / NotInstalled / RebootRequired）。
 * **严格隐私保护规范**：
   * **绝不**记录任何麦克风语音流、音频波形与原始音频文件；

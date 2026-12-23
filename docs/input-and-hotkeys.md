@@ -6,35 +6,22 @@
 
 ## 一、按键事件处理层级与系统限制
 
-在 Windows 系统中，捕获和拦截外部 HID 设备的按键存在明确的系统级机制限制。必须清晰区分以下三个层级：
+传统 `WH_KEYBOARD_LL` 的 `KBDLLHOOKSTRUCT` 不包含设备句柄，无法区分遥控器与物理键盘；Raw Input / 直接 HID 虽有来源句柄，但只是只读监听流，不能阻止原生按键送达系统。因此 Remote Buddy 已移除低级键盘钩子与 BthPort ETW，改为在管理员权限下向蓝牙 HID 驱动宿主进程 `WUDFHost.exe` 注入内置 Frida Gadget（`RemoteBuddyHidTap.dll`）。
 
 ```text
-┌─────────────────┐       ┌─────────────────┐       ┌─────────────────┐
-│     Level 1     │       │     Level 2     │       │     Level 3     │
-│   全局监听 (Sink)│  ──>  │   附加映射 (Add) │  ──>  │   替换屏蔽 (Block)│
-└─────────────────┘       └─────────────────┘       └─────────────────┘
- Raw Input (RIDEV)        触发自定动作 + 原始动作   拦截原始系统动作
- (可区分遥控器设备)       (如音量键打字且调音量)     (低级钩子无法区分设备)
+目标遥控器 HID 报告 → WUDFHost.exe 内 Gadget Hook
+   ├─ HOGP 回调 HogpGattAdapter::OnReportValueChanged（主力，按 6B MAC 归属）
+   └─ UMDF_COPY_IOCTL 0x80018483（9B 键盘 / 3B Consumer 兜底）
+        ↓ 整包就地清零（intercepted=True），原始报告上报 App
+App 按型号解码 → 直通五键发配置键码 KeyDown/KeyUp，其余执行映射 → SendInput
 ```
 
-### 1. Level 1: 全局监听 (Passive Monitoring)
-* **技术实现**：通过 Win32 [Raw Input API](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawinputdevice) 注册键盘（`0x01/0x06`）及 Consumer Control（`0x0C/0x01`），启用 `RIDEV_INPUTSINK` 标志。
-* **特性**：窗口无焦点时也可接收 Windows 交付的报告。应用通过 `RAWINPUT.header.hDevice` 对应的设备标识匹配实体。参见 [Windows 遥控器输入实现](windows-remote-input.md)。
-* **边界**：**Raw Input 纯粹作为监听者（Sink），绝不能阻止原始按键继续传递给系统！**
+* **Hook 一律清零**：目标遥控器的所有 HID 报告在驱动宿主内清零，不向系统发送任何按键；系统原生 HID 不再产生按键，物理 PC 键盘完全不受影响。
+* **单 Gadget 同宿主多设备复用**：按 `HostPid` 分组，一个 `WUDFHost.exe` 只需注入一次，通过 `source_key` / 正序及反序 MAC 分发；本地回环令牌认证 + `<= 5000 ms` 租约保活，退出或过期即恢复系统原生输入。
+* **Hook 生效时忽略 Raw Input / 直接 HID**（`native HID disabled (hook-only)`），避免双重触发；未以管理员权限运行或注入失败时界面显示「Frida 注入」不可用状态，退回到未接管模式。
+* 返回键、音量键、静音键及导航键均按当前前台应用的有效映射处理；应用专属覆盖按差量保存，只作用于匹配的前台应用。
 
-### 2. Level 2: 附加映射 (Additive Mapping)
-* **行为**：捕获到遥控器按键后，触发用户配置的快捷键或文本注入，**但原始系统按键动作仍然会发生**。
-* **示例**：若将遥控器“音量加”键映射为常用语，按下时会在屏幕上输入文字，**同时系统的音量条也会增加**。
-
-### 3. Level 3: 替换原始动作 (Exclusive Replacement / Blocking)
-* **驱动宿主进程拦截（WUDFHost.exe + Frida Gadget）**：
-  * 传统 `SetWindowsHookEx(WH_KEYBOARD_LL)` 的 `KBDLLHOOKSTRUCT` 不包含设备句柄，无法可靠区分遥控器与物理键盘，且会给物理键盘引入延迟或误拦。Remote Buddy 已移除低级键盘钩子与 ETW 监听，改为在管理员权限下向蓝牙 HID 驱动宿主进程 `WUDFHost.exe` 注入内置的 Frida Gadget（`RemoteBuddyHidTap.dll`）。
-  * 在 `WUDFHost.exe` 内，脚本按蓝牙 MAC 地址与设备句柄精确识别目标遥控器，并在 `HogpGattAdapter::OnReportValueChanged` 与 `UMDF_COPY_IOCTL` 路径上读取原始 HID 报告：对配置为自定义映射的按键，在向 Windows 上报之前**就地清零缓冲区**（阻止系统原生动作），同时将原始报文转发给 Remote Buddy；对配置为「按键直通」（`DirectPassthrough`）的按键，驱动宿主**不清零、直接透传**给 Windows 原生处理，且完全不影响电脑自带的物理键盘。
-  * 详细设计、模块校验与安全边界参见 [Windows 按键拦截方案](windows-keyboard-interception-options.md)。
-* **首选通道自动学习与回退**：
-  * 同一次按键可能从多个通道到达。Remote Buddy 为每台遥控器的每个普通键自动学习首选通道（涵盖 WUDFHost 驱动宿主、直接 HID、Raw Input 与 GATT；配置兼容读取旧版 `Etw` 记录但不再生效）。只有同一通道上完整的按下和松开才会更新设备配置，重新连接时优先复用可用通道，型号、固件或 HID 版本发生已知变化时重新学习。
-  * 若当前未以管理员权限运行或 `WUDFHost.exe` 注入不可用，应用会退回到只读通道（直接 HID / Raw Input / GATT）：仍可捕获大部分按键并触发映射，但无法在驱动层屏蔽原生系统动作（详见「权限与驱动」页诊断状态）。
-  * 返回键、音量键、静音键以及支持自定义映射的导航键均按当前前台应用的有效映射处理；应用专属覆盖按差量保存，只作用于匹配的前台应用。
+详细设计、内置 `hidovergatt.dll` SHA-256 布局表与安全边界参见 [Frida Gadget 驱动宿主 HID 拦截设计](frida-gadget-hid-tap-design.md) 与 [Windows 按键拦截方案](windows-keyboard-interception-options.md)。
 
 ---
 
@@ -161,17 +148,12 @@ public static class NativeInputSender
 
 ---
 
-## 四、按键直通（Direct Passthrough）
+## 四、按键直通（Direct Passthrough，仅五键）
 
-在「按键映射」中，所有可自定义映射的按键均可在 `SingleClick` 上设置为**「按键直通」（`DirectPassthrough`）**。启用后，驱动宿主（`WUDFHost.exe`）不再清零该按键的 HID 报告，而是将其**原样透传给 Windows 原生处理**，不再经过软件 `SendInput` 模拟。
+直通与 macOS 版实现一致：**Hook 不向系统发送任何按键，由 App 发出指定的键状态**。
 
-### 1. 行为特性与手势约束
-* **原生零延迟与原生连发**：按下、按住连发与松开完全由 Windows 原生 HID/键盘管线处理，不经过双击/长按判定窗口，适用于视频倍速播放、快进快退及原生方向键导航。
-* **次级手势暂停与保留**：当某按键的 `SingleClick`（在当前全局或应用专属作用域中）设为「按键直通」时，同一按键的 `DoubleClick` 与 `LongPress` 手势会被暂时停用并锁定，但原有配置会保留在配置中；将该按键的 `SingleClick` 重新切换回自定义映射后，原 `DoubleClick` 与 `LongPress` 配置会自动恢复生效。
-* **清空语义**：在映射编辑器中，对 `SingleClick` 点击「恢复直通」会将该按键交还 Windows 原生处理（`DirectPassthrough`）；对 `DoubleClick` 或 `LongPress` 点击「清除设置」则仅清除当前手势的自定义动作，不影响其他手势。
-
-### 2. 各型号默认直通键与可重映射性
-* **小米 RC001 / RC003**：方向键、OK 与菜单键默认设为「按键直通」，均可在映射页面按需重映射。
-* **G10S Pro BT**：方向键、OK、翻页与删除键默认设为「按键直通」，可按需重映射；电源键由 Windows 内核系统控制报告直接处理（睡眠/关机），无法拦截或重映射。
-* **T1 飞鼠遥控器**：背面键盘、OK 与方向键由系统原生输入处理；正面 7 颗功能键（电源、返回、主页、菜单、音量加、音量减、静音）均可自定义映射，其中菜单键默认按键直通并可按需重映射。
-* **Google Chromecast G9N9N / GY3LE**：全部可映射按键均可在自定义映射与「按键直通」之间自由切换。
+* **仅开放 `Up / Down / Left / Right / Ok` 五键**可在动作选择器中设为「按键直通」（`DirectPassthrough`），其余按键不允许设为直通，映射页也没有「恢复直通」按钮。
+* **发送键码可配置**：直通键可指定发送给系统的虚拟键码，例如 Ok 默认发送 `Space`，方向键发送对应方向键；由 App 发出 `KeyDown` / `KeyUp`（500 ms 初始延迟 + 83 ms 连发），松开、设备断开或应用退出时释放，不执行映射动作。
+* **清空语义**：「清除设置」仅对 `DoubleClick` / `LongPress` 开放，用于将该手势恢复为「未设置」，不影响其他手势。
+* **配置版本 v2**：升级时丢弃旧 `Mappings` / `ApplicationButtonProfiles` / `PreferredButtonChannels` 并重建默认配置，不兼容旧版按键映射。
+* 因为 Hook 一律清零、输出统一由 App 控制，常用语面板不再受原生按键占用限制，所有型号均启用圆形方向键 + OK 及型号额外按键。
