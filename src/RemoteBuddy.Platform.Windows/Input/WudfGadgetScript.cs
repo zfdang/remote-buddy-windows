@@ -55,6 +55,7 @@ public static class WudfGadgetScript
         const INTERCEPT_PROTOCOL = __INTERCEPT_PROTOCOL__;
         const SCRIPT_BUILD_ID = "__SCRIPT_BUILD_ID__";
         const HEARTBEAT_INTERVAL_MS = 5000;
+        const HOGP_STALL_REBUILD_MS = 15000;
         const RECONNECT_DELAY_MS = 1000;
         const MAX_INTERCEPT_LEASE_MS = __MAX_INTERCEPT_LEASE_MS__;
         const SCRIPT_PORT = __SCRIPT_PORT__;
@@ -92,6 +93,12 @@ public static class WudfGadgetScript
         const sourceVtables = new Map();
         let copyHealth = { ioctl_calls: 0, layout_matches: 0, intercepted_reports: 0, copy_failures: 0, last_ntstatus: 0 };
         let hogpDiag = { calls: 0, mac_matches: 0, mac_mismatches: 0, buffer_failures: 0, reports_emitted: 0, first_mac: "", first_raw: "", first_error: "" };
+        let hogpInstallKey = "";
+        let hogpSavedLayout = null;
+        let hogpSavedMacMap = new Map();
+        let lastHogpEnableMs = 0;
+        let lastHogpCallbackMs = 0;
+        let hogpStallReported = false;
 
         function asciiBytes(text) {
           const result = [];
@@ -440,11 +447,36 @@ public static class WudfGadgetScript
           emit({ kind: "control_ack", action, accepted, state, detail: detail || "", protocol: INTERCEPT_PROTOCOL });
         }
 
-        function installHogpHook(layout, macMap) {
+        function refreshHogpTargetMacs(macMap) {
+          hogpTargetMacs = new Map();
+          if (macMap instanceof Map) {
+            macMap.forEach((key, macHex) => {
+              if (typeof macHex !== "string" || !/^[a-f0-9]{12}$/.test(macHex)) return;
+              hogpTargetMacs.set(macHex, key);
+              const reversed = macHex.match(/../g).reverse().join("");
+              hogpTargetMacs.set(reversed, key);
+            });
+          }
+        }
+
+        function installHogpHook(layout, macMap, force = false) {
+          const key = layout && typeof layout === "object"
+            ? `${Number(layout.rva)}:${Number(layout.address_offset)}`
+            : "disabled";
+          if (!force && hogpInterceptor !== null && hogpInstallKey === key) {
+            // Same layout is already attached: refresh target MACs only.
+            // Repeated detach/reattach on each enable() was observed to stall HOGP callbacks.
+            refreshHogpTargetMacs(macMap);
+            hogpHookState = "ready";
+            return;
+          }
           if (hogpInterceptor !== null) {
             hogpInterceptor.detach();
             hogpInterceptor = null;
           }
+          hogpInstallKey = key;
+          hogpSavedLayout = layout;
+          hogpSavedMacMap = macMap instanceof Map ? new Map(macMap) : new Map();
           if (!layout || typeof layout !== "object") {
             hogpHookState = "disabled";
             hogpTargetMacs.clear();
@@ -463,15 +495,7 @@ public static class WudfGadgetScript
             hogpTargetMacs.clear();
             return;
           }
-          hogpTargetMacs = new Map();
-          if (macMap instanceof Map) {
-            macMap.forEach((key, macHex) => {
-              if (typeof macHex !== "string" || !/^[a-f0-9]{12}$/.test(macHex)) return;
-              hogpTargetMacs.set(macHex, key);
-              const reversed = macHex.match(/../g).reverse().join("");
-              hogpTargetMacs.set(reversed, key);
-            });
-          }
+          refreshHogpTargetMacs(macMap);
           hogpAddressOffset = addrOffset;
           hogpDiag = { calls: 0, mac_matches: 0, mac_mismatches: 0, buffer_failures: 0, reports_emitted: 0, first_mac: "", first_raw: "", first_error: "" };
           const callback = mod.base.add(rva);
@@ -533,6 +557,7 @@ public static class WudfGadgetScript
             onEnter(args) {
               try {
                 hogpDiag.calls++;
+                lastHogpCallbackMs = Date.now();
                 if (!interceptionActive()) return;
                 const adapter = args[0];
                 const mac = hex(adapter.add(hogpAddressOffset), 6);
@@ -579,6 +604,8 @@ public static class WudfGadgetScript
             interceptLeaseDeadline = 0;
             resetCopyOwnership();
             installHogpHook(null);
+            lastHogpEnableMs = 0;
+            hogpStallReported = false;
             ack(action, true, "disabled", "");
             return;
           }
@@ -663,6 +690,8 @@ public static class WudfGadgetScript
             } else {
               installHogpHook(null, macMap);
             }
+            lastHogpEnableMs = Date.now();
+            hogpStallReported = false;
           }
           interceptLeaseDeadline = Date.now() + leaseMs;
           ack(action, true, "enabled", hogpHookState);
@@ -908,6 +937,20 @@ public static class WudfGadgetScript
           if (output === null) {
             scheduleReconnect();
           } else {
+            if (hogpDiag.calls > 0) hogpStallReported = false;
+            if (hogpHookState === "ready" && targets.size > 0 && !hogpStallReported &&
+                lastHogpEnableMs > 0 && Date.now() - lastHogpEnableMs > HOGP_STALL_REBUILD_MS &&
+                Date.now() - lastHogpCallbackMs > HOGP_STALL_REBUILD_MS) {
+              hogpStallReported = true;
+              try {
+                installHogpHook(hogpSavedLayout, hogpSavedMacMap, true);
+                lastHogpEnableMs = Date.now();
+                lastHogpCallbackMs = Date.now();
+                emit({ kind: "hogp_hook_rebuilt", reason: "stalled_after_enable" });
+              } catch (_err) {
+                hogpHookState = "hook_exception";
+              }
+            }
             emit({
               kind: "heartbeat",
               pid: Process.id,

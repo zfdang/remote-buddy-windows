@@ -505,6 +505,10 @@ public sealed class WudfHidTapReceiver : IDisposable
                     case "intercept_expired":
                         HandleInterceptExpired(root, client);
                         break;
+                    case "hogp_hook_rebuilt":
+                        string rebuildReason = TryGetString(root, "reason", out string? r) ? r : "unknown";
+                        AppLogger.Info($"WUDFHost Gadget rebuilt stalled HOGP hook: reason={rebuildReason}", "WudfHidTapReceiver");
+                        break;
                 }
             }
         }

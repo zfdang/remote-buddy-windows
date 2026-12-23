@@ -1000,4 +1000,64 @@ public class WudfHidTapTests
         Assert.Equal(RemoteButton.Back, HidKeyboardUsageMap.MapKeyboardUsageWithVendorFallback(0xF1));
         Assert.Equal(RemoteButton.VolumeUp, HidKeyboardUsageMap.MapKeyboardUsageWithVendorFallback(0x80));
     }
+
+    [Fact]
+    public void WudfGadgetScript_KeepsHogpHookAttachedAcrossEnablesAndRebuildsOnStall()
+    {
+        string script = WudfGadgetScript.BuildScriptSource(45678, "abc123");
+        Assert.Contains("const HOGP_STALL_REBUILD_MS = 15000;", script);
+        Assert.Contains("let hogpInstallKey = \"\";", script);
+        Assert.Contains("function refreshHogpTargetMacs(macMap)", script);
+        Assert.Contains("if (!force && hogpInterceptor !== null && hogpInstallKey === key)", script);
+        Assert.Contains("installHogpHook(hogpSavedLayout, hogpSavedMacMap, true);", script);
+        Assert.Contains("kind: \"hogp_hook_rebuilt\", reason: \"stalled_after_enable\"", script);
+        Assert.Contains("lastHogpCallbackMs = Date.now();", script);
+    }
+
+    [Fact]
+    public async Task WudfHidTapReceiver_HandlesHogpHookRebuiltWithoutDeactivating()
+    {
+        ulong mac = 0x4754514CA28D;
+        string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("214c9c6c-f98c-589b-8b1d-586954933a37"));
+        var layout = new HidOverGattLayout(0x18DAC, 8, "10.0.26100.9818");
+        var target = new WudfTapTargetConfig(mac, sourceKey, false, [], [], layout);
+        using var receiver = new WudfHidTapReceiver();
+        var reports = new List<byte[]>();
+        var reportTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        receiver.HogpReportReceived += (_, data) => { lock (reports) reports.Add(data); reportTcs.TrySetResult(); };
+
+        Assert.True(receiver.StartServer(target));
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+        using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "ready",
+            token = receiver.SessionTokenForTest,
+            pid = 3804,
+            hook_installed = true,
+            hogp_hook_state = "ready",
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+        Assert.NotNull(await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "hogp_hook_rebuilt",
+            reason = "stalled_after_enable"
+        }));
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "hogp_report",
+            raw = "0002000000000000",
+            intercepted = true,
+            source_key = sourceKey
+        }));
+        await reportTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(receiver.IsActive);
+        Assert.Equal(new byte[] { 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, Assert.Single(reports));
+    }
 }
