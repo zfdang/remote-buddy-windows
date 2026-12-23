@@ -152,6 +152,7 @@ Microphone audio → ATVV audio notifications              → Pure C# IMA ADPCM
 - [Input Listening & Hotkey Injection Spec](docs/input-and-hotkeys.md) · Raw Input vs. remapping boundaries, Pre-roll / Drain timing guarantees, and UIPI notes
 - [Xiaomi RC003 Buttons & Windows Reports](docs/xiaomi-rc003-buttons.md) · Raw Input key codes, ETW-recovered keys, and default mappings
 - [G9N9N Buttons & Windows Reports](docs/g9n9n-buttons.md) · HID indices, Consumer Usages, Smart Toggle behavior, and default mappings
+- [G10S Pro BT Buttons & Windows Reports](docs/g10s-pro-bt-buttons.md) · HID collections, Report 1/2/3 mappings, power/Menu interception, and full-interception roadmap
 - [ATVV Protocol Reference](docs/device-protocols.md) · [Software Architecture](docs/architecture.md)
 
 ---

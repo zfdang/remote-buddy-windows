@@ -558,6 +558,12 @@ public partial class RemoteDevice : ObservableObject
             or RemoteButton.PageUp or RemoteButton.PageDown or RemoteButton.Delete ||
          (button == RemoteButton.Menu && type != RemoteModelType.G10SProBT));
 
+    // G10S Pro BT Power is a COL03 HID System Control report (0x81 SystemPowerDown)
+    // handled directly by the Windows kernel power manager. User-mode hooks and
+    // Raw Input never receive it, so the app cannot remap this button.
+    public static bool IsSystemOwnedPowerButton(RemoteModelType type, RemoteButton button) =>
+        type == RemoteModelType.G10SProBT && button == RemoteButton.Power;
+
     public static ConfiguredButtonAction GetDefaultAction(
         RemoteModelType type,
         RemoteButton button,

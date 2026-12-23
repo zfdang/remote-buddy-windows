@@ -601,7 +601,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _voiceKeyGuard = new RemoteVoiceKeyGuard(
             () => Volatile.Read(ref _voiceKeyGuardOwnerAddress) != 0 &&
                 _bluetoothManager.SessionState is BluetoothSessionState.Opening or BluetoothSessionState.Streaming or BluetoothSessionState.Draining,
-            DescribeVoiceSession, ScheduleButtonGesture);
+            DescribeVoiceSession, ScheduleButtonGesture)
+        {
+            DirectNativeKeyEvent = OnDirectNativeKey
+        };
         _rawInputReceiver.PhysicalVoiceKeyPressed += OnRawVoiceKey;
         _rawInputReceiver.PhysicalVoiceKeyStateChanged += OnRawVoiceKeyStateChanged;
 
@@ -956,21 +959,50 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void UpdateNativeKeyGuard(IReadOnlyList<RemoteDevice> ready)
     {
-        var suppressedNativeVks = ready
+        var policies = ready
             .SelectMany(device => ResolveEffectiveRemote(device).Definition.NativeKeys.Values)
-            .Where(policy => policy.Method == NativeKeyMethod.MatchRemoteReport)
+            .ToArray();
+        var directVks = policies
+            .Where(policy => policy.Method == NativeKeyMethod.DirectSuppress)
             .Select(policy => policy.VirtualKey)
             .Distinct()
             .OrderBy(static vk => vk)
             .ToArray();
-        if (!_voiceKeyGuard.SuppressedVirtualKeys.SequenceEqual(suppressedNativeVks))
+        var suppressedNativeVks = policies
+            .Where(policy => policy.Method is NativeKeyMethod.MatchRemoteReport or NativeKeyMethod.DirectSuppress)
+            .Select(policy => policy.VirtualKey)
+            .Distinct()
+            .OrderBy(static vk => vk)
+            .ToArray();
+        bool changed = !_voiceKeyGuard.SuppressedVirtualKeys.SequenceEqual(suppressedNativeVks) ||
+            !_voiceKeyGuard.DirectlySuppressedVirtualKeys.SequenceEqual(directVks);
+        if (changed)
         {
             _voiceKeyGuard.SetSuppressedVirtualKeys(suppressedNativeVks);
+            _voiceKeyGuard.SetDirectlySuppressedVirtualKeys(directVks);
             string keyList = string.Join(", ", suppressedNativeVks.Select(vk => $"0x{vk:X2}"));
+            string directList = string.Join(", ", directVks.Select(vk => $"0x{vk:X2}"));
             AppLogger.Info(
-                $"Native remote key guard updated: suppressedKeys=[{keyList}], t1SearchGuard={_voiceKeyGuard.IsT1SearchSuppressionEnabled}, browserHomeGuard={_voiceKeyGuard.IsBrowserHomeSuppressionEnabled}, hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}",
+                $"Native remote key guard updated: suppressedKeys=[{keyList}], directSuppressedKeys=[{directList}], t1SearchGuard={_voiceKeyGuard.IsT1SearchSuppressionEnabled}, browserHomeGuard={_voiceKeyGuard.IsBrowserHomeSuppressionEnabled}, hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}",
                 "MainViewModel");
         }
+    }
+
+    private void OnDirectNativeKey(int vk, bool isDown)
+    {
+        if (_isNewRemoteProbeActive || RawInputReceiver.MapVirtualKeyToRemoteButton((ushort)vk) == RemoteButton.None) return;
+        // WH_KEYBOARD_LL runs on the UI thread; post to its dispatcher queue so
+        // mapping actions never run inside the low-level hook and down/up stay ordered.
+        BeginOnUi(() =>
+        {
+            var device = KnownRemotes().FirstOrDefault(d =>
+                _bluetoothManager.IsDeviceReady(d.BluetoothAddress) &&
+                ResolveEffectiveRemote(d).Definition.NativeKeys.Values.Any(policy =>
+                    policy.Method == NativeKeyMethod.DirectSuppress && policy.VirtualKey == vk));
+            if (device == null) return;
+            HandleDeviceButton(device.BluetoothAddress, RawInputReceiver.MapVirtualKeyToRemoteButton((ushort)vk),
+                isDown, InputSource.RawInput);
+        });
     }
 
     // Called only for accepted remote edges. A profile in another application
@@ -1648,6 +1680,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         else action();
     }
 
+    private static void BeginOnUi(Action action)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher != null) dispatcher.BeginInvoke(action);
+        else action();
+    }
+
     internal void OnChromecastTruncatedPacketDetected(ulong address)
     {
         OnEtwPacketEventSeen();
@@ -2219,6 +2258,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ClearObservedButtonSources();
         ResetGestures();
         _voiceKeyGuard.SetSuppressedVirtualKeys([]);
+        _voiceKeyGuard.SetDirectlySuppressedVirtualKeys([]);
         _voiceKeyGuard.IsPhysicalF5SuppressionEnabled = false;
         _voiceKeyGuard.Clear();
         Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);

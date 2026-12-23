@@ -207,6 +207,7 @@ public class G10SProBTProtocolTests
         Assert.Equal(NativeKeyBehavior.MediaPlayPause, playPausePolicy.Behavior);
         Assert.True(def.NativeKeys.TryGetValue(RemoteButton.Menu, out var menuPolicy));
         Assert.Equal(NativeKeyBehavior.Apps, menuPolicy.Behavior);
+        Assert.Equal(NativeKeyMethod.DirectSuppress, menuPolicy.Method);
         Assert.True(def.NativeKeys.TryGetValue(RemoteButton.Voice, out var voicePolicy));
         Assert.Equal(NativeKeyBehavior.BrowserSearch, voicePolicy.Behavior);
 
@@ -242,10 +243,14 @@ public class G10SProBTProtocolTests
         Assert.Equal(ButtonAction.OpenCommonPhrases, menuMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.Disabled, menuMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
-        // Power defaults to CloseWindow (Ctrl+W) on single click with long press disabled.
+        // Power belongs to COL03 HID System Control and is handled by the Windows
+        // kernel power manager (sleep/shutdown) before the app can see it, so no
+        // mapping can work and the default must stay Disabled.
         var powerMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Power);
-        Assert.Equal(ButtonAction.CloseWindow, powerMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.Disabled, powerMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.Disabled, powerMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.True(RemoteDevice.IsSystemOwnedPowerButton(RemoteModelType.G10SProBT, RemoteButton.Power));
+        Assert.False(RemoteDevice.IsSystemOwnedPowerButton(RemoteModelType.T1Remote, RemoteButton.Power));
 
         // Back shares a physical key with Home (long press emits Home in firmware), so Back has no default long press.
         var backMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Back);

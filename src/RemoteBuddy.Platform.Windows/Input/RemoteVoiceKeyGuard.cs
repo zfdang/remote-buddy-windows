@@ -453,9 +453,14 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
             {
                 int vkCode = Marshal.ReadInt32(data);
                 uint flags = (uint)Marshal.ReadInt32(data, 8);
+                nuint extra = (nuint)Marshal.ReadIntPtr(data, 16);
                 if (vkCode != F5Key)
                 {
                     ApplyNativeReset();
+                    if (TrySuppressDirectNativeKey(vkCode, message.ToInt64(), flags, extra, out _))
+                    {
+                        return (IntPtr)1;
+                    }
                     bool keyConfigured = Volatile.Read(ref _suppressedVirtualKeys).Contains(vkCode);
                     if (keyConfigured || _stickySuppressedVirtualKeys.Count > 0)
                     {
@@ -463,7 +468,6 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
                         // #127: Windows can translate a consumer report into an extended,
                         // injected VK with no scan code. The hook can precede Raw Input.
                         int scanCode = Marshal.ReadInt32(data, 4);
-                        nuint extra = (nuint)Marshal.ReadIntPtr(data, 16);
                         bool own = extra == NativeInputSender.SyntheticEventMarker;
                         bool consumer = (flags & ~0x20u) is 0x11 or 0x91 && scanCode == 0 && extra == 0;
                         bool suppress = !own && (!injected || consumer) &&

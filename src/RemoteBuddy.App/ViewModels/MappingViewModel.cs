@@ -376,8 +376,13 @@ public partial class MappingViewModel : ObservableObject
     public bool HasUrlTestFeedback => !string.IsNullOrEmpty(UrlTestFeedback);
     public bool IsNativeKeyboardPassthrough(RemoteButton button) =>
         SelectedDevice != null && RemoteDevice.IsNativeKeyboardPassthroughButton(SelectedDevice.ModelType, button);
+    public bool IsSystemPowerLocked =>
+        SelectedDevice != null && EditingButton is { } powerBtn &&
+        RemoteDevice.IsSystemOwnedPowerButton(SelectedDevice.ModelType, powerBtn);
+    public bool ShowNativeKeyboardLockedNotice => IsNativeKeyboardLocked && !IsSystemPowerLocked;
     public bool IsNativeKeyboardLocked =>
-        EditingButton is { } lockedBtn && IsNativeKeyboardPassthrough(lockedBtn);
+        IsSystemPowerLocked ||
+        (EditingButton is { } lockedBtn && IsNativeKeyboardPassthrough(lockedBtn));
     public bool CanRestoreEditingDefault =>
         !IsNativeKeyboardLocked && EditingButton is { } button && EditingTrigger is { } trigger &&
         (ActiveApplicationProfile is { } profile
@@ -1467,6 +1472,8 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(IsEditingLongPress));
         OnPropertyChanged(nameof(EditingConfiguredAction));
         OnPropertyChanged(nameof(IsNativeKeyboardLocked));
+        OnPropertyChanged(nameof(IsSystemPowerLocked));
+        OnPropertyChanged(nameof(ShowNativeKeyboardLockedNotice));
         OnPropertyChanged(nameof(CanClearEditingAction));
         OnPropertyChanged(nameof(IsEditingDisabled));
         OnPropertyChanged(nameof(IsDirectPassthroughLockActive));

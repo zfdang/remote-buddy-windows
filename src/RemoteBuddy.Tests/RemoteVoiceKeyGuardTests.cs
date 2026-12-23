@@ -940,4 +940,58 @@ public class RemoteVoiceKeyGuardTests
             Marshal.FreeHGlobal(packet);
         }
     }
+
+    [Theory]
+    [InlineData(0x100, 0x101)]
+    [InlineData(0x104, 0x105)]
+    public void DirectSuppress_BlocksVK_APPSWithoutReplayAndDispatchesButtonEdges(int down, int up)
+    {
+        const int vkApps = 0x5D;
+        var events = new List<(int Vk, bool Down)>();
+        using var guard = new RemoteVoiceKeyGuard(() => false)
+        {
+            ScheduleNative = (_, _) => () => { },
+            ReplayNativeClick = _ => throw new InvalidOperationException("Direct suppression must not replay"),
+            DirectNativeKeyEvent = (vk, isDown) => events.Add((vk, isDown))
+        };
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            bool IsBlocked(int message, int flags = 0, nuint extra = 0)
+            {
+                for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+                Marshal.WriteInt32(packet, 0, vkApps);
+                Marshal.WriteInt32(packet, 4, 0x5D);
+                Marshal.WriteInt32(packet, 8, flags);
+                Marshal.WriteIntPtr(packet, 16, (nint)extra);
+                return (IntPtr)callback.Invoke(guard, [0, (IntPtr)message, packet])! == (IntPtr)1;
+            }
+
+            guard.SetSuppressedVirtualKeys([vkApps]);
+            guard.SetDirectlySuppressedVirtualKeys([vkApps, 0x74]);
+            Assert.Equal([vkApps], guard.DirectlySuppressedVirtualKeys); // F5 is excluded.
+
+            // Injected, synthetic and Alt-modified events must not dispatch a remote Menu press.
+            IsBlocked(down, flags: 0x10);
+            IsBlocked(down, extra: NativeInputSender.SyntheticEventMarker);
+            IsBlocked(down, flags: 0x20);
+            Assert.Empty(events);
+
+            Assert.True(IsBlocked(down));
+            Assert.True(IsBlocked(down)); // hardware auto-repeat
+            Assert.True(IsBlocked(up, flags: 0x80));
+            Assert.Equal([(vkApps, true), (vkApps, true), (vkApps, false)], events);
+
+            guard.SetDirectlySuppressedVirtualKeys([]);
+            guard.SetSuppressedVirtualKeys([]);
+            guard.Clear(); // Reset the sticky entry left by the Alt-modified probe.
+            Assert.False(IsBlocked(down));
+            Assert.Equal(3, events.Count);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(packet);
+        }
+    }
 }

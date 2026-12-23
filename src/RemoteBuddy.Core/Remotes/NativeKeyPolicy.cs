@@ -18,7 +18,7 @@ public enum NativeKeyBehavior
 }
 
 public enum NativeKeyCondition { RemotePress, MappingPresent, VoiceWindow }
-public enum NativeKeyMethod { MatchRemoteReport, DeferF5 }
+public enum NativeKeyMethod { MatchRemoteReport, DeferF5, DirectSuppress }
 
 public readonly record struct NativeKeyPolicy(
     NativeKeyBehavior Behavior, NativeKeyCondition Condition, NativeKeyMethod Method)
@@ -31,6 +31,12 @@ public readonly record struct NativeKeyPolicy(
     // go through the same dispatcher as custom mappings, exactly once.
     public static NativeKeyPolicy Mapped(NativeKeyBehavior behavior) =>
         new(behavior, NativeKeyCondition.MappingPresent, NativeKeyMethod.MatchRemoteReport);
+
+    // For native HID keyboard keys whose Raw Input edge is suppressed together
+    // with the OS keystroke by WH_KEYBOARD_LL: no remote report can arrive to
+    // match against, so the hook owns both suppression and button dispatch.
+    public static NativeKeyPolicy SuppressDirect(NativeKeyBehavior behavior) =>
+        new(behavior, NativeKeyCondition.RemotePress, NativeKeyMethod.DirectSuppress);
 
     public static NativeKeyPolicy VoiceF5 =>
         new(NativeKeyBehavior.Refresh, NativeKeyCondition.VoiceWindow, NativeKeyMethod.DeferF5);

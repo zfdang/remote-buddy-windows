@@ -154,6 +154,7 @@ Windows 版已移除按键映射总开关。连接遥控器后，当前映射始
 - [按键监听与快捷键注入规范](docs/input-and-hotkeys.md) · Raw Input 监听与附加映射边界、Pre-roll / Drain 时序保证及 UIPI 权限说明
 - [小米 RC003 按键与 Windows 报告](docs/xiaomi-rc003-buttons.md) · Raw Input 键码、ETW 补取键及默认映射
 - [G9N9N 按键与 Windows 报告](docs/g9n9n-buttons.md) · HID 索引、Consumer Usage、智能切换模式及默认映射
+- [G10S Pro BT 按键与 Windows 报告](docs/g10s-pro-bt-buttons.md) · 5 个 HID 集合、Report 1/2/3 映射、电源/菜单拦截策略与全量拦截规划
 - [ATVV 协议参考](docs/device-protocols.md) · [软件架构](docs/architecture.md)
 
 ---

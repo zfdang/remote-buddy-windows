@@ -75,7 +75,7 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
             [RemoteButton.VolumeUp] = NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeUp),
             [RemoteButton.VolumeDown] = NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeDown),
             [RemoteButton.PlayPause] = NativeKeyPolicy.Mapped(NativeKeyBehavior.MediaPlayPause),
-            [RemoteButton.Menu] = NativeKeyPolicy.Mapped(NativeKeyBehavior.Apps),
+            [RemoteButton.Menu] = NativeKeyPolicy.SuppressDirect(NativeKeyBehavior.Apps),
         };
 
     public override RemoteModelType ModelType => RemoteModelType.G10SProBT;
@@ -130,9 +130,11 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         var list = new List<ButtonMapping>();
         // HID Keyboard keys (Up/Down/Left/Right/Ok/PageUp/PageDown/Delete) keep native Windows
         // keyboard input so Raw Input does not double-fire synthetic actions alongside OS keystrokes.
-        // Menu suppresses VK_APPS (0x5D) via RemoteVoiceKeyGuard and opens Common Phrases on single click.
+        // Menu suppresses VK_APPS (0x5D) directly in RemoteVoiceKeyGuard and opens Common Phrases on single click.
+        // Power belongs to COL03 HID System Control (0x81 SystemPowerDown): Windows handles it in the
+        // kernel power manager before any user-mode hook or Raw Input can see it, so it cannot be remapped.
         // Back shares a physical key with Home (long press emits Home in firmware), so Back stays single-click.
-        AddDefaultMapping(list, RemoteButton.Power, ButtonAction.CloseWindow, longPressOverride: ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Power, ButtonAction.Disabled, longPressOverride: ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.PlayPause, ButtonAction.PlayPause);
         AddDefaultMapping(list, RemoteButton.Up, ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.Left, ButtonAction.Disabled);

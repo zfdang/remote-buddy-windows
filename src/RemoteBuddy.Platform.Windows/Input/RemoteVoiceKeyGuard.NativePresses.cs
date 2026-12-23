@@ -13,6 +13,40 @@ public sealed partial class RemoteVoiceKeyGuard
     private readonly List<NativePress> _waiting = [];
     private (ulong Address, long Tick) _lastSearchReport;
 
+    // Native HID keyboard keys whose Raw Input edge disappears once WH_KEYBOARD_LL
+    // blocks the OS keystroke. Suppress them directly and report the press/release
+    // to the app instead of waiting for an unreachable remote report match.
+    private int[] _directlySuppressedVirtualKeys = [];
+    public Action<int, bool>? DirectNativeKeyEvent { get; set; }
+
+    public IReadOnlyCollection<int> DirectlySuppressedVirtualKeys =>
+        Volatile.Read(ref _directlySuppressedVirtualKeys);
+
+    public void SetDirectlySuppressedVirtualKeys(IEnumerable<int>? virtualKeys)
+    {
+        var sorted = (virtualKeys ?? [])
+            .Where(vk => vk > 0 && vk != F5Key)
+            .Distinct()
+            .OrderBy(static vk => vk)
+            .ToArray();
+        Volatile.Write(ref _directlySuppressedVirtualKeys, sorted);
+    }
+
+    internal bool TrySuppressDirectNativeKey(int vk, long message, uint flags, nuint extra, out bool isDown)
+    {
+        isDown = false;
+        if (!Volatile.Read(ref _directlySuppressedVirtualKeys).Contains(vk)) return false;
+        if (message is not (0x100 or 0x104 or 0x101 or 0x105)) return false;
+        if (extra == NativeInputSender.SyntheticEventMarker) return false;
+        if ((flags & InjectedKeyFlag) != 0) return false;
+        // LLKHF_ALTDOWN: leave Alt-modified PC keyboard shortcuts alone.
+        if ((flags & 0x20u) != 0) return false;
+        isDown = message is 0x100 or 0x104;
+        DirectNativeKeyEvent?.Invoke(vk, isDown);
+        LogOffThread($"Direct native key blocked: action=Blocked vk=0x{vk:X2} isDown={isDown} flags=0x{flags:X2}");
+        return true;
+    }
+
     private sealed class NativePress(int vk, long tick)
     {
         public readonly int Vk = vk;
