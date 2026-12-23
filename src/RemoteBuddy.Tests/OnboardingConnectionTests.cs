@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using RemoteBuddy.App.ViewModels;
+using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Platform.Windows.Bluetooth;
@@ -309,6 +310,56 @@ public class OnboardingConnectionTests
         arbiter.Release(winner);
         Assert.True(arbiter.TryAcquire(loser));
         Assert.Same(loser, arbiter.Owner);
+    }
+
+    [Fact]
+    public async Task OpeningWatchdog_ReleasesVoiceArbiterWhenAudioStartNeverArrives()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var arbiter = new VoiceSessionArbiter();
+        using var first = new WinRtBluetoothManager(arbiter) { OpeningWatchdogTimeoutMsForTest = 120 };
+        using var second = new WinRtBluetoothManager(arbiter);
+        Assert.True(arbiter.TryAcquire(first));
+
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(WinRtBluetoothManager).GetField("_voiceSessionStartedEmitted", flags)!.SetValue(first, true);
+        typeof(WinRtBluetoothManager).GetField("_audioStartTcs", flags)!.SetValue(
+            first, new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+        first.SetSessionStateForTest(BluetoothSessionState.Opening);
+        typeof(WinRtBluetoothManager).GetMethod("StartOpeningWatchdogLocked", flags)!
+            .Invoke(first, [0, 0, -1]);
+
+        // The watchdog must release ownership even if a stale started-emitted flag is set.
+        for (int i = 0; i < 100 && arbiter.Owner != null; i++)
+            await Task.Delay(20);
+
+        Assert.Null(arbiter.Owner);
+        Assert.Equal(BluetoothSessionState.Idle, first.SessionState);
+        Assert.True(arbiter.TryAcquire(second));
+    }
+
+    [Fact]
+    public async Task HandleMicrophoneOpenWriteFailure_ReleasesArbiterWithStaleStartedFlag()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var arbiter = new VoiceSessionArbiter();
+        using var first = new WinRtBluetoothManager(arbiter);
+        using var second = new WinRtBluetoothManager(arbiter);
+        Assert.True(arbiter.TryAcquire(first));
+
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(WinRtBluetoothManager).GetField("_voiceSessionStartedEmitted", flags)!.SetValue(first, true);
+        first.SetSessionStateForTest(BluetoothSessionState.Opening);
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        typeof(WinRtBluetoothManager).GetField("_audioStartTcs", flags)!.SetValue(first, completion);
+
+        Assert.False(first.HandleMicrophoneOpenWriteFailure(0, 0, completion));
+        Assert.False(await completion.Task);
+        Assert.Null(arbiter.Owner);
+        Assert.Equal(BluetoothSessionState.Idle, first.SessionState);
+        Assert.True(arbiter.TryAcquire(second));
     }
 
     [Fact]
