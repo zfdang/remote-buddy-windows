@@ -185,7 +185,7 @@ public partial class App : Application
             _configService,
             _bluetoothManager,
             executeMapping: null,
-            applyUpdate: new AppSelfUpdater(ExitApplication).DownloadAndRestartAsync);
+            applyUpdate: new AppSelfUpdater(ExitApplication, launchArgs: OriginalLaunchArgs).DownloadAndRestartAsync);
         _mainViewModel.GeneralVm.ColorModeChanged += RefreshColorModeIfApplied;
 
         _memoryManager = new TrayMemoryManager(

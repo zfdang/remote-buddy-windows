@@ -2289,7 +2289,11 @@ public partial class AboutViewModel : ObservableObject
         _clipboardWriter = clipboardWriter ?? WriteTextToClipboard;
         _openNewRemoteProbe = openNewRemoteProbe;
         _receiveUpdateNotifications = _config?.Current.ReceiveUpdateNotifications ?? true;
-        _updateErrorText = AppSelfUpdater.LastUpdateError;
+        if (AppSelfUpdater.TakeLastUpdateFailure())
+        {
+            _updateErrorState = UpdateErrorState.InstallFailed;
+            _updateErrorText = FormatUpdateError(_updateErrorState);
+        }
         _diagnosticLoggingEnabled = _config?.Current.DiagnosticLoggingEnabled ?? AppLogger.IsEnabled;
         LogDirectoryPath = AppLogger.LogDirectory;
         AppVersion = ResolveAppVersion();
@@ -2330,6 +2334,8 @@ public partial class AboutViewModel : ObservableObject
         OnPropertyChanged(nameof(AvailableVersionText));
         if (_updateCheckState != UpdateCheckState.None)
             UpdateStatus = FormatUpdateState(_updateCheckState);
+        if (_updateErrorState != UpdateErrorState.None)
+            UpdateErrorText = FormatUpdateError(_updateErrorState);
         if (_lastDiagnosticCopySucceeded == true)
             DiagnosticCopyStatus = AppLocalization.Get("About_CopySuccess");
         else if (_lastDiagnosticCopySucceeded == false && _lastDiagnosticCopyError != null)

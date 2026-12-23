@@ -366,4 +366,121 @@ public class AboutUpdateTests
         var vm = new AboutViewModel(null, _ => Task.FromResult(release)) { AppVersion = "v26.11.24.116" };
         Assert.False(vm.CanInstallUpdate);
     }
+
+    [Fact]
+    public void MergeOfficialWithGitHubBackupDerivesBackupUrlAndRejectsConflictingDigests()
+    {
+        var siteWithDigest = Published with { Sha256 = SampleSha256 };
+        var mergedWithoutGithub = WindowsRelease.MergeOfficialWithGitHubBackup(siteWithDigest, null);
+        Assert.NotNull(mergedWithoutGithub);
+        Assert.True(mergedWithoutGithub!.CanInstall);
+        Assert.Equal(
+            new[]
+            {
+                siteWithDigest.DownloadUrl!,
+                WindowsRelease.GetGitHubPackageDownloadUrl(siteWithDigest.Tag)
+            },
+            mergedWithoutGithub.DownloadCandidates);
+
+        var differentTagGithub = new WindowsRelease(
+            "v26-11-25.118", 76539880, new Version(26, 11, 25, 118),
+            FromGitHub: true, DownloadUrl, new string('a', 64));
+        var mergedWithDifferentTag = WindowsRelease.MergeOfficialWithGitHubBackup(siteWithDigest, differentTagGithub);
+        Assert.Equal(
+            WindowsRelease.GetGitHubPackageDownloadUrl(siteWithDigest.Tag),
+            mergedWithDifferentTag!.BackupDownloadUrl);
+        Assert.Equal(SampleSha256, mergedWithDifferentTag.Sha256);
+
+        var conflictingGithub = siteWithDigest with
+        {
+            FromGitHub = true,
+            DownloadUrl = "https://github.com/zfdang/remote-buddy-windows/releases/download/v26-11-24.117/Remote_Buddy_Windows_v26-11-24.117_x64.zip",
+            Sha256 = new string('f', 64)
+        };
+        var conflictMerged = WindowsRelease.MergeOfficialWithGitHubBackup(siteWithDigest, conflictingGithub);
+        Assert.NotNull(conflictMerged);
+        Assert.True(conflictMerged!.HasDigestConflict);
+        Assert.False(conflictMerged.CanInstall);
+
+        var siteConflict = Published with { HasDigestConflict = true };
+        var afterSiteConflict = WindowsRelease.MergeOfficialWithGitHubBackup(
+            siteConflict,
+            siteWithDigest with { FromGitHub = true, DownloadUrl = "https://github.com/zfdang/remote-buddy-windows/releases/download/v26-11-24.117/Remote_Buddy_Windows_v26-11-24.117_x64.zip" });
+        Assert.False(afterSiteConflict!.CanInstall);
+        Assert.True(afterSiteConflict.HasDigestConflict);
+    }
+
+    [Fact]
+    public void WebsiteManifestConflictSetsHasDigestConflict()
+    {
+        using var conflict = JsonDocument.Parse($$$$"""
+            {"tag":"v26-11-24.117","packages":{"x64":{
+              "name":"Remote_Buddy_Windows_v26-11-24.117_x64.zip","size":76539880,
+              "sha256":"{{{{SampleSha256}}}}","digest":"sha256:{{{{new string('f', 64)}}}}"}}}
+            """);
+        var site = WindowsRelease.Parse(conflict.RootElement);
+        Assert.True(site.HasDigestConflict);
+        Assert.Null(site.Sha256);
+        Assert.False(site.CanInstall);
+    }
+
+    [Fact]
+    public async Task AboutViewModelCanInstallRequiresApplyUpdateDelegate()
+    {
+        var verifiable = Published with { Sha256 = SampleSha256 };
+        var withoutDelegate = new AboutViewModel(null, _ => Task.FromResult(verifiable)) { AppVersion = "v26.11.24.116" };
+        await withoutDelegate.CheckForUpdatesCommand.ExecuteAsync(null);
+        Assert.False(withoutDelegate.CanInstallUpdate);
+
+        var withDelegate = new AboutViewModel(
+            null,
+            _ => Task.FromResult(verifiable),
+            applyUpdate: (_, _, _) => Task.CompletedTask)
+        {
+            AppVersion = "v26.11.24.116"
+        };
+        await withDelegate.CheckForUpdatesCommand.ExecuteAsync(null);
+        Assert.True(withDelegate.CanInstallUpdate);
+    }
+
+    [Fact]
+    public async Task AboutViewModelPreservesInstallStateAcrossNavigationAndSupportsCancel()
+    {
+        var verifiable = Published with { Sha256 = SampleSha256 };
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var vm = new AboutViewModel(
+            null,
+            _ => Task.FromResult(verifiable),
+            applyUpdate: async (_, progress, ct) =>
+            {
+                progress.Report(42.4);
+                started.SetResult();
+                await Task.Delay(Timeout.Infinite, ct);
+            })
+        {
+            AppVersion = "v26.11.24.116"
+        };
+
+        await vm.CheckForUpdatesCommand.ExecuteAsync(null);
+        Assert.True(vm.CanInstallUpdate);
+
+        Task installTask = vm.InstallUpdateCommand.ExecuteAsync(null);
+        await started.Task;
+
+        Assert.True(vm.IsInstallingUpdate);
+        Assert.False(vm.CheckForUpdatesCommand.CanExecute(null));
+        Assert.True(vm.CancelUpdateCommand.CanExecute(null));
+
+        await vm.SetUpdatePageActiveAsync(false);
+        await vm.SetUpdatePageActiveAsync(true);
+        Assert.Same(verifiable, vm.AvailableRelease);
+        Assert.True(vm.CancelUpdateCommand.CanExecute(null));
+
+        vm.CancelPendingUpdate();
+        await installTask;
+
+        Assert.False(vm.IsInstallingUpdate);
+        Assert.True(vm.CheckForUpdatesCommand.CanExecute(null));
+        Assert.False(string.IsNullOrEmpty(vm.UpdateErrorText));
+    }
 }

@@ -4002,6 +4002,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AppIntegrationVm.SettingsChanged -= OnAppIntegrationSettingsChanged;
         AppIntegrationVm.Dispose();
         SettingsVm.PreferencesChanged -= OnSettingsPreferencesChanged;
+        AboutVm.CancelPendingUpdate();
         AboutVm.ResetUpdateCheck();
         AboutVm.PreferencesChanged -= OnAboutPreferencesChanged;
         if (_activeOnboardingVm != null)

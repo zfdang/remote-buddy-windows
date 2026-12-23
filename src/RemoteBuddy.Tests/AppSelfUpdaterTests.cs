@@ -100,6 +100,158 @@ public class AppSelfUpdaterTests
         finally { Directory.Delete(directory, recursive: true); }
     }
 
+    [Fact]
+    public void ValidateJobAcceptsValidJobStripsRecursiveArgAndRejectsTamperedFields()
+    {
+        string tempRoot = CreateTempDirectory();
+        string jobDir = Path.Combine(tempRoot, "v26-12-23.396");
+        Directory.CreateDirectory(jobDir);
+        string zipPath = Path.Combine(jobDir, "Remote_Buddy_Windows_v26-12-23.396_x64.zip");
+        string jobPath = Path.Combine(jobDir, AppSelfUpdater.JobFileName);
+        string installDir = Path.Combine(tempRoot, "install");
+        string resultPath = Path.Combine(tempRoot, AppSelfUpdater.ResultFileName);
+        string validSha = new('a', 64);
+
+        try
+        {
+            AppSelfUpdater.UpdateJob CreateValidJob() => new()
+            {
+                Tag = "v26-12-23.396",
+                ZipPath = zipPath,
+                Sha256 = validSha,
+                InstallDirectory = installDir,
+                ExeFileName = UpdatePackageApplier.ExeFileName,
+                LaunchArgs = ["--minimized", "--apply-update=C:\\evil.json", "--custom"],
+                OldPid = 1234,
+                TempDirectory = jobDir,
+                ResultPath = resultPath
+            };
+
+            var valid = CreateValidJob();
+            AppSelfUpdater.ValidateJob(valid, jobPath, tempRoot);
+            Assert.Equal(["--minimized", "--custom"], valid.LaunchArgs);
+
+            var badTag = CreateValidJob();
+            badTag.Tag = "not-a-tag";
+            Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(badTag, jobPath, tempRoot));
+
+            var badSha = CreateValidJob();
+            badSha.Sha256 = "xyz";
+            Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(badSha, jobPath, tempRoot));
+
+            var badExe = CreateValidJob();
+            badExe.ExeFileName = "cmd.exe";
+            Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(badExe, jobPath, tempRoot));
+
+            var traversalExe = CreateValidJob();
+            traversalExe.ExeFileName = @"..\RemoteBuddy.App.exe";
+            Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(traversalExe, jobPath, tempRoot));
+
+            var outsideTemp = CreateValidJob();
+            outsideTemp.TempDirectory = tempRoot + "-evil";
+            outsideTemp.ZipPath = Path.Combine(outsideTemp.TempDirectory, "pkg.zip");
+            Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(outsideTemp, jobPath, tempRoot));
+
+            var outsideZip = CreateValidJob();
+            outsideZip.ZipPath = Path.Combine(tempRoot, "other.zip");
+            Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(outsideZip, jobPath, tempRoot));
+
+            var badResult = CreateValidJob();
+            badResult.ResultPath = Path.Combine(tempRoot, "not-result.json");
+            Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(badResult, jobPath, tempRoot));
+        }
+        finally { Directory.Delete(tempRoot, recursive: true); }
+    }
+
+    [Fact]
+    public void ConsumeUpdateResultTracksFailureOnceAndCleansStaleArtifacts()
+    {
+        string directory = CreateTempDirectory();
+        string profileDir = Path.Combine(directory, "profile");
+        string tempRoot = Path.Combine(directory, "updates");
+        string installDir = Path.Combine(directory, "install");
+        Directory.CreateDirectory(profileDir);
+        Directory.CreateDirectory(tempRoot);
+        Directory.CreateDirectory(installDir);
+
+        string oldDir = Path.Combine(tempRoot, "v26-12-01.001");
+        Directory.CreateDirectory(oldDir);
+        File.WriteAllText(Path.Combine(oldDir, "leftover.bin"), "old");
+
+        string recentFailureDir = Path.Combine(tempRoot, "v26-12-23.396");
+        Directory.CreateDirectory(recentFailureDir);
+        string recentLog = Path.Combine(recentFailureDir, AppSelfUpdater.WorkerLogFileName);
+        File.WriteAllText(recentLog, "recent failure");
+
+        string fakeExe = Path.Combine(installDir, UpdatePackageApplier.ExeFileName);
+        string staleBackup = fakeExe + UpdatePackageApplier.BackupSuffix;
+        File.WriteAllText(staleBackup, "stale-backup");
+
+        string resultPath = Path.Combine(profileDir, AppSelfUpdater.ResultFileName);
+        File.WriteAllText(resultPath, """{"Success":false,"Tag":"v26-12-23.396","Error":"boom"}""");
+
+        try
+        {
+            AppSelfUpdater.ConsumeUpdateResult(profileDir, tempRoot, fakeExe);
+
+            Assert.False(File.Exists(resultPath));
+            Assert.False(File.Exists(staleBackup));
+            Assert.False(Directory.Exists(oldDir));
+            Assert.True(File.Exists(recentLog));
+            Assert.Equal("boom", AppSelfUpdater.LastUpdateError);
+            Assert.True(AppSelfUpdater.TakeLastUpdateFailure());
+            Assert.False(AppSelfUpdater.TakeLastUpdateFailure());
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public void ApplyUpdateFailureWritesResultAndPreservesWorkerLog()
+    {
+        string updaterTempRoot = Path.Combine(Path.GetTempPath(), "RemoteBuddy-Updates");
+        string tag = "v26-12-23." + Random.Shared.Next(500, 999);
+        string jobDir = Path.Combine(updaterTempRoot, $"test-{Guid.NewGuid():N}");
+        string profileDir = CreateTempDirectory();
+        string nonExistentInstallDir = Path.Combine(profileDir, "missing-install");
+        Directory.CreateDirectory(jobDir);
+
+        string zipPath = Path.Combine(jobDir, $"Remote_Buddy_Windows_{tag}_x64.zip");
+        File.WriteAllText(zipPath, "corrupted-zip-content");
+        string jobPath = Path.Combine(jobDir, AppSelfUpdater.JobFileName);
+        string resultPath = Path.Combine(profileDir, AppSelfUpdater.ResultFileName);
+
+        var job = new AppSelfUpdater.UpdateJob
+        {
+            Tag = tag,
+            ZipPath = zipPath,
+            Sha256 = new string('b', 64),
+            InstallDirectory = nonExistentInstallDir,
+            ExeFileName = UpdatePackageApplier.ExeFileName,
+            LaunchArgs = [],
+            OldPid = int.MaxValue,
+            TempDirectory = jobDir,
+            ResultPath = resultPath
+        };
+        File.WriteAllText(jobPath, System.Text.Json.JsonSerializer.Serialize(job));
+
+        try
+        {
+            AppSelfUpdater.ApplyUpdate(jobPath);
+
+            Assert.True(File.Exists(resultPath));
+            string resultJson = File.ReadAllText(resultPath);
+            Assert.Contains("\"Success\":false", resultJson);
+            Assert.True(File.Exists(Path.Combine(jobDir, AppSelfUpdater.WorkerLogFileName)));
+            Assert.False(File.Exists(zipPath));
+            Assert.False(File.Exists(jobPath));
+        }
+        finally
+        {
+            if (Directory.Exists(jobDir)) Directory.Delete(jobDir, recursive: true);
+            if (Directory.Exists(profileDir)) Directory.Delete(profileDir, recursive: true);
+        }
+    }
+
     private static string CreateTempDirectory()
     {
         string path = Path.Combine(Path.GetTempPath(), "remote-buddy-update-tests", Guid.NewGuid().ToString("N"));

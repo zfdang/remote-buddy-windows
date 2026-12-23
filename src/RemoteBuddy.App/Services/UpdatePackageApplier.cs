@@ -67,20 +67,49 @@ internal static class UpdatePackageApplier
     {
         string target = Path.Combine(installDirectory, exeFileName);
         string backup = target + BackupSuffix;
-        if (File.Exists(backup)) File.Delete(backup);
+        string stagedNew = target + NewSuffix;
         if (!File.Exists(target))
             throw new FileNotFoundException("The installed executable was not found.", target);
 
-        File.Move(target, backup);
+        string fullNew = Path.GetFullPath(newExePath);
+        string fullStaged = Path.GetFullPath(stagedNew);
+        bool separateSource = !string.Equals(fullNew, fullStaged, StringComparison.OrdinalIgnoreCase);
+        if (separateSource)
+            File.Copy(fullNew, fullStaged, overwrite: true);
+
         try
         {
-            File.Move(newExePath, target);
+            if (File.Exists(backup))
+                RetryFileOperation(() => File.Delete(backup));
+
+            RetryFileOperation(() => File.Move(target, backup));
+            try
+            {
+                RetryFileOperation(() => File.Move(fullStaged, target));
+            }
+            catch
+            {
+                try { if (File.Exists(target)) RetryFileOperation(() => File.Delete(target)); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                if (File.Exists(backup))
+                    RetryFileOperation(() => File.Move(backup, target));
+                throw;
+            }
         }
         catch
         {
-            if (File.Exists(target)) File.Delete(target);
-            File.Move(backup, target);
+            try { if (separateSource && File.Exists(fullStaged)) File.Delete(fullStaged); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
             throw;
+        }
+
+        if (separateSource)
+        {
+            try { if (File.Exists(fullNew)) File.Delete(fullNew); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
         return backup;
     }
@@ -88,8 +117,25 @@ internal static class UpdatePackageApplier
     internal static void RollbackExecutable(string installDirectory, string backupPath, string exeFileName = ExeFileName)
     {
         string target = Path.Combine(installDirectory, exeFileName);
-        if (File.Exists(target)) File.Delete(target);
-        File.Move(backupPath, target);
+        if (File.Exists(target))
+            RetryFileOperation(() => File.Delete(target));
+        RetryFileOperation(() => File.Move(backupPath, target));
+    }
+
+    internal static void RetryFileOperation(Action operation, int maxAttempts = 10, int delayMs = 200)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                operation();
+                return;
+            }
+            catch (Exception ex) when (attempt < maxAttempts && ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(delayMs);
+            }
+        }
     }
 
     internal static Process? Launch(string exePath, string workingDirectory, IReadOnlyList<string> args)

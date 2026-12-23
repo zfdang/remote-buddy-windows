@@ -22,6 +22,13 @@ public partial class AboutViewModel
         Failed
     }
 
+    private enum UpdateErrorState
+    {
+        None,
+        Cancelled,
+        InstallFailed
+    }
+
     private readonly Func<CancellationToken, Task<WindowsRelease>> _fetchRelease;
     private readonly Func<WindowsRelease, IProgress<double>, CancellationToken, Task>? _applyUpdate;
     private CancellationTokenSource? _updateDownload;
@@ -29,6 +36,7 @@ public partial class AboutViewModel
     private bool _updatePageActive;
     private bool _receiveUpdateNotifications;
     private UpdateCheckState _updateCheckState;
+    private UpdateErrorState _updateErrorState;
 
     public bool ReceiveUpdateNotifications
     {
@@ -50,6 +58,7 @@ public partial class AboutViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanInstallUpdate))]
+    [NotifyCanExecuteChangedFor(nameof(CheckForUpdatesCommand))]
     [NotifyCanExecuteChangedFor(nameof(InstallUpdateCommand))]
     [NotifyCanExecuteChangedFor(nameof(CancelUpdateCommand))]
     private bool _isInstallingUpdate;
@@ -63,7 +72,7 @@ public partial class AboutViewModel
     [ObservableProperty]
     private string _updateErrorText = string.Empty;
 
-    public bool CanInstallUpdate => AvailableRelease is { CanInstall: true } && !IsInstallingUpdate;
+    public bool CanInstallUpdate => AvailableRelease is { CanInstall: true } && _applyUpdate is not null && !IsInstallingUpdate;
 
     [ObservableProperty]
     private string _updateStatus = string.Empty;
@@ -105,7 +114,7 @@ public partial class AboutViewModel
         if (_updatePageActive == active) return Task.CompletedTask;
         _updatePageActive = active;
         ResetUpdateCheck();
-        return active ? CheckForUpdateReminderAsync() : Task.CompletedTask;
+        return active && !IsInstallingUpdate ? CheckForUpdateReminderAsync() : Task.CompletedTask;
     }
 
     internal Task CheckForUpdateReminderAsync() =>
@@ -117,11 +126,14 @@ public partial class AboutViewModel
         _updateCheck = null;
         pending?.Cancel();
         IsCheckingForUpdates = false;
-        AvailableRelease = null;
+        if (!IsInstallingUpdate)
+            AvailableRelease = null;
         SetUpdateState(UpdateCheckState.None, showStatus: false);
     }
 
-    private bool CanCheckForUpdates() => !IsCheckingForUpdates;
+    internal void CancelPendingUpdate() => _updateDownload?.Cancel();
+
+    private bool CanCheckForUpdates() => !IsCheckingForUpdates && !IsInstallingUpdate;
 
     [RelayCommand(CanExecute = nameof(CanCheckForUpdates))]
     private Task CheckForUpdatesAsync() => QueryReleaseAsync(manual: true);
@@ -143,9 +155,22 @@ public partial class AboutViewModel
         _ => string.Empty
     };
 
+    private void SetUpdateError(UpdateErrorState state)
+    {
+        _updateErrorState = state;
+        UpdateErrorText = FormatUpdateError(state);
+    }
+
+    private static string FormatUpdateError(UpdateErrorState state) => state switch
+    {
+        UpdateErrorState.Cancelled => AppLocalization.Get("About_Update_Cancelled"),
+        UpdateErrorState.InstallFailed => AppLocalization.Get("About_Update_InstallFailed"),
+        _ => string.Empty
+    };
+
     private async Task QueryReleaseAsync(bool manual)
     {
-        if (_updateCheck != null) return;
+        if (_updateCheck != null || IsInstallingUpdate) return;
 
         using var request = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         _updateCheck = request;
@@ -209,7 +234,7 @@ public partial class AboutViewModel
     {
         if (AvailableRelease is not { CanInstall: true } release || _applyUpdate is null || IsInstallingUpdate) return;
 
-        UpdateErrorText = string.Empty;
+        SetUpdateError(UpdateErrorState.None);
         using var download = new CancellationTokenSource();
         _updateDownload = download;
         IsInstallingUpdate = true;
@@ -217,8 +242,9 @@ public partial class AboutViewModel
         UpdateProgressText = AppLocalization.Get("About_Update_Preparing");
         var progress = new Progress<double>(p =>
         {
+            if (!ReferenceEquals(_updateDownload, download)) return;
             UpdateDownloadProgress = p;
-            UpdateProgressText = AppLocalization.Format("About_Update_Downloading", (int)p);
+            UpdateProgressText = AppLocalization.Format("About_Update_Downloading", (int)Math.Clamp(Math.Round(p), 0, 100));
         });
 
         try
@@ -228,12 +254,12 @@ public partial class AboutViewModel
         }
         catch (OperationCanceledException)
         {
-            UpdateErrorText = AppLocalization.Get("About_Update_Cancelled");
+            SetUpdateError(UpdateErrorState.Cancelled);
         }
         catch (Exception ex)
         {
             AppLogger.Warn($"In-app update could not be started: {ex.Message}", "AboutViewModel");
-            UpdateErrorText = AppLocalization.Get("About_Update_InstallFailed");
+            SetUpdateError(UpdateErrorState.InstallFailed);
         }
         finally
         {

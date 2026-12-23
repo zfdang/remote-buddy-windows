@@ -21,7 +21,9 @@ internal sealed class AppSelfUpdater
     internal const string JobFileName = "update-job.json";
     internal const string ResultFileName = "update-result.json";
     internal const string WorkerLogFileName = "worker.log";
+    internal const string UpdaterExeFileName = "RemoteBuddy.Updater.exe";
 
+    private static readonly TimeSpan WorkerLogRetention = TimeSpan.FromHours(24);
     private static readonly string TempRoot = Path.Combine(Path.GetTempPath(), "RemoteBuddy-Updates");
     private static readonly string ProfileDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RemoteBuddy");
@@ -31,7 +33,15 @@ internal sealed class AppSelfUpdater
     private readonly Func<string?> _processPath;
     private readonly IReadOnlyList<string> _originalLaunchArgs;
 
+    private static bool _hasPendingUpdateFailure;
     internal static string LastUpdateError { get; private set; } = string.Empty;
+
+    internal static bool TakeLastUpdateFailure()
+    {
+        bool hadFailure = _hasPendingUpdateFailure;
+        _hasPendingUpdateFailure = false;
+        return hadFailure;
+    }
 
     internal AppSelfUpdater(
         Action requestExit,
@@ -45,28 +55,72 @@ internal sealed class AppSelfUpdater
         _originalLaunchArgs = launchArgs ?? [];
     }
 
-    internal static void ConsumeUpdateResult()
+    internal static void ConsumeUpdateResult(
+        string? profileDirectory = null,
+        string? tempRoot = null,
+        string? currentExePath = null)
     {
-        string resultPath = Path.Combine(ProfileDirectory, ResultFileName);
-        if (!File.Exists(resultPath)) return;
+        string profileDir = profileDirectory ?? ProfileDirectory;
+        string resultPath = Path.Combine(profileDir, ResultFileName);
+        if (File.Exists(resultPath))
+        {
+            try
+            {
+                var result = JsonSerializer.Deserialize<UpdateResult>(File.ReadAllText(resultPath));
+                _hasPendingUpdateFailure = result is { Success: false };
+                LastUpdateError = _hasPendingUpdateFailure ? result?.Error ?? "Unknown update error." : string.Empty;
+                if (_hasPendingUpdateFailure)
+                    AppLogger.Warn($"In-app update failed: {LastUpdateError}", "AppSelfUpdater");
+                else
+                    AppLogger.Info($"In-app update to {result?.Tag} completed.", "AppSelfUpdater");
+            }
+            catch (Exception ex) when (ex is IOException or JsonException)
+            {
+                AppLogger.Warn($"Could not read update result: {ex.Message}", "AppSelfUpdater");
+            }
+            finally
+            {
+                try { File.Delete(resultPath); } catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        CleanupStaleArtifacts(currentExePath ?? Environment.ProcessPath, tempRoot ?? TempRoot);
+    }
+
+    private static void CleanupStaleArtifacts(string? currentExePath, string tempRoot)
+    {
+        if (!string.IsNullOrWhiteSpace(currentExePath))
+        {
+            string? installDir = Path.GetDirectoryName(currentExePath);
+            if (!string.IsNullOrWhiteSpace(installDir))
+            {
+                string staleBackup = Path.Combine(installDir, UpdatePackageApplier.ExeFileName + UpdatePackageApplier.BackupSuffix);
+                try { if (File.Exists(staleBackup)) File.Delete(staleBackup); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        if (!Directory.Exists(tempRoot)) return;
         try
         {
-            var result = JsonSerializer.Deserialize<UpdateResult>(File.ReadAllText(resultPath));
-            LastUpdateError = result is { Success: false } ? result.Error ?? "Unknown update error." : string.Empty;
-            if (!string.IsNullOrEmpty(LastUpdateError))
-                AppLogger.Warn($"In-app update failed: {LastUpdateError}", "AppSelfUpdater");
-            else
-                AppLogger.Info($"In-app update to {result?.Tag} completed.", "AppSelfUpdater");
+            DateTime cutoffUtc = DateTime.UtcNow - WorkerLogRetention;
+            foreach (string dir in Directory.EnumerateDirectories(tempRoot))
+            {
+                try
+                {
+                    string workerLog = Path.Combine(dir, WorkerLogFileName);
+                    if (File.Exists(workerLog) && File.GetLastWriteTimeUtc(workerLog) >= cutoffUtc)
+                        continue;
+                    TryDeleteDirectory(dir);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         }
-        catch (Exception ex) when (ex is IOException or JsonException)
-        {
-            AppLogger.Warn($"Could not read update result: {ex.Message}", "AppSelfUpdater");
-        }
-        finally
-        {
-            try { File.Delete(resultPath); } catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     internal async Task DownloadAndRestartAsync(
@@ -97,17 +151,29 @@ internal sealed class AppSelfUpdater
             ExeFileName = UpdatePackageApplier.ExeFileName,
             LaunchArgs = _originalLaunchArgs.ToArray(),
             OldPid = Environment.ProcessId,
-            TempDirectory = tempDirectory
+            TempDirectory = tempDirectory,
+            ResultPath = Path.Combine(ProfileDirectory, ResultFileName)
         };
         File.WriteAllText(jobPath, JsonSerializer.Serialize(job));
         progress?.Report(100);
 
+        bool isSingleFile = string.IsNullOrEmpty(typeof(AppSelfUpdater).Assembly.Location)
+            && !File.Exists(Path.ChangeExtension(exePath, ".dll"));
+        string workerExe = exePath;
+        string workerWorkingDir = installDirectory;
+        if (isSingleFile)
+        {
+            workerExe = Path.Combine(tempDirectory, UpdaterExeFileName);
+            File.Copy(exePath, workerExe, overwrite: true);
+            workerWorkingDir = tempDirectory;
+        }
+
         bool needsElevation = !UpdatePackageApplier.IsDirectoryWritable(installDirectory) && !_isAdministrator();
         var psi = new ProcessStartInfo
         {
-            FileName = exePath,
+            FileName = workerExe,
             UseShellExecute = needsElevation,
-            WorkingDirectory = installDirectory
+            WorkingDirectory = workerWorkingDir
         };
         psi.ArgumentList.Add(ApplyUpdateArgumentPrefix + jobPath);
         if (needsElevation) psi.Verb = "runas";
@@ -128,34 +194,84 @@ internal sealed class AppSelfUpdater
         _requestExit();
     }
 
+    internal static void ValidateJob(UpdateJob job, string jobPath, string? tempRootOverride = null)
+    {
+        if (WindowsRelease.ParseVersion(job.Tag) is null)
+            throw new InvalidDataException("Invalid update job tag.");
+        if (!WindowsRelease.IsSha256Hex(job.Sha256))
+            throw new InvalidDataException("Invalid update job SHA-256.");
+        if (!string.Equals(job.ExeFileName, UpdatePackageApplier.ExeFileName, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Invalid update job executable name.");
+
+        if (!Path.IsPathFullyQualified(job.InstallDirectory) ||
+            !Path.IsPathFullyQualified(job.TempDirectory) ||
+            !Path.IsPathFullyQualified(job.ZipPath))
+            throw new InvalidDataException("Update job paths must be fully qualified.");
+
+        string allowedTempRoot = EnsureTrailingSeparator(Path.GetFullPath(tempRootOverride ?? TempRoot));
+        string fullTempDir = Path.GetFullPath(job.TempDirectory);
+        string tempDirWithSep = EnsureTrailingSeparator(fullTempDir);
+        if (!tempDirWithSep.StartsWith(allowedTempRoot, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(tempDirWithSep, allowedTempRoot, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Update job temp directory must reside inside the updater temp root.");
+
+        string fullZipPath = Path.GetFullPath(job.ZipPath);
+        if (!fullZipPath.StartsWith(tempDirWithSep, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Update job package path must reside inside the job temp directory.");
+
+        if (!string.IsNullOrEmpty(job.ResultPath))
+        {
+            if (!Path.IsPathFullyQualified(job.ResultPath) ||
+                !string.Equals(Path.GetFileName(job.ResultPath), ResultFileName, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Invalid update job result path.");
+        }
+
+        job.LaunchArgs = (job.LaunchArgs ?? [])
+            .Where(a => !string.IsNullOrEmpty(a) && !a.StartsWith(ApplyUpdateArgumentPrefix, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+    }
+
+    private static string EnsureTrailingSeparator(string path) =>
+        path.EndsWith(Path.DirectorySeparatorChar) || path.EndsWith(Path.AltDirectorySeparatorChar)
+            ? path
+            : path + Path.DirectorySeparatorChar;
+
     /// <summary>
     /// Runs in a separate --apply-update worker after the main instance has exited.
     /// </summary>
     internal static void ApplyUpdate(string jobPath)
     {
         string logPath = Path.Combine(Path.GetDirectoryName(jobPath) ?? TempRoot, WorkerLogFileName);
+        string resultPath = Path.Combine(ProfileDirectory, ResultFileName);
         string? tag = null;
         string? tempDirectory = null;
         string? installDirectory = null;
         string? exeFileName = null;
         string[]? launchArgs = null;
         string? backup = null;
+        bool oldProcessExited = false;
+        bool validatedTempDirectory = false;
         try
         {
             var job = JsonSerializer.Deserialize<UpdateJob>(File.ReadAllText(jobPath))
                 ?? throw new InvalidDataException("Empty update job.");
+            ValidateJob(job, jobPath);
+            validatedTempDirectory = true;
             tag = job.Tag;
-            tempDirectory = job.TempDirectory;
-            installDirectory = job.InstallDirectory;
+            tempDirectory = Path.GetFullPath(job.TempDirectory);
+            installDirectory = Path.GetFullPath(job.InstallDirectory);
             exeFileName = job.ExeFileName;
             launchArgs = job.LaunchArgs;
+            if (!string.IsNullOrEmpty(job.ResultPath))
+                resultPath = Path.GetFullPath(job.ResultPath);
             Log(logPath, $"Applying update {tag}: oldPid={job.OldPid}, installDir={installDirectory}");
 
             if (!UpdatePackageApplier.WaitForProcessExit(job.OldPid, TimeSpan.FromSeconds(30)))
                 throw new InvalidOperationException("The running Remote Buddy instance did not exit in time.");
+            oldProcessExited = true;
 
             UpdatePackageApplier.VerifyPackageSha256(job.ZipPath, job.Sha256);
-            string newExe = Path.Combine(job.TempDirectory, UpdatePackageApplier.ExeFileName + UpdatePackageApplier.NewSuffix);
+            string newExe = Path.Combine(tempDirectory, UpdatePackageApplier.ExeFileName + UpdatePackageApplier.NewSuffix);
             UpdatePackageApplier.ExtractExecutable(job.ZipPath, newExe);
 
             backup = UpdatePackageApplier.ReplaceExecutable(installDirectory, newExe, exeFileName);
@@ -170,9 +286,10 @@ internal sealed class AppSelfUpdater
             if (crashed)
                 throw new InvalidOperationException($"Updated executable exited with code 0x{launched.ExitCode:X8}.");
 
-            try { File.Delete(backup); } catch (IOException) { }
+            try { UpdatePackageApplier.RetryFileOperation(() => File.Delete(backup)); }
+            catch (IOException) { }
             catch (UnauthorizedAccessException) { }
-            WriteResult(tag, success: true, error: null);
+            WriteResult(resultPath, tag, success: true, error: null);
 
             Log(logPath, "Update completed successfully.");
             TryDeleteDirectory(tempDirectory);
@@ -185,22 +302,39 @@ internal sealed class AppSelfUpdater
                 try
                 {
                     UpdatePackageApplier.RollbackExecutable(installDirectory, backup, exeFileName);
-                    UpdatePackageApplier.Launch(Path.Combine(installDirectory, exeFileName), installDirectory, launchArgs ?? []);
                     Log(logPath, "Rolled back to the previous executable.");
                 }
                 catch (Exception rollbackError) { Log(logPath, $"Rollback failed: {rollbackError}"); }
             }
-            WriteResult(tag, success: false, error: ex.Message);
-            if (tempDirectory is not null) TryDeleteDirectory(tempDirectory, keepWorkerLog: true);
+
+            WriteResult(resultPath, tag, success: false, error: ex.Message);
+
+            if ((backup is not null || oldProcessExited) && installDirectory is not null && exeFileName is not null)
+            {
+                string existingExe = Path.Combine(installDirectory, exeFileName);
+                if (File.Exists(existingExe))
+                {
+                    try
+                    {
+                        UpdatePackageApplier.Launch(existingExe, installDirectory, launchArgs ?? []);
+                        Log(logPath, "Relaunched previous executable after update failure.");
+                    }
+                    catch (Exception relaunchError) { Log(logPath, $"Relaunch failed: {relaunchError}"); }
+                }
+            }
+
+            if (validatedTempDirectory && tempDirectory is not null)
+                TryDeleteDirectory(tempDirectory, keepWorkerLog: true);
         }
     }
 
-    private static void WriteResult(string? tag, bool success, string? error)
+    private static void WriteResult(string resultPath, string? tag, bool success, string? error)
     {
         try
         {
-            Directory.CreateDirectory(ProfileDirectory);
-            File.WriteAllText(Path.Combine(ProfileDirectory, ResultFileName),
+            string? dir = Path.GetDirectoryName(resultPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(resultPath,
                 JsonSerializer.Serialize(new UpdateResult { Success = success, Tag = tag, Error = error }));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -218,26 +352,28 @@ internal sealed class AppSelfUpdater
 
     private static void TryDeleteDirectory(string path, bool keepWorkerLog = false)
     {
+        if (!Directory.Exists(path)) return;
         try
         {
-            if (keepWorkerLog)
+            foreach (string file in Directory.EnumerateFiles(path))
             {
-                foreach (string file in Directory.EnumerateFiles(path))
-                {
-                    if (!string.Equals(Path.GetFileName(file), WorkerLogFileName, StringComparison.OrdinalIgnoreCase))
-                        File.Delete(file);
-                }
-                return;
+                if (keepWorkerLog && string.Equals(Path.GetFileName(file), WorkerLogFileName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                try { File.Delete(file); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
-            Directory.Delete(path, recursive: true);
+
+            if (!keepWorkerLog)
+                Directory.Delete(path, recursive: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Temporary files are harmless; never fail the update on cleanup.
+            // Temporary files are harmless (e.g., running updater copy); never fail the update on cleanup.
         }
     }
 
-    private sealed class UpdateJob
+    internal sealed class UpdateJob
     {
         public string Tag { get; set; } = string.Empty;
         public string ZipPath { get; set; } = string.Empty;
@@ -247,6 +383,7 @@ internal sealed class AppSelfUpdater
         public string[] LaunchArgs { get; set; } = [];
         public int OldPid { get; set; }
         public string TempDirectory { get; set; } = string.Empty;
+        public string ResultPath { get; set; } = string.Empty;
     }
 
     private sealed class UpdateResult

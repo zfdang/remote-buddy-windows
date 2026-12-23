@@ -17,7 +17,8 @@ internal sealed record WindowsRelease(
     bool FromGitHub = false,
     string? DownloadUrl = null,
     string? Sha256 = null,
-    string? BackupDownloadUrl = null)
+    string? BackupDownloadUrl = null,
+    bool HasDigestConflict = false)
 {
     internal const string DownloadsBaseUrl = "https://remote.zfdang.com/downloads";
     internal const string DownloadsUrl = DownloadsBaseUrl + "/#platform-windows";
@@ -105,32 +106,54 @@ internal sealed record WindowsRelease(
     internal static string FormatTag(Version version) =>
         $"v{version.Major:D2}-{version.Minor:D2}-{version.Build:D2}.{version.Revision:D3}";
 
-    internal static async Task<WindowsRelease> FetchAsync(CancellationToken cancellationToken)
+    internal static string GetGitHubPackageDownloadUrl(string tag) =>
+        $"https://github.com/zfdang/remote-buddy-windows/releases/download/{tag}/Remote_Buddy_Windows_{tag}_x64.zip";
+
+    internal static WindowsRelease? MergeOfficialWithGitHubBackup(WindowsRelease? site, WindowsRelease? github)
     {
-        var siteTask = FetchSourceAsync(ManifestUrl, Parse, cancellationToken);
-        var githubTask = FetchSourceAsync(GitHubReleaseUrl, ParseGitHubRelease, cancellationToken);
-        await Task.WhenAll(siteTask, githubTask).ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
+        if (site is null) return github;
+        if (site.HasDigestConflict) return site;
 
-        var site = await siteTask.ConfigureAwait(false);
-        var github = await githubTask.ConfigureAwait(false);
-        var latest = PreferOfficialWithGithubBackup(site, github)
-            ?? throw new HttpRequestException("Neither the Windows download manifest nor the official GitHub release was available.");
-
-        // The website manifest may omit sha256 (and url). The matching GitHub release
-        // mirrors the same zip bytes, so use its digest for verification and its asset
-        // URL only as a backup download source.
-        if (!latest.FromGitHub && github is not null &&
-            string.Equals(github.Tag, latest.Tag, StringComparison.OrdinalIgnoreCase))
+        if (github is not null && string.Equals(github.Tag, site.Tag, StringComparison.OrdinalIgnoreCase))
         {
-            latest = latest with
+            if (site.Sha256 is not null && github.Sha256 is not null &&
+                !string.Equals(site.Sha256, github.Sha256, StringComparison.OrdinalIgnoreCase))
             {
-                Sha256 = latest.Sha256 ?? github.Sha256,
-                BackupDownloadUrl = latest.BackupDownloadUrl ?? github.DownloadUrl
+                return site with { Sha256 = null, HasDigestConflict = true };
+            }
+
+            return site with
+            {
+                Sha256 = site.Sha256 ?? github.Sha256,
+                BackupDownloadUrl = site.BackupDownloadUrl ?? github.DownloadUrl
             };
         }
 
-        return latest;
+        if (site.Sha256 is not null && site.BackupDownloadUrl is null)
+        {
+            return site with
+            {
+                BackupDownloadUrl = TrustedDownloadUrl(GetGitHubPackageDownloadUrl(site.Tag))
+            };
+        }
+
+        return site;
+    }
+
+    internal static async Task<WindowsRelease> FetchAsync(CancellationToken cancellationToken)
+    {
+        var site = await FetchSourceAsync(ManifestUrl, Parse, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        WindowsRelease? github = null;
+        if (site is null || (site.Sha256 is null && !site.HasDigestConflict))
+        {
+            github = await FetchSourceAsync(GitHubReleaseUrl, ParseGitHubRelease, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        return MergeOfficialWithGitHubBackup(site, github)
+            ?? throw new HttpRequestException("Neither the Windows download manifest nor the official GitHub release was available.");
     }
 
     internal static async Task DownloadAndVerifyAsync(
@@ -146,6 +169,7 @@ internal sealed record WindowsRelease(
         foreach (string candidate in release.DownloadCandidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report(0);
             var uri = new Uri(candidate);
             try
             {
@@ -177,77 +201,93 @@ internal sealed record WindowsRelease(
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromMinutes(5));
 
-        var currentUri = initialUri;
-        for (int hop = 0; hop <= 3; hop++)
+        string partPath = destinationPath + ".part";
+        try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
-            request.Headers.UserAgent.ParseAdd("RemoteBuddy-Windows/1.0");
-            HttpResponseMessage response;
-            try
+            var currentUri = initialUri;
+            for (int hop = 0; hop <= 3; hop++)
             {
-                response = await DownloadClient.SendAsync(
-                    request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-            {
-                throw new HttpRequestException("Update download timed out.");
-            }
-            using var ownedResponse = response;
-
-            int code = (int)response.StatusCode;
-            if (code is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is { } location)
-            {
-                var nextUri = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
-                if (!IsTrustedDownloadUri(nextUri))
-                    throw new HttpRequestException($"Blocked untrusted update redirect host: {nextUri.Host}");
-                currentUri = nextUri;
-                continue;
-            }
-
-            response.EnsureSuccessStatusCode();
-            long? contentLength = response.Content.Headers.ContentLength;
-            if (contentLength is > MaxDownloadBytes)
-                throw new InvalidDataException("Update package exceeds the maximum allowed size.");
-
-            await using var source = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
-            await using var target = new FileStream(
-                destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            byte[] buffer = new byte[81920];
-            long total = 0;
-            int read;
-            while (true)
-            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
+                request.Headers.UserAgent.ParseAdd("RemoteBuddy-Windows/1.0");
+                HttpResponseMessage response;
                 try
                 {
-                    read = await source.ReadAsync(buffer, deadline.Token).ConfigureAwait(false);
+                    response = await DownloadClient.SendAsync(
+                        request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                 {
                     throw new HttpRequestException("Update download timed out.");
                 }
-                if (read <= 0) break;
+                using var ownedResponse = response;
 
-                hash.AppendData(buffer, 0, read);
-                await target.WriteAsync(buffer.AsMemory(0, read), deadline.Token).ConfigureAwait(false);
-                total += read;
-                if (total > MaxDownloadBytes)
+                int code = (int)response.StatusCode;
+                if (code is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is { } location)
+                {
+                    var nextUri = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
+                    if (!IsTrustedDownloadUri(nextUri))
+                        throw new HttpRequestException($"Blocked untrusted update redirect host: {nextUri.Host}");
+                    currentUri = nextUri;
+                    continue;
+                }
+
+                response.EnsureSuccessStatusCode();
+                long? contentLength = response.Content.Headers.ContentLength;
+                if (contentLength is > MaxDownloadBytes)
                     throw new InvalidDataException("Update package exceeds the maximum allowed size.");
-                if (contentLength is > 0)
-                    progress?.Report(Math.Min(99.0, total * 100.0 / contentLength.Value));
+                if (contentLength is > 0 && contentLength.Value != release.PackageSize)
+                    throw new InvalidDataException("Update package size mismatch.");
+                long expectedLength = contentLength is > 0 ? contentLength.Value : release.PackageSize;
+
+                await using var source = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                long total = 0;
+                await using (var target = new FileStream(
+                    partPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+                {
+                    byte[] buffer = new byte[81920];
+                    int read;
+                    while (true)
+                    {
+                        try
+                        {
+                            read = await source.ReadAsync(buffer, deadline.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                        {
+                            throw new HttpRequestException("Update download timed out.");
+                        }
+                        if (read <= 0) break;
+
+                        hash.AppendData(buffer, 0, read);
+                        await target.WriteAsync(buffer.AsMemory(0, read), deadline.Token).ConfigureAwait(false);
+                        total += read;
+                        if (total > MaxDownloadBytes)
+                            throw new InvalidDataException("Update package exceeds the maximum allowed size.");
+                        if (expectedLength > 0)
+                            progress?.Report(Math.Min(99.0, total * 100.0 / expectedLength));
+                    }
+                    await target.FlushAsync(deadline.Token).ConfigureAwait(false);
+                }
+
+                string actual = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+                if (!string.Equals(actual, release.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Update package SHA-256 mismatch.");
+                if (total != release.PackageSize)
+                    throw new InvalidDataException("Update package size mismatch.");
+                File.Move(partPath, destinationPath, overwrite: true);
+                progress?.Report(100);
+                return;
             }
-            await target.FlushAsync(deadline.Token).ConfigureAwait(false);
 
-            string actual = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
-            if (!string.Equals(actual, release.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Update package SHA-256 mismatch.");
-            if (total != release.PackageSize)
-                throw new InvalidDataException("Update package size mismatch.");
-            progress?.Report(100);
-            return;
+            throw new HttpRequestException("Exceeded maximum update redirects.");
         }
-
-        throw new HttpRequestException("Exceeded maximum update redirects.");
+        finally
+        {
+            try { if (File.Exists(partPath)) File.Delete(partPath); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>
@@ -355,9 +395,9 @@ internal sealed record WindowsRelease(
         string? digest = NormalizeSha256(ReadString(package, "digest"));
         // The website manifest publishes "digest"; accept "sha256" as well for
         // forward/backward compatibility, and refuse conflicting values.
-        string? sha = sha256 is null ? digest
-            : digest is null || sha256 == digest ? sha256 : null;
-        return new WindowsRelease(tag!, size, version, FromGitHub: false, url, sha);
+        bool hasConflict = sha256 is not null && digest is not null && sha256 != digest;
+        string? sha = hasConflict ? null : (sha256 ?? digest);
+        return new WindowsRelease(tag!, size, version, FromGitHub: false, url, sha, HasDigestConflict: hasConflict);
     }
 
     private static string? TrustedDownloadUrl(string? url) =>
