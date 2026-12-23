@@ -320,6 +320,83 @@ public class AppSelfUpdaterTests
         }
     }
 
+    [Fact]
+    public void ApplyUpdateSucceedsWithRealExecutableIdentity()
+    {
+        string updaterTempRoot = Path.Combine(Path.GetTempPath(), "RemoteBuddy-Updates");
+        string tag = "v26-12-23." + Random.Shared.Next(500, 999);
+        string jobDir = Path.Combine(updaterTempRoot, $"test-{Guid.NewGuid():N}");
+        string profileDir = CreateTempDirectory();
+        string installDir = Path.Combine(profileDir, "install");
+        Directory.CreateDirectory(jobDir);
+        Directory.CreateDirectory(installDir);
+
+        // The built RemoteBuddy.App.dll carries the real VERSIONINFO resource and is
+        // not a single-file host, so it stands in for both the installed and the
+        // extracted executable while exercising the production identity check.
+        byte[] validIdentityExe = File.ReadAllBytes(typeof(AppSelfUpdater).Assembly.Location);
+        string targetExe = Path.Combine(installDir, UpdatePackageApplier.ExeFileName);
+        File.WriteAllBytes(targetExe, [.. validIdentityExe, .. Encoding.UTF8.GetBytes("previous-build")]);
+
+        string zipPath = Path.Combine(jobDir, $"Remote_Buddy_Windows_{tag}_x64.zip");
+        using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            var entry = archive.CreateEntry(UpdatePackageApplier.ExeFileName);
+            using var stream = entry.Open();
+            stream.Write(validIdentityExe);
+        }
+        string sha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zipPath))).ToLowerInvariant();
+        string resultDir = Path.Combine(profileDir, "RemoteBuddy");
+        Directory.CreateDirectory(resultDir);
+        string resultPath = Path.Combine(resultDir, AppSelfUpdater.ResultFileName);
+        string jobPath = Path.Combine(jobDir, AppSelfUpdater.JobFileName);
+
+        var job = new AppSelfUpdater.UpdateJob
+        {
+            Tag = tag,
+            ZipPath = zipPath,
+            Sha256 = sha,
+            InstallDirectory = installDir,
+            ExeFileName = UpdatePackageApplier.ExeFileName,
+            LaunchArgs = ["--minimized"],
+            OldPid = int.MaxValue,
+            TempDirectory = jobDir,
+            ResultPath = resultPath
+        };
+        File.WriteAllText(jobPath, System.Text.Json.JsonSerializer.Serialize(job));
+
+        var launched = new List<(string Exe, string[] Args)>();
+        try
+        {
+            AppSelfUpdater.ApplyUpdate(jobPath, (exe, _, args) =>
+            {
+                launched.Add((exe, [.. args]));
+                var probe = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c exit 0")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                return System.Diagnostics.Process.Start(probe);
+            });
+
+            Assert.True(File.Exists(resultPath));
+            Assert.Contains("\"Success\":true", File.ReadAllText(resultPath));
+            Assert.Equal(validIdentityExe.Length, new FileInfo(targetExe).Length);
+            Assert.False(File.Exists(targetExe + UpdatePackageApplier.BackupSuffix));
+            Assert.Single(launched);
+            Assert.Equal(targetExe, launched[0].Exe);
+            Assert.Equal(["--minimized"], launched[0].Args);
+            string workerLog = Path.Combine(jobDir, AppSelfUpdater.WorkerLogFileName);
+            if (File.Exists(workerLog))
+                Assert.Contains("Update completed successfully.", File.ReadAllText(workerLog));
+        }
+        finally
+        {
+            if (Directory.Exists(jobDir)) Directory.Delete(jobDir, recursive: true);
+            if (Directory.Exists(profileDir)) Directory.Delete(profileDir, recursive: true);
+        }
+    }
+
     private static string CreateTempDirectory()
     {
         string path = Path.Combine(Path.GetTempPath(), "remote-buddy-update-tests", Guid.NewGuid().ToString("N"));
