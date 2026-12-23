@@ -1541,7 +1541,7 @@ public class MappingDeviceTests
             var profileA = new ApplicationButtonProfile { ExecutablePath = appExe };
             var appUpA = profileA.Resolve(globalUpA).Clone();
             appUpA.SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction { Action = ButtonAction.ArrowUp });
-            profileA.SaveButton(appUpA, globalUpA);
+            profileA.SaveButton(globalUpA, appUpA);
             devA.ApplicationButtonProfiles.Add(profileA);
             configA.Current.Devices.Add(devA);
             configA.Save();
@@ -1573,7 +1573,7 @@ public class MappingDeviceTests
                 DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
             });
             appUpB.SetConfiguredAction(ButtonTrigger.SingleClick, ConfiguredButtonAction.DirectPassthrough);
-            profileB.SaveButton(appUpB, globalUpB);
+            profileB.SaveButton(globalUpB, appUpB);
             devB.ApplicationButtonProfiles.Add(profileB);
             configB.Current.Devices.Add(devB);
             configB.Save();
