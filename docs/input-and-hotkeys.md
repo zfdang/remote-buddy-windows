@@ -27,23 +27,14 @@
 * **示例**：若将遥控器“音量加”键映射为常用语，按下时会在屏幕上输入文字，**同时系统的音量条也会增加**。
 
 ### 3. Level 3: 替换原始动作 (Exclusive Replacement / Blocking)
-* **难点与矛盾**：
-  * 若要彻底“吞掉（Block）”原始按键，传统 Windows API 需要使用低级键盘钩子 `SetWindowsHookEx(WH_KEYBOARD_LL)`；
-  * 但是，[KBDLLHOOKSTRUCT 结构体](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-kbdllhookstruct) **根本不包含设备句柄 `hDevice`**！
-  * 如果在全局钩子中直接拦截并返回 1，会导致用户电脑自带的物理键盘对应按键也被误拦截。
-同一次按键可能从多个通道到达。Remote Buddy 为每台遥控器的每个普通键自动学习首选通道，优先级依次为直接 HID、Raw Input、GATT、ETW。只有同一通道上完整的按下和松开才会更新设备配置。重新连接时优先复用可用通道，型号、固件或 HID 版本发生已知变化时重新学习。无需手动设置。
-
-通道退出后立即回退。如果通道仍显示可用却一直没有报文，备用通道的第一次按键可能被忽略。若收到一次完整的备用按键，至少一秒后同一备用通道再次按下，期间首选通道仍无事件，就会重新学习。首选通道事件后 500 毫秒内的重复松开不计入这项判断。复制诊断中的 `preferredChannels` 显示已保存的选择。
-
-每款遥控器的 `NativeKeys` 声明按键的 Windows 原生行为、抑制条件和处理方式。Google 三款遥控器和 T1 的主页键、T1 语音键对应的搜索键按遥控器报文匹配。小米 RC001 和 RC003 的语音键走独立的 F5 延迟判断。
-
-返回键、音量键和支持静音的型号上的静音键由当前前台应用的有效映射处理。默认音量和静音也由应用执行一次。清除某个手势后，该手势不执行动作，其余手势仍有效。没有对应映射时保留系统行为。应用专属设置只作用于匹配的前台应用。
-
-Windows 键盘钩子无法直接识别设备。程序在 120 毫秒内匹配同一虚拟键的系统事件和遥控器报文，匹配后拦截原生动作。系统事件先到时，若未等到遥控器报文，会补发带本程序标记的按键。因此外接键盘的同名键可能略有延迟，同时操作两台设备仍可能误判。程序自身的输出直接放行。钩子还识别扫描码和额外信息均为零的扩展注入事件（忽略 Alt 标志后的 `0x11`、`0x91`）。诊断中 `SuppressedNativeKeys` 表示候选按键，`Native key matched` 和 `Native key unmatched` 分别记录匹配与补发结果。若报文延迟超过窗口或系统只投递 `WM_APPCOMMAND`，原生动作仍可能发生。
-
-T1-Remote 的语音键可能同时发送 Consumer Control `AC Search`（`0x0221`），Windows 可能通过 `WM_APPCOMMAND` 打开搜索面板。已配置的 T1 连接就绪期间，低级钩子只在 Windows 实际投递 `VK_BROWSER_SEARCH` 时拦截。语音仍由 ATVV 控制。`Win+S`、Windows 键和 Remote Buddy 发送的快捷键照常工作。诊断日志分别记录 T1 的原始搜索报文、钩子收到的搜索键，以及 Remote Buddy 窗口收到的搜索命令。搜索命令发给其他应用时，Remote Buddy 的窗口日志不会看到它。
-
-发送 Consumer Control `AC Home`（`0x0223`）的遥控器（Google G9N9N / GY3LE 与 T1-Remote）在连接就绪期间，低级钩子会拦截 `VK_BROWSER_HOME`（`0xAC`），阻止 Windows 原生打开浏览器首页；标准物理键盘的 `Home` 键为 `VK_HOME`（`0x24`），不受影响。诊断日志同时记录钩子收到的 `0xAC` 事件与 Remote Buddy 窗口收到的 `WM_APPCOMMAND`（`APPCOMMAND_BROWSER_HOME = 7`）。
+* **驱动宿主进程拦截（WUDFHost.exe + Frida Gadget）**：
+  * 传统 `SetWindowsHookEx(WH_KEYBOARD_LL)` 的 `KBDLLHOOKSTRUCT` 不包含设备句柄，无法可靠区分遥控器与物理键盘，且会给物理键盘引入延迟或误拦。Remote Buddy 已移除低级键盘钩子与 ETW 监听，改为在管理员权限下向蓝牙 HID 驱动宿主进程 `WUDFHost.exe` 注入内置的 Frida Gadget（`RemoteBuddyHidTap.dll`）。
+  * 在 `WUDFHost.exe` 内，脚本按蓝牙 MAC 地址与设备句柄精确识别目标遥控器，并在 `HogpGattAdapter::OnReportValueChanged` 与 `UMDF_COPY_IOCTL` 路径上读取原始 HID 报告：对配置为自定义映射的按键，在向 Windows 上报之前**就地清零缓冲区**（阻止系统原生动作），同时将原始报文转发给 Remote Buddy；对配置为「按键直通」（`DirectPassthrough`）的按键，驱动宿主**不清零、直接透传**给 Windows 原生处理，且完全不影响电脑自带的物理键盘。
+  * 详细设计、模块校验与安全边界参见 [Windows 按键拦截方案](windows-keyboard-interception-options.md)。
+* **首选通道自动学习与回退**：
+  * 同一次按键可能从多个通道到达。Remote Buddy 为每台遥控器的每个普通键自动学习首选通道（涵盖 WUDFHost 驱动宿主、直接 HID、Raw Input 与 GATT；配置兼容读取旧版 `Etw` 记录但不再生效）。只有同一通道上完整的按下和松开才会更新设备配置，重新连接时优先复用可用通道，型号、固件或 HID 版本发生已知变化时重新学习。
+  * 若当前未以管理员权限运行或 `WUDFHost.exe` 注入不可用，应用会退回到只读通道（直接 HID / Raw Input / GATT）：仍可捕获大部分按键并触发映射，但无法在驱动层屏蔽原生系统动作（详见「权限与驱动」页诊断状态）。
+  * 返回键、音量键、静音键以及支持自定义映射的导航键均按当前前台应用的有效映射处理；应用专属覆盖按差量保存，只作用于匹配的前台应用。
 
 ---
 
@@ -170,21 +161,17 @@ public static class NativeInputSender
 
 ---
 
-## 四、按键直通（Direct Passthrough）与长按连发
+## 四、按键直通（Direct Passthrough）
 
-在「按键映射」中，部分按钮支持配置为**「按键直通」（`DirectPassthrough`）**，通过 `SendInput` 直接保持底层按键的按下与松开生命周期（适用于视频倍速播放、快进快退等需要持续按住的场景）。
+在「按键映射」中，所有可自定义映射的按键均可在 `SingleClick` 上设置为**「按键直通」（`DirectPassthrough`）**。启用后，驱动宿主（`WUDFHost.exe`）不再清零该按键的 HID 报告，而是将其**原样透传给 Windows 原生处理**，不再经过软件 `SendInput` 模拟。
 
-### 1. 支持范围与手势约束
-* **非原生键盘遥控器（如 Google Chromecast G9N9N / GY3LE）**：
-  * 仅限 `SingleClick` 配置「按键直通」，支持 **方向上 / 下 / 左 / 右**（`VK_UP` `0x26`、`VK_DOWN` `0x28`、`VK_LEFT` `0x25`、`VK_RIGHT` `0x27`）以及 **OK（确定）**（映射为**空格键 `VK_SPACE` `0x20`**）。
-  * 启用「按键直通」后，同一按键的 `DoubleClick` 与 `LongPress` 手势会被抑制并锁定，其余功能键不提供该选项。
-* **原生键盘导航遥控器（小米 RC001 / RC003、T1-Remote）**：
-  * 方向键、OK（原生 `Enter`）与菜单键在 Windows 上直接由系统原生键盘通道传递，映射界面会将其锁定为原生直通，不使用软件 `SendInput` 直通分支。
+### 1. 行为特性与手势约束
+* **原生零延迟与原生连发**：按下、按住连发与松开完全由 Windows 原生 HID/键盘管线处理，不经过双击/长按判定窗口，适用于视频倍速播放、快进快退及原生方向键导航。
+* **次级手势暂停与保留**：当某按键的 `SingleClick`（在当前全局或应用专属作用域中）设为「按键直通」时，同一按键的 `DoubleClick` 与 `LongPress` 手势会被暂时停用并锁定，但原有配置会保留在配置中；将该按键的 `SingleClick` 重新切换回自定义映射后，原 `DoubleClick` 与 `LongPress` 配置会自动恢复生效。
+* **清空语义**：在映射编辑器中，对 `SingleClick` 点击「恢复直通」会将该按键交还 Windows 原生处理（`DirectPassthrough`）；对 `DoubleClick` 或 `LongPress` 点击「清除设置」则仅清除当前手势的自定义动作，不影响其他手势。
 
-### 2. 长按自动连发与安全释放
-* **连发时机**：物理按下时立即发送一次 `KeyDown`（不等待双击或长按判定），松开时发送一次 `KeyUp`。按住持续超过初始延迟后，周期性发送不带中间 `KeyUp` 的重复 `KeyDown` 注入事件（系统按已按下状态生成自动重复按键消息）。
-* **系统参数换算**：优先读取 Windows 辅助功能 **FilterKeys（筛选键）** 的精确毫秒设置（`SPI_GETFILTERKEYS` 启用时使用 `iDelayMSec` / `iRepeatMSec`）；未启用时读取标准键盘设置 `SPI_GETKEYBOARDDELAY`（`0..3` → `250..1000 ms`）与 `SPI_GETKEYBOARDSPEED`（`0..31` 按几何插值近似换算为 `~400 ms` 到 `~33 ms`，约 `2.5..30 Hz`）。
-* **前台抑制与异常兜底**：
-  * 当 **Remote Buddy 自身窗口位于前台** 时，仍发送首次按下 `KeyDown` 与松开 `KeyUp`，但抑制后续软件连发，避免本地窗口状态干扰。
-  * 若在按住期间发生切换离开该应用专属覆盖映射、切换到 Remote Buddy 前台、进入映射预览/向导窗口、遥控器断连、应用退出或达到 **60 秒看门狗超时**，系统会立即补发 `KeyUp` 并停止连发（后续迟到的物理松开事件不会重复发送 `KeyUp`）。
-  * 多只遥控器同时按住同一目标键时，共享单路连发流；先松开其中一只时仅在仍由另一只按住时顺延连发，直至最后一只松开才发送 `KeyUp`。
+### 2. 各型号默认直通键与可重映射性
+* **小米 RC001 / RC003**：方向键、OK 与菜单键默认设为「按键直通」，均可在映射页面按需重映射。
+* **G10S Pro BT**：方向键、OK、翻页与删除键默认设为「按键直通」，可按需重映射；电源键由 Windows 内核系统控制报告直接处理（睡眠/关机），无法拦截或重映射。
+* **T1 飞鼠遥控器**：背面键盘、OK 与方向键由系统原生输入处理；正面 7 颗功能键（电源、返回、主页、菜单、音量加、音量减、静音）均可自定义映射，其中菜单键默认按键直通并可按需重映射。
+* **Google Chromecast G9N9N / GY3LE**：全部可映射按键均可在自定义映射与「按键直通」之间自由切换。

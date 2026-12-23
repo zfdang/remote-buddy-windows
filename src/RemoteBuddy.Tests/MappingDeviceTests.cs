@@ -244,27 +244,90 @@ public class MappingDeviceTests
         Assert.Equal(first.Id, config.Current.SelectedDeviceId);
     }
 
-    [Theory]
-    [InlineData(RemoteModelType.XiaomiRC003)]
-    [InlineData(RemoteModelType.T1Remote)]
-    public void MappingViewModel_XiaomiAndT1Buttons_AllowRemappingFromDirectPassthrough(RemoteModelType modelType)
+    [Fact]
+    public void MappingViewModel_XiaomiOkAndUp_AreInCurrentMappingsAndCanRemapAndPersist()
     {
-        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"vib-native-remap-{Guid.NewGuid():N}.json"));
-        var device = new RemoteDevice { Id = "native", Name = modelType.ToString(), ModelType = modelType };
-        config.Current.Devices.Add(device);
-        config.Current.SelectedDeviceId = device.Id;
+        string path = Path.Combine(Path.GetTempPath(), $"vib-xiaomi-remap-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var device = new RemoteDevice { Id = "xiaomi", Name = "XiaomiRC003", ModelType = RemoteModelType.XiaomiRC003 };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
 
-        var vm = new MappingViewModel(config);
-        Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick));
-        Assert.Equal("—", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress));
-        Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick));
+            var vm = new MappingViewModel(config);
+            Assert.Contains(vm.CurrentMappings, m => m.Button == RemoteButton.Ok);
+            Assert.Contains(vm.CurrentMappings, m => m.Button == RemoteButton.Up);
+            Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick));
+            Assert.Equal("—", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress));
+            Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick));
 
-        vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
-        Assert.False(vm.IsNativeKeyboardLocked);
-        Assert.True(vm.ShowCategoryGrid);
-        Assert.Contains(vm.VisibleCategories, c => c.Category == ButtonActionCategory.DirectPassthrough);
-        Assert.DoesNotContain("空格", vm.DirectPassthroughHelpText);
-        Assert.DoesNotContain("VK 0x20", vm.DirectPassthroughHelpText);
+            vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
+            Assert.False(vm.IsNativeKeyboardLocked);
+            Assert.True(vm.ShowCategoryGrid);
+            Assert.Contains(vm.VisibleCategories, c => c.Category == ButtonActionCategory.DirectPassthrough);
+            Assert.DoesNotContain("空格", vm.DirectPassthroughHelpText);
+            Assert.DoesNotContain("VK 0x20", vm.DirectPassthroughHelpText);
+
+            vm.SelectAction(ButtonAction.ReturnKey);
+            Assert.Equal(ButtonAction.ReturnKey, vm.GetConfiguredAction(RemoteButton.Ok, ButtonTrigger.SingleClick).Action);
+
+            vm.BeginEdit(RemoteButton.Up, ButtonTrigger.SingleClick);
+            vm.SelectAction(ButtonAction.ArrowUp);
+            Assert.Equal(ButtonAction.ArrowUp, vm.GetConfiguredAction(RemoteButton.Up, ButtonTrigger.SingleClick).Action);
+
+            var reloaded = new ConfigService(path).Current.Devices.Single();
+            Assert.Equal(ButtonAction.ReturnKey, reloaded.Mappings.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+            Assert.Equal(ButtonAction.ArrowUp, reloaded.Mappings.Single(m => m.Button == RemoteButton.Up).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void MappingViewModel_T1CurrentMappings_IncludeMenuWithoutOkOrArrows_AndMenuCanRemapAndPersist()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"vib-t1-remap-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var device = new RemoteDevice { Id = "t1", Name = "T1Remote", ModelType = RemoteModelType.T1Remote };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+
+            var vm = new MappingViewModel(config);
+            RemoteButton[] expectedButtons =
+            [
+                RemoteButton.Power, RemoteButton.Back, RemoteButton.Home, RemoteButton.Menu,
+                RemoteButton.VolumeUp, RemoteButton.VolumeDown, RemoteButton.Mute
+            ];
+            Assert.Equal(expectedButtons.Order().ToArray(), vm.CurrentMappings.Select(m => m.Button).Order().ToArray());
+            Assert.DoesNotContain(vm.CurrentMappings, m => m.Button is RemoteButton.Ok or RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right);
+
+            Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Menu, ButtonTrigger.SingleClick));
+            Assert.Equal("—", vm.GetActionSummary(RemoteButton.Menu, ButtonTrigger.LongPress));
+
+            vm.BeginEdit(RemoteButton.Menu, ButtonTrigger.SingleClick);
+            Assert.False(vm.IsNativeKeyboardLocked);
+            Assert.True(vm.ShowCategoryGrid);
+            Assert.Contains(vm.VisibleCategories, c => c.Category == ButtonActionCategory.DirectPassthrough);
+            Assert.DoesNotContain("空格", vm.DirectPassthroughHelpText);
+            Assert.DoesNotContain("VK 0x20", vm.DirectPassthroughHelpText);
+
+            vm.SelectAction(ButtonAction.OpenCommonPhrases);
+            Assert.Equal(ButtonAction.OpenCommonPhrases, vm.GetConfiguredAction(RemoteButton.Menu, ButtonTrigger.SingleClick).Action);
+
+            var reloaded = new ConfigService(path).Current.Devices.Single();
+            Assert.Equal(ButtonAction.OpenCommonPhrases, reloaded.Mappings.Single(m => m.Button == RemoteButton.Menu).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
     }
 
     [Fact]
@@ -1442,6 +1505,132 @@ public class MappingDeviceTests
         }
         finally
         {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void UsesUsbIpCustomShortcut_ResolvesPerAppOverridesWithDirectPassthrough()
+    {
+        string pathA = Path.Combine(Path.GetTempPath(), $"rb-usbip-perapp-a-{Guid.NewGuid():N}.json");
+        string pathB = Path.Combine(Path.GetTempPath(), $"rb-usbip-perapp-b-{Guid.NewGuid():N}.json");
+        const string appExe = @"C:\Apps\editor.exe";
+        try
+        {
+            // Scenario A: Global SingleClick switches to DirectPassthrough (preserving USB/IP LongPress),
+            // then per-app override sets SingleClick back to ArrowUp -> inherited USB/IP LongPress becomes active.
+            var configA = new ConfigService(pathA);
+            var devA = new RemoteDevice
+            {
+                Id = "g10s-a",
+                Name = "G10S A",
+                ModelType = RemoteModelType.G10SProBT,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.G10SProBT)
+            };
+            var globalUpA = devA.Mappings.Single(m => m.Button == RemoteButton.Up);
+            globalUpA.SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction { Action = ButtonAction.ArrowUp });
+            globalUpA.SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction
+            {
+                Action = ButtonAction.CustomShortcut,
+                Shortcut = "Ctrl+K",
+                DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+            });
+            globalUpA.SetConfiguredAction(ButtonTrigger.SingleClick, ConfiguredButtonAction.DirectPassthrough);
+
+            var profileA = new ApplicationButtonProfile { ExecutablePath = appExe };
+            var appUpA = profileA.Resolve(globalUpA).Clone();
+            appUpA.SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction { Action = ButtonAction.ArrowUp });
+            profileA.SaveButton(appUpA, globalUpA);
+            devA.ApplicationButtonProfiles.Add(profileA);
+            configA.Current.Devices.Add(devA);
+            configA.Save();
+
+            var reloadedA = new ConfigService(pathA).Current.Devices.Single();
+            Assert.True(reloadedA.ResolveButtonMapping(RemoteButton.Up, appExe)!.GetEffectiveAction(ButtonTrigger.LongPress).UsesUsbIpKeyboard);
+            Assert.True(reloadedA.UsesUsbIpCustomShortcut());
+
+            // Scenario B: Per-app override sets USB/IP LongPress, then sets SingleClick to DirectPassthrough ->
+            // effective LongPress is blocked, so UsesUsbIpCustomShortcut() must be false.
+            var configB = new ConfigService(pathB);
+            var devB = new RemoteDevice
+            {
+                Id = "g10s-b",
+                Name = "G10S B",
+                ModelType = RemoteModelType.G10SProBT,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.G10SProBT)
+            };
+            var globalUpB = devB.Mappings.Single(m => m.Button == RemoteButton.Up);
+            globalUpB.SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction { Action = ButtonAction.ArrowUp });
+            globalUpB.SetConfiguredAction(ButtonTrigger.LongPress, ConfiguredButtonAction.DirectPassthrough);
+
+            var profileB = new ApplicationButtonProfile { ExecutablePath = appExe };
+            var appUpB = profileB.Resolve(globalUpB).Clone();
+            appUpB.SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction
+            {
+                Action = ButtonAction.CustomShortcut,
+                Shortcut = "Ctrl+K",
+                DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+            });
+            appUpB.SetConfiguredAction(ButtonTrigger.SingleClick, ConfiguredButtonAction.DirectPassthrough);
+            profileB.SaveButton(appUpB, globalUpB);
+            devB.ApplicationButtonProfiles.Add(profileB);
+            configB.Current.Devices.Add(devB);
+            configB.Save();
+
+            var reloadedB = new ConfigService(pathB).Current.Devices.Single();
+            Assert.False(reloadedB.ResolveButtonMapping(RemoteButton.Up, appExe)!.GetEffectiveAction(ButtonTrigger.LongPress).UsesUsbIpKeyboard);
+            Assert.False(reloadedB.UsesUsbIpCustomShortcut());
+        }
+        finally
+        {
+            foreach (string p in new[] { pathA, pathA + ".bak", pathB, pathB + ".bak" })
+            {
+                if (File.Exists(p)) File.Delete(p);
+            }
+        }
+    }
+
+    [Fact]
+    public void ClearEditingActionLabelAndToolTip_SwitchBetweenSingleClickAndSecondaryTriggers()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-clear-label-{Guid.NewGuid():N}.json");
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                Name = "G9N9N",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+
+            var vm = new MappingViewModel(config);
+            foreach (string lang in new[] { AppLocalization.ChineseCode, AppLocalization.EnglishCode })
+            {
+                AppLocalization.SetLanguage(lang);
+                vm.RefreshLocalization();
+
+                vm.BeginEdit(RemoteButton.Up, ButtonTrigger.SingleClick);
+                Assert.Equal(AppLocalization.Get("Mapping_RestorePassthrough"), vm.ClearEditingActionLabel);
+                Assert.Equal(AppLocalization.Get("Mapping_RestorePassthroughTip"), vm.ClearEditingActionToolTip);
+
+                vm.SwitchEditingTrigger(ButtonTrigger.DoubleClick);
+                Assert.Equal(AppLocalization.Get("Mapping_ClearAction"), vm.ClearEditingActionLabel);
+                Assert.Equal(AppLocalization.Get("Mapping_ClearActionTip"), vm.ClearEditingActionToolTip);
+
+                vm.SwitchEditingTrigger(ButtonTrigger.LongPress);
+                Assert.Equal(AppLocalization.Get("Mapping_ClearAction"), vm.ClearEditingActionLabel);
+                Assert.Equal(AppLocalization.Get("Mapping_ClearActionTip"), vm.ClearEditingActionToolTip);
+            }
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
             if (File.Exists(path)) File.Delete(path);
             if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }

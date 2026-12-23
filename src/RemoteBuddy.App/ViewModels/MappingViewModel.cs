@@ -320,6 +320,8 @@ public partial class MappingViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsEditingDoubleClick))]
     [NotifyPropertyChangedFor(nameof(IsEditingLongPress))]
     [NotifyPropertyChangedFor(nameof(CanRestoreEditingDefault))]
+    [NotifyPropertyChangedFor(nameof(ClearEditingActionLabel))]
+    [NotifyPropertyChangedFor(nameof(ClearEditingActionToolTip))]
     private ButtonTrigger? _editingTrigger;
 
     [ObservableProperty]
@@ -402,6 +404,14 @@ public partial class MappingViewModel : ObservableObject
             ? profile.OverridesTrigger(button, trigger)
             : trigger is ButtonTrigger.SingleClick or ButtonTrigger.LongPress);
     public bool CanClearEditingAction => !IsNativeKeyboardLocked && !IsDirectPassthroughLockActive;
+
+    public string ClearEditingActionLabel => EditingTrigger == ButtonTrigger.SingleClick
+        ? AppLocalization.Get("Mapping_RestorePassthrough")
+        : AppLocalization.Get("Mapping_ClearAction");
+
+    public string ClearEditingActionToolTip => EditingTrigger == ButtonTrigger.SingleClick
+        ? AppLocalization.Get("Mapping_RestorePassthroughTip")
+        : AppLocalization.Get("Mapping_ClearActionTip");
 
     public bool IsEditingSingleClick
     {
@@ -562,6 +572,8 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(EditingButtonDisplayName));
         OnPropertyChanged(nameof(EditingTriggerDisplayName));
         OnPropertyChanged(nameof(RestoreEditingActionLabel));
+        OnPropertyChanged(nameof(ClearEditingActionLabel));
+        OnPropertyChanged(nameof(ClearEditingActionToolTip));
         OnPropertyChanged(nameof(ButtonMappingFaqUrl));
         CanvasStateChanged?.Invoke();
     }
@@ -1502,6 +1514,8 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(CanSelectLongPress));
         OnPropertyChanged(nameof(IsSystemPowerLocked));
         OnPropertyChanged(nameof(CanClearEditingAction));
+        OnPropertyChanged(nameof(ClearEditingActionLabel));
+        OnPropertyChanged(nameof(ClearEditingActionToolTip));
         OnPropertyChanged(nameof(IsEditingDisabled));
         OnPropertyChanged(nameof(IsDirectPassthroughLockActive));
         OnPropertyChanged(nameof(ShowLongPressHoldRepeatOption));

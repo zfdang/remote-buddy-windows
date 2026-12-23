@@ -743,9 +743,12 @@ public partial class RemoteDevice : ObservableObject
         {
             foreach (var ov in profile.Overrides ?? [])
             {
-                if (ov.SingleClick?.UsesUsbIpKeyboard == true ||
-                    ov.DoubleClick?.UsesUsbIpKeyboard == true ||
-                    ov.LongPress?.UsesUsbIpKeyboard == true)
+                var inherited = Mappings?.FirstOrDefault(m => m.Button == ov.Button)
+                    ?? new ButtonMapping { Button = ov.Button };
+                var resolved = profile.Resolve(inherited);
+                if (resolved.GetEffectiveAction(ButtonTrigger.SingleClick).UsesUsbIpKeyboard ||
+                    resolved.GetEffectiveAction(ButtonTrigger.DoubleClick).UsesUsbIpKeyboard ||
+                    resolved.GetEffectiveAction(ButtonTrigger.LongPress).UsesUsbIpKeyboard)
                     return true;
             }
         }

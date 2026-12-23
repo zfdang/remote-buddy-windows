@@ -170,10 +170,10 @@
                                     <Button Content="{Binding RestoreEditingActionLabel}" Padding="10,5" Margin="0,0,8,0"
                                             Visibility="{Binding CanRestoreEditingDefault, Converter={StaticResource BoolToVisibilityConverter}}"
                                             Command="{Binding RestoreDefaultActionCommand}"/>
-                                    <Button Content="{resources:Loc Mapping_ClearAction}" Padding="10,5" Margin="0,0,8,0"
+                                    <Button Content="{Binding ClearEditingActionLabel}" Padding="10,5" Margin="0,0,8,0"
                                             Visibility="{Binding CanClearEditingAction, Converter={StaticResource BoolToVisibilityConverter}}"
                                             Command="{Binding ClearEditingActionCommand}"
-                                            ToolTip="{resources:Loc Mapping_ClearActionTip}"/>
+                                            ToolTip="{Binding ClearEditingActionToolTip}"/>
                                     <Button Foreground="White" Content="{resources:Loc Common_Done}" Padding="12,5" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
                                             Command="{Binding CloseEditorCommand}"/>
                                 </StackPanel>
