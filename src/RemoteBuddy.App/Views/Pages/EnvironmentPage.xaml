@@ -58,7 +58,6 @@
                     <StackPanel TextBlock.Foreground="{DynamicResource SecondaryTextBrush}" TextBlock.FontSize="13">
                         <TextBlock Text="{resources:Loc Env_Admin_Bullet_DriverHost}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                         <TextBlock Text="{resources:Loc Env_Admin_Bullet_Usb}" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                        <TextBlock Text="{resources:Loc Env_Admin_Bullet_Mic}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                         <TextBlock Text="{resources:Loc Env_Admin_Bullet_Uipi}" TextWrapping="Wrap"/>
                     </StackPanel>
                     <Button Content="{resources:Loc Env_Admin_Restart}" Padding="16,8" HorizontalAlignment="Left" Margin="0,12,0,0"
