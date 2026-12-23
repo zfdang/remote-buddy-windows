@@ -339,8 +339,8 @@ public static class WudfGadgetScript
                 while (true) {
                   const orig = base.add(oft).add(slot * 8).readU64();
                   if (orig.equals(0)) break;
-                  if (orig.and(ptr("0x8000000000000000")).equals(0)) {
-                    const fnName = base.add(orig.toUInt32() + 2).readCString();
+                  if (orig.and(uint64("0x8000000000000000")).equals(0)) {
+                    const fnName = base.add(orig.and(0x7fffffff).toNumber() + 2).readCString();
                     if (fnName === "DeviceIoControl") {
                       const target = base.add(ft).add(slot * 8).readPointer();
                       for (const ownerName of ["kernel32.dll", "kernelbase.dll"]) {

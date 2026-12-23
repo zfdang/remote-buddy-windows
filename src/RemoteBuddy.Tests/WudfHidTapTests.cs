@@ -202,10 +202,20 @@ public class WudfHidTapTests
         Assert.Contains("const SCRIPT_TOKEN = \"abc123\";", script);
         Assert.Contains("0x80018483", script);
         Assert.Contains("RemoteBuddy physical remote v1", script);
+        Assert.Contains("orig.and(uint64(\"0x8000000000000000\"))", script);
+        Assert.DoesNotContain("orig.and(ptr(", script);
+        Assert.DoesNotContain("orig.toUInt32()", script);
 
         string disarmedScript = WudfGadgetScript.BuildScriptSource(0, string.Empty);
         Assert.Contains("const SCRIPT_PORT = 0;", disarmedScript);
         Assert.Contains("const SCRIPT_TOKEN = \"\";", disarmedScript);
+
+        // Runtime directories must be isolated per host PID so multiple WUDFHost processes never collide.
+        string dirA = WudfHostInjector.GetProtectedRuntimeDirectory(1001);
+        string dirB = WudfHostInjector.GetProtectedRuntimeDirectory(2002);
+        Assert.NotEqual(dirA, dirB);
+        Assert.EndsWith("pid-1001", dirA, StringComparison.OrdinalIgnoreCase);
+        Assert.EndsWith("pid-2002", dirB, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -373,5 +383,77 @@ public class WudfHidTapTests
         {
             File.Delete(temp);
         }
+    }
+
+    [Fact]
+    public async Task WudfHidTapReceiver_InterceptExpired_ReleasesHeldKeysAndDeactivates()
+    {
+        ulong mac = 0x112233AABBCC;
+        string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("11111111-2222-3333-4444-555555555555"));
+        var target = new WudfTapTargetConfig(mac, sourceKey, true, [0x65], [0x00E9]);
+
+        using var receiver = new WudfHidTapReceiver();
+        var downTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var upTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var expiredStatusTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        receiver.KeyboardButtonEvent += (_, btn, isDown, _) =>
+        {
+            if (btn == RemoteButton.Menu && isDown) downTcs.TrySetResult();
+            if (btn == RemoteButton.Menu && !isDown) upTcs.TrySetResult();
+        };
+        receiver.StatusChanged += (status, reason) =>
+        {
+            if (status == WudfTapStatus.Disconnected && reason.StartsWith("intercept_expired:", StringComparison.Ordinal))
+                expiredStatusTcs.TrySetResult(reason);
+        };
+
+        Assert.True(receiver.StartServer(target));
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+        using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "ready",
+            token = receiver.SessionTokenForTest,
+            pid = 4200,
+            hook_installed = true,
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+        _ = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(receiver.IsActive);
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new { kind = "keyboard_report", raw = "010000650000000000" }));
+        await downTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new { kind = "intercept_expired", reason = "lease_timeout" }));
+        await upTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        string expiredReason = await expiredStatusTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal("intercept_expired:lease_timeout", expiredReason);
+        Assert.False(receiver.IsActive);
+        Assert.Equal(WudfTapStatus.Disconnected, receiver.Status);
+    }
+
+    [Fact]
+    public void WudfHidTapReceiver_StartAndInject_DisarmsSpecificHostPidOnTimeout()
+    {
+        ulong mac = 0x112233AABBCC;
+        string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("11111111-2222-3333-4444-555555555555"));
+        var target = new WudfTapTargetConfig(mac, sourceKey, true, [0x65], [0x00E9]);
+
+        int disarmedPid = 0;
+        using var receiver = new WudfHidTapReceiver();
+        var result = receiver.StartAndInject(
+            hostPid: 7788,
+            target: target,
+            injector: (_, _, _) => new WudfInjectResult(WudfInjectResultKind.Failed, "remote_load_timeout"),
+            disarmConfig: pid => disarmedPid = pid);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(7788, disarmedPid);
+        Assert.Equal(WudfTapStatus.Failed, receiver.Status);
     }
 }

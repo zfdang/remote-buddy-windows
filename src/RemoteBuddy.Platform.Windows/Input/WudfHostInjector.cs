@@ -145,6 +145,17 @@ public static class WudfHostInjector
             $"{FridaGadgetAssets.Version}-x64-{FridaGadgetAssets.DllSha256[..12]}");
     }
 
+    /// <summary>
+    /// Returns a host-PID-isolated runtime directory so multiple WUDFHost.exe processes
+    /// never overwrite each other's Gadget config/script or trigger cross-device reloads.
+    /// </summary>
+    public static string GetProtectedRuntimeDirectory(int hostPid)
+    {
+        if (hostPid <= 0)
+            throw new ArgumentOutOfRangeException(nameof(hostPid), "Host PID must be positive.");
+        return Path.Combine(GetProtectedRuntimeDirectory(), $"pid-{hostPid}");
+    }
+
     public static WudfInjectResult EnsureInjected(int hostPid, int listenPort, string sessionToken)
     {
         if (!OperatingSystem.IsWindows())
@@ -177,7 +188,7 @@ public static class WudfHostInjector
                 return new(WudfInjectResultKind.Failed, "target_validation_failed", nameErr);
             }
 
-            string runtimeDir = StageProtectedRuntime(bundledDll, listenPort, sessionToken);
+            string runtimeDir = StageProtectedRuntime(bundledDll, hostPid, listenPort, sessionToken);
             string stagedDll = Path.Combine(runtimeDir, FridaGadgetAssets.DllFileName);
             if (!FridaGadgetAssets.VerifyDllHash(stagedDll, out string stagedHash))
             {
@@ -201,18 +212,18 @@ public static class WudfHostInjector
     }
 
     /// <summary>
-    /// Writes a disarmed config and script (port 0, empty token) so an already-loaded or
-    /// late-loading Gadget reloads via on_change and stops attempting loopback reconnects
-    /// after an injection timeout or shutdown.
+    /// Writes a disarmed config and script (port 0, empty token) for one host PID so an
+    /// already-loaded or late-loading Gadget reloads via on_change and stops attempting
+    /// loopback reconnects without affecting other active WUDFHost.exe processes.
     /// </summary>
-    public static void TryDisarmRuntimeConfig()
+    public static void TryDisarmRuntimeConfig(int hostPid)
     {
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() || hostPid <= 0)
             return;
 
         try
         {
-            string runtimeDir = Path.GetFullPath(GetProtectedRuntimeDirectory());
+            string runtimeDir = Path.GetFullPath(GetProtectedRuntimeDirectory(hostPid));
             string configPath = Path.Combine(runtimeDir, FridaGadgetAssets.ConfigFileName);
             string scriptPath = Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName);
             if (!Directory.Exists(runtimeDir) || (!File.Exists(configPath) && !File.Exists(scriptPath)))
@@ -222,19 +233,25 @@ public static class WudfHostInjector
             AssertNoReparsePoints(runtimeDir, programFiles);
             WriteProtectedText(configPath, WudfGadgetScript.BuildConfigJson(0, string.Empty));
             WriteProtectedText(scriptPath, WudfGadgetScript.BuildScriptSource(0, string.Empty));
-            AppLogger.Info($"WUDFHostInjector: disarmed runtime config and script in {runtimeDir}", "WudfHostInjector");
+            AppLogger.Info($"WUDFHostInjector: disarmed runtime config and script for PID {hostPid} in {runtimeDir}", "WudfHostInjector");
         }
         catch (Exception ex)
         {
-            AppLogger.Warn($"WUDFHostInjector: failed to disarm runtime config: {ex}", "WudfHostInjector");
+            AppLogger.Warn($"WUDFHostInjector: failed to disarm runtime config for PID {hostPid}: {ex}", "WudfHostInjector");
         }
     }
 
     [SupportedOSPlatform("windows")]
-    private static string StageProtectedRuntime(string bundledDll, int listenPort, string sessionToken)
+    private static string StageProtectedRuntime(string bundledDll, int hostPid, int listenPort, string sessionToken)
     {
         string programFiles = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
-        string runtimeDir = Path.GetFullPath(GetProtectedRuntimeDirectory());
+        string baseDir = Path.GetFullPath(GetProtectedRuntimeDirectory());
+        Directory.CreateDirectory(baseDir);
+        AssertNoReparsePoints(baseDir, programFiles);
+        ApplyDirectoryAcl(baseDir);
+        TryCleanupExitedHostDirectories(baseDir, hostPid);
+
+        string runtimeDir = Path.GetFullPath(GetProtectedRuntimeDirectory(hostPid));
         Directory.CreateDirectory(runtimeDir);
         AssertNoReparsePoints(runtimeDir, programFiles);
         ApplyDirectoryAcl(runtimeDir);
@@ -264,6 +281,24 @@ public static class WudfHostInjector
             WudfGadgetScript.BuildScriptSource(listenPort, sessionToken));
 
         return runtimeDir;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void TryCleanupExitedHostDirectories(string baseDir, int activePid)
+    {
+        try
+        {
+            foreach (string dir in Directory.EnumerateDirectories(baseDir, "pid-*"))
+            {
+                string name = Path.GetFileName(dir);
+                if (!int.TryParse(name.AsSpan(4), out int oldPid) || oldPid <= 0 || oldPid == activePid)
+                    continue;
+                if (IsWudfHostProcess(oldPid, out _, out _))
+                    continue;
+                try { Directory.Delete(dir, recursive: true); } catch { }
+            }
+        }
+        catch { }
     }
 
     [SupportedOSPlatform("windows")]

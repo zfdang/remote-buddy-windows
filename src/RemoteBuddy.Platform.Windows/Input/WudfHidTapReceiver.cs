@@ -60,6 +60,7 @@ public sealed class WudfHidTapReceiver : IDisposable
     private volatile bool _hookInstalled;
     private string _hogpHookState = "idle";
     private string _lastReason = string.Empty;
+    private Task _statusDispatchChain = Task.CompletedTask;
 
     public WudfTapStatus Status => _status;
     public bool IsActive => _status == WudfTapStatus.Connected && _isAuthenticated && _hookInstalled;
@@ -123,7 +124,7 @@ public sealed class WudfHidTapReceiver : IDisposable
         int hostPid,
         WudfTapTargetConfig target,
         Func<int, int, string, WudfInjectResult>? injector = null,
-        Action? disarmConfig = null)
+        Action<int>? disarmConfig = null)
     {
         if (!StartServer(target))
             return new(WudfInjectResultKind.Failed, "listen_failed");
@@ -134,7 +135,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             Stop();
             if (result.Reason == "remote_load_timeout")
             {
-                (disarmConfig ?? WudfHostInjector.TryDisarmRuntimeConfig)();
+                (disarmConfig ?? WudfHostInjector.TryDisarmRuntimeConfig)(hostPid);
             }
             SetStatus(
                 result.Kind == WudfInjectResultKind.Skipped ? WudfTapStatus.Unavailable : WudfTapStatus.Failed,
@@ -226,7 +227,15 @@ public sealed class WudfHidTapReceiver : IDisposable
         var handler = StatusChanged;
         if (handler != null)
         {
-            ThreadPool.QueueUserWorkItem(_ => handler(status, reason));
+            _statusDispatchChain = _statusDispatchChain.ContinueWith(
+                _ =>
+                {
+                    try { handler(status, reason); }
+                    catch (Exception ex) { AppLogger.Warn($"WudfHidTapReceiver StatusChanged handler error: {ex.Message}", "WudfHidTapReceiver"); }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default);
         }
     }
 
@@ -350,8 +359,11 @@ public sealed class WudfHidTapReceiver : IDisposable
                     return;
                 }
 
-                if (!_isAuthenticated)
-                    return;
+                lock (_lock)
+                {
+                    if (!_isAuthenticated || !ReferenceEquals(_client, client))
+                        return;
+                }
 
                 switch (kind)
                 {
@@ -386,8 +398,7 @@ public sealed class WudfHidTapReceiver : IDisposable
                         AppLogger.Warn($"WUDFHost Gadget reported error: code={code}" + (string.IsNullOrEmpty(errDetail) ? string.Empty : $", detail={errDetail}"), "WudfHidTapReceiver");
                         break;
                     case "intercept_expired":
-                        string expReason = TryGetString(root, "reason", out string? r) ? r : "lease_timeout";
-                        AppLogger.Warn($"WUDFHost Gadget interception lease expired (reason={expReason}); passthrough restored", "WudfHidTapReceiver");
+                        HandleInterceptExpired(root, client);
                         break;
                 }
             }
@@ -424,6 +435,8 @@ public sealed class WudfHidTapReceiver : IDisposable
         StreamWriter? writer;
         lock (_lock)
         {
+            if (!ReferenceEquals(_client, client))
+                return;
             _isAuthenticated = true;
             _hookInstalled = hookInstalled;
             _hogpHookState = hogpState;
@@ -431,6 +444,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             writer = _writer;
             SetStatusLocked(hookInstalled ? WudfTapStatus.Connected : WudfTapStatus.Failed, hookInstalled ? "ready" : "hook_not_installed");
             _leaseTimer?.Dispose();
+            _leaseTimer = null;
             if (hookInstalled)
             {
                 _leaseTimer = new Timer(_ => SendRenew(), null, LeaseRenewIntervalMs, LeaseRenewIntervalMs);
@@ -464,6 +478,45 @@ public sealed class WudfHidTapReceiver : IDisposable
                 consumer_usages = target.SuppressedConsumerUsages,
                 hogp_layout = hogpLayoutPayload
             });
+        }
+    }
+
+    private void HandleInterceptExpired(JsonElement root, TcpClient client)
+    {
+        string expReason = TryGetString(root, "reason", out string? r) ? r : "lease_timeout";
+        AppLogger.Warn($"WUDFHost Gadget interception lease expired (reason={expReason}); releasing active keys and restoring native key guard", "WudfHidTapReceiver");
+
+        List<RemoteButton> releaseKeyboard = [];
+        RemoteButton releaseConsumer = RemoteButton.None;
+        ulong address = 0;
+
+        lock (_lock)
+        {
+            if (!ReferenceEquals(_client, client))
+                return;
+
+            _leaseTimer?.Dispose();
+            _leaseTimer = null;
+            _hookInstalled = false;
+            address = _target?.BluetoothAddress ?? 0;
+            foreach (byte usage in _activeKeyboardUsages)
+            {
+                var btn = HidKeyboardUsageMap.MapKeyboardUsage(usage);
+                if (btn != RemoteButton.None) releaseKeyboard.Add(btn);
+            }
+            _activeKeyboardUsages.Clear();
+            if (_activeConsumerUsage != 0)
+            {
+                releaseConsumer = HidKeyboardUsageMap.MapConsumerUsage(_activeConsumerUsage);
+                _activeConsumerUsage = 0;
+            }
+            SetStatusLocked(WudfTapStatus.Disconnected, $"intercept_expired:{expReason}");
+        }
+
+        if (address != 0)
+        {
+            foreach (var btn in releaseKeyboard) KeyboardButtonEvent?.Invoke(address, btn, false, true);
+            if (releaseConsumer != RemoteButton.None) ConsumerButtonEvent?.Invoke(address, releaseConsumer, false, true);
         }
     }
 
