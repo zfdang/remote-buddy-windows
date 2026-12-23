@@ -82,6 +82,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal Func<string, bool> SendVoiceShortcutUpForTest { get; set; } = NativeInputSender.SendShortcutUp;
     internal Func<string, bool> SendVoiceShortcutClickForTest { get; set; } = NativeInputSender.SendShortcutClick;
     internal Func<MediaCommand, bool> SendMediaForTest { get; set; } = NativeInputSender.SendMedia;
+    internal Func<ushort, bool, bool> SendDirectPassthroughKeyForTest { get; set; } = NativeInputSender.SendKey;
     internal Func<bool> RestartAsAdministratorForTest { get; set; } = BluetoothAdapterHelper.RestartAppAsAdministrator;
     internal Func<Guid, bool> ResumeOnboardingAsAdministrator { get; set; } = id => BluetoothAdapterHelper.RestartAppAsAdministrator(id);
     internal ActionFeedbackCenter ActionFeedbackCenter { get; }
@@ -1296,6 +1297,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (!isDown)
         {
+            if (TryHandleDirectPassthrough(address, button, false, sourceDevice))
+            {
+                LogButtonRoute("direct passthrough release");
+                return;
+            }
             if (_gestures.TryGetValue(address, out var receivingGestures))
             {
                 receivingGestures.HandleUp(button);
@@ -1306,9 +1312,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (wasDown) return;
 
         LogMappingResolution(sourceDevice, button, source, foreground, mapping, usesApplicationOverride);
-        if (mapping != null &&
-            ButtonActionCatalog.SupportsDirectPassthrough(button) &&
-            mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action == ButtonAction.DirectPassthrough)
+        if (TryHandleDirectPassthrough(address, button, true, sourceDevice))
         {
             if (_gestures.TryGetValue(address, out var pendingGestures)) pendingGestures.CancelButton(button);
             LogButtonRoute("direct passthrough");
@@ -2583,6 +2587,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        StopAllDirectPassthrough();
         AppLocalization.LanguageChanged -= OnAppLocalizationChanged;
         _configService.SaveFailureChanged -= OnSettingsSaveFailureChanged;
         _bluetoothManager.ConnectionStatusChanged -= OnConnectionStatusChanged;

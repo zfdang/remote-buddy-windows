@@ -162,6 +162,36 @@ public class WudfHidTapTests
     }
 
     [Fact]
+    public void DirectPassthrough_OnlyFiveButtons_AndProtocolKeyboardUsagesAreSuppressed()
+    {
+        var xiaomi = new XiaomiRC003Remote();
+        var map = xiaomi.CreateDefaultMappings().ToDictionary(m => m.Button);
+        byte[] suppressed = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(xiaomi, map);
+        Assert.Contains((byte)0xF1, suppressed); // Back
+        Assert.Contains((byte)0x80, suppressed); // VolumeUp
+        Assert.Contains((byte)0x81, suppressed); // VolumeDown
+        Assert.Contains((byte)0x3E, suppressed); // Voice F5 always suppressed
+
+        foreach (var button in new[] { RemoteButton.Up, RemoteButton.Down, RemoteButton.Left, RemoteButton.Right, RemoteButton.Ok })
+        {
+            Assert.True(ButtonActionCatalog.SupportsDirectPassthrough(button, RemoteModelType.XiaomiRC003));
+            map[button].SingleClick = new ConfiguredButtonAction
+            {
+                Action = ButtonAction.DirectPassthrough,
+                PassthroughUsage = button == RemoteButton.Ok ? (byte)0x2C : (byte)0
+            };
+            map[button].DoubleClick = ConfiguredButtonAction.DirectPassthrough;
+            map[button].LongPress = ConfiguredButtonAction.DirectPassthrough;
+        }
+        Assert.DoesNotContain((byte)0x28, HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(xiaomi, map));
+        Assert.Contains((byte)0xF1, HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(xiaomi, map));
+
+        Assert.False(ButtonActionCatalog.SupportsDirectPassthrough(RemoteButton.Back, RemoteModelType.XiaomiRC003));
+        Assert.DoesNotContain(ButtonAction.DirectPassthrough, ButtonActionCatalog.GetPickerActions(
+            new HashSet<PresetApplication>(), ButtonAction.Disabled, RemoteButton.Back, ButtonTrigger.SingleClick, RemoteModelType.XiaomiRC003));
+    }
+
+    [Fact]
     public void WudfHostLocator_MatchesByContainerAndMac_AndChecksExclusivity()
     {
         Guid targetCid = Guid.Parse("11111111-2222-3333-4444-555555555555");

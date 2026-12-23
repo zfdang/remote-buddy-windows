@@ -937,7 +937,11 @@ public class MainViewModelTests
             config.Current.Devices.Add(xiaomi);
             bluetooth.ReadyAddresses.Add(xiaomi.BluetoothAddress);
 
-            using var vm = new MainViewModel(config, bluetooth, action => executedActions.Add(action.Action));
+            var directKeys = new List<(ushort Vk, bool IsUp)>();
+            using var vm = new MainViewModel(config, bluetooth, action => executedActions.Add(action.Action))
+            {
+                SendDirectPassthroughKeyForTest = (vk, isUp) => { directKeys.Add((vk, isUp)); return true; }
+            };
 
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Left, true);
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Left, false);
@@ -948,8 +952,64 @@ public class MainViewModelTests
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Home, true);
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Home, false);
 
-            // Mapped keys execute normally under unified per-device ownership; DirectPassthrough emits no synthetic action.
+            // Mapped keys execute normally under unified per-device ownership; DirectPassthrough emits
+            // only the configured key state, never a mapped action.
             Assert.Equal([ButtonAction.CustomShortcut, ButtonAction.ReturnKey, ButtonAction.TaskView], executedActions);
+            Assert.Equal([((ushort)0x27, false), ((ushort)0x27, true)], directKeys);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void DirectPassthrough_EmitsConfiguredKeyCodeForOk_AndIgnoresUnsupportedButtons()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"xiaomi-passthrough-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bluetooth = new TestBluetoothManager();
+            var executedActions = new List<ButtonAction>();
+            var directKeys = new List<(ushort Vk, bool IsUp)>();
+
+            var xiaomi = new RemoteDevice
+            {
+                Id = "xiaomi_passthrough",
+                BluetoothAddress = 0x1122334455AA,
+                Name = "Xiaomi Bluetooth Remote 2 Pro",
+                ModelType = RemoteModelType.XiaomiRC003,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Ok,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                    },
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Back,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough, PassthroughUsage = 0x2C }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(xiaomi);
+            bluetooth.ReadyAddresses.Add(xiaomi.BluetoothAddress);
+
+            using var vm = new MainViewModel(config, bluetooth, action => executedActions.Add(action.Action))
+            {
+                SendDirectPassthroughKeyForTest = (vk, isUp) => { directKeys.Add((vk, isUp)); return true; }
+            };
+
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, true);
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, false);
+            // Back is not one of the five passthrough buttons: its DirectPassthrough config has no effect.
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Back, true);
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Back, false);
+
+            Assert.Equal([((ushort)0x20, false), ((ushort)0x20, true)], directKeys); // VK_SPACE
+            Assert.Empty(executedActions);
         }
         finally
         {

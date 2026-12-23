@@ -14,6 +14,8 @@ using RemoteBuddy.Platform.Windows.Input;
 
 namespace RemoteBuddy.App.ViewModels;
 
+public sealed record PassthroughKeyOption(byte Usage, string DisplayName);
+
 public sealed class CategoryFilterItemViewModel
 {
     public ButtonActionCategory Category { get; init; }
@@ -470,6 +472,47 @@ public partial class MappingViewModel : ObservableObject
     public bool ShowDirectPassthroughHelp => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.DirectPassthrough;
     public string DirectPassthroughHelpText => ButtonActionCatalog.GetDirectPassthroughHelpText(EditingButton, SelectedDevice?.ModelType);
     public string DirectPassthroughActiveNote => ButtonActionCatalog.GetDirectPassthroughActiveNote(EditingButton, SelectedDevice?.ModelType);
+    public bool ShowDirectPassthroughKeyEditor => ShowDirectPassthroughHelp &&
+        EditingButton is { } btn && ButtonActionCatalog.SupportsDirectPassthrough(btn, SelectedDevice?.ModelType);
+
+    public IReadOnlyList<PassthroughKeyOption> PassthroughKeyOptions
+    {
+        get
+        {
+            string defaultLabel = AppLocalization.Format("Mapping_PassthroughUsageDefault",
+                ButtonActionCatalog.GetDirectPassthroughKeyLabel(EditingButton ?? RemoteButton.Ok));
+            return
+            [
+                new PassthroughKeyOption(0, defaultLabel),
+                new PassthroughKeyOption(0x2C, "Space (0x2C)"),
+                new PassthroughKeyOption(0x28, "Enter (0x28)"),
+                new PassthroughKeyOption(0x29, "Esc (0x29)"),
+                new PassthroughKeyOption(0x2A, "Backspace (0x2A)"),
+                new PassthroughKeyOption(0x2B, "Tab (0x2B)"),
+                new PassthroughKeyOption(0x52, "↑ (0x52)"),
+                new PassthroughKeyOption(0x51, "↓ (0x51)"),
+                new PassthroughKeyOption(0x50, "← (0x50)"),
+                new PassthroughKeyOption(0x4F, "→ (0x4F)"),
+                new PassthroughKeyOption(0x4B, "PageUp (0x4B)"),
+                new PassthroughKeyOption(0x4E, "PageDown (0x4E)")
+            ];
+        }
+    }
+
+    public byte SelectedPassthroughKeyUsage
+    {
+        get => GetEditingGesture()?.Configured.PassthroughUsage ?? 0;
+        set
+        {
+            if (IsDirectPassthroughLockActive || IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+            var updated = gesture.Configured.Clone();
+            if (updated.PassthroughUsage == value) return;
+            updated.PassthroughUsage = value;
+            updated.Normalize();
+            gesture.SetConfigured(updated);
+            NotifyEditorProperties();
+        }
+    }
     public bool ShowGenericActionGrid => ShowCategoryGrid && SelectedCategory != ButtonActionCategory.CommonPhrases;
     public bool ShowPhraseActionRow => ShowCategoryGrid && SelectedCategory == ButtonActionCategory.CommonPhrases;
     public bool ShowCustomShortcutEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Custom && ButtonActionCatalog.UsesShortcut(EditingConfiguredAction.Action);
@@ -1526,6 +1569,9 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowDirectPassthroughHelp));
         OnPropertyChanged(nameof(DirectPassthroughHelpText));
         OnPropertyChanged(nameof(DirectPassthroughActiveNote));
+        OnPropertyChanged(nameof(ShowDirectPassthroughKeyEditor));
+        OnPropertyChanged(nameof(PassthroughKeyOptions));
+        OnPropertyChanged(nameof(SelectedPassthroughKeyUsage));
         OnPropertyChanged(nameof(ShowGenericActionGrid));
         OnPropertyChanged(nameof(ShowPhraseActionRow));
         OnPropertyChanged(nameof(PhraseOpenOption));
