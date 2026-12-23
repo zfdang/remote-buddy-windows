@@ -130,7 +130,7 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         // HID Keyboard keys (Up/Down/Left/Right/Ok/Menu/PageUp/PageDown/Delete) keep native Windows
         // keyboard input so Raw Input does not double-fire synthetic actions alongside OS keystrokes.
         // Back shares a physical key with Home (long press emits Home in firmware), so Back stays single-click.
-        AddDefaultMapping(list, RemoteButton.Power, ButtonAction.Disabled, longPressOverride: ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Power, ButtonAction.CloseWindow, longPressOverride: ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.PlayPause, ButtonAction.PlayPause);
         AddDefaultMapping(list, RemoteButton.Up, ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.Left, ButtonAction.Disabled);

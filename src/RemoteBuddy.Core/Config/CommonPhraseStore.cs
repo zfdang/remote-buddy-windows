@@ -64,13 +64,18 @@ public sealed class CommonPhraseStore
             ["down"] = "builtin-5",
             ["home"] = "builtin-6",
             ["mute"] = "builtin-7",
-            ["volume_up"] = "builtin-7",
+            ["volume_up"] = "builtin-12",
             ["menu"] = "builtin-8",
             ["youtube"] = "builtin-8",
+            ["play_pause"] = "builtin-8",
             ["volume_down"] = "builtin-9",
             ["netflix"] = "builtin-9",
             ["tv"] = "builtin-10",
             ["input"] = "builtin-10",
+            ["custom"] = "builtin-10",
+            ["page_up"] = "builtin-6",
+            ["page_down"] = "builtin-10",
+            ["delete"] = "builtin-11",
             ["power"] = "builtin-11"
         };
 

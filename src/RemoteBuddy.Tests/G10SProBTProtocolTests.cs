@@ -231,6 +231,11 @@ public class G10SProBTProtocolTests
             Assert.Equal(ButtonAction.Disabled, mapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
         }
 
+        // Power defaults to CloseWindow (Ctrl+W) on single click with long press disabled.
+        var powerMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Power);
+        Assert.Equal(ButtonAction.CloseWindow, powerMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.Disabled, powerMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+
         // Back shares a physical key with Home (long press emits Home in firmware), so Back has no default long press.
         var backMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Back);
         Assert.Equal(ButtonAction.Escape, backMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
@@ -656,8 +661,14 @@ public class G10SProBTProtocolTests
                 if (model == RemoteModelType.Unknown) continue;
                 var buttons = CommonPhraseStore.GetButtons(model);
                 Assert.NotEmpty(buttons);
+                var defaultPhraseIds = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var button in buttons)
                 {
+                    var defaultPhrase = store.GetPhrase(button);
+                    Assert.NotNull(defaultPhrase);
+                    Assert.True(defaultPhraseIds.Add(defaultPhrase.Id),
+                        $"{model} has duplicate default phrase '{defaultPhrase.Id}' on button {button}");
+
                     string? key = CommonPhraseStore.ToKey(button);
                     Assert.False(string.IsNullOrWhiteSpace(key), $"{model} phrase button {button} is missing PhraseBindingKey");
                     Assert.True(CommonPhraseStore.TryFromKey(key, out var parsed));
