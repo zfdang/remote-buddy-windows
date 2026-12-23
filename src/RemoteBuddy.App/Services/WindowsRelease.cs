@@ -4,21 +4,38 @@
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text.Json;
 using RemoteBuddy.Core.Diagnostics;
 
 namespace RemoteBuddy.App.Services;
 
-internal sealed record WindowsRelease(string Tag, long PackageSize, Version Version, bool FromGitHub = false)
+internal sealed record WindowsRelease(
+    string Tag,
+    long PackageSize,
+    Version Version,
+    bool FromGitHub = false,
+    string? DownloadUrl = null,
+    string? Sha256 = null)
 {
     internal const string DownloadsUrl = "https://remote.zfdang.com/downloads/#platform-windows";
     private const string ManifestUrl = "https://remote.zfdang.com/downloads/windows-latest.json";
     private const string GitHubReleaseUrl = "https://api.github.com/repos/zfdang/remote-buddy-windows/releases/latest";
     private const int MaxManifestBytes = 64 * 1024;
+    private const long MaxDownloadBytes = 512L * 1024 * 1024;
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromSeconds(8)
     };
+    private static readonly HttpClient DownloadClient = new(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        Timeout = Timeout.InfiniteTimeSpan
+    };
+
+    internal bool CanInstall => DownloadUrl is not null
+        && Uri.TryCreate(DownloadUrl, UriKind.Absolute, out var uri)
+        && IsTrustedDownloadUri(uri)
+        && IsSha256Hex(Sha256);
 
     internal static bool IsTrustedUpdateUri(Uri? uri)
     {
@@ -31,6 +48,32 @@ internal sealed record WindowsRelease(string Tag, long PackageSize, Version Vers
         return string.Equals(host, "remote.zfdang.com", StringComparison.OrdinalIgnoreCase)
             || string.Equals(host, "api.github.com", StringComparison.OrdinalIgnoreCase)
             || string.Equals(host, "github.com", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Release asset downloads redirect from github.com to GitHub's asset CDN.
+    internal static bool IsTrustedDownloadUri(Uri? uri)
+    {
+        if (uri is not { IsAbsoluteUri: true, IsDefaultPort: true } ||
+            !string.IsNullOrEmpty(uri.UserInfo) ||
+            !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return IsTrustedUpdateUri(uri)
+            || string.Equals(uri.Host, "objects.githubusercontent.com", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(uri.Host, "release-assets.githubusercontent.com", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(uri.Host, "github-releases.githubusercontent.com", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool IsSha256Hex(string? value) =>
+        value is { Length: 64 } && value.All(static c => char.IsAsciiHexDigit(c));
+
+    internal static string? NormalizeSha256(string? value)
+    {
+        if (value is null) return null;
+        string trimmed = value.Trim();
+        if (trimmed.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+            trimmed = trimmed["sha256:".Length..];
+        return IsSha256Hex(trimmed) ? trimmed.ToLowerInvariant() : null;
     }
 
     public string DownloadPage => FromGitHub
@@ -48,8 +91,94 @@ internal sealed record WindowsRelease(string Tag, long PackageSize, Version Vers
         var githubTask = FetchSourceAsync(GitHubReleaseUrl, ParseGitHubRelease, cancellationToken);
         await Task.WhenAll(siteTask, githubTask).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        return NewestAvailable(await siteTask.ConfigureAwait(false), await githubTask.ConfigureAwait(false))
+
+        var site = await siteTask.ConfigureAwait(false);
+        var github = await githubTask.ConfigureAwait(false);
+        var latest = NewestAvailable(site, github)
             ?? throw new HttpRequestException("Neither the Windows download manifest nor the official GitHub release was available.");
+
+        // The website manifest may omit the direct URL and digest. GitHub publishes the
+        // same tag first, so complete the metadata from the matching release when available.
+        if (!latest.CanInstall)
+        {
+            var other = ReferenceEquals(latest, site) ? github : site;
+            if (other is not null && string.Equals(other.Tag, latest.Tag, StringComparison.OrdinalIgnoreCase))
+            {
+                latest = latest with
+                {
+                    DownloadUrl = latest.DownloadUrl ?? other.DownloadUrl,
+                    Sha256 = latest.Sha256 ?? other.Sha256
+                };
+            }
+        }
+
+        return latest;
+    }
+
+    internal static async Task DownloadAndVerifyAsync(
+        WindowsRelease release,
+        string destinationPath,
+        IProgress<double>? progress,
+        CancellationToken cancellationToken)
+    {
+        if (!release.CanInstall)
+            throw new InvalidDataException("The release does not provide a verifiable download.");
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromMinutes(5));
+
+        var currentUri = new Uri(release.DownloadUrl!);
+        for (int hop = 0; hop <= 3; hop++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
+            request.Headers.UserAgent.ParseAdd("RemoteBuddy-Windows/1.0");
+            using var response = await DownloadClient.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+
+            int code = (int)response.StatusCode;
+            if (code is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is { } location)
+            {
+                var nextUri = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
+                if (!IsTrustedDownloadUri(nextUri))
+                    throw new HttpRequestException($"Blocked untrusted update redirect host: {nextUri.Host}");
+                currentUri = nextUri;
+                continue;
+            }
+
+            response.EnsureSuccessStatusCode();
+            long? contentLength = response.Content.Headers.ContentLength;
+            if (contentLength is > MaxDownloadBytes)
+                throw new InvalidDataException("Update package exceeds the maximum allowed size.");
+
+            await using var source = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+            await using var target = new FileStream(
+                destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            byte[] buffer = new byte[81920];
+            long total = 0;
+            int read;
+            while ((read = await source.ReadAsync(buffer, deadline.Token).ConfigureAwait(false)) > 0)
+            {
+                hash.AppendData(buffer, 0, read);
+                await target.WriteAsync(buffer.AsMemory(0, read), deadline.Token).ConfigureAwait(false);
+                total += read;
+                if (total > MaxDownloadBytes)
+                    throw new InvalidDataException("Update package exceeds the maximum allowed size.");
+                if (contentLength is > 0)
+                    progress?.Report(Math.Min(99.0, total * 100.0 / contentLength.Value));
+            }
+            await target.FlushAsync(deadline.Token).ConfigureAwait(false);
+
+            string actual = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+            if (!string.Equals(actual, release.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Update package SHA-256 mismatch.");
+            if (total != release.PackageSize)
+                throw new InvalidDataException("Update package size mismatch.");
+            progress?.Report(100);
+            return;
+        }
+
+        throw new HttpRequestException("Exceeded maximum update redirects.");
     }
 
     internal static WindowsRelease? NewestAvailable(WindowsRelease? site, WindowsRelease? github) =>
@@ -123,7 +252,11 @@ internal sealed record WindowsRelease(string Tag, long PackageSize, Version Vers
         {
             if (asset.GetProperty("name").GetString() != name) continue;
             long size = asset.GetProperty("size").GetInt64();
-            if (size > 0) return new WindowsRelease(tag!, size, version, FromGitHub: true);
+            if (size <= 0) continue;
+
+            string? url = TrustedDownloadUrl(ReadString(asset, "browser_download_url"));
+            string? sha = NormalizeSha256(ReadString(asset, "digest"));
+            return new WindowsRelease(tag!, size, version, FromGitHub: true, url, sha);
         }
         throw new InvalidDataException("The GitHub release has no matching Windows x64 package.");
     }
@@ -141,8 +274,20 @@ internal sealed record WindowsRelease(string Tag, long PackageSize, Version Vers
             throw new InvalidDataException("Invalid Windows x64 package metadata.");
         }
 
-        return new WindowsRelease(tag!, size, version);
+        string? url = TrustedDownloadUrl(ReadString(package, "url"));
+        string? sha = NormalizeSha256(ReadString(package, "sha256"));
+        return new WindowsRelease(tag!, size, version, FromGitHub: false, url, sha);
     }
+
+    private static string? TrustedDownloadUrl(string? url) =>
+        url is not null && Uri.TryCreate(url, UriKind.Absolute, out var uri) && IsTrustedDownloadUri(uri)
+            ? url
+            : null;
+
+    private static string? ReadString(JsonElement element, string propertyName) =>
+        element.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     private static Version RequireCanonicalTag(string? tag)
     {

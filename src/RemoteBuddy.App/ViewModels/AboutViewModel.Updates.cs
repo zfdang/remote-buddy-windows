@@ -23,6 +23,8 @@ public partial class AboutViewModel
     }
 
     private readonly Func<CancellationToken, Task<WindowsRelease>> _fetchRelease;
+    private readonly Func<WindowsRelease, IProgress<double>, CancellationToken, Task>? _applyUpdate;
+    private CancellationTokenSource? _updateDownload;
     private CancellationTokenSource? _updateCheck;
     private bool _updatePageActive;
     private bool _receiveUpdateNotifications;
@@ -47,6 +49,23 @@ public partial class AboutViewModel
     private bool _isCheckingForUpdates;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanInstallUpdate))]
+    [NotifyCanExecuteChangedFor(nameof(InstallUpdateCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CancelUpdateCommand))]
+    private bool _isInstallingUpdate;
+
+    [ObservableProperty]
+    private double _updateDownloadProgress;
+
+    [ObservableProperty]
+    private string _updateProgressText = string.Empty;
+
+    [ObservableProperty]
+    private string _updateErrorText = string.Empty;
+
+    public bool CanInstallUpdate => AvailableRelease is { CanInstall: true } && !IsInstallingUpdate;
+
+    [ObservableProperty]
     private string _updateStatus = string.Empty;
 
     [ObservableProperty]
@@ -65,6 +84,8 @@ public partial class AboutViewModel
             OnPropertyChanged(nameof(AvailableVersionText));
             OnPropertyChanged(nameof(AvailablePackageText));
             OnPropertyChanged(nameof(HasAvailableRelease));
+            OnPropertyChanged(nameof(CanInstallUpdate));
+            InstallUpdateCommand.NotifyCanExecuteChanged();
         }
     }
 
@@ -180,4 +201,51 @@ public partial class AboutViewModel
     {
         if (AvailableRelease is { } release) OpenUrl(release.DownloadPage);
     }
+
+    private bool CanCancelUpdate() => IsInstallingUpdate;
+
+    [RelayCommand(CanExecute = nameof(CanInstallUpdate))]
+    private async Task InstallUpdateAsync()
+    {
+        if (AvailableRelease is not { CanInstall: true } release || _applyUpdate is null || IsInstallingUpdate) return;
+
+        UpdateErrorText = string.Empty;
+        using var download = new CancellationTokenSource();
+        _updateDownload = download;
+        IsInstallingUpdate = true;
+        UpdateDownloadProgress = 0;
+        UpdateProgressText = AppLocalization.Get("About_Update_Preparing");
+        var progress = new Progress<double>(p =>
+        {
+            UpdateDownloadProgress = p;
+            UpdateProgressText = AppLocalization.Format("About_Update_Downloading", (int)p);
+        });
+
+        try
+        {
+            // The running instance exits as soon as the verified worker has been launched.
+            await _applyUpdate(release, progress, download.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            UpdateErrorText = AppLocalization.Get("About_Update_Cancelled");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"In-app update could not be started: {ex.Message}", "AboutViewModel");
+            UpdateErrorText = AppLocalization.Get("About_Update_InstallFailed");
+        }
+        finally
+        {
+            if (ReferenceEquals(_updateDownload, download))
+            {
+                _updateDownload = null;
+                IsInstallingUpdate = false;
+                UpdateProgressText = string.Empty;
+            }
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCancelUpdate))]
+    private void CancelUpdate() => _updateDownload?.Cancel();
 }

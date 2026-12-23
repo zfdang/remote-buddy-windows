@@ -238,4 +238,78 @@ public class AboutUpdateTests
         Assert.Equal("检查更新失败，请重试。", unavailable.UpdateStatus);
         Assert.False(unavailable.HasAvailableRelease);
     }
+
+    private const string SampleSha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private const string DownloadUrl = "https://github.com/zfdang/remote-buddy-windows/releases/download/v26-11-25.118/Remote_Buddy_Windows_v26-11-25.118_x64.zip";
+
+    [Fact]
+    public void GitHubReleaseProvidesDirectDownloadUrlAndDigest()
+    {
+        using var json = JsonDocument.Parse($$"""
+            {"tag_name":"v26-11-25.118","draft":false,"prerelease":false,"assets":[
+              {"name":"Remote_Buddy_Windows_v26-11-25.118_x64.zip","size":76539880,
+               "browser_download_url":"{{DownloadUrl}}","digest":"sha256:{{SampleSha256.ToUpperInvariant()}}"}
+            ]}
+            """);
+        var release = WindowsRelease.ParseGitHubRelease(json.RootElement);
+
+        Assert.True(release.CanInstall);
+        Assert.Equal(DownloadUrl, release.DownloadUrl);
+        Assert.Equal(SampleSha256, release.Sha256);
+    }
+
+    [Fact]
+    public void UntrustedOrMalformedDownloadMetadataDisablesOneClickInstall()
+    {
+        using var untrusted = JsonDocument.Parse($$"""
+            {"tag_name":"v26-11-25.118","draft":false,"prerelease":false,"assets":[
+              {"name":"Remote_Buddy_Windows_v26-11-25.118_x64.zip","size":76539880,
+               "browser_download_url":"https://evil.example/package.zip","digest":"sha256:{{SampleSha256}}"}
+            ]}
+            """);
+        Assert.False(WindowsRelease.ParseGitHubRelease(untrusted.RootElement).CanInstall);
+
+        using var invalidDigest = JsonDocument.Parse("""
+            {"tag":"v26-11-24.117","packages":{"x64":{
+              "name":"Remote_Buddy_Windows_v26-11-24.117_x64.zip","size":76539880,
+              "url":"https://remote.zfdang.com/downloads/Remote_Buddy_Windows_v26-11-24.117_x64.zip",
+              "sha256":"not-a-sha256"}}}
+            """);
+        Assert.False(WindowsRelease.Parse(invalidDigest.RootElement).CanInstall);
+
+        var manifest = JsonSerializer.SerializeToElement(new
+        {
+            tag = "v26-11-24.117",
+            packages = new
+            {
+                x64 = new
+                {
+                    name = "Remote_Buddy_Windows_v26-11-24.117_x64.zip",
+                    size = 76539880,
+                    url = "https://remote.zfdang.com/downloads/Remote_Buddy_Windows_v26-11-24.117_x64.zip",
+                    sha256 = SampleSha256
+                }
+            }
+        });
+        Assert.True(WindowsRelease.Parse(manifest).CanInstall);
+    }
+
+    [Theory]
+    [InlineData("https://release-assets.githubusercontent.com/github-production-release-asset/1", true)]
+    [InlineData("https://objects.githubusercontent.com/github-production-release-asset/1", true)]
+    [InlineData("https://remote.zfdang.com/downloads/package.zip", true)]
+    [InlineData("https://evil.example/package.zip", false)]
+    [InlineData("http://github.com/package.zip", false)]
+    public void TrustedDownloadHostsAreAllowlisted(string url, bool expected)
+    {
+        Assert.Equal(expected, WindowsRelease.IsTrustedDownloadUri(new Uri(url)));
+    }
+
+    [Fact]
+    public void OneClickInstallRequiresVerifiableRelease()
+    {
+        var release = new WindowsRelease("v26-11-24.117", 76539880, new Version(26, 11, 24, 117));
+        var vm = new AboutViewModel(null, _ => Task.FromResult(release)) { AppVersion = "v26.11.24.116" };
+        Assert.False(vm.CanInstallUpdate);
+    }
 }

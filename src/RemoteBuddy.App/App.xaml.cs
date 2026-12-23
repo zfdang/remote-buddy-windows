@@ -41,6 +41,7 @@ public partial class App : Application
     internal MainViewModel? MainViewModel => _mainViewModel;
     internal nint BackgroundHostHwnd => _trayHost?.Handle ?? 0;
     internal bool IsSystemShutdown => _isSystemShutdown;
+    internal static string[] OriginalLaunchArgs { get; private set; } = [];
 
     private void OnStartup(object sender, StartupEventArgs e)
     {
@@ -53,12 +54,26 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.FirstOrDefault(a => a.StartsWith(
+                AppSelfUpdater.ApplyUpdateArgumentPrefix, StringComparison.OrdinalIgnoreCase)) is { } applyUpdateArg)
+        {
+            AppLogger.Initialize(isEnabled: false);
+            AppSelfUpdater.ApplyUpdate(applyUpdateArg[AppSelfUpdater.ApplyUpdateArgumentPrefix.Length..]);
+            Shutdown(0);
+            return;
+        }
+
+        OriginalLaunchArgs = e.Args
+            .Where(a => !string.Equals(a, BluetoothAdapterHelper.ElevationRelaunchArgument, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
         bool isCaptureWorker = e.Args.FirstOrDefault() == "--chromecast-worker";
         bool noLogArg = e.Args.Any(a => string.Equals(a, "--no-log", StringComparison.OrdinalIgnoreCase));
         // Persist capture diagnostics only in the main process, which applies the live setting.
         bool loggingEnabled = !isCaptureWorker && !noLogArg && ConfigService.ReadDiagnosticLoggingEnabled();
         bool isAdministrator = BluetoothAdapterHelper.IsAdministrator();
         AppLogger.Initialize(isEnabled: loggingEnabled);
+        AppSelfUpdater.ConsumeUpdateResult();
         AppLogger.Info(
             $"=== Application Starting (PID: {Environment.ProcessId}, app_version={AboutViewModel.ResolveAppVersion()}, isAdmin={isAdministrator}, exe={Environment.ProcessPath ?? "unknown"}) ===",
             "App");
@@ -166,7 +181,11 @@ public partial class App : Application
         AppLocalization.SetLanguage(_configService.Current.Language);
         StartupService.TryUpgradeStartupToElevatedIfNeeded();
         _bluetoothManager = new MultiRemoteBluetoothManager(() => _configService.Read(c => c.VoiceAutoStopMinutes));
-        _mainViewModel = new MainViewModel(_configService, _bluetoothManager);
+        _mainViewModel = new MainViewModel(
+            _configService,
+            _bluetoothManager,
+            executeMapping: null,
+            applyUpdate: new AppSelfUpdater(ExitApplication).DownloadAndRestartAsync);
         _mainViewModel.GeneralVm.ColorModeChanged += RefreshColorModeIfApplied;
 
         _memoryManager = new TrayMemoryManager(

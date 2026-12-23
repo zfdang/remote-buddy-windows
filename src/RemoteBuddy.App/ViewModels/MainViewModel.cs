@@ -587,7 +587,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal MainViewModel(ConfigService configService, IBluetoothManager bluetoothManager, Action<ConfiguredButtonAction>? executeMapping,
         Func<IUsbKeyboardSender?>? loadUsbKeyboard = null, Func<bool>? isAdministrator = null,
-        Func<IUsbKeyboardSender, bool>? activateUsbKeyboard = null)
+        Func<IUsbKeyboardSender, bool>? activateUsbKeyboard = null,
+        Func<Services.WindowsRelease, IProgress<double>, CancellationToken, Task>? applyUpdate = null)
     {
         if (isAdministrator != null) IsAdministratorForTest = isAdministrator;
         _executeMappingOverride = executeMapping;
@@ -651,7 +652,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _configService,
             Services.WindowsRelease.FetchAsync,
             BuildDiagnosticSnapshot,
-            openNewRemoteProbe: () => RequestOpenNewRemoteProbe?.Invoke(null));
+            openNewRemoteProbe: () => RequestOpenNewRemoteProbe?.Invoke(null),
+            applyUpdate: applyUpdate);
         SettingsVm = new SettingsViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode));
         GeneralVm.PreferencesChanged += OnGeneralPreferencesChanged;
         SettingsVm.PreferencesChanged += OnSettingsPreferencesChanged;

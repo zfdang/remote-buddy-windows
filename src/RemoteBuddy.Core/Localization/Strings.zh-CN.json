@@ -523,6 +523,12 @@
   "About_Update_NewerThanWebsite": "当前版本高于官网已发布版本。",
   "About_Update_UpToDate": "已是最新版本。",
   "About_Update_Failed": "检查更新失败，请重试。",
+  "About_Update_Install": "一键更新",
+  "About_Update_Cancel": "取消更新",
+  "About_Update_Preparing": "正在准备更新…",
+  "About_Update_Downloading": "正在下载更新包 {0}%",
+  "About_Update_Cancelled": "已取消更新。",
+  "About_Update_InstallFailed": "更新未完成，当前版本仍在运行。请重试或点击「前往下载」手动覆盖 RemoteBuddy.App.exe。",
 
   "Settings_Title": "通用设置",
   "Settings_Subtitle": "应用程序常规偏好设置、向导与运行诊断",

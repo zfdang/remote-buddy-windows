@@ -50,8 +50,16 @@
                             BorderBrush="{DynamicResource BorderColorBrush}"
                             Visibility="{Binding HasAvailableRelease, Converter={StaticResource BoolToVisibilityConverter}}">
                         <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="{resources:Loc About_GoDownload}" Command="{Binding OpenUpdateDownloadCommand}"
-                                    Margin="12,0,0,0" Padding="12,6" VerticalAlignment="Center"/>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="{resources:Loc About_Update_Install}" Command="{Binding InstallUpdateCommand}"
+                                        Visibility="{Binding CanInstallUpdate, Converter={StaticResource BoolToVisibilityConverter}}"
+                                        Margin="6,0,0,0" Padding="12,6"/>
+                                <Button Content="{resources:Loc About_Update_Cancel}" Command="{Binding CancelUpdateCommand}"
+                                        Visibility="{Binding IsInstallingUpdate, Converter={StaticResource BoolToVisibilityConverter}}"
+                                        Margin="6,0,0,0" Padding="12,6"/>
+                                <Button Content="{resources:Loc About_GoDownload}" Command="{Binding OpenUpdateDownloadCommand}"
+                                        Margin="6,0,0,0" Padding="12,6"/>
+                            </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="{Binding AvailableVersionText}"
                                            Foreground="{DynamicResource PrimaryTextBrush}" FontWeight="SemiBold"/>
@@ -60,6 +68,17 @@
                             </StackPanel>
                         </DockPanel>
                     </Border>
+
+                    <StackPanel Margin="0,10,0,0"
+                                Visibility="{Binding IsInstallingUpdate, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <ProgressBar Minimum="0" Maximum="100" Value="{Binding UpdateDownloadProgress}" Height="6"/>
+                        <TextBlock Text="{Binding UpdateProgressText}" Foreground="{DynamicResource SecondaryTextBrush}"
+                                   Margin="0,6,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding UpdateErrorText}" Foreground="{DynamicResource Palette_FFB347}"
+                               TextWrapping="Wrap" Margin="0,10,0,0"
+                               Visibility="{Binding UpdateErrorText, Converter={StaticResource StringToVisibilityConverter}}"/>
                 </StackPanel>
             </Border>
 
