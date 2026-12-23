@@ -321,19 +321,26 @@ public partial class RemoteDevice : ObservableObject
             if (OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.Decoded)
                 return AppLocalization.Get(gatt ? "Device_Capture_GattOnly" : "Device_Capture_Unverified");
 
-            bool hid = (OrdinaryButtonCaptureSources &
-                (OrdinaryButtonCaptureSource.RawInput | OrdinaryButtonCaptureSource.DirectHid | OrdinaryButtonCaptureSource.WudfTap)) != 0;
+            bool standard = (OrdinaryButtonCaptureSources &
+                (OrdinaryButtonCaptureSource.RawInput | OrdinaryButtonCaptureSource.DirectHid)) != 0;
+            bool driverHost = OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.WudfTap);
             bool etw = OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.Etw);
-            if (hid && etw)
-                return AppLocalization.Get(gatt ? "Device_Capture_HidAndEtwWithGatt" : "Device_Capture_HidAndEtw");
+            if (standard || driverHost)
+            {
+                string source = AppLocalization.Get((standard, driverHost) switch
+                {
+                    (true, true) => "Device_Source_StandardAndDriverHost",
+                    (false, true) => "Device_Source_DriverHost",
+                    _ => "Device_Source_Standard"
+                });
+                if (etw)
+                    return AppLocalization.Format(gatt ? "Device_Capture_HidAndEtwWithGatt" : "Device_Capture_HidAndEtw", source);
+                if (OrdinaryEtwReportTruncated)
+                    return AppLocalization.Format(gatt ? "Device_Capture_HidTruncatedWithGatt" : "Device_Capture_HidTruncated", source);
+                return AppLocalization.Format(gatt ? "Device_Capture_HidWithGatt" : "Device_Capture_Hid", source);
+            }
             if (etw)
                 return AppLocalization.Get(gatt ? "Device_Capture_EtwWithGatt" : "Device_Capture_Etw");
-            if (hid)
-            {
-                if (OrdinaryEtwReportTruncated)
-                    return AppLocalization.Get(gatt ? "Device_Capture_HidTruncatedWithGatt" : "Device_Capture_HidTruncated");
-                return AppLocalization.Get(gatt ? "Device_Capture_HidWithGatt" : "Device_Capture_Hid");
-            }
             if (gatt) return AppLocalization.Get("Device_Capture_GattOnly");
             return AppLocalization.Get("Device_Capture_Other");
         }
