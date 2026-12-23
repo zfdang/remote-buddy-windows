@@ -523,6 +523,12 @@
   "About_Update_NewerThanWebsite": "Current version is newer than the latest website release.",
   "About_Update_UpToDate": "You are up to date.",
   "About_Update_Failed": "Update check failed. Try again.",
+  "About_Update_Install": "Update Now",
+  "About_Update_Cancel": "Cancel Update",
+  "About_Update_Preparing": "Preparing update…",
+  "About_Update_Downloading": "Downloading update {0}%",
+  "About_Update_Cancelled": "Update cancelled.",
+  "About_Update_InstallFailed": "Update did not complete; your current version is still running. Retry or use Download to replace RemoteBuddy.App.exe manually.",
 
   "Settings_Title": "General Settings",
   "Settings_Subtitle": "Application preferences, setup wizard, and diagnostics",
