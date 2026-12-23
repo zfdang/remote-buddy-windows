@@ -4,6 +4,7 @@
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Win32;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
@@ -196,6 +197,33 @@ public class WudfHidTapTests
 
         byte[] macBytes = WudfHostLocator.ToReversedMacBytes(targetMac);
         Assert.Equal([0xCC, 0xBB, 0xAA, 0x33, 0x22, 0x11], macBytes);
+    }
+
+    [Fact]
+    public void WudfHostLocator_ReadsHostPidAsDwordOrQword()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        string keyPath = $@"Software\RemoteBuddy.Tests\WudfHostPid-{Guid.NewGuid():N}";
+        using var key = Registry.CurrentUser.CreateSubKey(keyPath);
+        Assert.NotNull(key);
+        try
+        {
+            key.SetValue("HostPid", 3804L, RegistryValueKind.QWord);
+            Assert.True(WudfHostLocator.TryReadHostPid(key, out int qwordPid));
+            Assert.Equal(3804, qwordPid);
+
+            key.SetValue("HostPid", 4200, RegistryValueKind.DWord);
+            Assert.True(WudfHostLocator.TryReadHostPid(key, out int dwordPid));
+            Assert.Equal(4200, dwordPid);
+
+            key.SetValue("HostPid", 0L, RegistryValueKind.QWord);
+            Assert.False(WudfHostLocator.TryReadHostPid(key, out _));
+        }
+        finally
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(keyPath, throwOnMissingSubKey: false);
+        }
     }
 
     [Fact]

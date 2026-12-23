@@ -193,6 +193,28 @@ public static partial class WudfHostLocator
     }
 
     /// <summary>
+    /// Reads WUDFDiagnosticInfo\HostPid regardless of whether Windows stored it as
+    /// REG_DWORD (Int32) or REG_QWORD (Int64). Windows 11 24H2 writes REG_QWORD,
+    /// so matching only Int32 silently skips every HID-over-GATT host.
+    /// </summary>
+    internal static bool TryReadHostPid(RegistryKey diagnosticKey, out int hostPid)
+    {
+        hostPid = 0;
+        long? raw = diagnosticKey.GetValue("HostPid") switch
+        {
+            int value => value,
+            long value => value,
+            _ => null
+        };
+        if (raw is > 0 and <= int.MaxValue)
+        {
+            hostPid = (int)raw.Value;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Scans all device nodes across every bus under HKLM\SYSTEM\CurrentControlSet\Enum
     /// so non-HID UMDF drivers sharing the same WUDFHost.exe PID prevent an unsafe exclusive claim.
     /// </summary>
@@ -221,7 +243,7 @@ public static partial class WudfHostLocator
                         if (instanceKey == null) continue;
 
                         using var diagKey = instanceKey.OpenSubKey(WudfDiagnosticSuffix);
-                        if (diagKey?.GetValue("HostPid") is not int rawPid || rawPid <= 0)
+                        if (diagKey == null || !TryReadHostPid(diagKey, out int rawPid))
                             continue;
 
                         Guid? containerId = null;
@@ -279,7 +301,7 @@ public static partial class WudfHostLocator
                     }
 
                     using var diagKey = instanceKey.OpenSubKey(WudfDiagnosticSuffix);
-                    if (diagKey?.GetValue("HostPid") is int rawPid && rawPid > 0)
+                    if (diagKey != null && TryReadHostPid(diagKey, out int rawPid))
                     {
                         hostPid = rawPid;
                     }
