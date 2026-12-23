@@ -488,7 +488,7 @@ public class ConvertersAndViewModelTests
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-permissions-{Guid.NewGuid():N}.json"));
         using var general = new GeneralViewModel(config, bluetooth, () => { }, _ => { });
         using var keyboard = new UsbKeyboardDriverViewModel(() => false, () => { });
-        var environment = new EnvironmentViewModel(() => false) { UsbKeyboardDriver = keyboard };
+        var environment = new EnvironmentViewModel(() => true) { UsbKeyboardDriver = keyboard };
         general.ObservePermissionDetails(environment);
         general.DriverStatus = DriverReadinessStatus.Ready;
         general.CableOutputStatus = CableOutputReadiness.Active;
@@ -497,6 +497,16 @@ public class ConvertersAndViewModelTests
         keyboard.IsRequired = true;
         Assert.False(general.PermissionsReady);
         Assert.Contains("当前输入工具需要管理员权限", general.PermissionsSummary);
+
+        using var nonAdminGeneral = new GeneralViewModel(config, bluetooth, () => { }, _ => { });
+        using var nonAdminKeyboard = new UsbKeyboardDriverViewModel(() => false, () => { });
+        var nonAdminEnvironment = new EnvironmentViewModel(() => false) { UsbKeyboardDriver = nonAdminKeyboard };
+        nonAdminGeneral.ObservePermissionDetails(nonAdminEnvironment);
+        nonAdminGeneral.DriverStatus = DriverReadinessStatus.Ready;
+        nonAdminGeneral.CableOutputStatus = CableOutputReadiness.Active;
+
+        Assert.False(nonAdminGeneral.PermissionsReady);
+        Assert.Contains("需要管理员权限", nonAdminGeneral.PermissionsSummary);
     }
 
     [Fact]

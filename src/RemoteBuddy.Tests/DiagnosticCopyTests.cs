@@ -465,7 +465,7 @@ public class DiagnosticCopyTests : IDisposable
             Assert.Contains("en-US / Dark", summary);
             Assert.Contains("已跳过 (Skipped)", summary);
             Assert.Contains("Saved Remotes: 1 (selected=g9)", summary);
-            Assert.Contains("WUDFHost Tap:", summary);
+            Assert.Contains("WUDFHost Driver-Host Tap:", summary);
             Assert.Contains("USB/IP Virtual Keyboard:", summary);
             Assert.Contains("RAlt (temporary=none, usbIp=True)", summary);
             Assert.Contains("Voice Auto-Stop: 10 min", summary);
@@ -479,7 +479,7 @@ public class DiagnosticCopyTests : IDisposable
 
             Assert.Contains("voice_tool=DoubaoInput", audit);
             Assert.Contains("voice_key=RAlt", audit);
-            Assert.Contains("wudf=", audit);
+            Assert.Contains("wudf_tap=", audit);
             Assert.Contains("usb_keyboard=", audit);
             Assert.Contains("save_failed=False", audit);
         }

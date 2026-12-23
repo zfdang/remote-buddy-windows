@@ -3530,7 +3530,8 @@ public class MainViewModelTests
             // Startup notice detects USB/IP custom shortcut even when voice tool is WeChatInput.
             vm.ShowVoiceShortcutStartupNotice();
             Assert.True(vm.HasWarningBanner);
-            Assert.Contains("自定义快捷键", vm.WarningBannerMessage);
+            Assert.Equal(AppLocalization.Get("Warning_UsbKeyboardAdmin_CustomShortcut"), vm.WarningBannerMessage);
+            Assert.Contains("普通用户权限", vm.WarningBannerMessage);
             Assert.Equal("以管理员身份重启", vm.WarningBannerActionText);
 
             vm.DismissWarningBanner();
