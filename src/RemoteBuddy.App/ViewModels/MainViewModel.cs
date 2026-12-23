@@ -969,7 +969,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             .OrderBy(static vk => vk)
             .ToArray();
         var suppressedNativeVks = policies
-            .Where(policy => policy.Method is NativeKeyMethod.MatchRemoteReport or NativeKeyMethod.DirectSuppress)
+            .Where(policy => policy.Method == NativeKeyMethod.MatchRemoteReport)
             .Select(policy => policy.VirtualKey)
             .Distinct()
             .OrderBy(static vk => vk)
@@ -995,10 +995,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         // mapping actions never run inside the low-level hook and down/up stay ordered.
         BeginOnUi(() =>
         {
-            var device = KnownRemotes().FirstOrDefault(d =>
-                _bluetoothManager.IsDeviceReady(d.BluetoothAddress) &&
-                ResolveEffectiveRemote(d).Definition.NativeKeys.Values.Any(policy =>
-                    policy.Method == NativeKeyMethod.DirectSuppress && policy.VirtualKey == vk));
+            var matching = KnownRemotes()
+                .Where(d =>
+                    _bluetoothManager.IsDeviceReady(d.BluetoothAddress) &&
+                    ResolveEffectiveRemote(d).Definition.NativeKeys.Values.Any(policy =>
+                        policy.Method == NativeKeyMethod.DirectSuppress && policy.VirtualKey == vk))
+                .ToArray();
+            string? selectedId = _configService.Current.SelectedDeviceId;
+            var device = matching.FirstOrDefault(d => !string.IsNullOrEmpty(selectedId) &&
+                string.Equals(d.Id, selectedId, StringComparison.Ordinal))
+                ?? matching.FirstOrDefault();
             if (device == null) return;
             HandleDeviceButton(device.BluetoothAddress, RawInputReceiver.MapVirtualKeyToRemoteButton((ushort)vk),
                 isDown, InputSource.RawInput);
@@ -3427,7 +3433,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             SettingsSaveFailed: _configService.HasSaveFailure,
             BrowserHomeGuardEnabled: _voiceKeyGuard.IsBrowserHomeSuppressionEnabled,
             PhysicalF5GuardEnabled: _voiceKeyGuard.IsPhysicalF5SuppressionEnabled,
-            SuppressedNativeKeys: _voiceKeyGuard.SuppressedVirtualKeys.Select(vk => $"0x{vk:X2}").ToArray(),
+            SuppressedNativeKeys: _voiceKeyGuard.SuppressedVirtualKeys
+                .Concat(_voiceKeyGuard.DirectlySuppressedVirtualKeys)
+                .Distinct()
+                .OrderBy(static vk => vk)
+                .Select(vk => $"0x{vk:X2}")
+                .ToArray(),
             CustomShortcutUsesUsbIp: cfg.UsesUsbIpCustomShortcut());
     }
 

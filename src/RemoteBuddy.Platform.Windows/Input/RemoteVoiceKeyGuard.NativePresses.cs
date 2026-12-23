@@ -17,6 +17,8 @@ public sealed partial class RemoteVoiceKeyGuard
     // blocks the OS keystroke. Suppress them directly and report the press/release
     // to the app instead of waiting for an unreachable remote report match.
     private int[] _directlySuppressedVirtualKeys = [];
+    // Owned exclusively by the WH_KEYBOARD_LL hook thread (never locked in OnKeyboard).
+    private readonly HashSet<int> _activeDirectSuppressedVirtualKeys = [];
     public Action<int, bool>? DirectNativeKeyEvent { get; set; }
 
     public IReadOnlyCollection<int> DirectlySuppressedVirtualKeys =>
@@ -32,18 +34,35 @@ public sealed partial class RemoteVoiceKeyGuard
         Volatile.Write(ref _directlySuppressedVirtualKeys, sorted);
     }
 
-    internal bool TrySuppressDirectNativeKey(int vk, long message, uint flags, nuint extra, out bool isDown)
+    internal bool TrySuppressDirectNativeKey(int vk, long message, uint flags, nuint extra, out bool isDown, out bool handled)
     {
         isDown = false;
-        if (!Volatile.Read(ref _directlySuppressedVirtualKeys).Contains(vk)) return false;
+        bool configured = Volatile.Read(ref _directlySuppressedVirtualKeys).Contains(vk);
+        bool active = _activeDirectSuppressedVirtualKeys.Contains(vk);
+        handled = configured || active;
+        if (!handled) return false;
         if (message is not (0x100 or 0x104 or 0x101 or 0x105)) return false;
         if (extra == NativeInputSender.SyntheticEventMarker) return false;
         if ((flags & InjectedKeyFlag) != 0) return false;
-        // LLKHF_ALTDOWN: leave Alt-modified PC keyboard shortcuts alone.
-        if ((flags & 0x20u) != 0) return false;
-        isDown = message is 0x100 or 0x104;
-        DirectNativeKeyEvent?.Invoke(vk, isDown);
-        LogOffThread($"Direct native key blocked: action=Blocked vk=0x{vk:X2} isDown={isDown} flags=0x{flags:X2}");
+
+        if (message is 0x101 or 0x105)
+        {
+            if (!_activeDirectSuppressedVirtualKeys.Remove(vk)) return false;
+            DirectNativeKeyEvent?.Invoke(vk, false);
+            LogOffThread($"Direct native key blocked: action=Blocked vk=0x{vk:X2} isDown=False flags=0x{flags:X2}");
+            return true;
+        }
+
+        if (!configured) return false;
+        // Leave Alt/Ctrl/Shift/Win-modified PC keyboard shortcuts alone while ignoring
+        // Remote Buddy's own held voice-shortcut modifiers.
+        if (!active && ((flags & 0x20u) != 0 || IsAnyModifierDown(GetTickCount64ForTest(), voiceSessionActive())))
+            return false;
+
+        _activeDirectSuppressedVirtualKeys.Add(vk);
+        isDown = true;
+        DirectNativeKeyEvent?.Invoke(vk, true);
+        LogOffThread($"Direct native key blocked: action=Blocked vk=0x{vk:X2} isDown=True flags=0x{flags:X2}");
         return true;
     }
 
@@ -144,5 +163,6 @@ public sealed partial class RemoteVoiceKeyGuard
         _reports.Clear();
         _lastSearchReport = default;
         _stickySuppressedVirtualKeys.Clear();
+        _activeDirectSuppressedVirtualKeys.Clear();
     }
 }

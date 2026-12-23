@@ -457,9 +457,13 @@ public sealed partial class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, F
                 if (vkCode != F5Key)
                 {
                     ApplyNativeReset();
-                    if (TrySuppressDirectNativeKey(vkCode, message.ToInt64(), flags, extra, out _))
+                    if (TrySuppressDirectNativeKey(vkCode, message.ToInt64(), flags, extra, out _, out bool handledDirectly))
                     {
                         return (IntPtr)1;
+                    }
+                    if (handledDirectly)
+                    {
+                        return CallNextHookEx(_hook, code, message, data);
                     }
                     bool keyConfigured = Volatile.Read(ref _suppressedVirtualKeys).Contains(vkCode);
                     if (keyConfigured || _stickySuppressedVirtualKeys.Count > 0)

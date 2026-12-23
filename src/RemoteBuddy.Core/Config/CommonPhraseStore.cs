@@ -54,6 +54,10 @@ public sealed class CommonPhraseStore
         new() { Id = "builtin-12", Text = "思路可以，我补充一点：", Label = "我补充一点" }
     ];
 
+    // Default phrase bindings are shared globally across models (archive schema v2);
+    // existing persisted user archives are unaffected. volume_up uses builtin-12 so
+    // models exposing both Mute and VolumeUp (e.g. G10S Pro BT) have distinct defaults,
+    // and play_pause uses builtin-6 to avoid colliding with menu (builtin-8).
     private static readonly IReadOnlyDictionary<string, string> BuiltInDefaultBindings =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
