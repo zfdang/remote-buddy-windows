@@ -123,6 +123,76 @@ internal sealed class AppSelfUpdater
         catch (UnauthorizedAccessException) { }
     }
 
+    internal static bool IsSingleFileHost(string exePath) =>
+        !File.Exists(Path.ChangeExtension(exePath, ".dll")) &&
+        !File.Exists(Path.ChangeExtension(exePath, ".deps.json"));
+
+    internal static ProcessStartInfo BuildWorkerStartInfo(
+        string workerExe, string workerWorkingDir, string jobPath, bool needsElevation)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = workerExe,
+            UseShellExecute = needsElevation,
+            WorkingDirectory = workerWorkingDir
+        };
+        string arg = ApplyUpdateArgumentPrefix + jobPath;
+        if (needsElevation)
+        {
+            // ProcessStartInfo.ArgumentList is ignored when UseShellExecute is true.
+            psi.Verb = "runas";
+            psi.Arguments = QuoteWindowsArgument(arg);
+        }
+        else
+        {
+            psi.ArgumentList.Add(arg);
+        }
+        return psi;
+    }
+
+    private static string QuoteWindowsArgument(string value)
+    {
+        if (value.Length == 0) return "\"\"";
+        var sb = new System.Text.StringBuilder(value.Length + 2);
+        sb.Append('"');
+        int backslashes = 0;
+        foreach (char c in value)
+        {
+            if (c == '\\')
+            {
+                backslashes++;
+                sb.Append('\\');
+            }
+            else if (c == '"')
+            {
+                sb.Append('\\', backslashes + 1);
+                sb.Append('"');
+                backslashes = 0;
+            }
+            else
+            {
+                backslashes = 0;
+                sb.Append(c);
+            }
+        }
+        sb.Append('\\', backslashes);
+        sb.Append('"');
+        return sb.ToString();
+    }
+
+    private static DateTime? GetCurrentProcessStartTimeUtc()
+    {
+        try
+        {
+            using var current = Process.GetCurrentProcess();
+            return current.StartTime.ToUniversalTime();
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     internal async Task DownloadAndRestartAsync(
         WindowsRelease release, IProgress<double>? progress, CancellationToken cancellationToken)
     {
@@ -130,6 +200,9 @@ internal sealed class AppSelfUpdater
             throw new InvalidDataException("The release does not provide a verifiable download.");
 
         string exePath = _processPath() ?? throw new InvalidOperationException("Cannot resolve the running executable.");
+        if (!IsSingleFileHost(exePath))
+            throw new InvalidOperationException("In-app self-update is only supported for single-file releases.");
+
         string installDirectory = Path.GetDirectoryName(exePath)
             ?? throw new InvalidOperationException("Cannot resolve the installation directory.");
         string tempDirectory = Path.Combine(TempRoot, release.Tag);
@@ -151,32 +224,18 @@ internal sealed class AppSelfUpdater
             ExeFileName = UpdatePackageApplier.ExeFileName,
             LaunchArgs = _originalLaunchArgs.ToArray(),
             OldPid = Environment.ProcessId,
+            OldProcessStartTimeUtc = GetCurrentProcessStartTimeUtc(),
             TempDirectory = tempDirectory,
             ResultPath = Path.Combine(ProfileDirectory, ResultFileName)
         };
         File.WriteAllText(jobPath, JsonSerializer.Serialize(job));
         progress?.Report(100);
 
-        bool isSingleFile = string.IsNullOrEmpty(typeof(AppSelfUpdater).Assembly.Location)
-            && !File.Exists(Path.ChangeExtension(exePath, ".dll"));
-        string workerExe = exePath;
-        string workerWorkingDir = installDirectory;
-        if (isSingleFile)
-        {
-            workerExe = Path.Combine(tempDirectory, UpdaterExeFileName);
-            File.Copy(exePath, workerExe, overwrite: true);
-            workerWorkingDir = tempDirectory;
-        }
+        string workerExe = Path.Combine(tempDirectory, UpdaterExeFileName);
+        File.Copy(exePath, workerExe, overwrite: true);
 
         bool needsElevation = !UpdatePackageApplier.IsDirectoryWritable(installDirectory) && !_isAdministrator();
-        var psi = new ProcessStartInfo
-        {
-            FileName = workerExe,
-            UseShellExecute = needsElevation,
-            WorkingDirectory = workerWorkingDir
-        };
-        psi.ArgumentList.Add(ApplyUpdateArgumentPrefix + jobPath);
-        if (needsElevation) psi.Verb = "runas";
+        var psi = BuildWorkerStartInfo(workerExe, tempDirectory, jobPath, needsElevation);
 
         try
         {
@@ -203,7 +262,8 @@ internal sealed class AppSelfUpdater
         if (!string.Equals(job.ExeFileName, UpdatePackageApplier.ExeFileName, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Invalid update job executable name.");
 
-        if (!Path.IsPathFullyQualified(job.InstallDirectory) ||
+        if (!Path.IsPathFullyQualified(jobPath) ||
+            !Path.IsPathFullyQualified(job.InstallDirectory) ||
             !Path.IsPathFullyQualified(job.TempDirectory) ||
             !Path.IsPathFullyQualified(job.ZipPath))
             throw new InvalidDataException("Update job paths must be fully qualified.");
@@ -215,14 +275,24 @@ internal sealed class AppSelfUpdater
             string.Equals(tempDirWithSep, allowedTempRoot, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Update job temp directory must reside inside the updater temp root.");
 
+        string expectedJobPath = Path.Combine(fullTempDir, JobFileName);
+        if (!string.Equals(Path.GetFullPath(jobPath), expectedJobPath, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Update job file must reside inside the job temp directory.");
+
         string fullZipPath = Path.GetFullPath(job.ZipPath);
-        if (!fullZipPath.StartsWith(tempDirWithSep, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Update job package path must reside inside the job temp directory.");
+        string expectedZipName = $"Remote_Buddy_Windows_{job.Tag}_x64.zip";
+        if (!fullZipPath.StartsWith(tempDirWithSep, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(Path.GetFileName(fullZipPath), expectedZipName, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Update job package path must match the release tag inside the job temp directory.");
 
         if (!string.IsNullOrEmpty(job.ResultPath))
         {
-            if (!Path.IsPathFullyQualified(job.ResultPath) ||
-                !string.Equals(Path.GetFileName(job.ResultPath), ResultFileName, StringComparison.OrdinalIgnoreCase))
+            if (!Path.IsPathFullyQualified(job.ResultPath))
+                throw new InvalidDataException("Invalid update job result path.");
+            string fullResultPath = Path.GetFullPath(job.ResultPath);
+            string? parentDirName = Path.GetFileName(Path.GetDirectoryName(fullResultPath));
+            if (!string.Equals(Path.GetFileName(fullResultPath), ResultFileName, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(parentDirName, "RemoteBuddy", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Invalid update job result path.");
         }
 
@@ -266,13 +336,20 @@ internal sealed class AppSelfUpdater
                 resultPath = Path.GetFullPath(job.ResultPath);
             Log(logPath, $"Applying update {tag}: oldPid={job.OldPid}, installDir={installDirectory}");
 
-            if (!UpdatePackageApplier.WaitForProcessExit(job.OldPid, TimeSpan.FromSeconds(30)))
+            if (!UpdatePackageApplier.WaitForProcessExit(job.OldPid, TimeSpan.FromSeconds(30), job.OldProcessStartTimeUtc))
                 throw new InvalidOperationException("The running Remote Buddy instance did not exit in time.");
             oldProcessExited = true;
 
             UpdatePackageApplier.VerifyPackageSha256(job.ZipPath, job.Sha256);
             string newExe = Path.Combine(tempDirectory, UpdatePackageApplier.ExeFileName + UpdatePackageApplier.NewSuffix);
             UpdatePackageApplier.ExtractExecutable(job.ZipPath, newExe);
+
+            string targetExe = Path.Combine(installDirectory, exeFileName);
+            if (!File.Exists(targetExe) ||
+                !SingleInstanceIpc.IsRemoteBuddyExecutableIdentity(targetExe, FileVersionInfo.GetVersionInfo(targetExe)))
+                throw new InvalidDataException("Target executable identity did not match Remote Buddy.");
+            if (!SingleInstanceIpc.IsRemoteBuddyExecutableIdentity(newExe, FileVersionInfo.GetVersionInfo(newExe)))
+                throw new InvalidDataException("Extracted executable identity did not match Remote Buddy.");
 
             backup = UpdatePackageApplier.ReplaceExecutable(installDirectory, newExe, exeFileName);
             Log(logPath, "Executable replaced; starting updated instance.");
@@ -382,6 +459,7 @@ internal sealed class AppSelfUpdater
         public string ExeFileName { get; set; } = UpdatePackageApplier.ExeFileName;
         public string[] LaunchArgs { get; set; } = [];
         public int OldPid { get; set; }
+        public DateTime? OldProcessStartTimeUtc { get; set; }
         public string TempDirectory { get; set; } = string.Empty;
         public string ResultPath { get; set; } = string.Empty;
     }

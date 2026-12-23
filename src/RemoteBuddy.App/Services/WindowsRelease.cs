@@ -290,13 +290,6 @@ internal sealed record WindowsRelease(
         }
     }
 
-    /// <summary>
-    /// The official website is the authoritative update source; GitHub is used only
-    /// when the website manifest is unavailable.
-    /// </summary>
-    internal static WindowsRelease? PreferOfficialWithGithubBackup(WindowsRelease? site, WindowsRelease? github) =>
-        site ?? github;
-
     private static async Task<WindowsRelease?> FetchSourceAsync(
         string url, Func<JsonElement, WindowsRelease> parse, CancellationToken cancellationToken)
     {

@@ -53,9 +53,9 @@ public class AboutUpdateTests
             """);
         var github = WindowsRelease.ParseGitHubRelease(json.RootElement);
 
-        Assert.Same(Published, WindowsRelease.PreferOfficialWithGithubBackup(Published, github));
-        Assert.Same(github, WindowsRelease.PreferOfficialWithGithubBackup(null, github));
-        Assert.Same(Published, WindowsRelease.PreferOfficialWithGithubBackup(Published, null));
+        Assert.Same(Published, WindowsRelease.MergeOfficialWithGitHubBackup(Published, github));
+        Assert.Same(github, WindowsRelease.MergeOfficialWithGitHubBackup(null, github));
+        Assert.Same(Published, WindowsRelease.MergeOfficialWithGitHubBackup(Published, null));
         Assert.Equal("https://github.com/zfdang/remote-buddy-windows/releases/tag/v26-11-25.118", github.DownloadPage);
 
         var withBackup = Published with { Sha256 = SampleSha256, BackupDownloadUrl = DownloadUrl };

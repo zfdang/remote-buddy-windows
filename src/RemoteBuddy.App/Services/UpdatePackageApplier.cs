@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -150,11 +151,31 @@ internal static class UpdatePackageApplier
         return Process.Start(psi);
     }
 
-    internal static bool WaitForProcessExit(int pid, TimeSpan timeout)
+    internal static bool WaitForProcessExit(int pid, TimeSpan timeout, DateTime? expectedStartTimeUtc = null)
     {
         try
         {
             using var process = Process.GetProcessById(pid);
+            if (expectedStartTimeUtc is { } expected)
+            {
+                try
+                {
+                    DateTime actual = process.StartTime.ToUniversalTime();
+                    if (Math.Abs((actual - expected).TotalSeconds) > 2)
+                    {
+                        // PID has already been reused by a different process.
+                        return true;
+                    }
+                }
+                catch (Win32Exception)
+                {
+                    // Fall through to WaitForExit if StartTime cannot be queried.
+                }
+                catch (InvalidOperationException)
+                {
+                    return true;
+                }
+            }
             return process.WaitForExit((int)timeout.TotalMilliseconds);
         }
         catch (ArgumentException)
