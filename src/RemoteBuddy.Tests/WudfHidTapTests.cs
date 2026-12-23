@@ -85,6 +85,8 @@ public class WudfHidTapTests
         Assert.True(HidKeyboardUsageMap.TryReadConsumerUsage(consumer, out ushort cUsage));
         Assert.Equal(0x00E9, cUsage);
         Assert.Equal(RemoteButton.VolumeUp, HidKeyboardUsageMap.MapConsumerUsage(cUsage));
+        Assert.Equal(RemoteButton.Voice, HidKeyboardUsageMap.MapKeyboardUsage(HidKeyboardUsageMap.UsageF5));
+        Assert.Equal(RemoteButton.Voice, HidKeyboardUsageMap.MapConsumerUsage(HidKeyboardUsageMap.ConsumerAcSearch));
     }
 
     [Fact]
@@ -124,6 +126,20 @@ public class WudfHidTapTests
             Overrides = [new ButtonMapping { Button = RemoteButton.Up, SingleClick = new ConfiguredButtonAction { Action = ButtonAction.VolumeUp } }]
         };
         Assert.Contains((byte)0x52, HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g9n9n, g9Map, [appOverride]));
+
+        // DirectPassthrough single-click with stale DoubleClick/LongPress must NOT suppress the key.
+        var passthroughWithStaleSecondary = new ApplicationButtonProfile
+        {
+            ExecutablePath = @"C:\Apps\Stale.exe",
+            Overrides = [new ButtonMapping
+            {
+                Button = RemoteButton.Up,
+                SingleClick = ConfiguredButtonAction.DirectPassthrough,
+                DoubleClick = new ConfiguredButtonAction { Action = ButtonAction.VolumeUp },
+                LongPress = new ConfiguredButtonAction { Action = ButtonAction.VolumeDown }
+            }]
+        };
+        Assert.DoesNotContain((byte)0x52, HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g9n9n, g9Map, [passthroughWithStaleSecondary]));
 
         ushort[] consumers = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(g10s, defaultMap);
         Assert.Contains((ushort)0x0223, consumers); // Home

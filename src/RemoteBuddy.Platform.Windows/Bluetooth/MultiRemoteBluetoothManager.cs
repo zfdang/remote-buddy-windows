@@ -313,7 +313,6 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
     {
         foreach (var entry in _remotes.Values) entry.Remote.ResetVoiceState();
     }
-    public Task<bool> ProbeButtonSourceAsync(Guid marker, ulong address) => _remotes.GetValueOrDefault(address)?.Remote.ProbeButtonSourceAsync(marker) ?? Task.FromResult(false);
 
     public void Dispose()
     {

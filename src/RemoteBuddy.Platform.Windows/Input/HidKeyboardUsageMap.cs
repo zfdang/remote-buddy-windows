@@ -87,6 +87,7 @@ public static class HidKeyboardUsageMap
         UsagePageDown => RemoteButton.PageDown,
         UsageBackspace => RemoteButton.Delete,
         UsageApplication => RemoteButton.Menu,
+        UsageF5 => RemoteButton.Voice,
         _ => RemoteButton.None
     };
 
@@ -127,6 +128,7 @@ public static class HidKeyboardUsageMap
         ConsumerMute => RemoteButton.Mute,
         ConsumerVolumeUp => RemoteButton.VolumeUp,
         ConsumerVolumeDown => RemoteButton.VolumeDown,
+        ConsumerAcSearch => RemoteButton.Voice,
         ConsumerAcHome => RemoteButton.Home,
         ConsumerAcBack => RemoteButton.Back,
         _ => RemoteButton.None
@@ -224,9 +226,9 @@ public static class HidKeyboardUsageMap
                 {
                     if (!TryResolveKeyboardUsage(definition, ov.Button, out byte usage))
                         continue;
-                    if ((ov.SingleClick is { } single && ShouldSuppressAction(single.Action)) ||
-                        (ov.DoubleClick is { } dbl && ShouldSuppressAction(dbl.Action)) ||
-                        (ov.LongPress is { } lng && ShouldSuppressAction(lng.Action)))
+                    if (ShouldSuppressAction(ov.GetEffectiveAction(ButtonTrigger.SingleClick).Action) ||
+                        ShouldSuppressAction(ov.GetEffectiveAction(ButtonTrigger.DoubleClick).Action) ||
+                        ShouldSuppressAction(ov.GetEffectiveAction(ButtonTrigger.LongPress).Action))
                     {
                         result.Add(usage);
                     }
@@ -287,9 +289,9 @@ public static class HidKeyboardUsageMap
                 {
                     if (!TryResolveConsumerUsage(definition, ov.Button, out ushort usage))
                         continue;
-                    if ((ov.SingleClick is { } single && ShouldSuppressAction(single.Action)) ||
-                        (ov.DoubleClick is { } dbl && ShouldSuppressAction(dbl.Action)) ||
-                        (ov.LongPress is { } lng && ShouldSuppressAction(lng.Action)))
+                    if (ShouldSuppressAction(ov.GetEffectiveAction(ButtonTrigger.SingleClick).Action) ||
+                        ShouldSuppressAction(ov.GetEffectiveAction(ButtonTrigger.DoubleClick).Action) ||
+                        ShouldSuppressAction(ov.GetEffectiveAction(ButtonTrigger.LongPress).Action))
                     {
                         result.Add(usage);
                     }

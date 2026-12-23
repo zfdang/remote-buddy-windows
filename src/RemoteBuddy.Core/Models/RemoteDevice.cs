@@ -42,7 +42,6 @@ public enum RemoteConnectionDisplayState
 public enum OrdinaryButtonCaptureStatus
 {
     Unverified,
-    MissingKeyCode,
     Decoded
 }
 
@@ -305,9 +304,6 @@ public partial class RemoteDevice : ObservableObject
     {
         get
         {
-            if (OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.MissingKeyCode)
-                return AppLocalization.Get("Device_Capture_MissingKeyCode");
-
             bool gatt = OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.Gatt);
             if (OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.Decoded)
                 return AppLocalization.Get(gatt ? "Device_Capture_GattOnly" : "Device_Capture_Unverified");

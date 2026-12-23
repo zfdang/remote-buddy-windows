@@ -154,16 +154,6 @@ public class MainViewModelTests
         public int StartVoiceSessionCount { get; private set; }
         public int StopVoiceSessionCount { get; private set; }
         public int ResetVoiceStateCount { get; private set; }
-        public bool ProbeResult { get; set; }
-        private int _probeCallCount;
-        public int ProbeCallCount => Volatile.Read(ref _probeCallCount);
-
-        public Task<bool> ProbeButtonSourceAsync(Guid marker, ulong address)
-        {
-            Interlocked.Increment(ref _probeCallCount);
-            return Task.FromResult(ProbeResult);
-        }
-
         public void RaiseConnectionStatusChanged(bool connected, string name, ulong address = 0) =>
             ConnectionStatusChanged?.Invoke(address != 0 ? address : ConnectedDeviceAddress, connected, name);
         public void RaiseVoiceButtonPressed(ulong address) => VoiceButtonPressed?.Invoke(address);
