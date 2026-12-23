@@ -380,11 +380,7 @@ public sealed class WudfHidTapReceiver : IDisposable
                         HandleHogpReport(root);
                         break;
                     case "control_ack":
-                        if (TryGetString(root, "action", out string? action) && action == "enable" &&
-                            TryGetString(root, "detail", out string? detail) && !string.IsNullOrEmpty(detail))
-                        {
-                            lock (_lock) _hogpHookState = detail;
-                        }
+                        HandleControlAck(root, client);
                         break;
                     case "heartbeat":
                         if (TryGetString(root, "hogp_hook_state", out string? hs) && !string.IsNullOrEmpty(hs))
@@ -455,40 +451,83 @@ public sealed class WudfHidTapReceiver : IDisposable
 
         if (hookInstalled && target != null && writer != null)
         {
-            object? hogpLayoutPayload = null;
-            if (target.HogpLayout is { } layout)
+            SendEnable(writer, target);
+        }
+    }
+
+    private static void SendEnable(StreamWriter writer, WudfTapTargetConfig target)
+    {
+        object? hogpLayoutPayload = null;
+        if (target.HogpLayout is { } layout)
+        {
+            hogpLayoutPayload = new
             {
-                hogpLayoutPayload = new
-                {
-                    rva = layout.OnReportValueChangedRva,
-                    address_offset = layout.AddressOffset,
-                    mac_bytes = WudfHostLocator.ToReversedMacBytes(target.BluetoothAddress)
-                };
+                rva = layout.OnReportValueChangedRva,
+                address_offset = layout.AddressOffset,
+                mac_bytes = WudfHostLocator.ToReversedMacBytes(target.BluetoothAddress)
+            };
+        }
+
+        SendJsonSafe(writer, new
+        {
+            kind = "intercept_control",
+            action = "enable",
+            protocol = WudfGadgetScript.InterceptProtocolVersion,
+            lease_ms = DefaultLeaseMs,
+            selected_key = target.SourceKey,
+            exclusive_source_verified = target.ExclusiveSourceVerified,
+            keyboard_usages = target.SuppressedKeyboardUsages,
+            consumer_usages = target.SuppressedConsumerUsages,
+            hogp_layout = hogpLayoutPayload
+        });
+    }
+
+    private void HandleControlAck(JsonElement root, TcpClient client)
+    {
+        if (!TryGetString(root, "action", out string? action) || action != "enable")
+            return;
+
+        string? detail = TryGetString(root, "detail", out string? d) && !string.IsNullOrEmpty(d) ? d : null;
+        bool accepted = TryGetBoolean(root, "accepted", out bool acc) && acc;
+
+        bool reEnabled = false;
+        string hogpState;
+        lock (_lock)
+        {
+            if (!ReferenceEquals(_client, client) || !_isAuthenticated)
+                return;
+
+            if (detail != null)
+            {
+                _hogpHookState = detail;
             }
 
-            SendJsonSafe(writer, new
+            hogpState = _hogpHookState;
+            if (accepted && (!_hookInstalled || _status != WudfTapStatus.Connected))
             {
-                kind = "intercept_control",
-                action = "enable",
-                protocol = WudfGadgetScript.InterceptProtocolVersion,
-                lease_ms = DefaultLeaseMs,
-                selected_key = target.SourceKey,
-                exclusive_source_verified = target.ExclusiveSourceVerified,
-                keyboard_usages = target.SuppressedKeyboardUsages,
-                consumer_usages = target.SuppressedConsumerUsages,
-                hogp_layout = hogpLayoutPayload
-            });
+                _hookInstalled = true;
+                _leaseTimer ??= new Timer(_ => SendRenew(), null, LeaseRenewIntervalMs, LeaseRenewIntervalMs);
+                SetStatusLocked(WudfTapStatus.Connected, "re_enabled");
+                reEnabled = true;
+            }
+        }
+
+        if (reEnabled)
+        {
+            AppLogger.Info($"WUDFHost Gadget interception re-enabled (hogpState={hogpState})", "WudfHidTapReceiver");
         }
     }
 
     private void HandleInterceptExpired(JsonElement root, TcpClient client)
     {
         string expReason = TryGetString(root, "reason", out string? r) ? r : "lease_timeout";
-        AppLogger.Warn($"WUDFHost Gadget interception lease expired (reason={expReason}); releasing active keys and restoring native key guard", "WudfHidTapReceiver");
+        AppLogger.Warn($"WUDFHost Gadget interception lease expired (reason={expReason}); releasing active keys and requesting re-enable", "WudfHidTapReceiver");
 
         List<RemoteButton> releaseKeyboard = [];
         RemoteButton releaseConsumer = RemoteButton.None;
         ulong address = 0;
+        StreamWriter? writer = null;
+        WudfTapTargetConfig? target = null;
 
         lock (_lock)
         {
@@ -499,6 +538,8 @@ public sealed class WudfHidTapReceiver : IDisposable
             _leaseTimer = null;
             _hookInstalled = false;
             address = _target?.BluetoothAddress ?? 0;
+            writer = _isAuthenticated ? _writer : null;
+            target = _target;
             foreach (byte usage in _activeKeyboardUsages)
             {
                 var btn = HidKeyboardUsageMap.MapKeyboardUsage(usage);
@@ -517,6 +558,11 @@ public sealed class WudfHidTapReceiver : IDisposable
         {
             foreach (var btn in releaseKeyboard) KeyboardButtonEvent?.Invoke(address, btn, false, true);
             if (releaseConsumer != RemoteButton.None) ConsumerButtonEvent?.Invoke(address, releaseConsumer, false, true);
+        }
+
+        if (writer != null && target != null)
+        {
+            SendEnable(writer, target);
         }
     }
 

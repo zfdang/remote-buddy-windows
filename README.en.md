@@ -71,15 +71,14 @@ Remote Buddy captures remote input via Windows Bluetooth and input APIs and disp
 ## Quick Start
 
 1. **Download and extract everything**: Download `Remote_Buddy_Windows_*_x64.zip` from the [website downloads page](https://remote.zfdang.com/downloads/index.en.html#platform-windows) or [GitHub Releases](https://github.com/zfdang/remote-buddy-windows/releases/latest) (self-contained single-file portable build on .NET 10 LTS—no separate runtime install needed) and extract **all files** into a permanent folder (e.g., `D:\Tools\RemoteBuddy`). When launch-at-startup is enabled while running as Administrator, Remote Buddy registers a Windows Task Scheduler logon task so it starts elevated without UAC prompts; to prevent non-admin processes under the same account from replacing the executable, placing it in an administrator-controlled folder (such as `C:\Program Files\RemoteBuddy` copied with admin privileges) is recommended.
-2. **Launch Remote Buddy**. Start `RemoteBuddy.App.exe` as a standard user.
-   > **Before granting administrator privileges**
+2. **Run Remote Buddy as Administrator**: Launch `RemoteBuddy.App.exe` as Administrator (Administrator mode is required for full functionality; normal operation cannot be guaranteed in standard user mode).
+   > **About administrator privileges and button handling**
    >
-   > In builds that include this feature, running as administrator may automatically load Frida Gadget into the Windows driver host process `WUDFHost.exe` to read remote button presses and block some of them from reaching Windows. To avoid this, use standard user mode and keep elevated startup disabled.
-   >
-   > The following features also use administrator privileges.
-   > - Allows the app to configure BthPort ETW to capture ordinary buttons on Chromecast G9N9N and Back / Volume+ / Volume- on Xiaomi RC003.
-   > - Required when using Doubao or Tencent Chatterfly so Remote Buddy can prepare the USB/IP driver and activate the virtual keyboard on first dictation.
-   > - Crosses Windows **UIPI** boundaries so shortcuts work reliably in elevated terminals or admin windows.
+   > Running as Administrator is required for Remote Buddy to operate in full:
+   > - In builds that include this feature, Remote Buddy automatically loads Frida Gadget into the Windows driver host process `WUDFHost.exe` to read remote button presses and block some of them from reaching Windows;
+   > - Configures BthPort ETW to capture ordinary buttons on Chromecast G9N9N and Back / Volume+ / Volume- on Xiaomi RC003;
+   > - Prepares the USB/IP driver and activates the virtual keyboard on first dictation when using Doubao or Tencent Chatterfly;
+   > - Crosses Windows **UIPI** boundaries so shortcuts work reliably in elevated terminals or admin windows;
    > - Enables in-app VB-CABLE driver installation and Bluetooth adapter restarts during troubleshooting.
 3. **Install VB-CABLE virtual microphone and reboot Windows**: On Step 2 of the Setup Wizard or under **Permissions & Drivers**, click **Install VB-CABLE** (downloads checksum-verified `VBCABLE_Driver_Pack46.zip` from the project mirror with VB-Audio fallback), choose `Install Driver` in the installer, and **restart your PC**.
    > If your PC speakers become silent after installing VB-CABLE, click the taskbar volume icon and switch the Windows default **playback output device** back from `CABLE Input` to your speakers or headphones.
@@ -106,7 +105,7 @@ Multi-remote coexistence with one Xiaomi `RC003` and one Google `G9N9N` connecte
 
 ## Supported Input Methods & Voice Tools
 
-> If your voice tool supports automatic microphone selection, try it first so your regular PC/headset microphone continues working with keyboard shortcuts. If remote audio isn't picked up in auto mode, manually choose **`CABLE Output (VB-Audio Virtual Cable)`**. Doubao and Chatterfly require running Remote Buddy as Administrator so the USB/IP virtual keyboard can be prepared and activated; other tools work with standard permissions for windows at the same privilege level.
+> If your voice tool supports automatic microphone selection, try it first so your regular PC/headset microphone continues working with keyboard shortcuts. If remote audio isn't picked up in auto mode, manually choose **`CABLE Output (VB-Audio Virtual Cable)`**. Always run Remote Buddy as Administrator for full functionality, including button capture, elevated-window shortcuts, and the USB/IP virtual keyboard required by Doubao and Chatterfly.
 
 | Tool | Recommended Trigger & Default Shortcut | Integration Notes |
 | :--- | :--- | :--- |

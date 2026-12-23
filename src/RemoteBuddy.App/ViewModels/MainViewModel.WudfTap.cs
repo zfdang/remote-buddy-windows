@@ -98,8 +98,15 @@ public partial class MainViewModel
 
             if (_wudfTapReceivers.TryGetValue(address, out var existing))
             {
-                existing.UpdateSuppressedUsages(kbdUsages, consumerUsages);
-                continue;
+                if (existing.Status is WudfTapStatus.Failed or WudfTapStatus.Idle)
+                {
+                    DisposeWudfTapReceiver(address);
+                }
+                else
+                {
+                    existing.UpdateSuppressedUsages(kbdUsages, consumerUsages);
+                    continue;
+                }
             }
 
             if (!WudfHostLocator.TryFindHost(address, device.ContainerId, out var hostTarget, out string locateReason))

@@ -435,6 +435,34 @@ public class WudfHidTapTests
         Assert.Equal("intercept_expired:lease_timeout", expiredReason);
         Assert.False(receiver.IsActive);
         Assert.Equal(WudfTapStatus.Disconnected, receiver.Status);
+
+        // Receiver must immediately re-send enable to self-heal the live Gadget session.
+        string? reEnableLine = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(reEnableLine);
+        using (var reEnableDoc = JsonDocument.Parse(reEnableLine!))
+        {
+            Assert.Equal("enable", reEnableDoc.RootElement.GetProperty("action").GetString());
+            Assert.Equal(sourceKey, reEnableDoc.RootElement.GetProperty("selected_key").GetString());
+        }
+
+        // Gadget acknowledges re-enable -> receiver restores active state and lease renewal.
+        var reEnabledTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        receiver.StatusChanged += (status, reason) =>
+        {
+            if (status == WudfTapStatus.Connected && reason == "re_enabled")
+                reEnabledTcs.TrySetResult(reason);
+        };
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "control_ack",
+            action = "enable",
+            accepted = true,
+            detail = "ready"
+        }));
+        Assert.Equal("re_enabled", await reEnabledTcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(receiver.IsActive);
+        Assert.True(receiver.IsHogpHookReady);
+        Assert.Equal(WudfTapStatus.Connected, receiver.Status);
     }
 
     [Fact]

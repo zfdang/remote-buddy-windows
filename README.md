@@ -71,14 +71,13 @@ Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，根据�
 ## 快速上手
 
 1. **下载并完整解压**：前往 [官网下载页](https://remote.zfdang.com/downloads/index.html#platform-windows) 或 [GitHub Releases](https://github.com/zfdang/remote-buddy-windows/releases/latest) 下载 `Remote_Buddy_Windows_*_x64.zip`（自包含单文件绿色版，基于 .NET 10 LTS 发布，无需另装运行库），将其**完整解压**到固定目录（例如 `D:\Tools\RemoteBuddy`）。如果启用了管理员权限开机自启，应用会通过 Windows 任务计划程序在登录时免 UAC 以管理员身份启动；为降低同用户下其他进程替换可执行文件的风险，建议将程序放在仅管理员可写的受控目录（例如用管理员权限复制到 `C:\Program Files\RemoteBuddy`）。
-2. **运行 Remote Buddy**。建议先以普通用户身份打开 `RemoteBuddy.App.exe`。
-   > **授予管理员权限前请注意**
+2. **以管理员身份运行 Remote Buddy**：请以管理员身份打开 `RemoteBuddy.App.exe`（仅在管理员模式下可获得完整功能，普通用户模式下无法保证程序正常工作）。
+   > **关于管理员权限与按键处理**
    >
-   > 在包含此功能的版本中，以管理员身份运行时，应用可能自动将 Frida Gadget 加载到 Windows 驱动宿主进程 `WUDFHost.exe`，读取遥控器按键并阻止部分按键传给系统。若不接受，请保持普通用户模式，并关闭以管理员身份开机自启。
-   >
-   > 以下功能也涉及管理员权限。
-   > - 管理员权限允许应用配置 BthPort ETW，补充捕获 Chromecast G9N9N 普通按键以及小米 RC003 的返回、音量加减键。
-   > - 选择豆包或 Chatterfly 时，需以管理员身份运行。应用会自动准备 USB/IP 驱动，首次语音输入时激活虚拟键盘。
+   > 以管理员身份运行是 Remote Buddy 完整工作的前提，主要涉及以下能力：
+   > - 在包含此功能的版本中，应用会自动将 Frida Gadget 加载到 Windows 驱动宿主进程 `WUDFHost.exe`，读取遥控器按键并阻止部分按键传给系统；
+   > - 配置 BthPort ETW，补充捕获 Chromecast G9N9N 普通按键以及小米 RC003 的返回、音量加减键；
+   > - 使用豆包或 Chatterfly 时自动准备 USB/IP 驱动，并在首次语音输入时激活虚拟键盘；
    > - 跨越 Windows **UIPI** 权限隔离，向管理员终端或提权应用窗口正常注入快捷键；
    > - 支持在向导内安装驱动或重启异常的蓝牙适配器。
 3. **安装 VB-CABLE 虚拟麦克风并重启 Windows**：在向导第 2 步或主界面「权限与驱动」中点击**「安装 VB-CABLE」**（应用会优先从官网镜像下载固定校验的 `VBCABLE_Driver_Pack46.zip` 并支持 VB-Audio 官网回退），在安装器中选择 `Install Driver` 后**重启电脑**。
@@ -106,7 +105,7 @@ Windows 11 已实机验证一只 RC003 与一只 G9N9N 同时连接共存：两�
 
 ## 支持的输入法与语音工具
 
-> 如果输入工具支持自动选择麦克风，可先用该模式测试遥控器语音，也方便平时继续用电脑麦克风。自动模式无法收到遥控器语音时，可手动选 **`CABLE Output (VB-Audio Virtual Cable)`**。如果工具的自动模式跟随 Windows 默认输入设备，遥控器听写时需要让它读到 `CABLE Output`。豆包和 Chatterfly 需要以管理员身份运行 Remote Buddy，由应用自动准备驱动并激活虚拟键盘。其他工具使用普通权限即可向同等权限的窗口发送快捷键。
+> 如果输入工具支持自动选择麦克风，可先用该模式测试遥控器语音，也方便平时继续用电脑麦克风。自动模式无法收到遥控器语音时，可手动选 **`CABLE Output (VB-Audio Virtual Cable)`**。如果工具的自动模式跟随 Windows 默认输入设备，遥控器听写时需要让它读到 `CABLE Output`。请始终以管理员身份运行 Remote Buddy 以确保所有功能正常工作（包括按键捕获、跨提权窗口快捷键注入，以及豆包 / Chatterfly 所需的 USB/IP 虚拟键盘驱动）。
 
 | 工具 | 推荐的快捷键激活方式 | 集成说明 |
 | :--- | :--- | :--- |

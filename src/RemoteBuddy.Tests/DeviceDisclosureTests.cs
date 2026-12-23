@@ -10,16 +10,17 @@ namespace RemoteBuddy.Tests;
 public class DeviceDisclosureTests
 {
     [Theory]
-    [InlineData(AppLocalization.ChineseCode, "普通用户")]
-    [InlineData(AppLocalization.EnglishCode, "standard user")]
-    public void AdministratorNoticesDiscloseDriverHostAndStandardUserOption(string language, string alternative)
+    [InlineData(AppLocalization.ChineseCode, "管理员", "保持普通用户模式")]
+    [InlineData(AppLocalization.EnglishCode, "administrator", "standard user mode")]
+    public void AdministratorNoticesDiscloseDriverHostAndAdminRequirement(string language, string requiredRole, string disallowedAdvice)
     {
         foreach (string key in new[] { "Env_Admin_Bullet_DriverHost", "General_Tip_RunAsAdmin_Summary" })
         {
             string notice = AppLocalization.GetTable(language)[key];
             Assert.Contains("Frida Gadget", notice);
             Assert.Contains("WUDFHost.exe", notice);
-            Assert.Contains(alternative, notice);
+            Assert.Contains(requiredRole, notice, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(disallowedAdvice, notice, StringComparison.OrdinalIgnoreCase);
         }
     }
 
