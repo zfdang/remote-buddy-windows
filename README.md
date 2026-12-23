@@ -55,13 +55,14 @@ Remote Buddy（遥控搭子）Windows 版把蓝牙电视遥控器变成 Windows 
 
 ## 与同类 Windows 蓝牙遥控器方案比较
 
-这三款开源工具都能把蓝牙电视遥控器用于 Windows 快捷控制和语音输入。主要区别在于集成重点，以及如何从配对走到日常使用。
+这四款开源工具都能把蓝牙电视遥控器用于 Windows 快捷控制和语音输入。主要区别在于集成重点，以及如何从配对走到日常使用。
 
 | 方案 | 主要侧重点 |
 | :--- | :--- |
 | **Remote Buddy（本项目）** | 面向日常听写与多遥控器使用。每只遥控器可独立设置普通键映射，向导会检查按键和收音，并在你选择的输入工具中验证真实转写。 |
 | **[无线麦 Windows 版](https://github.com/ZSTDJan/windows-remote-mic-app)** | 面向中文输入法与桌面自动化，支持搜狗、微信、豆包和 Chatterfly，以及鼠标操作和 Quicker。 |
 | **[MoteDeck](https://github.com/HZDavy/MoteDeck)** | 面向遥控器按键映射与语音控制，可通过 OpenMexia 扩展到米家设备。 |
+| **[10RemoteHub](https://github.com/yizhixiaoheigou/10RemoteHub)** | 跨平台（macOS / Windows / Android）的通用遥控器与微信扫码/「小微」手机控机工具，主打拍照学键，覆盖 2.4G 接收器、标准蓝牙、ETW 补键蓝牙及外接 USB 蓝牙棒直连四类设备。 |
 
 Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，根据所选工具发送语音快捷键。豆包与 Chatterfly 使用已准备的 USB/IP 虚拟键盘，其余工具使用 Windows SendInput。语音经本机 VB-CABLE 虚拟麦克风交给所选工具。按键采集、快捷键触发和音频传递的实现对照见 [同类 Windows 蓝牙遥控器方案技术比较](docs/remote-voice-implementations-comparison.md)。
 

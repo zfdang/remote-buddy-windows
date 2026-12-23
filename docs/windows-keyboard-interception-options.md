@@ -88,6 +88,19 @@ BLE 遥控器 (hidovergatt.dll)
   - Windows 10 / 11 64 位默认强制执行驱动签名强制（DSE）与 Secure Boot，内核 `.sys` 必须具备 **企业级 EV 代码签名证书** 并通过 **Microsoft Hardware Dev Center**（Attestation 签名或 HLK 认证签名）才能在普通用户电脑上直接加载；
   - 若无微软签名，只能开启 Test Signing 测试模式，普通用户难以接受。
 
+### 3.4 近期社区替代方案核查（2026-12）
+
+针对原版 `oblitum/Interception` 年久失修、授权受限及 HVCI 兼容性顾虑，核查了以下 GitHub 项目（截至 2026-12）：
+
+| 项目 | 许可 / 形态 | 微软签名安装包 | 关键特点与限制 | 对 Remote Buddy 的定位 |
+| :--- | :--- | :---: | :--- | :--- |
+| **[TitanCSA/Interceptor-Keyboard-Mouse](https://github.com/TitanCSA/Interceptor-Keyboard-Mouse)** & **[Interception-V2](https://github.com/TitanCSA/Interception-V2)** | 闭源商业（C++17 SDK / 兼容旧 Interception C API） | 有（Win10 1709+ / Win11 x64） | 替换兼容设备 HID 功能驱动，可按物理设备捕获/屏蔽/转发；**Demo 版有 1 小时运行上限**，完整版需联系作者（Discord）私购商业授权 | **不适合内置或作为默认依赖**（与 GPL-3.0 免费分发不兼容）；仅当未来支持可选 Interception API 后端时，已自行付费的用户可自动复用 `Interception-V2` |
+| **[OmniSoundsLab/HandtaK](https://github.com/OmniSoundsLab/HandtaK)** | MIT 开源（Class Filter Driver，0 release） | 无 | 架构最贴合需求：支持硬件 ID 识别（最多 10 键鼠）、**每设备独立 `off / observe / suppress` 模式**、句柄关闭/崩溃自动 Fail-Open 恢复直通、鼠标移动留在内核过滤不增加延迟；但属全局 Class Filter 且无预编译签名包 | **将来若走自研微软签名路线的首选开源代码参考/起点**（建议改造时收窄为目标遥控器 Device-level UpperFilter） |
+| **[jantache-microsoft/userspace-wdk-kb-mouse](https://github.com/jantache-microsoft/userspace-wdk-kb-mouse)**（KeyMouseFilter） | MIT 开源（KMDF + Rust，0 release） | 无 | 同步拦截 + **1 秒超时自动放行**、无客户端连接时零开销、支持 x64/ARM64；但同步拦截模型对主键盘延迟较敏感，且无预编译签名包 | 辅助工程参考（同步拦截与超时保护机制不如 HandtaK 的按设备独立 `off / observe / suppress` 干净） |
+| **[Lafnaps/KbdRAlt](https://github.com/Lafnaps/KbdRAlt)** / **[Devilasa/Moufiltr](https://github.com/Devilasa/Moufiltr)** | 开源 KMDF | 无 | 前者不提供按设备通用用户态事件 API；后者仅支持鼠标 | 不作为备选 |
+
+**核查结论**：社区确实已出现设计比原版 `Interception` 更现代的开源驱动（尤其是 `HandtaK`），能显著降低路线 B 的 C/WDK 编码成本；但**核心瓶颈依然没有消失**——要么接受闭源商业付费（`TitanCSA`，与 1 小时 Demo 限制），要么自己解决 **EV 代码签名 + Microsoft Hardware Dev Center 驱动签名**。
+
 ---
 
 ## 4. 用户态驱动进程 Hook 方案（Frida 注入 `WUDFHost.exe`）
@@ -113,8 +126,8 @@ BLE 遥控器 (hidovergatt.dll)
 ### Remote Buddy 选型策略
 
 1. **当前生产默认**：坚持**零注入、不装第三方驱动、仅使用微软公开 API**。COL01 高频原生键盘键（`↑↓←→ / OK / PageUp / PageDown / Delete`）保持系统原生直通，避免误伤电脑键盘；COL02 消费控制键与极低频键（如 G10S `Menu`）由应用接管。
-2. **低成本进阶实验选项**：若后续确有进阶用户强烈需要全键接管，可评估将 `Interception` 作为**可选检测后端**（应用不内置分发驱动，检测到用户已安装时启用）。
-3. **长期正式产品路线**：若具备企业资质与预算申请 EV 证书及微软 Hardware Dev Center 签名，**自研最小化 KMDF Device-level UpperFilter 驱动**是兼顾体验、稳定性与安全性的唯一正规方案。
+2. **低成本进阶实验选项**：若后续确有进阶用户强烈需要全键接管，可评估将 **Interception C API** 作为**可选检测后端**（应用不内置分发驱动；已自行安装原版 `Interception` 或付费购买 `Interception-V2` 的用户可启用，但项目本身不依赖也不内置 `TitanCSA` 商业驱动）。
+3. **长期正式产品路线**：若具备企业资质与预算申请 EV 证书及微软 Hardware Dev Center 签名，可优先参考 **`OmniSoundsLab/HandtaK`**（MIT）的设计，并收窄改造为仅挂载目标遥控器的 **KMDF Device-level UpperFilter 驱动**（`KeyMouseFilter` 可作为辅助参考）。这两者显著降低了 WDK 开发成本，但并未消除驱动签名的硬门槛。
 
 ---
 
