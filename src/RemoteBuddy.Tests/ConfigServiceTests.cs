@@ -642,10 +642,10 @@ public class ConfigServiceTests : IDisposable
                 }
               ],
               "PreferredButtonChannels": {
-                "Home": { "Source": "Etw", "ModelType": "GoogleG9N9N" },
-                "Back": { "Source": 4, "ModelType": "GoogleG9N9N" },
-                "Mute": { "Source": "RawInput", "ModelType": "GoogleG9N9N", "Firmware": "26.5" },
-                "UnknownButton": { "Source": "RawInput", "ModelType": "GoogleG9N9N" }
+                "Home": { "Source": "Etw", "Model": "GoogleG9N9N" },
+                "Back": { "Source": 4, "Model": "GoogleG9N9N" },
+                "Mute": { "Source": "RawInput", "Model": "GoogleG9N9N", "Firmware": "26.5" },
+                "UnknownButton": { "Source": "RawInput", "Model": "GoogleG9N9N" }
               }
             }
           ]

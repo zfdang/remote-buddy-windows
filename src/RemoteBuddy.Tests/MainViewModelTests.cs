@@ -2966,11 +2966,11 @@ public class MainViewModelTests
             {
                 var saved = config.Current.Devices[0].PreferredButtonChannels;
                 first.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.WudfTap);
-                first.HandleDeviceButton(addr, RemoteButton.Mute, true, MainViewModel.InputSource.HidReader);
+                first.HandleDeviceButton(addr, RemoteButton.Mute, true, MainViewModel.InputSource.RawInput);
                 Assert.Empty(saved);
-                first.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.HidReader);
-                Assert.Equal(OrdinaryButtonCaptureSource.DirectHid, saved[RemoteButton.Mute].Source);
-                Assert.Contains("Mute:DirectHid", first.BuildDiagnosticSnapshot().RemoteModel);
+                first.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.RawInput);
+                Assert.Equal(OrdinaryButtonCaptureSource.RawInput, saved[RemoteButton.Mute].Source);
+                Assert.Contains("Mute:RawInput", first.BuildDiagnosticSnapshot().RemoteModel);
             }
 
             var loaded = new ConfigService(path);
@@ -2980,7 +2980,11 @@ public class MainViewModelTests
             Assert.Empty(loaded.Current.Devices.Single(d => d.BluetoothAddress == other).PreferredButtonChannels);
             if (firmwareChanged) bt.ConnectedDeviceInformation = new(addr, FirmwareRevision: "27.0");
             actions.Clear();
-            using var second = new MainViewModel(loaded, bt, a => actions.Add(a.Action)) { GetTickCount64ForTest = () => now };
+            using var second = new MainViewModel(loaded, bt, a => actions.Add(a.Action))
+            {
+                RawInputRegistered = true,
+                GetTickCount64ForTest = () => now
+            };
             void Tap(ulong address)
             {
                 second.HandleDeviceButton(address, RemoteButton.Mute, true, MainViewModel.InputSource.Gatt);
