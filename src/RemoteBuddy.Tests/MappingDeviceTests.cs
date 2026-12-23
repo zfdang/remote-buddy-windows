@@ -24,7 +24,7 @@ public class MappingDeviceTests
     public void XiaomiAndGoogleDefaults_AlignWithMacOSButtonMappings()
     {
         var rc003 = RemoteDevice.CreateDefaultMappings(RemoteModelType.XiaomiRC003);
-        Assert.Equal(11, rc003.Count);
+        Assert.Equal(12, rc003.Count);
         Assert.Equal(ButtonAction.DeleteBackward, rc003.Single(m => m.Button == RemoteButton.Power).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.RepeatSingleClick, rc003.Single(m => m.Button == RemoteButton.Power).GetConfiguredAction(ButtonTrigger.LongPress).Action);
         // Xiaomi HID keys are intercepted by the hook and replayed with their native equivalents.
@@ -44,7 +44,7 @@ public class MappingDeviceTests
         Assert.Equal(ButtonAction.Escape, rc003.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.DeleteLine, rc003.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
         Assert.Equal(ButtonAction.TaskView, rc003.Single(m => m.Button == RemoteButton.Home).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
-        Assert.DoesNotContain(rc003, m => m.Button == RemoteButton.Menu);
+        Assert.Equal(ButtonAction.ContextMenu, rc003.Single(m => m.Button == RemoteButton.Menu).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.PlayPause, rc003.Single(m => m.Button == RemoteButton.LiveTv).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
 
         var g9n9n = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N);
@@ -306,6 +306,7 @@ public class MappingDeviceTests
         {
             var config = new ConfigService(path);
             var device = new RemoteDevice { Id = "t1", Name = "T1Remote", ModelType = RemoteModelType.T1Remote };
+            device.Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.T1Remote);
             config.Current.Devices.Add(device);
             config.Current.SelectedDeviceId = device.Id;
 

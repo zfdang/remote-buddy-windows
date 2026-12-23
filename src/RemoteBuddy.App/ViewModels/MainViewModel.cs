@@ -2163,6 +2163,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 LogDispatch("focus input", true, reportSuccess: false);
                 break;
 
+            case ButtonAction.ContextMenu:
+                bool menuDown = NativeInputSender.SendKey(NativeInputSender.VK_APPS, false);
+                bool menuUp = NativeInputSender.SendKey(NativeInputSender.VK_APPS, true);
+                LogDispatch("context menu", menuDown && menuUp);
+                break;
+
             case ButtonAction.ToggleVoice:
                 if (_bluetoothManager.IsStreaming || _bluetoothManager.SessionState == BluetoothSessionState.Opening)
                     _ = _bluetoothManager.StopVoiceSessionAsync(address);

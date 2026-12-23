@@ -80,6 +80,7 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView);
         AddDefaultMapping(list, RemoteButton.VolumeDown, ButtonAction.VolumeDown);
+        AddDefaultMapping(list, RemoteButton.Menu, ButtonAction.ContextMenu);
         AddDefaultMapping(list, RemoteButton.LiveTv, ButtonAction.PlayPause);
         return list;
     }
