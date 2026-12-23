@@ -720,6 +720,43 @@ public class G10SProBTProtocolTests
         }
     }
 
+    [Fact]
+    public void G10SProBT_CommonPhraseLayout_MatchesPhysicalPositionsAndExcludesHome()
+    {
+        Assert.False(CommonPhraseStore.SupportsBaseButtons(RemoteModelType.G10SProBT));
+
+        var rows = CommonPhraseStore.GetExtraButtonRows(RemoteModelType.G10SProBT);
+        Assert.Equal(5, rows.Count);
+        Assert.Equal([RemoteButton.PlayPause, null], rows[0]);
+        Assert.Equal([null, RemoteButton.Menu], rows[1]);
+        Assert.Equal([null, RemoteButton.VolumeUp], rows[2]);
+        Assert.Equal([null, RemoteButton.VolumeDown], rows[3]);
+        Assert.Equal([null, RemoteButton.Mute], rows[4]);
+
+        var buttons = CommonPhraseStore.GetButtons(RemoteModelType.G10SProBT);
+        Assert.Equal(
+            [RemoteButton.PlayPause, RemoteButton.Menu, RemoteButton.VolumeUp, RemoteButton.VolumeDown, RemoteButton.Mute],
+            buttons);
+        Assert.DoesNotContain(RemoteButton.Home, buttons);
+
+        var routing = new CommonPhraseRouting();
+        routing.Open("hid:g10s", buttons);
+        Assert.True(routing.Claims(RemoteButton.Menu, "hid:g10s"));
+
+        var insertDecision = routing.Handle(RemoteButton.Menu, isDown: true, "hid:g10s");
+        Assert.Equal(CommonPhraseRoutingAction.Insert, insertDecision.Action);
+        Assert.Equal(RemoteButton.Menu, insertDecision.Button);
+
+        var releaseDecision = routing.Handle(RemoteButton.Menu, isDown: false, "hid:g10s");
+        Assert.Equal(CommonPhraseRoutingAction.Consumed, releaseDecision.Action);
+        Assert.False(routing.Claims(RemoteButton.Menu, "hid:g10s"));
+
+        routing.Open("hid:g10s", buttons);
+        var closeDecision = routing.Handle(RemoteButton.Back, isDown: true, "hid:g10s");
+        Assert.Equal(CommonPhraseRoutingAction.Close, closeDecision.Action);
+        Assert.Equal(RemoteButton.Back, closeDecision.Button);
+    }
+
     [Theory]
     [InlineData(110, true, 100)]
     [InlineData(112, true, 100)]

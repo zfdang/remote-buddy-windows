@@ -67,7 +67,7 @@ public sealed class CommonPhraseStore
             ["volume_up"] = "builtin-12",
             ["menu"] = "builtin-8",
             ["youtube"] = "builtin-8",
-            ["play_pause"] = "builtin-8",
+            ["play_pause"] = "builtin-6",
             ["volume_down"] = "builtin-9",
             ["netflix"] = "builtin-9",
             ["tv"] = "builtin-10",

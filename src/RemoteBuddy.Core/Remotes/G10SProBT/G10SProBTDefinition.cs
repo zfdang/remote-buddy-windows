@@ -31,13 +31,18 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         StopsOnSecondPressAudioStart: true,
         SupportsHidVoiceSearchFallback: true);
 
+    // Align extra buttons to their physical left/right and top-to-bottom positions
+    // on the G10S Pro BT remote, and omit Home because it is only emitted via long press
+    // on the shared Back/Home physical key (short press emits Back, which cancels the overlay).
     private static readonly RemoteCommonPhraseLayout SharedLayout = new(
         SupportsBaseButtons: false,
         ExtraButtonRows:
         [
-            [RemoteButton.PlayPause, RemoteButton.Home],
-            [RemoteButton.Mute, RemoteButton.VolumeUp],
-            [null, RemoteButton.VolumeDown]
+            [RemoteButton.PlayPause, null],
+            [null, RemoteButton.Menu],
+            [null, RemoteButton.VolumeUp],
+            [null, RemoteButton.VolumeDown],
+            [null, RemoteButton.Mute]
         ]);
 
     private static readonly RemoteMappingCanvasSpec CanvasSpec = new(
