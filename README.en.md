@@ -55,13 +55,14 @@ Remote Buddy for Windows turns a Bluetooth TV remote into a system-wide voice-in
 
 ## Comparison with Similar Windows Bluetooth Remote Tools
 
-These three open-source projects all bring Bluetooth TV remotes to Windows for shortcuts and voice input. Their main differences are integration focus and onboarding flow:
+These four open-source projects all bring Bluetooth TV remotes to Windows for shortcuts and voice input. Their main differences are integration focus and onboarding flow:
 
 | Solution | Primary Focus |
 | :--- | :--- |
 | **Remote Buddy (this project)** | Built for everyday dictation and multi-remote setups. Each remote gets independent button mappings, and a guided wizard verifies ordinary buttons, mic audio, and real transcription in your chosen tool. |
 | **[windows-remote-mic-app](https://github.com/ZSTDJan/windows-remote-mic-app)** | Built for Chinese IMEs and desktop automation, supporting Sogou, WeType, Doubao, and Chatterfly alongside mouse emulation and Quicker. |
 | **[MoteDeck](https://github.com/HZDavy/MoteDeck)** | Built for remote button mapping and voice control, with OpenMexia integration for Mijia smart-home devices. |
+| **[10RemoteHub](https://github.com/yizhixiaoheigou/10RemoteHub)** | Cross-platform (macOS / Windows / Android) controller featuring photo-based button learning, WeChat scan/Xiaowei phone control, and four remote classes (2.4G receivers, standard BLE, ETW-assisted BLE, and dedicated USB Bluetooth dongle direct mode). |
 
 Remote Buddy captures remote input via Windows Bluetooth and input APIs and dispatches the voice hotkey for your selected tool (USB/IP virtual keyboard for Doubao and Chatterfly; `SendInput` for other tools) while routing remote audio into VB-CABLE. For a deeper technical comparison of button capture, shortcut injection, and audio routing, see [Comparison of Windows Bluetooth Remote Voice Implementations](docs/remote-voice-implementations-comparison.md) (Chinese).
 
