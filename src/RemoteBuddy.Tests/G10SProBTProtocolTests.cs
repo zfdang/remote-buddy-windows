@@ -700,19 +700,20 @@ public class G10SProBTProtocolTests
     [Fact]
     public void G10SProBT_CommonPhraseLayout_MatchesPhysicalPositionsAndExcludesHome()
     {
-        Assert.False(CommonPhraseStore.SupportsBaseButtons(RemoteModelType.G10SProBT));
+        Assert.True(CommonPhraseStore.SupportsBaseButtons(RemoteModelType.G10SProBT));
 
         var rows = CommonPhraseStore.GetExtraButtonRows(RemoteModelType.G10SProBT);
-        Assert.Equal(5, rows.Count);
-        Assert.Equal([RemoteButton.PlayPause, null], rows[0]);
-        Assert.Equal([null, RemoteButton.Menu], rows[1]);
-        Assert.Equal([null, RemoteButton.VolumeUp], rows[2]);
-        Assert.Equal([null, RemoteButton.VolumeDown], rows[3]);
-        Assert.Equal([null, RemoteButton.Mute], rows[4]);
+        Assert.Equal(4, rows.Count);
+        Assert.Equal([null, RemoteButton.Menu], rows[0]);
+        Assert.Equal([RemoteButton.PageUp, RemoteButton.VolumeUp], rows[1]);
+        Assert.Equal([RemoteButton.PageDown, RemoteButton.VolumeDown], rows[2]);
+        Assert.Equal([RemoteButton.Delete, RemoteButton.Mute], rows[3]);
 
         var buttons = CommonPhraseStore.GetButtons(RemoteModelType.G10SProBT);
         Assert.Equal(
-            [RemoteButton.PlayPause, RemoteButton.Menu, RemoteButton.VolumeUp, RemoteButton.VolumeDown, RemoteButton.Mute],
+            [RemoteButton.Ok, RemoteButton.Left, RemoteButton.Up, RemoteButton.Right, RemoteButton.Down,
+             RemoteButton.Menu, RemoteButton.PageUp, RemoteButton.VolumeUp, RemoteButton.PageDown,
+             RemoteButton.VolumeDown, RemoteButton.Delete, RemoteButton.Mute],
             buttons);
         Assert.DoesNotContain(RemoteButton.Home, buttons);
 

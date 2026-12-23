@@ -27,10 +27,11 @@ public sealed class T1RemoteDefinition : RemoteDefinitionBase
         SuppressesBrowserHomeKey: true);
 
     private static readonly RemoteCommonPhraseLayout SharedLayout = new(
-        SupportsBaseButtons: false,
+        SupportsBaseButtons: true,
         ExtraButtonRows:
         [
-            [RemoteButton.Mute, RemoteButton.Home]
+            [RemoteButton.Mute, RemoteButton.Home],
+            [null, RemoteButton.Menu]
         ]);
 
     private static readonly RemoteMappingCanvasSpec CanvasSpec = new(

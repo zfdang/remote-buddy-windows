@@ -1914,7 +1914,7 @@ public class MainViewModelTests
     }
 
     [Fact]
-    public void CommonPhraseOverlay_XiaomiRemote_DoesNotClaimNativeOkOrArrows()
+    public void CommonPhraseOverlay_XiaomiRemote_ClaimsDpadAndExtraButtons()
     {
         string path = Path.Combine(Path.GetTempPath(), $"phrase-xiaomi-{Guid.NewGuid():N}.json");
         try
@@ -1939,23 +1939,28 @@ public class MainViewModelTests
             };
             vm.RequestCloseCommonPhraseOverlay += () => overlayClosed++;
 
+            // D-pad OK is intercepted by the hook and inserted like any other phrase key
             vm.ToggleCommonPhraseOverlay(addr);
-
-            // OK emits native Windows Enter on Xiaomi; overlay must leave it alone
             vm.HandleDeviceButton(addr, RemoteButton.Ok, true);
             vm.HandleDeviceButton(addr, RemoteButton.Ok, false);
-            Assert.Equal(0, overlayClosed);
-            Assert.Empty(inserter.InsertedTexts);
+            Assert.Equal(1, overlayClosed);
+            Assert.Single(inserter.InsertedTexts);
+            Assert.Equal("好的", inserter.InsertedTexts[0]);
 
+            overlayClosed = 0;
+            vm.ToggleCommonPhraseOverlay(addr);
             vm.HandleDeviceButton(addr, RemoteButton.Menu, true);
             vm.HandleDeviceButton(addr, RemoteButton.Menu, false);
-            Assert.Equal(0, overlayClosed);
-            Assert.Empty(inserter.InsertedTexts);
+            Assert.Equal(1, overlayClosed);
+            Assert.Equal(2, inserter.InsertedTexts.Count);
+            Assert.Equal("总结一下", inserter.InsertedTexts[1]);
 
+            overlayClosed = 0;
+            vm.ToggleCommonPhraseOverlay(addr);
             vm.HandleDeviceButton(addr, RemoteButton.Home, true);
             vm.HandleDeviceButton(addr, RemoteButton.Home, false);
             Assert.Equal(1, overlayClosed);
-            Assert.Single(inserter.InsertedTexts);
+            Assert.Equal(3, inserter.InsertedTexts.Count);
         }
         finally
         {

@@ -12,12 +12,12 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
     private static readonly string[] GuideSteps = ["Devices_Guide_Xiaomi_1"];
 
     private static readonly RemoteCommonPhraseLayout SharedLayout = new(
-        SupportsBaseButtons: false,
+        SupportsBaseButtons: true,
         ExtraButtonRows:
         [
             [null, RemoteButton.VolumeUp],
             [RemoteButton.Home, RemoteButton.VolumeDown],
-            [null, RemoteButton.LiveTv]
+            [RemoteButton.Menu, RemoteButton.LiveTv]
         ]);
 
     private static readonly RemoteMappingCanvasSpec CanvasSpec = new(

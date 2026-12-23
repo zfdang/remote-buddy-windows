@@ -33,14 +33,13 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
     // on the G10S Pro BT remote, and omit Home because it is only emitted via long press
     // on the shared Back/Home physical key (short press emits Back, which cancels the overlay).
     private static readonly RemoteCommonPhraseLayout SharedLayout = new(
-        SupportsBaseButtons: false,
+        SupportsBaseButtons: true,
         ExtraButtonRows:
         [
-            [RemoteButton.PlayPause, null],
             [null, RemoteButton.Menu],
-            [null, RemoteButton.VolumeUp],
-            [null, RemoteButton.VolumeDown],
-            [null, RemoteButton.Mute]
+            [RemoteButton.PageUp, RemoteButton.VolumeUp],
+            [RemoteButton.PageDown, RemoteButton.VolumeDown],
+            [RemoteButton.Delete, RemoteButton.Mute]
         ]);
 
     private static readonly RemoteMappingCanvasSpec CanvasSpec = new(
