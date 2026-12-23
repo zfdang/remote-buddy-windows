@@ -149,6 +149,7 @@ Windows 版已移除按键映射总开关。连接遥控器后，当前映射始
 - 本地日志和「复制诊断」保留设备和版本、遥控功能键、快捷键、已识别的 HID 与 ATT 控制报文、路径及错误上下文。采集时排除音频、转写、键入正文和剪贴板。复制会附带近期日志，并从磁盘上当前及轮转文件补齐可用记录。排查更早的问题可从「打开日志文件夹」获取相关文件。
 - [Windows 蓝牙遥控器输入分层](docs/windows-ble-input-layers.md) · 对照 BthPort ETW、用户态 HID-over-GATT 驱动、WinRT GATT 和 Raw Input 各层可见的信号
 - [Frida / Frida Gadget 驱动层采集方案](docs/frida-gadget-hid-tap-design.md) · 从 `WUDFHost.exe` 的 HID-over-GATT 驱动回调读取按键报告的备选方案及其维护成本
+- [Windows 原生键盘键拦截方案调研与评估](docs/windows-keyboard-interception-options.md) · 评估用户态 Hook、内核键盘过滤驱动（Interception / 自研 KMDF）与 UMDF 注入方案的边界与签名门槛
 - [豆包语音快捷键与 USB/IP 虚拟键盘](docs/doubao-voice-hotkeys.md) · 说明豆包对 `LLKHF_INJECTED` 的过滤机制、USB/IP 虚拟键盘路径与验收步骤
 - [虚拟音频与驱动集成方案](docs/virtual-audio-and-driver.md) · Windows DSE 驱动签名约束、VB-CABLE 状态检测流转与 WASAPI 推流设计
 - [按键监听与快捷键注入规范](docs/input-and-hotkeys.md) · Raw Input 监听与附加映射边界、Pre-roll / Drain 时序保证及 UIPI 权限说明

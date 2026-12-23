@@ -147,6 +147,7 @@ Microphone audio → ATVV audio notifications              → Pure C# IMA ADPCM
 - Both local runtime logs and **Copy Diagnostics** retain device/software versions, remote button/HID/ATT reports, shortcuts, stack traces, paths, and error context, while excluding audio waveforms, transcripts, typed text, and clipboard contents at collection time.
 - [Windows BLE Input Layers](docs/windows-ble-input-layers.md) · Signal visibility across BthPort ETW, user-mode HID-over-GATT, WinRT GATT, and Raw Input
 - [Frida / Frida Gadget Driver-Level Tap Design](docs/frida-gadget-hid-tap-design.md) · Alternative `WUDFHost.exe` HID-over-GATT hook design and maintenance tradeoffs
+- [Windows Native Keyboard Interception Options](docs/windows-keyboard-interception-options.md) · Evaluates user-mode hooks, kernel keyboard filter drivers (Interception / custom KMDF), and UMDF injection tradeoffs
 - [Doubao Voice Hotkeys & USB/IP Virtual Keyboard](docs/doubao-voice-hotkeys.md) · Explains `LLKHF_INJECTED` filtering, USB/IP keyboard path, and acceptance checks
 - [Virtual Audio & Driver Integration](docs/virtual-audio-and-driver.md) · Windows DSE constraints, VB-CABLE detection states, and WASAPI streaming design
 - [Input Listening & Hotkey Injection Spec](docs/input-and-hotkeys.md) · Raw Input vs. remapping boundaries, Pre-roll / Drain timing guarantees, and UIPI notes

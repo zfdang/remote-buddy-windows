@@ -116,3 +116,4 @@ G10S Pro BT 语音走独立 ATVV GATT 路径，点按免提（再按一次停止
 - Raw Input 与 VK 映射：[RawInputReceiver.cs](../src/RemoteBuddy.Platform.Windows/Input/RawInputReceiver.cs)
 - ETW 报告解析：[ChromecastEtwReceiver.cs](../src/RemoteBuddy.Platform.Windows/Input/ChromecastEtwReceiver.cs)
 - 输入分层背景：[Windows 蓝牙遥控器输入分层](windows-ble-input-layers.md)、[按键监听与快捷键注入规范](input-and-hotkeys.md)
+- 原生键盘键拦截方案评估：[Windows 原生键盘键拦截方案调研与评估](windows-keyboard-interception-options.md)
