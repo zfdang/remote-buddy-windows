@@ -309,8 +309,13 @@ internal sealed class AppSelfUpdater
     /// <summary>
     /// Runs in a separate --apply-update worker after the main instance has exited.
     /// </summary>
-    internal static void ApplyUpdate(string jobPath)
+    internal static void ApplyUpdate(
+        string jobPath,
+        Func<string, string, IReadOnlyList<string>, Process?>? launchReplacement = null)
     {
+        Func<string, string, IReadOnlyList<string>, Process?> launch =
+            launchReplacement ?? UpdatePackageApplier.Launch;
+
         string logPath = Path.Combine(Path.GetDirectoryName(jobPath) ?? TempRoot, WorkerLogFileName);
         string resultPath = Path.Combine(ProfileDirectory, ResultFileName);
         string? tag = null;
@@ -341,7 +346,9 @@ internal sealed class AppSelfUpdater
             oldProcessExited = true;
 
             UpdatePackageApplier.VerifyPackageSha256(job.ZipPath, job.Sha256);
-            string newExe = Path.Combine(tempDirectory, UpdatePackageApplier.ExeFileName + UpdatePackageApplier.NewSuffix);
+            // Stage under the real executable name so IsRemoteBuddyExecutableIdentity's
+            // file-name check validates what will actually be installed.
+            string newExe = Path.Combine(tempDirectory, UpdatePackageApplier.ExeFileName);
             UpdatePackageApplier.ExtractExecutable(job.ZipPath, newExe);
 
             string targetExe = Path.Combine(installDirectory, exeFileName);
@@ -355,7 +362,7 @@ internal sealed class AppSelfUpdater
             Log(logPath, "Executable replaced; starting updated instance.");
 
             string updatedExe = Path.Combine(installDirectory, exeFileName);
-            using var launched = UpdatePackageApplier.Launch(updatedExe, installDirectory, launchArgs);
+            using var launched = launch(updatedExe, installDirectory, launchArgs);
             if (launched is null)
                 throw new InvalidOperationException("Could not start the updated executable.");
 
@@ -393,7 +400,7 @@ internal sealed class AppSelfUpdater
                 {
                     try
                     {
-                        UpdatePackageApplier.Launch(existingExe, installDirectory, launchArgs ?? []);
+                        launch(existingExe, installDirectory, launchArgs ?? []);
                         Log(logPath, "Relaunched previous executable after update failure.");
                     }
                     catch (Exception relaunchError) { Log(logPath, $"Relaunch failed: {relaunchError}"); }
