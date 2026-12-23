@@ -268,8 +268,11 @@ public class WudfHidTapTests
         Assert.Contains("const SCRIPT_PORT = 45678;", script);
         Assert.Contains("const SCRIPT_TOKEN = \"abc123\";", script);
         Assert.Contains("0x80018483", script);
+        Assert.Contains("const INTERCEPT_PROTOCOL = 2;", script);
         Assert.Contains("HOGP_INDEXED_USAGES", script);
         Assert.Contains("processHogpBuffer", script);
+        Assert.Contains("hogpTargetMacs", script);
+        Assert.Contains("boundCopyHandles", script);
         Assert.Contains("RemoteBuddy physical remote v1", script);
         Assert.Contains("orig.and(uint64(\"0x8000000000000000\"))", script);
         Assert.DoesNotContain("orig.and(ptr(", script);
@@ -370,7 +373,9 @@ public class WudfHidTapTests
             {
                 var root = enableDoc.RootElement;
                 Assert.Equal("enable", root.GetProperty("action").GetString());
-                Assert.Equal(sourceKey, root.GetProperty("selected_key").GetString());
+                var enabledTarget = Assert.Single(root.GetProperty("targets").EnumerateArray());
+                Assert.Equal(sourceKey, enabledTarget.GetProperty("selected_key").GetString());
+                Assert.Equal("ccbbaa332211", enabledTarget.GetProperty("mac_hex").GetString());
                 Assert.Equal(0x12FCC, root.GetProperty("hogp_layout").GetProperty("rva").GetInt32());
                 Assert.Equal(24, root.GetProperty("hogp_layout").GetProperty("address_offset").GetInt32());
             }
@@ -394,7 +399,8 @@ public class WudfHidTapTests
             await writer.WriteLineAsync(JsonSerializer.Serialize(new
             {
                 kind = "keyboard_report",
-                raw = "010000650000000000"
+                raw = "010000650000000000",
+                source_key = sourceKey
             }));
             await readyTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -403,7 +409,8 @@ public class WudfHidTapTests
             {
                 kind = "consumer_report",
                 raw = "02e900",
-                intercepted = true
+                intercepted = true,
+                source_key = sourceKey
             }));
 
             // Malformed JSON and wrong field types must be logged and ignored without killing the loop.
@@ -412,10 +419,15 @@ public class WudfHidTapTests
             await writer.WriteLineAsync("{\"kind\":\"copy_candidate\",\"handle\":\"0x1234\",\"epoch\":\"bad\"}");
 
             // Live usage update must be pushed to the connected Gadget.
-            receiver.UpdateSuppressedUsages([0x65], [0x00E9, 0x0223]);
+            receiver.UpdateTarget(target with { SuppressedKeyboardUsages = [0x65], SuppressedConsumerUsages = [0x00E9, 0x0223] });
             string? updateLine = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
             Assert.NotNull(updateLine);
-            Assert.Contains("update_usages", updateLine);
+            using (var updateDoc = JsonDocument.Parse(updateLine!))
+            {
+                Assert.Equal("update_usages", updateDoc.RootElement.GetProperty("action").GetString());
+                var updatedTarget = Assert.Single(updateDoc.RootElement.GetProperty("targets").EnumerateArray());
+                Assert.Equal(sourceKey, updatedTarget.GetProperty("selected_key").GetString());
+            }
 
             // HOGP 8-byte indexed report still succeeds after malformed lines and preserves intercepted flag.
             await writer.WriteLineAsync(JsonSerializer.Serialize(new
@@ -423,7 +435,8 @@ public class WudfHidTapTests
                 kind = "hogp_report",
                 raw = "0300000000000000",
                 len = 8,
-                intercepted = true
+                intercepted = true,
+                source_key = sourceKey
             }));
             await hogpTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -508,7 +521,7 @@ public class WudfHidTapTests
         _ = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(receiver.IsActive);
 
-        await writer.WriteLineAsync(JsonSerializer.Serialize(new { kind = "keyboard_report", raw = "010000650000000000" }));
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new { kind = "keyboard_report", raw = "010000650000000000", source_key = sourceKey }));
         await downTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         await writer.WriteLineAsync(JsonSerializer.Serialize(new { kind = "intercept_expired", reason = "lease_timeout" }));
@@ -526,7 +539,7 @@ public class WudfHidTapTests
         using (var reEnableDoc = JsonDocument.Parse(reEnableLine!))
         {
             Assert.Equal("enable", reEnableDoc.RootElement.GetProperty("action").GetString());
-            Assert.Equal(sourceKey, reEnableDoc.RootElement.GetProperty("selected_key").GetString());
+            Assert.Equal(sourceKey, Assert.Single(reEnableDoc.RootElement.GetProperty("targets").EnumerateArray()).GetProperty("selected_key").GetString());
         }
 
         // Gadget acknowledges re-enable -> receiver restores active state and lease renewal.
@@ -567,6 +580,178 @@ public class WudfHidTapTests
         Assert.False(result.Succeeded);
         Assert.Equal(7788, disarmedPid);
         Assert.Equal(WudfTapStatus.Failed, receiver.Status);
+    }
+
+    [Fact]
+    public async Task WudfHidTapReceiver_SharedHost_MultipleTargetsRouteBySourceKey()
+    {
+        ulong addrA = 0xC05D39C2CC72;
+        ulong addrB = 0x4754514CA28D;
+        string keyA = WudfHostLocator.ComputeSourceKey(Guid.Parse("11111111-2222-3333-4444-555555555555"));
+        string keyB = WudfHostLocator.ComputeSourceKey(Guid.Parse("22222222-3333-4444-5555-666666666666"));
+        var layout = new HidOverGattLayout(0x18DAC, 8, "10.0.26100.9818");
+        var targetA = new WudfTapTargetConfig(addrA, keyA, false, [0x3E], [], layout);
+        var targetB = new WudfTapTargetConfig(addrB, keyB, false, [0x65], [0x00E9], layout);
+
+        using var receiver = new WudfHidTapReceiver();
+        var kbdEvents = new List<(ulong Addr, RemoteButton Btn, bool Down)>();
+        var consumerEvents = new List<(ulong Addr, RemoteButton Btn, bool Down)>();
+        var hogpEvents = new List<ulong>();
+        var rawEvents = new List<WudfTapRawEvent>();
+        var releasedAddresses = new List<ulong>();
+        var kbdATcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var consBTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hogpBTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var kbdBTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        receiver.KeyboardButtonEvent += (a, b, d, _) =>
+        {
+            lock (kbdEvents) kbdEvents.Add((a, b, d));
+            if (a == addrA && d) kbdATcs.TrySetResult();
+            if (a == addrB && d) kbdBTcs.TrySetResult();
+        };
+        receiver.ConsumerButtonEvent += (a, b, d, _) =>
+        {
+            lock (consumerEvents) consumerEvents.Add((a, b, d));
+            if (a == addrB && d) consBTcs.TrySetResult();
+        };
+        receiver.HogpReportReceived += (a, _) => { hogpEvents.Add(a); if (a == addrB) hogpBTcs.TrySetResult(); };
+        receiver.RawEventReceived += raw => { lock (rawEvents) rawEvents.Add(raw); };
+        receiver.HogpReleaseAllRequested += a =>
+        {
+            releasedAddresses.Add(a);
+            if (a == addrB) releaseTcs.TrySetResult();
+        };
+
+        Assert.True(receiver.StartServer([targetA, targetB], "fixed-test-token"));
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+        using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+
+        static async Task<JsonElement> ReadActionAsync(StreamReader reader, string action)
+        {
+            for (int i = 0; i < 16; i++)
+            {
+                string? line = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.NotNull(line);
+                using var doc = JsonDocument.Parse(line!);
+                if (doc.RootElement.GetProperty("action").GetString() == action)
+                    return doc.RootElement.Clone();
+            }
+            throw new Xunit.Sdk.XunitException($"did not receive action={action}");
+        }
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "ready",
+            token = receiver.SessionTokenForTest,
+            pid = 3804,
+            hook_installed = true,
+            hogp_hook_state = "ready",
+            source_entry_status = "verified",
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+        var enableDoc = await ReadActionAsync(reader, "enable");
+        {
+            Assert.Equal(0x18DAC, enableDoc.GetProperty("hogp_layout").GetProperty("rva").GetInt32());
+            var targets = enableDoc.GetProperty("targets").EnumerateArray().ToArray();
+            Assert.Equal(2, targets.Length);
+            Assert.Equal(keyA, targets[0].GetProperty("selected_key").GetString());
+            Assert.Equal("72ccc2395dc0", targets[0].GetProperty("mac_hex").GetString());
+            Assert.Equal(keyB, targets[1].GetProperty("selected_key").GetString());
+            Assert.Equal("8da24c515447", targets[1].GetProperty("mac_hex").GetString());
+        }
+
+        // UMDF copy handle belonging to the second device must be bound by its source key.
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "copy_candidate",
+            handle = "0xBEEF",
+            epoch = 7,
+            source_key = keyB
+        }));
+        var bindDoc = await ReadActionAsync(reader, "bind_copy_handle");
+        Assert.Equal("0xBEEF", bindDoc.GetProperty("handle").GetString());
+
+        // First device keyboard voice key.
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "keyboard_report",
+            raw = "0100003e0000000000",
+            intercepted = true,
+            source_key = keyA
+        }));
+        await kbdATcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains(kbdEvents, e => e.Addr == addrA && e.Btn == RemoteButton.Voice && e.Down);
+
+        // Second device consumer and HOGP reports.
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "consumer_report",
+            raw = "02e900",
+            intercepted = true,
+            source_key = keyB
+        }));
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "hogp_report",
+            raw = "0300000000000000",
+            intercepted = true,
+            source_key = keyB
+        }));
+        await consBTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await hogpBTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains(consumerEvents, e => e.Addr == addrB && e.Btn == RemoteButton.VolumeUp && e.Down);
+        Assert.Equal([addrB], hogpEvents);
+        Assert.Contains(rawEvents, e => e.BluetoothAddress == addrA && e.Kind == "keyboard_report");
+        Assert.Contains(rawEvents, e => e.BluetoothAddress == addrB && e.Kind == "hogp_report");
+
+        // Unknown source key must not be routed to either device.
+        // A subsequent control line acts as an ordering barrier on the same TCP stream.
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "keyboard_report",
+            raw = "010000650000000000",
+            source_key = new string('0', 64)
+        }));
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "copy_candidate",
+            handle = "0xDEAD",
+            epoch = 8,
+            source_key = new string('0', 64)
+        }));
+        var rejectDoc = await ReadActionAsync(reader, "reject_copy_handle");
+        Assert.Equal("0xDEAD", rejectDoc.GetProperty("handle").GetString());
+        Assert.DoesNotContain(kbdEvents, e => e.Addr == addrB && e.Btn == RemoteButton.Menu);
+
+        // Removing one target re-enables the Gadget with the remaining target only.
+        receiver.RemoveTarget(addrA);
+        var reEnableDoc = await ReadActionAsync(reader, "enable");
+        {
+            var remaining = Assert.Single(reEnableDoc.GetProperty("targets").EnumerateArray());
+            Assert.Equal(keyB, remaining.GetProperty("selected_key").GetString());
+        }
+        Assert.False(receiver.HasTarget(addrA));
+        Assert.True(receiver.HasTarget(addrB));
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "keyboard_report",
+            raw = "010000650000000000",
+            intercepted = true,
+            source_key = keyB
+        }));
+        await kbdBTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains(kbdEvents, e => e.Addr == addrB && e.Btn == RemoteButton.Menu && e.Down);
+
+        // Disconnect synthesizes release and HOGP release for the remaining device only.
+        client.Close();
+        await releaseTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains(kbdEvents, e => e.Addr == addrB && e.Btn == RemoteButton.Menu && !e.Down);
+        Assert.Equal([addrA, addrB], releasedAddresses);
     }
 
     [Fact]

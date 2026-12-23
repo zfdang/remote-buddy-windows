@@ -41,7 +41,7 @@ public partial class MainViewModel
 
     private bool CanRestore(ulong address, Channel channel) => channel switch
     {
-        Channel.WudfTap => _wudfTapReceivers.GetValueOrDefault(address)?.IsActive == true,
+        Channel.WudfTap => IsWudfTapActive(address),
         Channel.DirectHid => _hidReaders.GetValueOrDefault(address)?.IsRunning == true,
         Channel.RawInput => RawInputRegistered && _bluetoothManager.IsDeviceReady(address),
         Channel.Gatt => _bluetoothManager.IsDeviceReady(address),

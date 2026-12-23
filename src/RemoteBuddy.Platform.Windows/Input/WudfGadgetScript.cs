@@ -12,10 +12,10 @@ namespace RemoteBuddy.Platform.Windows.Input;
 /// </summary>
 public static class WudfGadgetScript
 {
-    public const int InterceptProtocolVersion = 1;
+    public const int InterceptProtocolVersion = 2;
     public const uint UmdfCopyIoctl = 0x80018483;
     public const int MaxInterceptLeaseMs = 5000;
-    public const string ScriptBuildId = "rb-wudf-tap-1";
+    public const string ScriptBuildId = "rb-wudf-tap-2";
 
     public static string BuildConfigJson(int port, string sessionToken)
     {
@@ -73,20 +73,16 @@ public static class WudfGadgetScript
         let hookInstalled = false;
         let hogpHookState = "idle";
         let hogpInterceptor = null;
-        let hogpTargetMac = null;
+        let hogpTargetMacs = new Map();
         let hogpAddressOffset = 0;
         let interceptLeaseDeadline = 0;
         let interceptionReady = false;
-        let boundCopyHandle = null;
-        let pendingCopyCandidate = null;
+        let boundCopyHandles = new Map();
+        let pendingCopyCandidates = new Map();
         let copyHandleEpoch = 0;
         let lastHookError = "";
-        let selectedSourceKey = null;
-        let exclusiveSourceVerified = false;
-        let suppressedKeyboardUsages = new Set();
-        let suppressedConsumerUsages = new Set();
-        let hadSuppressedKeyboard = false;
-        let hadSuppressedConsumer = false;
+        let targets = new Map();
+        let exclusiveFallbackKey = null;
         let sourceApi = null;
         let sourceEntryInfo = {};
         let sourceEntryStatus = "not_checked";
@@ -367,24 +363,26 @@ public static class WudfGadgetScript
           return null;
         }
 
+        function syncInterceptionReady() {
+          let ready = false;
+          boundCopyHandles.forEach(state => { if (state.interceptionReady) ready = true; });
+          interceptionReady = ready;
+        }
+
         function interceptionActive() {
           if (output === null || interceptLeaseDeadline === 0) return false;
           if (Date.now() < interceptLeaseDeadline) return true;
           interceptLeaseDeadline = 0;
-          interceptionReady = false;
-          hadSuppressedKeyboard = false;
-          hadSuppressedConsumer = false;
+          resetCopyOwnership();
           emit({ kind: "intercept_expired", protocol: INTERCEPT_PROTOCOL });
           return false;
         }
 
         function resetCopyOwnership() {
-          boundCopyHandle = null;
-          pendingCopyCandidate = null;
+          boundCopyHandles.clear();
+          pendingCopyCandidates.clear();
           copyHandleEpoch++;
           interceptionReady = false;
-          hadSuppressedKeyboard = false;
-          hadSuppressedConsumer = false;
           sourceHandles.clear();
         }
 
@@ -395,11 +393,12 @@ public static class WudfGadgetScript
               frame.buffer.equals(args[8]) && frame.inputLength === args[7].toUInt32() &&
               frame.outputLength === args[9].toUInt32()) {
             if (frame.key !== null) {
-              return frame.key === selectedSourceKey ? { kind: "device", key: frame.key } : null;
+              return targets.has(frame.key) ? { kind: "device", key: frame.key } : null;
             }
           }
-          if (exclusiveSourceVerified && selectedSourceKey !== null) {
-            return { kind: "exclusive", key: selectedSourceKey };
+          // Exclusive fallback is only safe when this single target owns the whole WUDFHost.
+          if (exclusiveFallbackKey !== null && targets.has(exclusiveFallbackKey)) {
+            return { kind: "exclusive", key: exclusiveFallbackKey };
           }
           return null;
         }
@@ -440,29 +439,30 @@ public static class WudfGadgetScript
           emit({ kind: "control_ack", action, accepted, state, detail: detail || "", protocol: INTERCEPT_PROTOCOL });
         }
 
-        function installHogpHook(layout) {
+        function installHogpHook(layout, macMap) {
           if (hogpInterceptor !== null) {
             hogpInterceptor.detach();
             hogpInterceptor = null;
           }
           if (!layout || typeof layout !== "object") {
             hogpHookState = "disabled";
+            hogpTargetMacs.clear();
             return;
           }
           const rva = Number(layout.rva);
           const addrOffset = Number(layout.address_offset);
-          const macBytes = layout.mac_bytes;
-          if (!Number.isInteger(rva) || rva <= 0 || !Number.isInteger(addrOffset) || addrOffset < 0 ||
-              !Array.isArray(macBytes) || macBytes.length !== 6) {
+          if (!Number.isInteger(rva) || rva <= 0 || !Number.isInteger(addrOffset) || addrOffset < 0) {
             hogpHookState = "invalid_layout";
+            hogpTargetMacs.clear();
             return;
           }
           const mod = Process.findModuleByName("microsoft.bluetooth.profiles.hidovergatt.dll");
           if (mod === null) {
             hogpHookState = "module_missing";
+            hogpTargetMacs.clear();
             return;
           }
-          hogpTargetMac = macBytes.slice(0, 6);
+          hogpTargetMacs = macMap instanceof Map ? macMap : new Map();
           hogpAddressOffset = addrOffset;
           const callback = mod.base.add(rva);
           const iidBytes = new Uint8Array([0xef, 0x0f, 0x5a, 0x90, 0x53, 0xbc, 0xdf, 0x11, 0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda]);
@@ -478,13 +478,13 @@ public static class WudfGadgetScript
             0x0221, 0x0223, 0x0224, 0x00E9, 0x00EA, 0x0077, 0x0078, 0x0079, 0x0089
           ];
 
-          function isHogpIndexSuppressed(idx) {
+          function isHogpIndexSuppressed(idx, target) {
             if (idx < 1 || idx > HOGP_INDEXED_USAGES.length) return false;
             const usage = HOGP_INDEXED_USAGES[idx - 1];
-            return suppressedConsumerUsages.has(usage) || (idx === 17 && suppressedConsumerUsages.has(0x0189));
+            return target.consumerUsages.has(usage) || (idx === 17 && target.consumerUsages.has(0x0189));
           }
 
-          function processHogpBuffer(buf) {
+          function processHogpBuffer(buf, target) {
             let access = ptr(0);
             try {
               if (buf.isNull()) return null;
@@ -503,26 +503,26 @@ public static class WudfGadgetScript
 
               if (len === 8 && bytes[1] === 0 && bytes[2] === 0 && bytes[3] === 0 &&
                   bytes[4] === 0 && bytes[5] === 0 && bytes[6] === 0 && bytes[7] === 0) {
-                if (isHogpIndexSuppressed(bytes[0])) {
+                if (isHogpIndexSuppressed(bytes[0], target)) {
                   dataPtr.writeU8(0);
                   intercepted = true;
                 }
               } else if (len === 2) {
                 const usage = bytes[0] | (bytes[1] << 8);
-                if (bytes[1] === 0 && isHogpIndexSuppressed(bytes[0])) {
+                if (bytes[1] === 0 && isHogpIndexSuppressed(bytes[0], target)) {
                   dataPtr.writeByteArray([0, 0]);
                   intercepted = true;
-                } else if (usage !== 0 && suppressedConsumerUsages.has(usage)) {
+                } else if (usage !== 0 && target.consumerUsages.has(usage)) {
                   dataPtr.writeByteArray([0, 0]);
                   intercepted = true;
                 }
               } else if (len === 3) {
-                if (bytes[0] === 0x01 && bytes[2] === 0 && isHogpIndexSuppressed(bytes[1])) {
+                if (bytes[0] === 0x01 && bytes[2] === 0 && isHogpIndexSuppressed(bytes[1], target)) {
                   dataPtr.add(1).writeByteArray([0, 0]);
                   intercepted = true;
                 } else if (bytes[0] === 0x02) {
                   const usage = bytes[1] | (bytes[2] << 8);
-                  if (usage !== 0 && suppressedConsumerUsages.has(usage)) {
+                  if (usage !== 0 && target.consumerUsages.has(usage)) {
                     dataPtr.add(1).writeByteArray([0, 0]);
                     intercepted = true;
                   }
@@ -540,14 +540,16 @@ public static class WudfGadgetScript
               try {
                 if (!interceptionActive()) return;
                 const adapter = args[0];
-                const addr = new Uint8Array(adapter.add(hogpAddressOffset).readByteArray(6));
-                for (let i = 0; i < 6; i++) if (addr[i] !== hogpTargetMac[i]) return;
-                const processed = processHogpBuffer(args[2]);
+                const mac = hex(adapter.add(hogpAddressOffset), 6);
+                const sourceKey = hogpTargetMacs.get(mac);
+                const target = sourceKey ? targets.get(sourceKey) : null;
+                if (!target) return;
+                const processed = processHogpBuffer(args[2], target);
                 if (processed === null) return;
                 const { bytes, intercepted } = processed;
                 let hexStr = "";
                 for (let i = 0; i < bytes.length; i++) hexStr += bytes[i].toString(16).padStart(2, "0");
-                emit({ kind: "hogp_report", raw: hexStr, len: bytes.length, intercepted, source_key: selectedSourceKey });
+                emit({ kind: "hogp_report", raw: hexStr, len: bytes.length, intercepted, source_key: sourceKey, mac });
               } catch (_err) {
                 emit({ kind: "error", code: "hogp_callback_exception" });
               }
@@ -574,26 +576,41 @@ public static class WudfGadgetScript
             return;
           }
           if (action === "update_usages") {
-            suppressedKeyboardUsages = new Set(Array.isArray(message.keyboard_usages) ? message.keyboard_usages : []);
-            suppressedConsumerUsages = new Set(Array.isArray(message.consumer_usages) ? message.consumer_usages : []);
+            const updates = Array.isArray(message.targets) ? message.targets : [];
+            for (const item of updates) {
+              const target = targets.get(item && item.selected_key);
+              if (!target) continue;
+              target.keyboardUsages = new Set(Array.isArray(item.keyboard_usages) ? item.keyboard_usages : []);
+              target.consumerUsages = new Set(Array.isArray(item.consumer_usages) ? item.consumer_usages : []);
+            }
             ack(action, true, interceptionActive() ? "enabled" : "disabled", "");
             return;
           }
           if (action === "bind_copy_handle" || action === "reject_copy_handle") {
-            const candidate = pendingCopyCandidate;
-            if (!interceptionActive() || candidate === null || message.handle !== candidate.handle || message.epoch !== candidate.epoch) {
+            const candidate = pendingCopyCandidates.get(message.handle);
+            if (!interceptionActive() || !candidate || message.epoch !== candidate.epoch) {
               ack(action, false, "disabled", "stale_copy_candidate");
               return;
             }
             if (action === "reject_copy_handle") {
-              resetCopyOwnership();
-              exclusiveSourceVerified = false;
+              pendingCopyCandidates.delete(candidate.handle);
               ack(action, true, "unbound", "");
               return;
             }
-            boundCopyHandle = candidate.handle;
-            interceptionReady = candidate.prebound === true || candidate.neutral;
-            pendingCopyCandidate = null;
+            let bound = boundCopyHandles.get(candidate.handle);
+            if (bound === undefined) {
+              bound = {
+                key: candidate.key,
+                interceptionReady: candidate.prebound === true || candidate.neutral,
+                hadSuppressedKeyboard: false,
+                hadSuppressedConsumer: false
+              };
+              boundCopyHandles.set(candidate.handle, bound);
+            } else {
+              bound.interceptionReady = bound.interceptionReady || candidate.prebound === true || candidate.neutral;
+            }
+            pendingCopyCandidates.delete(candidate.handle);
+            syncInterceptionReady();
             ack(action, true, "bound", "");
             return;
           }
@@ -607,67 +624,90 @@ public static class WudfGadgetScript
           }
           if (action === "enable") {
             resetCopyOwnership();
-            if (typeof message.selected_key !== "string" || !/^[a-f0-9]{64}$/.test(message.selected_key)) {
+            const items = Array.isArray(message.targets) ? message.targets : [];
+            if (items.length === 0) {
               interceptLeaseDeadline = 0;
               ack(action, false, "disabled", "invalid_source_selection");
               return;
             }
-            selectedSourceKey = message.selected_key;
-            exclusiveSourceVerified = message.exclusive_source_verified === true;
-            suppressedKeyboardUsages = new Set(Array.isArray(message.keyboard_usages) ? message.keyboard_usages : []);
-            suppressedConsumerUsages = new Set(Array.isArray(message.consumer_usages) ? message.consumer_usages : []);
+            const nextTargets = new Map();
+            const macMap = new Map();
+            for (const item of items) {
+              if (!item || typeof item.selected_key !== "string" || !/^[a-f0-9]{64}$/.test(item.selected_key) ||
+                  typeof item.mac_hex !== "string" || !/^[a-f0-9]{12}$/.test(item.mac_hex)) {
+                interceptLeaseDeadline = 0;
+                resetCopyOwnership();
+                ack(action, false, "disabled", "invalid_source_selection");
+                return;
+              }
+              if (nextTargets.has(item.selected_key)) continue;
+              nextTargets.set(item.selected_key, {
+                key: item.selected_key,
+                macHex: item.mac_hex,
+                keyboardUsages: new Set(Array.isArray(item.keyboard_usages) ? item.keyboard_usages : []),
+                consumerUsages: new Set(Array.isArray(item.consumer_usages) ? item.consumer_usages : [])
+              });
+              macMap.set(item.mac_hex, item.selected_key);
+            }
+            targets = nextTargets;
+            exclusiveFallbackKey = targets.size === 1 && items[0].exclusive_source_verified === true
+              ? items[0].selected_key : null;
             if (message.hogp_layout) {
-              try { installHogpHook(message.hogp_layout); }
+              try { installHogpHook(message.hogp_layout, macMap); }
               catch (_err) { hogpHookState = "hook_exception"; }
+            } else {
+              installHogpHook(null, macMap);
             }
           }
           interceptLeaseDeadline = Date.now() + leaseMs;
           ack(action, true, "enabled", hogpHookState);
         }
 
-        function processKeyboardCopy(ptrOut) {
+        function processKeyboardCopy(ptrOut, target, boundState) {
           const original = new Uint8Array(ptrOut.readByteArray(EXPECTED_KBD_LENGTH));
           if (original[0] !== 0x01 || original[2] !== 0x00) return null;
           let rawHex = "";
           for (let i = 0; i < EXPECTED_KBD_LENGTH; i++) rawHex += original[i].toString(16).padStart(2, "0");
           const isNeutral = rawHex.slice(6) === "000000000000";
-          if (!interceptionReady) {
+          if (!boundState.interceptionReady) {
             if (!isNeutral) return null;
-            interceptionReady = true;
+            boundState.interceptionReady = true;
+            syncInterceptionReady();
           }
           const kept = [];
           const suppressed = [];
           for (let i = 3; i < EXPECTED_KBD_LENGTH; i++) {
             const code = original[i];
             if (code === 0) continue;
-            if (suppressedKeyboardUsages.has(code)) suppressed.push(code);
+            if (target.keyboardUsages.has(code)) suppressed.push(code);
             else kept.push(code);
           }
-          const shouldEmit = suppressed.length > 0 || hadSuppressedKeyboard;
+          const shouldEmit = suppressed.length > 0 || boundState.hadSuppressedKeyboard;
           if (!shouldEmit) return null;
           if (suppressed.length > 0) {
             const patched = [0, 0, 0, 0, 0, 0];
             for (let i = 0; i < kept.length && i < 6; i++) patched[i] = kept[i];
             ptrOut.add(3).writeByteArray(patched);
           }
-          hadSuppressedKeyboard = suppressed.length > 0;
+          boundState.hadSuppressedKeyboard = suppressed.length > 0;
           return { kind: "keyboard_report", raw: rawHex, original: Array.from(original), suppressed, kept };
         }
 
-        function processConsumerCopy(ptrOut) {
+        function processConsumerCopy(ptrOut, target, boundState) {
           const original = new Uint8Array(ptrOut.readByteArray(EXPECTED_CONSUMER_LENGTH));
           if (original[0] !== 0x02) return null;
           const usage = original[1] | (original[2] << 8);
           const rawHex = Array.from(original).map(b => b.toString(16).padStart(2, "0")).join("");
-          if (!interceptionReady) {
+          if (!boundState.interceptionReady) {
             if (usage !== 0) return null;
-            interceptionReady = true;
+            boundState.interceptionReady = true;
+            syncInterceptionReady();
           }
-          const match = usage !== 0 && suppressedConsumerUsages.has(usage);
-          const shouldEmit = match || hadSuppressedConsumer;
+          const match = usage !== 0 && target.consumerUsages.has(usage);
+          const shouldEmit = match || boundState.hadSuppressedConsumer;
           if (!shouldEmit) return null;
           if (match) ptrOut.add(1).writeByteArray([0, 0]);
-          hadSuppressedConsumer = match;
+          boundState.hadSuppressedConsumer = match;
           return { kind: "consumer_report", raw: rawHex, original: Array.from(original), usage, intercepted: match };
         }
 
@@ -693,7 +733,7 @@ public static class WudfGadgetScript
             Interceptor.attach(deviceTarget, {
               onEnter(args) {
                 this.sourceFrame = null;
-                if (!interceptionActive() || selectedSourceKey === null) return;
+                if (!interceptionActive() || targets.size === 0) return;
                 const inLen = args[3].toUInt32();
                 const outLen = args[5].toUInt32();
                 const frame = { handle: args[0], metadata: args[2], inputLength: inLen, buffer: args[4], outputLength: outLen, key: null };
@@ -721,6 +761,8 @@ public static class WudfGadgetScript
               this.capture = false;
               this.ownedEvent = null;
               this.copyCandidate = null;
+              this.boundState = null;
+              this.boundKey = null;
               this.captureEpoch = copyHandleEpoch;
               if (args[5].toUInt32() !== UMDF_COPY_IOCTL) return;
               copyHealth.ioctl_calls++;
@@ -736,23 +778,40 @@ public static class WudfGadgetScript
               this.output = args[8];
               this.outLen = outLen;
               const handleStr = args[0].toString();
-              if (boundCopyHandle === null) {
+              let bound = boundCopyHandles.get(handleStr);
+              if (bound === undefined) {
                 // Only prebind when the exact device-stack callsite proved ownership.
                 // Exclusive-host fallback always waits for explicit bind_copy_handle.
-                const prebound = selectedSourceKey !== null && source.kind === "device" && source.key === selectedSourceKey;
-                pendingCopyCandidate = { handle: handleStr, epoch: ++copyHandleEpoch, neutral: false, announced: false, source_kind: source.kind, source_key: source.key, prebound };
-                this.copyCandidate = pendingCopyCandidate;
+                const prebound = source.kind === "device" && targets.has(source.key);
+                const candidate = { handle: handleStr, epoch: ++copyHandleEpoch, neutral: false, announced: false, source_kind: source.kind, source_key: source.key, prebound };
+                pendingCopyCandidates.set(handleStr, candidate);
+                this.copyCandidate = candidate;
                 this.captureEpoch = copyHandleEpoch;
                 if (prebound) {
-                  boundCopyHandle = handleStr;
-                  interceptionReady = true;
+                  bound = { key: source.key, interceptionReady: true, hadSuppressedKeyboard: false, hadSuppressedConsumer: false };
+                  boundCopyHandles.set(handleStr, bound);
+                  syncInterceptionReady();
                 } else {
                   return;
                 }
+              } else if (bound.key !== source.key) {
+                // The handle changed device ownership; fail closed for this handle.
+                boundCopyHandles.delete(handleStr);
+                syncInterceptionReady();
+                const candidate = { handle: handleStr, epoch: ++copyHandleEpoch, neutral: false, announced: false, source_kind: source.kind, source_key: source.key, prebound: false };
+                pendingCopyCandidates.set(handleStr, candidate);
+                this.copyCandidate = candidate;
+                this.captureEpoch = copyHandleEpoch;
+                return;
               }
-              if (handleStr !== boundCopyHandle) return;
+              const target = targets.get(bound.key);
+              if (target === undefined) return;
+              this.boundKey = bound.key;
+              this.boundState = bound;
               try {
-                this.ownedEvent = outLen === EXPECTED_KBD_LENGTH ? processKeyboardCopy(args[8]) : processConsumerCopy(args[8]);
+                this.ownedEvent = outLen === EXPECTED_KBD_LENGTH
+                  ? processKeyboardCopy(args[8], target, bound)
+                  : processConsumerCopy(args[8], target, bound);
               } catch (_err) {
                 lastHookError = "copy_entry_exception";
               }
@@ -760,14 +819,15 @@ public static class WudfGadgetScript
             onLeave(retval) {
               if (!this.capture || this.output.isNull()) return;
               const status = retval.toUInt32();
-              if (this.captureEpoch === copyHandleEpoch && this.copyCandidate !== null && this.copyCandidate === pendingCopyCandidate && status === 0) {
-                if (pendingCopyCandidate.prebound !== true && this.outLen === EXPECTED_KBD_LENGTH) {
+              const candidate = this.copyCandidate;
+              if (this.captureEpoch === copyHandleEpoch && candidate !== null && candidate === pendingCopyCandidates.get(candidate.handle) && status === 0) {
+                if (candidate.prebound !== true && this.outLen === EXPECTED_KBD_LENGTH) {
                   const raw = hex(this.output, EXPECTED_KBD_LENGTH);
-                  pendingCopyCandidate.neutral = raw.startsWith("010000") && raw.slice(6) === "000000000000";
+                  candidate.neutral = raw.startsWith("010000") && raw.slice(6) === "000000000000";
                 }
-                if (!pendingCopyCandidate.announced) {
-                  pendingCopyCandidate.announced = true;
-                  emit({ kind: "copy_candidate", handle: pendingCopyCandidate.handle, epoch: pendingCopyCandidate.epoch, protocol: INTERCEPT_PROTOCOL, source_kind: pendingCopyCandidate.source_kind, source_key: pendingCopyCandidate.source_key });
+                if (!candidate.announced) {
+                  candidate.announced = true;
+                  emit({ kind: "copy_candidate", handle: candidate.handle, epoch: candidate.epoch, protocol: INTERCEPT_PROTOCOL, source_kind: candidate.source_kind, source_key: candidate.source_key });
                 }
               }
               if (status !== 0) {
@@ -778,9 +838,9 @@ public static class WudfGadgetScript
                 }
                 return;
               }
-              if (this.captureEpoch !== copyHandleEpoch || !interceptionActive() || this.ownedEvent === null) return;
+              if (this.captureEpoch !== copyHandleEpoch || !interceptionActive() || this.ownedEvent === null || this.boundKey === null) return;
               copyHealth.intercepted_reports++;
-              const payload = Object.assign({}, this.ownedEvent, { protocol: INTERCEPT_PROTOCOL, source_key: selectedSourceKey });
+              const payload = Object.assign({}, this.ownedEvent, { protocol: INTERCEPT_PROTOCOL, source_key: this.boundKey });
               delete payload.original;
               emit(payload);
             }
@@ -790,10 +850,13 @@ public static class WudfGadgetScript
             onEnter(args) {
               const handleStr = args[0].toString();
               sourceHandles.delete(handleStr);
-              if (handleStr !== boundCopyHandle && (pendingCopyCandidate === null || handleStr !== pendingCopyCandidate.handle)) return;
-              resetCopyOwnership();
-              interceptLeaseDeadline = 0;
-              emit({ kind: "error", code: "bound_copy_handle_closed" });
+              const bound = boundCopyHandles.get(handleStr);
+              const candidate = pendingCopyCandidates.get(handleStr);
+              if (!bound && !candidate) return;
+              boundCopyHandles.delete(handleStr);
+              pendingCopyCandidates.delete(handleStr);
+              syncInterceptionReady();
+              emit({ kind: "error", code: "bound_copy_handle_closed", handle: handleStr, source_key: bound ? bound.key : candidate.source_key });
             }
           });
 
@@ -885,7 +948,8 @@ public static class WudfGadgetScript
               intercept_enabled: interceptionActive(),
               intercept_ready: interceptionReady,
               hogp_hook_state: hogpHookState,
-              copy_health: Object.assign({}, copyHealth, { source_bound: boundCopyHandle !== null })
+              target_count: targets.size,
+              copy_health: Object.assign({}, copyHealth, { source_bound: boundCopyHandles.size })
             });
           }
         }, HEARTBEAT_INTERVAL_MS);
