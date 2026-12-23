@@ -71,8 +71,12 @@ Remote Buddy captures remote input via Windows Bluetooth and input APIs and disp
 ## Quick Start
 
 1. **Download and extract everything**: Download `Remote_Buddy_Windows_*_x64.zip` from the [website downloads page](https://remote.zfdang.com/downloads/index.en.html#platform-windows) or [GitHub Releases](https://github.com/zfdang/remote-buddy-windows/releases/latest) (self-contained single-file portable build on .NET 10 LTS—no separate runtime install needed) and extract **all files** into a permanent folder (e.g., `D:\Tools\RemoteBuddy`). When launch-at-startup is enabled while running as Administrator, Remote Buddy registers a Windows Task Scheduler logon task so it starts elevated without UAC prompts; to prevent non-admin processes under the same account from replacing the executable, placing it in an administrator-controlled folder (such as `C:\Program Files\RemoteBuddy` copied with admin privileges) is recommended.
-2. **Launch Remote Buddy**: Open `RemoteBuddy.App.exe` (if SmartScreen appears on first launch, choose **More info → Run anyway**).
-   > 💡 **Why administrator privileges are recommended**:
+2. **Launch Remote Buddy**. Start `RemoteBuddy.App.exe` as a standard user.
+   > **Before granting administrator privileges**
+   >
+   > In builds that include this feature, running as administrator may automatically load Frida Gadget into the Windows driver host process `WUDFHost.exe` to read remote button presses and block some of them from reaching Windows. To avoid this, use standard user mode and keep elevated startup disabled.
+   >
+   > The following features also use administrator privileges.
    > - Allows the app to configure BthPort ETW to capture ordinary buttons on Chromecast G9N9N and Back / Volume+ / Volume- on Xiaomi RC003.
    > - Required when using Doubao or Tencent Chatterfly so Remote Buddy can prepare the USB/IP driver and activate the virtual keyboard on first dictation.
    > - Crosses Windows **UIPI** boundaries so shortcuts work reliably in elevated terminals or admin windows.

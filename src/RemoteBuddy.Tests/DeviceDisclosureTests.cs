@@ -10,6 +10,20 @@ namespace RemoteBuddy.Tests;
 public class DeviceDisclosureTests
 {
     [Theory]
+    [InlineData(AppLocalization.ChineseCode, "普通用户")]
+    [InlineData(AppLocalization.EnglishCode, "standard user")]
+    public void AdministratorNoticesDiscloseDriverHostAndStandardUserOption(string language, string alternative)
+    {
+        foreach (string key in new[] { "Env_Admin_Bullet_DriverHost", "General_Tip_RunAsAdmin_Summary" })
+        {
+            string notice = AppLocalization.GetTable(language)[key];
+            Assert.Contains("Frida Gadget", notice);
+            Assert.Contains("WUDFHost.exe", notice);
+            Assert.Contains(alternative, notice);
+        }
+    }
+
+    [Theory]
     [InlineData(AppLocalization.ChineseCode, "标准输入")]
     [InlineData(AppLocalization.EnglishCode, "standard input")]
     public void DeviceSummaryDistinguishesDriverHostFromStandardInput(string language, string standard)
