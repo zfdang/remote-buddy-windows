@@ -3,8 +3,24 @@ name: Windows build and release
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'reviews/**'
+      - 'README.md'
+      - 'README.en.md'
+      - 'AGENTS.md'
+      - '.gitignore'
+      - '.github/ISSUE_TEMPLATE/**'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'reviews/**'
+      - 'README.md'
+      - 'README.en.md'
+      - 'AGENTS.md'
+      - '.gitignore'
+      - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch:
 
 permissions:
