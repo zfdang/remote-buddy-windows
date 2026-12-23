@@ -231,10 +231,12 @@
                                                          Style="{StaticResource TriggerSwitchRadioStyle}"
                                                          Content="{resources:Loc Trigger_Double}"
                                                          Margin="2,0"
+                                                         Visibility="{Binding CanSelectDoubleClick, Converter={StaticResource BoolToVisibilityConverter}}"
                                                          IsChecked="{Binding IsEditingDoubleClick, Mode=TwoWay}"/>
                                             <RadioButton GroupName="MappingTriggerSwitch"
                                                          Style="{StaticResource TriggerSwitchRadioStyle}"
                                                          Content="{resources:Loc Trigger_Long}"
+                                                         Visibility="{Binding CanSelectLongPress, Converter={StaticResource BoolToVisibilityConverter}}"
                                                          IsChecked="{Binding IsEditingLongPress, Mode=TwoWay}"/>
                                         </StackPanel>
                                     </Border>

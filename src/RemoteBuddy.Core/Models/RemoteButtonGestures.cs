@@ -24,12 +24,16 @@ public sealed class RemoteButtonGestures
         _execute = execute;
     }
 
-    private sealed class Press(ButtonMapping mapping, Func<bool>? stillForeground, string? applicationScope)
+    private sealed class Press(ButtonMapping mapping, Func<bool>? stillForeground, string? applicationScope, bool singleClickOnly)
     {
         public RemoteButton Button => mapping.Button;
         public ConfiguredButtonAction SingleClick { get; } = mapping.GetEffectiveAction(ButtonTrigger.SingleClick);
-        public ConfiguredButtonAction LongPress { get; } = mapping.GetEffectiveAction(ButtonTrigger.LongPress);
-        public ConfiguredButtonAction DoubleClick { get; } = mapping.GetEffectiveAction(ButtonTrigger.DoubleClick);
+        public ConfiguredButtonAction LongPress { get; } = singleClickOnly
+            ? ConfiguredButtonAction.Disabled
+            : mapping.GetEffectiveAction(ButtonTrigger.LongPress);
+        public ConfiguredButtonAction DoubleClick { get; } = singleClickOnly
+            ? ConfiguredButtonAction.Disabled
+            : mapping.GetEffectiveAction(ButtonTrigger.DoubleClick);
         public bool IsDown { get; set; } = true;
         public bool IsSecondPress { get; set; }
         public bool FiredOnPress { get; set; }
@@ -51,7 +55,11 @@ public sealed class RemoteButtonGestures
 
     private readonly Dictionary<RemoteButton, Press> _presses = new();
 
-    public void HandleDown(ButtonMapping mapping, Func<bool>? stillForeground = null, string? applicationScope = null)
+    public void HandleDown(
+        ButtonMapping mapping,
+        Func<bool>? stillForeground = null,
+        string? applicationScope = null,
+        bool singleClickOnly = false)
     {
         var single = mapping.GetEffectiveAction(ButtonTrigger.SingleClick);
         if (single.Action == ButtonAction.DirectPassthrough)
@@ -73,7 +81,7 @@ public sealed class RemoteButtonGestures
         }
         else
         {
-            press = new Press(mapping, stillForeground, applicationScope);
+            press = new Press(mapping, stillForeground, applicationScope, singleClickOnly);
             _presses.Add(button, press);
             if (!press.HasDoubleClick && !press.HasLongPress)
             {

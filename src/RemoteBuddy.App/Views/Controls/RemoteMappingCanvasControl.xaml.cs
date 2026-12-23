@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.ComponentModel;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -315,12 +316,13 @@ public partial class RemoteMappingCanvasControl : UserControl
         triggersGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
         triggersGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
+        bool singleClickOnly = _vm?.IsSingleClickOnlyButton(button) == true;
         var orderedTriggers = new[]
         {
             (Trigger: ButtonTrigger.SingleClick, Title: AppLocalization.Get("Trigger_Single"), Col: 0),
             (Trigger: ButtonTrigger.DoubleClick, Title: AppLocalization.Get("Trigger_Double"), Col: 2),
             (Trigger: ButtonTrigger.LongPress, Title: AppLocalization.Get("Trigger_Long"), Col: 4)
-        };
+        }.Where(t => !singleClickOnly || t.Trigger == ButtonTrigger.SingleClick);
 
         string notSetText = AppLocalization.Get("Action_NotSet");
         foreach (var (trigger, title, col) in orderedTriggers)
@@ -365,7 +367,8 @@ public partial class RemoteMappingCanvasControl : UserControl
                 HorizontalAlignment = HorizontalAlignment.Center
             });
             chipBtn.Content = stack;
-            Grid.SetColumn(chipBtn, col);
+            Grid.SetColumn(chipBtn, singleClickOnly ? 0 : col);
+            if (singleClickOnly) Grid.SetColumnSpan(chipBtn, 5);
             triggersGrid.Children.Add(chipBtn);
         }
 

@@ -564,6 +564,12 @@ public partial class RemoteDevice : ObservableObject
     public static bool IsSystemOwnedPowerButton(RemoteModelType type, RemoteButton button) =>
         type == RemoteModelType.G10SProBT && button == RemoteButton.Power;
 
+    // G10S Pro BT Back/Home share one physical key: short press emits Back,
+    // ~3s long press emits Home in firmware. Menu long press toggles backlight in
+    // hardware. None of these buttons can carry app-level DoubleClick/LongPress gestures.
+    public static bool IsSingleClickOnlyButton(RemoteModelType type, RemoteButton button) =>
+        type == RemoteModelType.G10SProBT && button is RemoteButton.Back or RemoteButton.Home or RemoteButton.Menu;
+
     public static ConfiguredButtonAction GetDefaultAction(
         RemoteModelType type,
         RemoteButton button,

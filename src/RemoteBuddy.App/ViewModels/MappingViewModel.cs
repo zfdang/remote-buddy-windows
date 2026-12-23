@@ -376,6 +376,11 @@ public partial class MappingViewModel : ObservableObject
     public bool HasUrlTestFeedback => !string.IsNullOrEmpty(UrlTestFeedback);
     public bool IsNativeKeyboardPassthrough(RemoteButton button) =>
         SelectedDevice != null && RemoteDevice.IsNativeKeyboardPassthroughButton(SelectedDevice.ModelType, button);
+    public bool IsSingleClickOnlyButton(RemoteButton button) =>
+        SelectedDevice != null && RemoteDevice.IsSingleClickOnlyButton(SelectedDevice.ModelType, button);
+    public bool IsEditingSingleClickOnly => EditingButton is { } btn && IsSingleClickOnlyButton(btn);
+    public bool CanSelectDoubleClick => !IsEditingSingleClickOnly;
+    public bool CanSelectLongPress => !IsEditingSingleClickOnly;
     public bool IsSystemPowerLocked =>
         SelectedDevice != null && EditingButton is { } powerBtn &&
         RemoteDevice.IsSystemOwnedPowerButton(SelectedDevice.ModelType, powerBtn);
@@ -385,6 +390,7 @@ public partial class MappingViewModel : ObservableObject
         (EditingButton is { } lockedBtn && IsNativeKeyboardPassthrough(lockedBtn));
     public bool CanRestoreEditingDefault =>
         !IsNativeKeyboardLocked && EditingButton is { } button && EditingTrigger is { } trigger &&
+        (!IsSingleClickOnlyButton(button) || trigger == ButtonTrigger.SingleClick) &&
         (ActiveApplicationProfile is { } profile
             ? profile.OverridesTrigger(button, trigger)
             : trigger is ButtonTrigger.SingleClick or ButtonTrigger.LongPress);
@@ -733,6 +739,9 @@ public partial class MappingViewModel : ObservableObject
 
     private void BeginEdit(RemoteButton button, ButtonTrigger trigger, bool scrollIntoView)
     {
+        if (trigger != ButtonTrigger.SingleClick && IsSingleClickOnlyButton(button))
+            trigger = ButtonTrigger.SingleClick;
+
         SelectButton(button);
         EditingButton = button;
         EditingTrigger = trigger;
@@ -766,6 +775,7 @@ public partial class MappingViewModel : ObservableObject
     public void SwitchEditingTrigger(ButtonTrigger trigger)
     {
         if (EditingButton is not { } btn || EditingTrigger == trigger) return;
+        if (trigger != ButtonTrigger.SingleClick && IsSingleClickOnlyButton(btn)) return;
         BeginEdit(btn, trigger, scrollIntoView: false);
     }
 
@@ -1472,6 +1482,9 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(IsEditingLongPress));
         OnPropertyChanged(nameof(EditingConfiguredAction));
         OnPropertyChanged(nameof(IsNativeKeyboardLocked));
+        OnPropertyChanged(nameof(IsEditingSingleClickOnly));
+        OnPropertyChanged(nameof(CanSelectDoubleClick));
+        OnPropertyChanged(nameof(CanSelectLongPress));
         OnPropertyChanged(nameof(IsSystemPowerLocked));
         OnPropertyChanged(nameof(ShowNativeKeyboardLockedNotice));
         OnPropertyChanged(nameof(CanClearEditingAction));
