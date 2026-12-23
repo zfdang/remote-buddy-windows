@@ -68,12 +68,23 @@ public partial class MainViewModel
         {
             DisposeWudfTapReceiver(stale);
         }
+        foreach (var staleUi in EnvironmentVm.WudfDevices.Where(d => !readyAddresses.Contains(d.BluetoothAddress)).ToArray())
+        {
+            EnvironmentVm.RemoveWudfTapDeviceState(staleUi.BluetoothAddress);
+        }
 
-        if (!IsWudfTapSupportedHost() || !IsAdministratorForTest() || FridaGadgetAssets.FindBundledDllPath() == null)
+        if (!IsWudfTapSupportedHost())
+            return;
+
+        EnvironmentVm.RefreshWudfTapAssetStatus();
+
+        if (!IsAdministratorForTest() || FridaGadgetAssets.FindBundledDllPath() == null)
             return;
 
         HidOverGattLayout? cachedHogpLayout = null;
-        if (HidOverGattLayouts.TryResolveFromFile(HidOverGattLayouts.DefaultModulePath, out var resolvedLayout, out string dllSha256))
+        bool hogpMatched = HidOverGattLayouts.TryResolveFromFile(HidOverGattLayouts.DefaultModulePath, out var resolvedLayout, out string dllSha256);
+        EnvironmentVm.UpdateWudfHidOverGattInfo(hogpMatched, dllSha256, hogpMatched ? resolvedLayout : null);
+        if (hogpMatched)
         {
             cachedHogpLayout = resolvedLayout;
             if (!string.Equals(_loggedHidOverGattSha256, dllSha256, StringComparison.OrdinalIgnoreCase))
@@ -91,6 +102,7 @@ public partial class MainViewModel
         foreach (var device in ready)
         {
             ulong address = device.BluetoothAddress;
+            string deviceName = device.DisplayName;
             var (_, definition) = ResolveEffectiveRemote(device);
             var mappings = device.Mappings?.ToDictionary(m => m.Button);
             byte[] kbdUsages = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(definition, mappings, device.ApplicationButtonProfiles);
@@ -111,6 +123,7 @@ public partial class MainViewModel
 
             if (!WudfHostLocator.TryFindHost(address, device.ContainerId, out var hostTarget, out string locateReason))
             {
+                EnvironmentVm.ReportWudfTapDeviceState(address, deviceName, null, WudfTapStatus.Unavailable, locateReason);
                 if (_wudfUnavailableLogged.Add(address))
                 {
                     AppLogger.Info($"WUDFHost tap unavailable for addr=0x{address:X12}: reason={locateReason}; falling back to ETW/RawInput", "MainViewModel");
@@ -120,6 +133,7 @@ public partial class MainViewModel
 
             if (_wudfReceiverHostPids.ContainsValue(hostTarget.HostPid))
             {
+                EnvironmentVm.ReportWudfTapDeviceState(address, deviceName, hostTarget.HostPid, WudfTapStatus.Unavailable, "host_pid_busy");
                 if (_wudfUnavailableLogged.Add(address))
                 {
                     AppLogger.Info($"WUDFHost PID {hostTarget.HostPid} already hosts an active tap; keeping addr=0x{address:X12} on ETW/RawInput fallback", "MainViewModel");
@@ -128,7 +142,10 @@ public partial class MainViewModel
             }
 
             if (string.IsNullOrEmpty(hostTarget.SourceKey))
+            {
+                EnvironmentVm.ReportWudfTapDeviceState(address, deviceName, hostTarget.HostPid, WudfTapStatus.Unavailable, "missing_source_key");
                 continue;
+            }
 
             bool exclusive = WudfHostLocator.IsHostExclusiveForDevice(hostTarget.HostPid, hostTarget.ContainerId);
             var hogpLayout = definition.Capabilities.UsesGoogleEtwCapture ? cachedHogpLayout : null;
@@ -144,12 +161,13 @@ public partial class MainViewModel
             receiver.KeyboardButtonEvent += OnWudfKeyboardButton;
             receiver.ConsumerButtonEvent += OnWudfConsumerButton;
             receiver.HogpReportReceived += OnWudfHogpReport;
-            receiver.StatusChanged += (status, reason) => OnWudfTapStatusChanged(address, hostTarget.HostPid, status, reason);
+            int pid = hostTarget.HostPid;
+            receiver.StatusChanged += (status, reason) => OnWudfTapStatusChanged(receiver, address, pid, status, reason);
 
             _wudfTapReceivers[address] = receiver;
-            _wudfReceiverHostPids[address] = hostTarget.HostPid;
+            _wudfReceiverHostPids[address] = pid;
+            EnvironmentVm.ReportWudfTapDeviceState(address, deviceName, pid, WudfTapStatus.Starting, "injecting");
 
-            int pid = hostTarget.HostPid;
             _ = Task.Run(() =>
             {
                 var result = receiver.StartAndInject(pid, config);
@@ -158,6 +176,16 @@ public partial class MainViewModel
                 {
                     RunOnUi(() =>
                     {
+                        var failStatus = result.Kind == WudfInjectResultKind.Skipped ? WudfTapStatus.Unavailable : WudfTapStatus.Failed;
+                        EnvironmentVm.ReportWudfTapDeviceState(
+                            address,
+                            deviceName,
+                            pid,
+                            failStatus,
+                            result.Reason,
+                            sourceEntryStatus: receiver.SourceEntryStatus,
+                            win32Error: result.Win32Error,
+                            actualHash: result.ActualHash);
                         if (_wudfTapReceivers.TryGetValue(address, out var current) && ReferenceEquals(current, receiver))
                         {
                             DisposeWudfTapReceiver(address);
@@ -168,9 +196,22 @@ public partial class MainViewModel
         }
     }
 
-    private void OnWudfTapStatusChanged(ulong address, int hostPid, WudfTapStatus status, string reason) => RunOnUi(() =>
+    private void OnWudfTapStatusChanged(WudfHidTapReceiver receiver, ulong address, int hostPid, WudfTapStatus status, string reason) => RunOnUi(() =>
     {
-        AppLogger.Info($"WUDFHost tap status changed: addr=0x{address:X12}, hostPid={hostPid}, status={status}, reason={reason}", "MainViewModel");
+        AppLogger.Info($"WUDFHost tap status changed: addr=0x{address:X12}, hostPid={hostPid}, status={status}, reason={reason}, sourceEntryStatus={receiver.SourceEntryStatus}", "MainViewModel");
+        if (_wudfTapReceivers.TryGetValue(address, out var current) &&
+            ReferenceEquals(current, receiver) &&
+            !(status == WudfTapStatus.Idle && reason == "stopped"))
+        {
+            string deviceName = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address)?.DisplayName ?? $"0x{address:X12}";
+            EnvironmentVm.ReportWudfTapDeviceState(
+                address,
+                deviceName,
+                hostPid,
+                status,
+                reason,
+                sourceEntryStatus: receiver.SourceEntryStatus);
+        }
         var ready = KnownRemotes()
             .DistinctBy(d => d.BluetoothAddress)
             .Where(d => _bluetoothManager.IsDeviceReady(d.BluetoothAddress))

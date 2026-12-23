@@ -68,6 +68,71 @@
                 </StackPanel>
             </Border>
 
+            <!-- WUDFHost / Frida Gadget Driver-Host Interception -->
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,18,0,0">
+                <StackPanel>
+                    <DockPanel LastChildFill="False" Margin="0,0,0,12">
+                        <TextBlock Text="{resources:Loc Env_Wudf_Title}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" DockPanel.Dock="Left"/>
+                        <Border Background="{Binding WudfStatusBadgeBgColor, Converter={StaticResource ThemeBrushConverter}}"
+                                BorderBrush="{Binding WudfStatusBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}"
+                                BorderThickness="1" CornerRadius="10" Padding="10,3" DockPanel.Dock="Right">
+                            <TextBlock Text="{Binding WudfStatusBadgeText}"
+                                       Foreground="{Binding WudfStatusBadgeColor, Converter={StaticResource ThemeBrushConverter}}"
+                                       FontSize="12" FontWeight="Medium"/>
+                        </Border>
+                    </DockPanel>
+
+                    <TextBlock Text="{resources:Loc Env_Wudf_Intro}"
+                               Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                    <TextBlock Text="{Binding WudfGadgetSummaryText}"
+                               Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                    <TextBlock Text="{Binding WudfHidOverGattSummaryText}"
+                               Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                    <TextBlock Text="{Binding WudfAssetGuidanceText}"
+                               Foreground="{Binding WudfStatusBadgeColor, Converter={StaticResource ThemeBrushConverter}}"
+                               FontSize="12.5" TextWrapping="Wrap" Margin="0,4,0,8"
+                               Visibility="{Binding HasWudfAssetGuidance, Converter={StaticResource BoolToVisibilityConverter}}"/>
+
+                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,10,0,12"/>
+
+                    <TextBlock Text="{resources:Loc Env_Wudf_DevicesTitle}" FontWeight="SemiBold"
+                               Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,8"/>
+                    <TextBlock Text="{resources:Loc Env_Wudf_NoDevices}"
+                               Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12.5" TextWrapping="Wrap"
+                               Visibility="{Binding ShowWudfNoDevicesHint, Converter={StaticResource BoolToVisibilityConverter}}"/>
+
+                    <ItemsControl ItemsSource="{Binding WudfDevices}"
+                                  Visibility="{Binding HasWudfDevices, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <DockPanel LastChildFill="False">
+                                            <TextBlock Text="{Binding DisplayTitle}" FontSize="13" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" DockPanel.Dock="Left"/>
+                                            <Border Background="{Binding StatusBadgeBgColor, Converter={StaticResource ThemeBrushConverter}}"
+                                                    BorderBrush="{Binding StatusBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}"
+                                                    BorderThickness="1" CornerRadius="10" Padding="8,2" DockPanel.Dock="Right">
+                                                <TextBlock Text="{Binding StatusBadgeText}"
+                                                           Foreground="{Binding StatusBadgeColor, Converter={StaticResource ThemeBrushConverter}}"
+                                                           FontSize="11.5" FontWeight="Medium"/>
+                                            </Border>
+                                        </DockPanel>
+                                        <TextBlock Text="{Binding DiagnosticLine}" FontFamily="Consolas" FontSize="12"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                        <TextBlock Text="{Binding GuidanceText}" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,0"
+                                                   Foreground="{Binding StatusBadgeColor, Converter={StaticResource ThemeBrushConverter}}"
+                                                   Visibility="{Binding HasGuidance, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
             <!-- ETW Button Capture Service -->
             <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,18,0,0">

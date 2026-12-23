@@ -18,7 +18,11 @@ public enum WudfInjectResultKind
     Failed
 }
 
-public readonly record struct WudfInjectResult(WudfInjectResultKind Kind, string Reason, int Win32Error = 0)
+public readonly record struct WudfInjectResult(
+    WudfInjectResultKind Kind,
+    string Reason,
+    int Win32Error = 0,
+    string? ActualHash = null)
 {
     public bool Succeeded => Kind is WudfInjectResultKind.Injected or WudfInjectResultKind.AlreadyLoaded;
 }
@@ -176,7 +180,7 @@ public static class WudfHostInjector
             if (!FridaGadgetAssets.VerifyDllHash(bundledDll, out string bundledHash))
             {
                 AppLogger.Warn($"WUDFHostInjector: bundled Frida Gadget hash mismatch (actual={bundledHash})", "WudfHostInjector");
-                return new(WudfInjectResultKind.Failed, "bundled_hash_mismatch");
+                return new(WudfInjectResultKind.Failed, "bundled_hash_mismatch", ActualHash: bundledHash);
             }
 
             if (!TryEnableDebugPrivilege(out int privErr))
@@ -193,7 +197,7 @@ public static class WudfHostInjector
             if (!FridaGadgetAssets.VerifyDllHash(stagedDll, out string stagedHash))
             {
                 AppLogger.Warn($"WUDFHostInjector: staged Frida Gadget hash mismatch (actual={stagedHash})", "WudfHostInjector");
-                return new(WudfInjectResultKind.Failed, "staged_hash_mismatch");
+                return new(WudfInjectResultKind.Failed, "staged_hash_mismatch", ActualHash: stagedHash);
             }
 
             if (IsModuleLoaded(hostPid, FridaGadgetAssets.DllFileName))

@@ -4,6 +4,8 @@
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using RemoteBuddy.App.ViewModels;
+using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Remotes.G10SProBT;
 using RemoteBuddy.Core.Remotes.GoogleG9N9N;
@@ -287,6 +289,7 @@ public class WudfHidTapTests
                 pid = 4200,
                 hook_installed = true,
                 hogp_hook_state = "ready",
+                source_entry_status = "hooked",
                 protocol = WudfGadgetScript.InterceptProtocolVersion
             }));
 
@@ -302,6 +305,7 @@ public class WudfHidTapTests
             }
 
             Assert.True(receiver.IsActive);
+            Assert.Equal("hooked", receiver.SourceEntryStatus);
 
             // Copy candidate matches selected source -> bind_copy_handle.
             await writer.WriteLineAsync(JsonSerializer.Serialize(new
@@ -483,5 +487,78 @@ public class WudfHidTapTests
         Assert.False(result.Succeeded);
         Assert.Equal(7788, disarmedPid);
         Assert.Equal(WudfTapStatus.Failed, receiver.Status);
+    }
+
+    [Fact]
+    public void EnvironmentViewModel_WudfDiagnostics_PreservesRawMetadataAndActionableHints()
+    {
+        string previousLanguage = AppLocalization.CurrentLanguage;
+        try
+        {
+            AppLocalization.SetLanguage("zh-CN");
+            var vm = new EnvironmentViewModel(() => true, () => true, () => 1);
+
+            Assert.Equal("17.15.3", vm.WudfGadgetVersion);
+            Assert.Equal(FridaGadgetAssets.DllSha256[..12], vm.WudfGadgetExpectedSha256Prefix);
+
+            // Matched hidovergatt.dll layout preserves raw SHA-256, build, and RVA.
+            string knownSha = "f46dffc77f31f267e8cfd9e73621fe4629c6be5115ab8385de23d60070bb448a";
+            vm.UpdateWudfHidOverGattInfo(true, knownSha, new HidOverGattLayout(0x1B6A4, 8, "10.0.29704.1000"));
+            Assert.Contains(knownSha, vm.WudfHidOverGattSummaryText);
+            Assert.Contains("10.0.29704.1000", vm.WudfHidOverGattSummaryText);
+            Assert.Contains("0x1B6A4", vm.WudfHidOverGattSummaryText);
+
+            // Unmatched hidovergatt.dll preserves raw SHA-256 and notes fallback.
+            string unknownSha = new string('a', 64);
+            vm.UpdateWudfHidOverGattInfo(false, unknownSha, null);
+            Assert.Contains(unknownSha, vm.WudfHidOverGattSummaryText);
+            Assert.Contains("UMDF_COPY_IOCTL", vm.WudfHidOverGattSummaryText);
+
+            // Connected device exposes PID, status, reason, source_entry_status, and timestamp.
+            var ts = new DateTimeOffset(2026, 12, 23, 10, 15, 30, TimeSpan.Zero);
+            vm.ReportWudfTapDeviceState(0x112233AABBCC, "G9N9N", 4200, WudfTapStatus.Connected, "ready", sourceEntryStatus: "hooked", timestamp: ts);
+            Assert.True(vm.HasWudfDevices);
+            var item = Assert.Single(vm.WudfDevices);
+            Assert.Contains("PID=4200", item.DiagnosticLine);
+            Assert.Contains("status=Connected", item.DiagnosticLine);
+            Assert.Contains("reason=ready", item.DiagnosticLine);
+            Assert.Contains("source_entry_status=hooked", item.DiagnosticLine);
+            Assert.DoesNotContain("<omitted>", item.DiagnosticLine);
+            Assert.False(item.HasGuidance);
+
+            // Injection failure preserves raw reason, win32Error, PID, and shows security software hint.
+            vm.ReportWudfTapDeviceState(0x112233AABBCC, "G9N9N", 4200, WudfTapStatus.Failed, "create_remote_thread_failed", win32Error: 5, timestamp: ts);
+            Assert.Contains("reason=create_remote_thread_failed", item.DiagnosticLine);
+            Assert.Contains("win32Error=5", item.DiagnosticLine);
+            Assert.DoesNotContain("<omitted>", item.DiagnosticLine);
+            Assert.True(item.HasGuidance);
+            Assert.Contains("安全软件", item.GuidanceText);
+
+            // Hash mismatch preserves raw actual hash and advises re-extracting the release archive.
+            string tamperedHash = new string('b', 64);
+            vm.ReportWudfTapDeviceState(0x112233AABBCC, "G9N9N", 4200, WudfTapStatus.Failed, "staged_hash_mismatch", actualHash: tamperedHash, timestamp: ts);
+            Assert.Contains($"actual_sha256={tamperedHash}", item.DiagnosticLine);
+            Assert.Contains(tamperedHash, vm.WudfGadgetSummaryText);
+            Assert.Contains("重新完整解压发布包", item.GuidanceText);
+            Assert.True(vm.HasWudfAssetGuidance);
+            Assert.Contains("重新完整解压发布包", vm.WudfAssetGuidanceText);
+
+            // English localization switches guidance and badges cleanly.
+            AppLocalization.SetLanguage("en-US");
+            vm.RefreshLocalization();
+            Assert.Contains("Re-extract the complete release archive", item.GuidanceText);
+            Assert.Contains("Re-extract the complete release archive", vm.WudfAssetGuidanceText);
+
+            vm.ReportWudfTapDeviceState(0x112233AABBCC, "G9N9N", 4200, WudfTapStatus.Failed, "remote_load_timeout", timestamp: ts);
+            Assert.Contains("security software", item.GuidanceText, StringComparison.OrdinalIgnoreCase);
+
+            vm.RemoveWudfTapDeviceState(0x112233AABBCC);
+            Assert.False(vm.HasWudfDevices);
+            Assert.True(vm.ShowWudfNoDevicesHint);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+        }
     }
 }

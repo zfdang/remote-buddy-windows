@@ -59,12 +59,14 @@ public sealed class WudfHidTapReceiver : IDisposable
     private volatile bool _isAuthenticated;
     private volatile bool _hookInstalled;
     private string _hogpHookState = "idle";
+    private string _sourceEntryStatus = "unknown";
     private string _lastReason = string.Empty;
     private Task _statusDispatchChain = Task.CompletedTask;
 
     public WudfTapStatus Status => _status;
     public bool IsActive => _status == WudfTapStatus.Connected && _isAuthenticated && _hookInstalled;
     public bool IsHogpHookReady => IsActive && string.Equals(_hogpHookState, "ready", StringComparison.OrdinalIgnoreCase);
+    public string SourceEntryStatus => _sourceEntryStatus;
     public string LastReason => _lastReason;
     public int ListenPort { get; private set; }
     internal string SessionTokenForTest => _sessionToken;
@@ -100,6 +102,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             _isAuthenticated = false;
             _hookInstalled = false;
             _hogpHookState = "idle";
+            _sourceEntryStatus = "unknown";
 
             try
             {
@@ -208,6 +211,7 @@ public sealed class WudfHidTapReceiver : IDisposable
         _isAuthenticated = false;
         _hookInstalled = false;
         _hogpHookState = "idle";
+        _sourceEntryStatus = "unknown";
         _activeKeyboardUsages.Clear();
         _activeConsumerUsage = 0;
         ListenPort = 0;
@@ -425,6 +429,9 @@ public sealed class WudfHidTapReceiver : IDisposable
 
         bool hookInstalled = TryGetBoolean(root, "hook_installed", out bool hi) && hi;
         string hogpState = TryGetString(root, "hogp_hook_state", out string? hs) ? hs : "idle";
+        string sourceEntryStatus = TryGetString(root, "source_entry_status", out string? ses) && !string.IsNullOrEmpty(ses)
+            ? ses
+            : "unknown";
         int remotePid = TryGetInt32(root, "pid", out int pid) ? pid : 0;
 
         WudfTapTargetConfig? target;
@@ -436,6 +443,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             _isAuthenticated = true;
             _hookInstalled = hookInstalled;
             _hogpHookState = hogpState;
+            _sourceEntryStatus = sourceEntryStatus;
             target = _target;
             writer = _writer;
             SetStatusLocked(hookInstalled ? WudfTapStatus.Connected : WudfTapStatus.Failed, hookInstalled ? "ready" : "hook_not_installed");
@@ -447,7 +455,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             }
         }
 
-        AppLogger.Info($"WudfHidTapReceiver authenticated WUDFHost PID={remotePid}, hookInstalled={hookInstalled}, hogpState={hogpState}", "WudfHidTapReceiver");
+        AppLogger.Info($"WudfHidTapReceiver authenticated WUDFHost PID={remotePid}, hookInstalled={hookInstalled}, hogpState={hogpState}, sourceEntryStatus={sourceEntryStatus}", "WudfHidTapReceiver");
 
         if (hookInstalled && target != null && writer != null)
         {

@@ -1327,6 +1327,7 @@ public partial class EnvironmentViewModel : ObservableObject
 
         ApplyDriverStatus();
         RefreshBthPortRegistryStatus();
+        RefreshWudfTapAssetStatus();
         if (_isRefreshingDriverStatus) return;
         _isRefreshingDriverStatus = true;
 
@@ -1382,6 +1383,7 @@ public partial class EnvironmentViewModel : ObservableObject
         OnPropertyChanged(nameof(BthPortRestartNeedsElevation));
         OnPropertyChanged(nameof(ShowRestartBluetooth));
         RestartBluetoothCommand.NotifyCanExecuteChanged();
+        RefreshWudfTapLocalization();
     }
 
     internal void RefreshLocalization() => ApplyDriverStatus();
