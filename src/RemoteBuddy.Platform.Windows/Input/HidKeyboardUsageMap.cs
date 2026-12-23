@@ -165,13 +165,20 @@ public static class HidKeyboardUsageMap
 
     /// <summary>
     /// Computes the set of keyboard HID usages to intercept inside WUDFHost.exe for a remote.
-    /// Keys explicitly mapped to Disabled stay native unless marked DirectSuppress.
+    /// Native keyboard passthrough buttons and Disabled/DirectPassthrough actions stay native
+    /// unless marked DirectSuppress in the device definition.
     /// </summary>
     public static byte[] ComputeSuppressedKeyboardUsages(
         IRemoteDefinition definition,
-        IReadOnlyDictionary<RemoteButton, ButtonMapping>? mappings)
+        IReadOnlyDictionary<RemoteButton, ButtonMapping>? mappings,
+        IEnumerable<ApplicationButtonProfile>? applicationProfiles = null)
     {
         var result = new SortedSet<byte>();
+        bool nativeNav = definition.Capabilities.HasNativeKeyboardNavigation;
+
+        static bool ShouldSuppressAction(ButtonAction action, bool hasNativeNavigation) =>
+            action != ButtonAction.Disabled &&
+            (!hasNativeNavigation || action != ButtonAction.DirectPassthrough);
 
         foreach (var (button, policy) in definition.NativeKeys)
         {
@@ -191,13 +198,33 @@ public static class HidKeyboardUsageMap
         {
             foreach (var (button, mapping) in mappings)
             {
-                if (!TryGetKeyboardUsage(button, out byte usage))
+                if (RemoteDevice.IsNativeKeyboardPassthroughButton(definition.ModelType, button) ||
+                    !TryGetKeyboardUsage(button, out byte usage))
                     continue;
-                if (mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action != ButtonAction.Disabled ||
-                    mapping.GetEffectiveAction(ButtonTrigger.DoubleClick).Action != ButtonAction.Disabled ||
-                    mapping.GetEffectiveAction(ButtonTrigger.LongPress).Action != ButtonAction.Disabled)
+                if (ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action, nativeNav) ||
+                    ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.DoubleClick).Action, nativeNav) ||
+                    ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.LongPress).Action, nativeNav))
                 {
                     result.Add(usage);
+                }
+            }
+        }
+
+        if (applicationProfiles != null)
+        {
+            foreach (var profile in applicationProfiles)
+            {
+                foreach (var ov in profile.Overrides ?? [])
+                {
+                    if (RemoteDevice.IsNativeKeyboardPassthroughButton(definition.ModelType, ov.Button) ||
+                        !TryGetKeyboardUsage(ov.Button, out byte usage))
+                        continue;
+                    if ((ov.SingleClick is { } single && ShouldSuppressAction(single.Action, nativeNav)) ||
+                        (ov.DoubleClick is { } dbl && ShouldSuppressAction(dbl.Action, nativeNav)) ||
+                        (ov.LongPress is { } lng && ShouldSuppressAction(lng.Action, nativeNav)))
+                    {
+                        result.Add(usage);
+                    }
                 }
             }
         }

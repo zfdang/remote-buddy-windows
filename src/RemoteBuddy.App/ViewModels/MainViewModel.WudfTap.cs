@@ -14,7 +14,7 @@ public partial class MainViewModel
 {
     private readonly Dictionary<ulong, WudfHidTapReceiver> _wudfTapReceivers = [];
     private readonly Dictionary<ulong, HashSet<RemoteButton>> _wudfHogpHeldButtons = [];
-    private readonly HashSet<int> _wudfClaimedHostPids = [];
+    private readonly Dictionary<ulong, int> _wudfReceiverHostPids = [];
     private readonly HashSet<ulong> _wudfUnavailableLogged = [];
     private string? _loggedHidOverGattSha256;
 
@@ -93,7 +93,7 @@ public partial class MainViewModel
             ulong address = device.BluetoothAddress;
             var (_, definition) = ResolveEffectiveRemote(device);
             var mappings = device.Mappings?.ToDictionary(m => m.Button);
-            byte[] kbdUsages = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(definition, mappings);
+            byte[] kbdUsages = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(definition, mappings, device.ApplicationButtonProfiles);
             ushort[] consumerUsages = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(definition);
 
             if (_wudfTapReceivers.TryGetValue(address, out var existing))
@@ -111,7 +111,7 @@ public partial class MainViewModel
                 continue;
             }
 
-            if (_wudfClaimedHostPids.Contains(hostTarget.HostPid))
+            if (_wudfReceiverHostPids.ContainsValue(hostTarget.HostPid))
             {
                 if (_wudfUnavailableLogged.Add(address))
                 {
@@ -140,7 +140,7 @@ public partial class MainViewModel
             receiver.StatusChanged += (status, reason) => OnWudfTapStatusChanged(address, hostTarget.HostPid, status, reason);
 
             _wudfTapReceivers[address] = receiver;
-            _wudfClaimedHostPids.Add(hostTarget.HostPid);
+            _wudfReceiverHostPids[address] = hostTarget.HostPid;
 
             int pid = hostTarget.HostPid;
             _ = Task.Run(() =>
@@ -153,7 +153,6 @@ public partial class MainViewModel
                     {
                         if (_wudfTapReceivers.TryGetValue(address, out var current) && ReferenceEquals(current, receiver))
                         {
-                            _wudfClaimedHostPids.Remove(pid);
                             DisposeWudfTapReceiver(address);
                         }
                     });
@@ -215,6 +214,26 @@ public partial class MainViewModel
         });
     }
 
+    private void SyncWudfTapUsagesForReadyDevices()
+    {
+        if (_wudfTapReceivers.Count == 0) return;
+
+        var ready = KnownRemotes()
+            .DistinctBy(d => d.BluetoothAddress)
+            .Where(d => _bluetoothManager.IsDeviceReady(d.BluetoothAddress))
+            .ToArray();
+        foreach (var device in ready)
+        {
+            if (!_wudfTapReceivers.TryGetValue(device.BluetoothAddress, out var receiver)) continue;
+            var (_, definition) = ResolveEffectiveRemote(device);
+            var mappings = device.Mappings?.ToDictionary(m => m.Button);
+            byte[] kbdUsages = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(definition, mappings, device.ApplicationButtonProfiles);
+            ushort[] consumerUsages = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(definition);
+            receiver.UpdateSuppressedUsages(kbdUsages, consumerUsages);
+        }
+        UpdateNativeKeyGuard(ready);
+    }
+
     private void DisposeWudfTapReceiver(ulong address)
     {
         if (_wudfTapReceivers.Remove(address, out var receiver))
@@ -224,6 +243,7 @@ public partial class MainViewModel
             receiver.HogpReportReceived -= OnWudfHogpReport;
             receiver.Dispose();
         }
+        _wudfReceiverHostPids.Remove(address);
         _wudfHogpHeldButtons.Remove(address);
         _wudfUnavailableLogged.Remove(address);
         ClearObservedButtonSources(address, InputSource.WudfTap);
@@ -235,6 +255,6 @@ public partial class MainViewModel
         {
             DisposeWudfTapReceiver(address);
         }
-        _wudfClaimedHostPids.Clear();
+        _wudfReceiverHostPids.Clear();
     }
 }

@@ -510,6 +510,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void OnMappingsChanged()
+    {
+        UpdateUsbKeyboardRequirement();
+        SyncWudfTapUsagesForReadyDevices();
+    }
+
     private void UpdateUsbKeyboardRequirement()
     {
         var tool = ActiveOnboardingVm is { Mode: WizardMode.Full or WizardMode.Integration } onboarding
@@ -618,7 +624,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         MappingVm = new MappingViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode), Navigate, () => IsAdministratorForTest());
         CommonPhrasesVm = new CommonPhrasesViewModel(_commonPhraseStore, () => MappingVm.SelectedDevice?.ModelType, () => Navigate("Mapping"));
         DevicesVm.DevicesChanged += OnDevicesChanged;
-        MappingVm.UsbKeyboardRequirementChanged += UpdateUsbKeyboardRequirement;
+        MappingVm.UsbKeyboardRequirementChanged += OnMappingsChanged;
         _usbKeyboardDriver = new UsbKeyboardDriverViewModel(
             () => IsAdministratorForTest(), FinishUsbKeyboardVoiceSession, loadUsbKeyboard,
             activateUsbKeyboard, restartAsAdministrator: RestartAsAdministrator);
@@ -2266,6 +2272,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         CancelEtwTasks();
+        DisposeWudfTapReceivers();
         _chromecastButtonReceiver.Stop();
         _readyAddresses.Clear();
         ClearObservedButtonSources();
@@ -4019,7 +4026,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _activeOnboardingVm = null;
         }
         GeneralVm.Dispose();
-        MappingVm.UsbKeyboardRequirementChanged -= UpdateUsbKeyboardRequirement;
+        MappingVm.UsbKeyboardRequirementChanged -= OnMappingsChanged;
         DevicesVm.DevicesChanged -= OnDevicesChanged;
         DevicesVm.Dispose();
         _rawInputReceiver.Dispose();

@@ -92,12 +92,28 @@ public class WudfHidTapTests
         var defaultMap = g10s.CreateDefaultMappings().ToDictionary(m => m.Button);
         byte[] defaultKbd = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g10s, defaultMap);
         Assert.Contains((byte)0x65, defaultKbd); // Menu (DirectSuppress)
-        Assert.DoesNotContain((byte)0x52, defaultKbd); // Up is Disabled by default
+        Assert.DoesNotContain((byte)0x52, defaultKbd); // Up is native keyboard passthrough on G10S
 
+        // Native keyboard passthrough buttons must never be suppressed even if a mapping exists.
         defaultMap[RemoteButton.Up].SingleClick = new ConfiguredButtonAction { Action = ButtonAction.VolumeUp };
-        byte[] updatedKbd = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g10s, defaultMap);
-        Assert.Contains((byte)0x65, updatedKbd);
-        Assert.Contains((byte)0x52, updatedKbd);
+        byte[] g10sUpdated = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g10s, defaultMap);
+        Assert.Contains((byte)0x65, g10sUpdated);
+        Assert.DoesNotContain((byte)0x52, g10sUpdated);
+
+        // Remappable (non-native-passthrough) remotes suppress mapped keyboard usages and app overrides.
+        var g9n9n = new GoogleG9N9NDefinition();
+        var g9Map = g9n9n.CreateDefaultMappings().ToDictionary(m => m.Button);
+        g9Map[RemoteButton.Up].SingleClick = ConfiguredButtonAction.Disabled;
+        g9Map[RemoteButton.Up].DoubleClick = ConfiguredButtonAction.Disabled;
+        g9Map[RemoteButton.Up].LongPress = ConfiguredButtonAction.Disabled;
+        Assert.DoesNotContain((byte)0x52, HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g9n9n, g9Map));
+
+        var appOverride = new ApplicationButtonProfile
+        {
+            ExecutablePath = @"C:\Apps\Test.exe",
+            Overrides = [new ButtonMapping { Button = RemoteButton.Up, SingleClick = new ConfiguredButtonAction { Action = ButtonAction.VolumeUp } }]
+        };
+        Assert.Contains((byte)0x52, HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g9n9n, g9Map, [appOverride]));
 
         ushort[] consumers = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(g10s);
         Assert.Contains((ushort)0x0223, consumers); // Home
@@ -163,11 +179,15 @@ public class WudfHidTapTests
         Assert.Equal("abc123", interaction.GetProperty("parameters").GetProperty("token").GetString());
         Assert.Equal("qjs", doc.RootElement.GetProperty("runtime").GetString());
 
-        string script = WudfGadgetScript.BuildScriptSource();
+        string script = WudfGadgetScript.BuildScriptSource(45678, "abc123");
         Assert.DoesNotContain("__INTERCEPT_PROTOCOL__", script);
         Assert.DoesNotContain("__SCRIPT_BUILD_ID__", script);
         Assert.DoesNotContain("__MAX_INTERCEPT_LEASE_MS__", script);
         Assert.DoesNotContain("__UMDF_COPY_IOCTL__", script);
+        Assert.DoesNotContain("__SCRIPT_PORT__", script);
+        Assert.DoesNotContain("__SCRIPT_TOKEN__", script);
+        Assert.Contains("const SCRIPT_PORT = 45678;", script);
+        Assert.Contains("const SCRIPT_TOKEN = \"abc123\";", script);
         Assert.Contains("0x80018483", script);
         Assert.Contains("RemoteBuddy physical remote v1", script);
     }

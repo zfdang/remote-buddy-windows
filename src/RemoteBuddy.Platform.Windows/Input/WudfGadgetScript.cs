@@ -40,11 +40,13 @@ public static class WudfGadgetScript
         return JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }) + "\n";
     }
 
-    public static string BuildScriptSource() => ScriptTemplate
+    public static string BuildScriptSource(int port = 0, string sessionToken = "") => ScriptTemplate
         .Replace("__INTERCEPT_PROTOCOL__", InterceptProtocolVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))
         .Replace("__SCRIPT_BUILD_ID__", ScriptBuildId)
         .Replace("__MAX_INTERCEPT_LEASE_MS__", MaxInterceptLeaseMs.ToString(System.Globalization.CultureInfo.InvariantCulture))
-        .Replace("__UMDF_COPY_IOCTL__", $"0x{UmdfCopyIoctl:X8}");
+        .Replace("__UMDF_COPY_IOCTL__", $"0x{UmdfCopyIoctl:X8}")
+        .Replace("__SCRIPT_PORT__", port.ToString(System.Globalization.CultureInfo.InvariantCulture))
+        .Replace("__SCRIPT_TOKEN__", JsonSerializer.Serialize(sessionToken ?? string.Empty));
 
     private const string ScriptTemplate = """
         const UMDF_COPY_IOCTL = __UMDF_COPY_IOCTL__;
@@ -55,6 +57,8 @@ public static class WudfGadgetScript
         const HEARTBEAT_INTERVAL_MS = 5000;
         const RECONNECT_DELAY_MS = 1000;
         const MAX_INTERCEPT_LEASE_MS = __MAX_INTERCEPT_LEASE_MS__;
+        const SCRIPT_PORT = __SCRIPT_PORT__;
+        const SCRIPT_TOKEN = __SCRIPT_TOKEN__;
 
         let host = "127.0.0.1";
         let port = 0;
@@ -831,6 +835,12 @@ public static class WudfGadgetScript
               host = parameters.host || host;
               port = Number(parameters.port) || port;
               authToken = parameters.token || authToken;
+            }
+            if (SCRIPT_PORT > 0) {
+              port = SCRIPT_PORT;
+            }
+            if (SCRIPT_TOKEN) {
+              authToken = SCRIPT_TOKEN;
             }
             try { installHook(); }
             catch (_err) { lastHookError = "hook_install_exception"; }

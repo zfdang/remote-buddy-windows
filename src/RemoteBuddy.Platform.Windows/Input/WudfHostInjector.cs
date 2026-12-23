@@ -231,7 +231,7 @@ public static class WudfHostInjector
             WudfGadgetScript.BuildConfigJson(listenPort, sessionToken));
         WriteProtectedText(
             Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName),
-            WudfGadgetScript.BuildScriptSource());
+            WudfGadgetScript.BuildScriptSource(listenPort, sessionToken));
 
         return runtimeDir;
     }
