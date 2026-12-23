@@ -405,15 +405,16 @@ public partial class MappingViewModel : ObservableObject
         (ActiveApplicationProfile is { } profile
             ? profile.OverridesTrigger(button, trigger)
             : trigger is ButtonTrigger.SingleClick or ButtonTrigger.LongPress);
-    public bool CanClearEditingAction => !IsNativeKeyboardLocked && !IsDirectPassthroughLockActive;
+    // Direct passthrough is offered only on the five supported buttons' single click via the
+    // action picker; clearing secondary triggers just restores their "not set" state.
+    public bool CanClearEditingAction =>
+        !IsNativeKeyboardLocked &&
+        !IsDirectPassthroughLockActive &&
+        EditingTrigger is ButtonTrigger.DoubleClick or ButtonTrigger.LongPress;
 
-    public string ClearEditingActionLabel => EditingTrigger == ButtonTrigger.SingleClick
-        ? AppLocalization.Get("Mapping_RestorePassthrough")
-        : AppLocalization.Get("Mapping_ClearAction");
+    public string ClearEditingActionLabel => AppLocalization.Get("Mapping_ClearAction");
 
-    public string ClearEditingActionToolTip => EditingTrigger == ButtonTrigger.SingleClick
-        ? AppLocalization.Get("Mapping_RestorePassthroughTip")
-        : AppLocalization.Get("Mapping_ClearActionTip");
+    public string ClearEditingActionToolTip => AppLocalization.Get("Mapping_ClearActionTip");
 
     public bool IsEditingSingleClick
     {
@@ -922,7 +923,9 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void ClearEditingAction()
     {
-        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive ||
+            EditingTrigger is not (ButtonTrigger.DoubleClick or ButtonTrigger.LongPress) ||
+            GetEditingGesture() is not { } gesture) return;
         gesture.Clear();
         SyncSubEditorInputs(ConfiguredButtonAction.DirectPassthrough);
         RefreshEditorCollections();

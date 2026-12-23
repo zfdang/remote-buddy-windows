@@ -514,8 +514,6 @@
   "Mapping_RemoveApp": "Remove App Mapping",
   "Mapping_ClearAction": "Clear Action",
   "Mapping_ClearActionTip": "Clear the custom action for this gesture; other gestures are unaffected.",
-  "Mapping_RestorePassthrough": "Restore Passthrough",
-  "Mapping_RestorePassthroughTip": "Return this button to native Windows handling; double and long press actions are paused and preserved.",
   "Mapping_NotSetHelp": "This gesture performs no action; other gestures on this button are unaffected. Choose an action below to save immediately.",
   "Mapping_HoldRepeatTitle": "🔄 Hold to Repeat",
   "Mapping_Selected": "✓ Selected",

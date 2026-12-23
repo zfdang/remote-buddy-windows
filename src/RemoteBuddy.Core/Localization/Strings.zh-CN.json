@@ -514,8 +514,6 @@
   "Mapping_RemoveApp": "移除应用映射",
   "Mapping_ClearAction": "清除设置",
   "Mapping_ClearActionTip": "清除当前手势的自定义动作，其他手势不受影响",
-  "Mapping_RestorePassthrough": "恢复直通",
-  "Mapping_RestorePassthroughTip": "将该按键交还 Windows 原生处理，双击和长按配置将暂时停用并保留",
   "Mapping_NotSetHelp": "当前手势不执行任何动作；该按键的其他手势不受影响。选择下方动作即可立即保存。",
   "Mapping_HoldRepeatTitle": "🔄 持续连发",
   "Mapping_Selected": "✓ 已选中",

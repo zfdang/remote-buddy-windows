@@ -412,10 +412,11 @@ public class MappingDeviceTests
             vm.DeleteCustomApplication(vm.CustomApplications[0].Id);
             Assert.Empty(vm.CustomApplications);
 
-            // Clear editing action resets to DirectPassthrough
+            // Single-click no longer offers "restore passthrough"; direct passthrough is only
+            // selectable from the action picker on the five supported buttons.
+            Assert.False(vm.CanClearEditingAction);
             vm.ClearEditingAction();
-            Assert.Equal(ButtonAction.DirectPassthrough, vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).Action);
-            Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.YouTube, ButtonTrigger.SingleClick));
+            Assert.NotEqual(ButtonAction.DirectPassthrough, vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).Action);
 
             // Reset all defaults
             vm.ResetToDefaults();
@@ -1601,7 +1602,7 @@ public class MappingDeviceTests
     }
 
     [Fact]
-    public void ClearEditingActionLabelAndToolTip_SwitchBetweenSingleClickAndSecondaryTriggers()
+    public void ClearEditingAction_OnlyAvailableForSecondaryTriggers()
     {
         string path = Path.Combine(Path.GetTempPath(), $"rb-clear-label-{Guid.NewGuid():N}.json");
         string previousLanguage = AppLocalization.LanguageSetting;
@@ -1625,14 +1626,17 @@ public class MappingDeviceTests
                 vm.RefreshLocalization();
 
                 vm.BeginEdit(RemoteButton.Up, ButtonTrigger.SingleClick);
-                Assert.Equal(AppLocalization.Get("Mapping_RestorePassthrough"), vm.ClearEditingActionLabel);
-                Assert.Equal(AppLocalization.Get("Mapping_RestorePassthroughTip"), vm.ClearEditingActionToolTip);
+                Assert.False(vm.CanClearEditingAction);
+                Assert.Equal(AppLocalization.Get("Mapping_ClearAction"), vm.ClearEditingActionLabel);
+                Assert.Equal(AppLocalization.Get("Mapping_ClearActionTip"), vm.ClearEditingActionToolTip);
 
                 vm.SwitchEditingTrigger(ButtonTrigger.DoubleClick);
+                Assert.True(vm.CanClearEditingAction);
                 Assert.Equal(AppLocalization.Get("Mapping_ClearAction"), vm.ClearEditingActionLabel);
                 Assert.Equal(AppLocalization.Get("Mapping_ClearActionTip"), vm.ClearEditingActionToolTip);
 
                 vm.SwitchEditingTrigger(ButtonTrigger.LongPress);
+                Assert.True(vm.CanClearEditingAction);
                 Assert.Equal(AppLocalization.Get("Mapping_ClearAction"), vm.ClearEditingActionLabel);
                 Assert.Equal(AppLocalization.Get("Mapping_ClearActionTip"), vm.ClearEditingActionToolTip);
             }
