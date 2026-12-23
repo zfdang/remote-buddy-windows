@@ -13,7 +13,9 @@ namespace RemoteBuddy.Tests;
 
 public class AboutUpdateTests
 {
-    private static readonly WindowsRelease Published = new("v26-11-24.117", 76539880, new Version(26, 11, 24, 117));
+    private static readonly WindowsRelease Published = new(
+        "v26-11-24.117", 76539880, new Version(26, 11, 24, 117),
+        DownloadUrl: "https://remote.zfdang.com/downloads/Remote_Buddy_Windows_v26-11-24.117_x64.zip");
 
     [Fact]
     public void ManifestMatchesTheAssemblyVersionAndRejectsAnUnrelatedPackage()
@@ -40,21 +42,30 @@ public class AboutUpdateTests
     }
 
     [Fact]
-    public void OfficialGithubReleaseSupersedesAnOutdatedWebsiteManifest()
+    public void OfficialWebsiteIsPreferredAndGithubIsOnlyBackup()
     {
-        using var json = JsonDocument.Parse("""
+        using var json = JsonDocument.Parse($$"""
             {"tag_name":"v26-11-25.118","draft":false,"prerelease":false,"assets":[
               {"name":"unrelated.zip","size":100},
-              {"name":"Remote_Buddy_Windows_v26-11-25.118_x64.zip","size":76539880}
+              {"name":"Remote_Buddy_Windows_v26-11-25.118_x64.zip","size":76539880,
+               "browser_download_url":"{{DownloadUrl}}","digest":"sha256:{{SampleSha256}}"}
             ]}
             """);
         var github = WindowsRelease.ParseGitHubRelease(json.RootElement);
 
-        Assert.Same(github, WindowsRelease.NewestAvailable(Published, github));
-        Assert.Same(github, WindowsRelease.NewestAvailable(null, github));
-        Assert.Same(Published, WindowsRelease.NewestAvailable(Published, null));
-        Assert.Same(Published, WindowsRelease.NewestAvailable(Published, Published with { FromGitHub = true }));
+        Assert.Same(Published, WindowsRelease.PreferOfficialWithGithubBackup(Published, github));
+        Assert.Same(github, WindowsRelease.PreferOfficialWithGithubBackup(null, github));
+        Assert.Same(Published, WindowsRelease.PreferOfficialWithGithubBackup(Published, null));
         Assert.Equal("https://github.com/zfdang/remote-buddy-windows/releases/tag/v26-11-25.118", github.DownloadPage);
+
+        var withBackup = Published with { Sha256 = SampleSha256, BackupDownloadUrl = DownloadUrl };
+        Assert.Equal(
+            new[] { Published.DownloadUrl!, DownloadUrl },
+            withBackup.DownloadCandidates);
+        Assert.True(withBackup.CanInstall);
+        Assert.Equal(
+            new[] { Published.DownloadUrl! },
+            (withBackup with { BackupDownloadUrl = Published.DownloadUrl! }).DownloadCandidates);
     }
 
     [Theory]
@@ -292,6 +303,49 @@ public class AboutUpdateTests
             }
         });
         Assert.True(WindowsRelease.Parse(manifest).CanInstall);
+    }
+
+    [Fact]
+    public void WebsiteManifestSupportsDigestFieldFromOfficialMirror()
+    {
+        using var manifest = JsonDocument.Parse($$$$"""
+            {"tag":"v26-11-24.117","packages":{"x64":{
+              "name":"Remote_Buddy_Windows_v26-11-24.117_x64.zip","size":76539880,
+              "digest":"sha256:{{{{SampleSha256.ToUpperInvariant()}}}}"}}}
+            """);
+        var site = WindowsRelease.Parse(manifest.RootElement);
+
+        Assert.True(site.CanInstall);
+        Assert.Equal(SampleSha256, site.Sha256);
+        Assert.Equal(
+            new[] { "https://remote.zfdang.com/downloads/Remote_Buddy_Windows_v26-11-24.117_x64.zip" },
+            site.DownloadCandidates);
+
+        using var conflict = JsonDocument.Parse($$$$"""
+            {"tag":"v26-11-24.117","packages":{"x64":{
+              "name":"Remote_Buddy_Windows_v26-11-24.117_x64.zip","size":76539880,
+              "sha256":"{{{{SampleSha256}}}}","digest":"sha256:{{{{new string('f', 64)}}}}"}}}
+            """);
+        Assert.False(WindowsRelease.Parse(conflict.RootElement).CanInstall);
+    }
+
+    [Fact]
+    public void WebsiteManifestDerivesOfficialMirrorUrlEvenWithoutExplicitUrl()
+    {
+        using var manifest = JsonDocument.Parse("""
+            {"tag":"v26-11-24.117","packages":{"x64":{
+              "name":"Remote_Buddy_Windows_v26-11-24.117_x64.zip","size":76539880}}}
+            """);
+        var site = WindowsRelease.Parse(manifest.RootElement);
+
+        Assert.Equal(
+            "https://remote.zfdang.com/downloads/Remote_Buddy_Windows_v26-11-24.117_x64.zip",
+            site.DownloadUrl);
+        Assert.False(site.CanInstall);
+
+        var withDigest = site with { Sha256 = SampleSha256, BackupDownloadUrl = "https://evil.example/package.zip" };
+        Assert.True(withDigest.CanInstall);
+        Assert.Equal(new[] { site.DownloadUrl! }, withDigest.DownloadCandidates);
     }
 
     [Theory]

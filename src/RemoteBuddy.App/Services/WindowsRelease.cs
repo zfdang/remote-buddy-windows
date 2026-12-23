@@ -16,10 +16,12 @@ internal sealed record WindowsRelease(
     Version Version,
     bool FromGitHub = false,
     string? DownloadUrl = null,
-    string? Sha256 = null)
+    string? Sha256 = null,
+    string? BackupDownloadUrl = null)
 {
-    internal const string DownloadsUrl = "https://remote.zfdang.com/downloads/#platform-windows";
-    private const string ManifestUrl = "https://remote.zfdang.com/downloads/windows-latest.json";
+    internal const string DownloadsBaseUrl = "https://remote.zfdang.com/downloads";
+    internal const string DownloadsUrl = DownloadsBaseUrl + "/#platform-windows";
+    private const string ManifestUrl = DownloadsBaseUrl + "/windows-latest.json";
     private const string GitHubReleaseUrl = "https://api.github.com/repos/zfdang/remote-buddy-windows/releases/latest";
     private const int MaxManifestBytes = 64 * 1024;
     private const long MaxDownloadBytes = 512L * 1024 * 1024;
@@ -32,10 +34,28 @@ internal sealed record WindowsRelease(
         Timeout = Timeout.InfiniteTimeSpan
     };
 
-    internal bool CanInstall => DownloadUrl is not null
-        && Uri.TryCreate(DownloadUrl, UriKind.Absolute, out var uri)
-        && IsTrustedDownloadUri(uri)
-        && IsSha256Hex(Sha256);
+    internal bool CanInstall => DownloadCandidates.Count > 0 && IsSha256Hex(Sha256);
+
+    /// <summary>
+    /// Ordered, deduplicated download sources: the official website first, GitHub as backup.
+    /// Every candidate is verified against the same SHA-256 and package size.
+    /// </summary>
+    internal IReadOnlyList<string> DownloadCandidates
+    {
+        get
+        {
+            var urls = new List<string>(2);
+            foreach (string? candidate in new[] { DownloadUrl, BackupDownloadUrl })
+            {
+                if (candidate is null || !Uri.TryCreate(candidate, UriKind.Absolute, out var uri) ||
+                    !IsTrustedDownloadUri(uri))
+                    continue;
+                if (!urls.Contains(candidate, StringComparer.OrdinalIgnoreCase))
+                    urls.Add(candidate);
+            }
+            return urls;
+        }
+    }
 
     internal static bool IsTrustedUpdateUri(Uri? uri)
     {
@@ -94,22 +114,20 @@ internal sealed record WindowsRelease(
 
         var site = await siteTask.ConfigureAwait(false);
         var github = await githubTask.ConfigureAwait(false);
-        var latest = NewestAvailable(site, github)
+        var latest = PreferOfficialWithGithubBackup(site, github)
             ?? throw new HttpRequestException("Neither the Windows download manifest nor the official GitHub release was available.");
 
-        // The website manifest may omit the direct URL and digest. GitHub publishes the
-        // same tag first, so complete the metadata from the matching release when available.
-        if (!latest.CanInstall)
+        // The website manifest may omit sha256 (and url). The matching GitHub release
+        // mirrors the same zip bytes, so use its digest for verification and its asset
+        // URL only as a backup download source.
+        if (!latest.FromGitHub && github is not null &&
+            string.Equals(github.Tag, latest.Tag, StringComparison.OrdinalIgnoreCase))
         {
-            var other = ReferenceEquals(latest, site) ? github : site;
-            if (other is not null && string.Equals(other.Tag, latest.Tag, StringComparison.OrdinalIgnoreCase))
+            latest = latest with
             {
-                latest = latest with
-                {
-                    DownloadUrl = latest.DownloadUrl ?? other.DownloadUrl,
-                    Sha256 = latest.Sha256 ?? other.Sha256
-                };
-            }
+                Sha256 = latest.Sha256 ?? github.Sha256,
+                BackupDownloadUrl = latest.BackupDownloadUrl ?? github.DownloadUrl
+            };
         }
 
         return latest;
@@ -124,16 +142,57 @@ internal sealed record WindowsRelease(
         if (!release.CanInstall)
             throw new InvalidDataException("The release does not provide a verifiable download.");
 
+        Exception? lastError = null;
+        foreach (string candidate in release.DownloadCandidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var uri = new Uri(candidate);
+            try
+            {
+                await DownloadFromAsync(uri, release, destinationPath, progress, cancellationToken)
+                    .ConfigureAwait(false);
+                AppLogger.Info($"Downloaded update package for {release.Tag} from {uri.Host}.", "WindowsRelease");
+                return;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException &&
+                ex is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                lastError = ex;
+                AppLogger.Warn(
+                    $"Update download from {uri.Host} failed ({ex.GetType().Name}: {ex.Message}); trying backup source.",
+                    "WindowsRelease");
+            }
+        }
+
+        throw lastError ?? new InvalidDataException("The release does not provide a verifiable download.");
+    }
+
+    private static async Task DownloadFromAsync(
+        Uri initialUri,
+        WindowsRelease release,
+        string destinationPath,
+        IProgress<double>? progress,
+        CancellationToken cancellationToken)
+    {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromMinutes(5));
 
-        var currentUri = new Uri(release.DownloadUrl!);
+        var currentUri = initialUri;
         for (int hop = 0; hop <= 3; hop++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
             request.Headers.UserAgent.ParseAdd("RemoteBuddy-Windows/1.0");
-            using var response = await DownloadClient.SendAsync(
-                request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+            HttpResponseMessage response;
+            try
+            {
+                response = await DownloadClient.SendAsync(
+                    request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                throw new HttpRequestException("Update download timed out.");
+            }
+            using var ownedResponse = response;
 
             int code = (int)response.StatusCode;
             if (code is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is { } location)
@@ -157,8 +216,18 @@ internal sealed record WindowsRelease(
             byte[] buffer = new byte[81920];
             long total = 0;
             int read;
-            while ((read = await source.ReadAsync(buffer, deadline.Token).ConfigureAwait(false)) > 0)
+            while (true)
             {
+                try
+                {
+                    read = await source.ReadAsync(buffer, deadline.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                {
+                    throw new HttpRequestException("Update download timed out.");
+                }
+                if (read <= 0) break;
+
                 hash.AppendData(buffer, 0, read);
                 await target.WriteAsync(buffer.AsMemory(0, read), deadline.Token).ConfigureAwait(false);
                 total += read;
@@ -181,8 +250,12 @@ internal sealed record WindowsRelease(
         throw new HttpRequestException("Exceeded maximum update redirects.");
     }
 
-    internal static WindowsRelease? NewestAvailable(WindowsRelease? site, WindowsRelease? github) =>
-        github != null && (site == null || github.Version > site.Version) ? github : site;
+    /// <summary>
+    /// The official website is the authoritative update source; GitHub is used only
+    /// when the website manifest is unavailable.
+    /// </summary>
+    internal static WindowsRelease? PreferOfficialWithGithubBackup(WindowsRelease? site, WindowsRelease? github) =>
+        site ?? github;
 
     private static async Task<WindowsRelease?> FetchSourceAsync(
         string url, Func<JsonElement, WindowsRelease> parse, CancellationToken cancellationToken)
@@ -274,8 +347,16 @@ internal sealed record WindowsRelease(
             throw new InvalidDataException("Invalid Windows x64 package metadata.");
         }
 
-        string? url = TrustedDownloadUrl(ReadString(package, "url"));
-        string? sha = NormalizeSha256(ReadString(package, "sha256"));
+        // The website mirrors the zip at /downloads/<name>; derive that official URL
+        // when the manifest does not carry an explicit url field.
+        string? url = TrustedDownloadUrl(ReadString(package, "url"))
+            ?? TrustedDownloadUrl($"{DownloadsBaseUrl}/{name}");
+        string? sha256 = NormalizeSha256(ReadString(package, "sha256"));
+        string? digest = NormalizeSha256(ReadString(package, "digest"));
+        // The website manifest publishes "digest"; accept "sha256" as well for
+        // forward/backward compatibility, and refuse conflicting values.
+        string? sha = sha256 is null ? digest
+            : digest is null || sha256 == digest ? sha256 : null;
         return new WindowsRelease(tag!, size, version, FromGitHub: false, url, sha);
     }
 
