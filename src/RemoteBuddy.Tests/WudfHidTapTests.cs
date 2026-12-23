@@ -88,26 +88,34 @@ public class WudfHidTapTests
     }
 
     [Fact]
-    public void HidKeyboardUsageMap_ComputesSelectiveSuppressionSets()
+    public void HidKeyboardUsageMap_ComputesUnifiedPerDeviceSuppressionSets()
     {
         var g10s = new G10SProBTDefinition();
         var defaultMap = g10s.CreateDefaultMappings().ToDictionary(m => m.Button);
         byte[] defaultKbd = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g10s, defaultMap);
-        Assert.Contains((byte)0x65, defaultKbd); // Menu (DirectSuppress)
-        Assert.DoesNotContain((byte)0x52, defaultKbd); // Up is native keyboard passthrough on G10S
+        Assert.Contains((byte)0x65, defaultKbd); // Menu defaults to OpenCommonPhrases -> suppressed
+        Assert.DoesNotContain((byte)0x52, defaultKbd); // Up defaults to DirectPassthrough -> not suppressed
 
-        // Native keyboard passthrough buttons must never be suppressed even if a mapping exists.
+        // Unified per-device key ownership: remapping G10S Up suppresses UsageUp (0x52) on that remote.
         defaultMap[RemoteButton.Up].SingleClick = new ConfiguredButtonAction { Action = ButtonAction.VolumeUp };
         byte[] g10sUpdated = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g10s, defaultMap);
         Assert.Contains((byte)0x65, g10sUpdated);
-        Assert.DoesNotContain((byte)0x52, g10sUpdated);
+        Assert.Contains((byte)0x52, g10sUpdated);
 
-        // Remappable (non-native-passthrough) remotes suppress mapped keyboard usages and app overrides.
+        // Xiaomi RC003 suppresses UsageF5 (0x3E) for its voice key while leaving DirectPassthrough keys unsuppressed.
+        var xiaomi = new XiaomiRC003Definition();
+        var xiaomiMap = xiaomi.CreateDefaultMappings().ToDictionary(m => m.Button);
+        byte[] xiaomiKbd = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(xiaomi, xiaomiMap);
+        Assert.Contains(HidKeyboardUsageMap.UsageF5, xiaomiKbd);
+        Assert.DoesNotContain((byte)0x52, xiaomiKbd); // Up defaults to DirectPassthrough
+        Assert.DoesNotContain((byte)0x28, xiaomiKbd); // Ok defaults to DirectPassthrough
+
+        // Remapping a key to DirectPassthrough or Disabled stops suppressing it; per-app overrides re-enable suppression.
         var g9n9n = new GoogleG9N9NRemote();
         var g9Map = g9n9n.CreateDefaultMappings().ToDictionary(m => m.Button);
-        g9Map[RemoteButton.Up].SingleClick = ConfiguredButtonAction.Disabled;
-        g9Map[RemoteButton.Up].DoubleClick = ConfiguredButtonAction.Disabled;
-        g9Map[RemoteButton.Up].LongPress = ConfiguredButtonAction.Disabled;
+        g9Map[RemoteButton.Up].SingleClick = ConfiguredButtonAction.DirectPassthrough;
+        g9Map[RemoteButton.Up].DoubleClick = ConfiguredButtonAction.DirectPassthrough;
+        g9Map[RemoteButton.Up].LongPress = ConfiguredButtonAction.DirectPassthrough;
         Assert.DoesNotContain((byte)0x52, HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g9n9n, g9Map));
 
         var appOverride = new ApplicationButtonProfile
@@ -117,7 +125,7 @@ public class WudfHidTapTests
         };
         Assert.Contains((byte)0x52, HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g9n9n, g9Map, [appOverride]));
 
-        ushort[] consumers = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(g10s);
+        ushort[] consumers = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(g10s, defaultMap);
         Assert.Contains((ushort)0x0223, consumers); // Home
         Assert.Contains((ushort)0x0224, consumers); // Back
         Assert.Contains((ushort)0x00E9, consumers); // VolumeUp
@@ -496,7 +504,7 @@ public class WudfHidTapTests
         try
         {
             AppLocalization.SetLanguage("zh-CN");
-            var vm = new EnvironmentViewModel(() => true, () => true, () => 1);
+            var vm = new EnvironmentViewModel(() => true);
 
             Assert.Equal("17.15.3", vm.WudfGadgetVersion);
             Assert.Equal(FridaGadgetAssets.DllSha256[..12], vm.WudfGadgetExpectedSha256Prefix);

@@ -9,9 +9,9 @@ namespace RemoteBuddy.Tests;
 public sealed class ButtonActionCatalogTests
 {
     [Fact]
-    public void VisibleCategories_IncludesDirectPassthroughOnlyForSupportedSingleClick()
+    public void VisibleCategories_IncludesDirectPassthroughForInterceptionCapableSingleClickOnly()
     {
-        foreach (var button in new[] { RemoteButton.Up, RemoteButton.Down, RemoteButton.Left, RemoteButton.Right, RemoteButton.Ok })
+        foreach (var button in new[] { RemoteButton.Up, RemoteButton.Down, RemoteButton.Left, RemoteButton.Right, RemoteButton.Ok, RemoteButton.Home, RemoteButton.Back, RemoteButton.Menu, RemoteButton.VolumeUp, RemoteButton.YouTube })
         {
             Assert.Contains(ButtonActionCategory.DirectPassthrough,
                 ButtonActionCatalog.GetVisibleCategories(button, ButtonTrigger.SingleClick));
@@ -21,29 +21,24 @@ public sealed class ButtonActionCatalogTests
                 ButtonActionCatalog.GetVisibleCategories(button, ButtonTrigger.LongPress));
         }
 
-        foreach (var unsupported in new[] { RemoteButton.Home, RemoteButton.Back, RemoteButton.Power, RemoteButton.VolumeUp, RemoteButton.VolumeDown, RemoteButton.Menu, RemoteButton.YouTube })
-        {
-            Assert.DoesNotContain(ButtonActionCategory.DirectPassthrough,
-                ButtonActionCatalog.GetVisibleCategories(unsupported, ButtonTrigger.SingleClick));
-            Assert.DoesNotContain(ButtonAction.DirectPassthrough,
-                ButtonActionCatalog.GetPickerActions(new HashSet<PresetApplication>(), ButtonAction.Disabled, unsupported, ButtonTrigger.SingleClick));
-        }
+        // Voice and G10S system-owned Power do not expose DirectPassthrough.
+        Assert.DoesNotContain(ButtonActionCategory.DirectPassthrough,
+            ButtonActionCatalog.GetVisibleCategories(RemoteButton.Voice, ButtonTrigger.SingleClick));
+        Assert.DoesNotContain(ButtonActionCategory.DirectPassthrough,
+            ButtonActionCatalog.GetVisibleCategories(RemoteButton.Power, ButtonTrigger.SingleClick, RemoteModelType.G10SProBT));
+        Assert.DoesNotContain(ButtonAction.DirectPassthrough,
+            ButtonActionCatalog.GetPickerActions(new HashSet<PresetApplication>(), ButtonAction.Disabled, RemoteButton.Power, ButtonTrigger.SingleClick, RemoteModelType.G10SProBT));
     }
 
     [Fact]
-    public void DirectPassthrough_TargetLabelsHelpAndEffectiveActionsCoverDirectionsAndOkToSpace()
+    public void DirectPassthrough_IsUnifiedNativePassthroughAcrossAllSupportedButtons()
     {
-        Assert.Equal("↑ · VK 0x26", ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Up));
-        Assert.Equal("↓ · VK 0x28", ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Down));
-        Assert.Equal("← · VK 0x25", ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Left));
-        Assert.Equal("→ · VK 0x27", ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Right));
-        Assert.Equal("空格 · VK 0x20", ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Ok));
+        Assert.Null(ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Up));
+        Assert.Null(ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Ok));
         Assert.Null(ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Back));
 
-        Assert.Contains("空格", ButtonActionCatalog.GetDirectPassthroughHelpText(RemoteButton.Ok));
-        Assert.Contains("VK 0x20", ButtonActionCatalog.GetDirectPassthroughHelpText(RemoteButton.Ok));
-        Assert.Contains("VK 0x27", ButtonActionCatalog.GetDirectPassthroughHelpText(RemoteButton.Right));
-        Assert.Contains("（空格，VK 0x20）", ButtonActionCatalog.GetDirectPassthroughActiveNote(RemoteButton.Ok));
+        Assert.Contains("不拦截", ButtonActionCatalog.GetDirectPassthroughHelpText(RemoteButton.Ok));
+        Assert.Contains("不拦截", ButtonActionCatalog.GetDirectPassthroughActiveNote(RemoteButton.Ok));
 
         var okMapping = new ButtonMapping
         {
@@ -61,31 +56,7 @@ public sealed class ButtonActionCatalogTests
             Button = RemoteButton.Back,
             SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
         };
-        Assert.Equal(ButtonAction.Disabled, backMapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
-    }
-
-    [Fact]
-    public void DirectPassthroughRepeatTiming_ValidatesBoundsAndWindowsSettings()
-    {
-        Assert.Equal(new DirectPassthroughRepeatTiming(500, 33), DirectPassthroughRepeatTiming.FromWindowsKeyboardSettings(1, 31));
-        Assert.Equal(new DirectPassthroughRepeatTiming(500, 120), DirectPassthroughRepeatTiming.FromWindowsKeyboardSettings(1, 15));
-        Assert.Equal(new DirectPassthroughRepeatTiming(250, 400), DirectPassthroughRepeatTiming.FromWindowsKeyboardSettings(0, 0));
-        Assert.Equal(new DirectPassthroughRepeatTiming(1000, 33), DirectPassthroughRepeatTiming.FromWindowsKeyboardSettings(99, 99));
-
-        int previousInterval = int.MaxValue;
-        for (int speed = 0; speed <= 31; speed++)
-        {
-            var timing = DirectPassthroughRepeatTiming.FromWindowsKeyboardSettings(1, speed);
-            Assert.InRange(timing.RepeatIntervalMilliseconds, 33, 400);
-            Assert.True(timing.RepeatIntervalMilliseconds <= previousInterval);
-            previousInterval = timing.RepeatIntervalMilliseconds;
-        }
-
-        Assert.Equal(new DirectPassthroughRepeatTiming(100, 15), DirectPassthroughRepeatTiming.FromMilliseconds(20, 5));
-        Assert.Null(DirectPassthroughRepeatTiming.FromMilliseconds(500, 0));
-        Assert.Null(DirectPassthroughRepeatTiming.FromMilliseconds(0, 50));
-        Assert.Null(DirectPassthroughRepeatTiming.FromMilliseconds(5001, 50));
-        Assert.Null(DirectPassthroughRepeatTiming.FromMilliseconds(500, 2001));
+        Assert.Equal(ButtonAction.DirectPassthrough, backMapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
     }
 
     [Fact]
@@ -102,7 +73,7 @@ public sealed class ButtonActionCatalogTests
         Assert.Contains(ButtonAction.OpenVSCode, actions);
         Assert.Contains(ButtonAction.OpenCursor, actions); // Current selection retained even if uninstalled
         Assert.DoesNotContain(ButtonAction.OpenSpotify, actions);
-        Assert.DoesNotContain(ButtonAction.DirectPassthrough, actions);
+        Assert.Contains(ButtonAction.DirectPassthrough, actions);
         Assert.DoesNotContain(ButtonAction.Disabled, actions);
         Assert.DoesNotContain(ButtonAction.RepeatSingleClick, actions);
         Assert.Equal(ButtonAction.OpenCustomApplication, actions[^1]);
@@ -132,13 +103,13 @@ public sealed class ButtonActionCatalogTests
     }
 
     [Fact]
-    public void FormatActionSummary_MatchesMacOSCompactAndDetailedRules()
+    public void FormatActionSummary_MatchesUnifiedPassthroughAndDetailedRules()
     {
         var passthrough = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough };
-        Assert.Equal("↑ 直通", ButtonActionCatalog.FormatActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick, passthrough, passthrough));
-        Assert.Equal("按键直通 (↑ · VK 0x26)", ButtonActionCatalog.FormatActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick, passthrough, passthrough, detailed: true));
-        Assert.Equal("空格 直通", ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, passthrough, passthrough));
-        Assert.Equal("按键直通 (空格 · VK 0x20)", ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, passthrough, passthrough, detailed: true));
+        Assert.Equal("按键直通", ButtonActionCatalog.FormatActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick, passthrough, passthrough));
+        Assert.Equal("按键直通", ButtonActionCatalog.FormatActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick, passthrough, passthrough, detailed: true));
+        Assert.Equal("按键直通", ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, passthrough, passthrough));
+        Assert.Equal("按键直通", ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, passthrough, passthrough, detailed: true));
         Assert.Equal("-", ButtonActionCatalog.FormatActionSummary(RemoteButton.Up, ButtonTrigger.DoubleClick, ConfiguredButtonAction.Disabled, passthrough));
         Assert.Equal("-", ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress, ConfiguredButtonAction.Disabled, passthrough));
 
@@ -153,11 +124,11 @@ public sealed class ButtonActionCatalogTests
     [Theory]
     [InlineData(RemoteModelType.XiaomiRC003)]
     [InlineData(RemoteModelType.T1Remote)]
-    public void DirectPassthrough_NativeKeyboardModelsDoNotExposeSoftwarePassthroughOrSpaceCopy(RemoteModelType modelType)
+    public void DirectPassthrough_AvailableOnXiaomiAndT1WithoutSoftwareSpaceCopy(RemoteModelType modelType)
     {
-        Assert.DoesNotContain(ButtonActionCategory.DirectPassthrough,
+        Assert.Contains(ButtonActionCategory.DirectPassthrough,
             ButtonActionCatalog.GetVisibleCategories(RemoteButton.Ok, ButtonTrigger.SingleClick, modelType));
-        Assert.DoesNotContain(ButtonAction.DirectPassthrough,
+        Assert.Contains(ButtonAction.DirectPassthrough,
             ButtonActionCatalog.GetPickerActions(new HashSet<PresetApplication>(), ButtonAction.Disabled, RemoteButton.Ok, ButtonTrigger.SingleClick, modelType));
         Assert.Null(ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Ok, modelType));
 
@@ -169,9 +140,9 @@ public sealed class ButtonActionCatalogTests
         Assert.DoesNotContain("VK 0x20", activeNote);
 
         var passthrough = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough };
-        Assert.Equal("原生 Enter",
+        Assert.Equal("按键直通",
             ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, passthrough, passthrough, detailed: false, modelType: modelType));
-        Assert.Equal("系统原生键盘输入（不叠加自定义动作）",
+        Assert.Equal("按键直通",
             ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, passthrough, passthrough, detailed: true, modelType: modelType));
     }
 

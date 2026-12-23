@@ -715,39 +715,4 @@ public class StartupServiceTests
             internalName: null,
             originalFilename: null));
     }
-
-    [Fact]
-    public void ChromecastEtwReceiver_OrphanedSessionDetection_OnlyTargetsDeadProcessesInCurrentSession()
-    {
-        Assert.True(ChromecastEtwReceiver.TryParseSessionOwner("RemoteBuddy_BthEtw_S1_P4200", out int sid, out int? pid));
-        Assert.Equal(1, sid);
-        Assert.Equal(4200, pid);
-
-        Assert.True(ChromecastEtwReceiver.TryParseSessionOwner("RemoteBuddy_BthEtw_1", out int legacySid, out int? legacyPid));
-        Assert.Equal(1, legacySid);
-        Assert.Null(legacyPid);
-
-        Assert.False(ChromecastEtwReceiver.TryParseSessionOwner("Eventlog-Security", out _, out _));
-        Assert.False(ChromecastEtwReceiver.TryParseSessionOwner("RemoteBuddy_BthEtw_invalid", out _, out _));
-
-        // Dead process in current Windows session -> orphaned.
-        Assert.True(ChromecastEtwReceiver.IsOrphanedSessionForCurrentWindowsSession(
-            "RemoteBuddy_BthEtw_S1_P4200", currentSessionId: 1, currentPid: 9000, isProcessAlive: _ => false));
-
-        // Current process -> never orphaned.
-        Assert.False(ChromecastEtwReceiver.IsOrphanedSessionForCurrentWindowsSession(
-            "RemoteBuddy_BthEtw_S1_P9000", currentSessionId: 1, currentPid: 9000, isProcessAlive: _ => false));
-
-        // Still-running process -> never orphaned.
-        Assert.False(ChromecastEtwReceiver.IsOrphanedSessionForCurrentWindowsSession(
-            "RemoteBuddy_BthEtw_S1_P4200", currentSessionId: 1, currentPid: 9000, isProcessAlive: p => p == 4200));
-
-        // Different Windows session -> never orphaned.
-        Assert.False(ChromecastEtwReceiver.IsOrphanedSessionForCurrentWindowsSession(
-            "RemoteBuddy_BthEtw_S2_P4200", currentSessionId: 1, currentPid: 9000, isProcessAlive: _ => false));
-
-        // Legacy session without PID in current Windows session -> orphaned.
-        Assert.True(ChromecastEtwReceiver.IsOrphanedSessionForCurrentWindowsSession(
-            "RemoteBuddy_BthEtw_1", currentSessionId: 1, currentPid: 9000, isProcessAlive: _ => true));
-    }
 }

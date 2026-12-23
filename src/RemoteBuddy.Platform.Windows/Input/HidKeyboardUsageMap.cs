@@ -163,10 +163,30 @@ public static class HidKeyboardUsageMap
         return true;
     }
 
+    private static bool ShouldSuppressAction(ButtonAction action) =>
+        action is not (ButtonAction.DirectPassthrough or ButtonAction.Disabled);
+
+    private static bool TryResolveKeyboardUsage(IRemoteDefinition definition, RemoteButton button, out byte usage)
+    {
+        if (TryGetKeyboardUsage(button, out usage))
+            return true;
+        return definition.NativeKeys.TryGetValue(button, out var policy) &&
+               TryGetKeyboardUsageForVirtualKey(policy.VirtualKey, out usage);
+    }
+
+    private static bool TryResolveConsumerUsage(IRemoteDefinition definition, RemoteButton button, out ushort usage)
+    {
+        if (TryGetConsumerUsage(button, out usage))
+            return true;
+        return definition.NativeKeys.TryGetValue(button, out var policy) &&
+               TryGetConsumerUsageForVirtualKey(policy.VirtualKey, out usage);
+    }
+
     /// <summary>
     /// Computes the set of keyboard HID usages to intercept inside WUDFHost.exe for a remote.
-    /// Native keyboard passthrough buttons and Disabled/DirectPassthrough actions stay native
-    /// unless marked DirectSuppress in the device definition.
+    /// Voice keyboard usages (e.g. Xiaomi F5) are always suppressed for the remote; all other
+    /// buttons are suppressed iff any gesture or app-profile override has an active action
+    /// (neither DirectPassthrough nor Disabled).
     /// </summary>
     public static byte[] ComputeSuppressedKeyboardUsages(
         IRemoteDefinition definition,
@@ -174,36 +194,22 @@ public static class HidKeyboardUsageMap
         IEnumerable<ApplicationButtonProfile>? applicationProfiles = null)
     {
         var result = new SortedSet<byte>();
-        bool nativeNav = definition.Capabilities.HasNativeKeyboardNavigation;
 
-        static bool ShouldSuppressAction(ButtonAction action, bool hasNativeNavigation) =>
-            action != ButtonAction.Disabled &&
-            (!hasNativeNavigation || action != ButtonAction.DirectPassthrough);
-
-        foreach (var (button, policy) in definition.NativeKeys)
+        if (definition.NativeKeys.TryGetValue(RemoteButton.Voice, out var voicePolicy) &&
+            TryGetKeyboardUsageForVirtualKey(voicePolicy.VirtualKey, out byte voiceUsage))
         {
-            if (policy.Method == NativeKeyMethod.DirectSuppress &&
-                TryGetKeyboardUsageForVirtualKey(policy.VirtualKey, out byte policyUsage))
-            {
-                result.Add(policyUsage);
-            }
-            else if (TryGetKeyboardUsage(button, out byte buttonUsage) &&
-                     policy.Method == NativeKeyMethod.MatchRemoteReport)
-            {
-                result.Add(buttonUsage);
-            }
+            result.Add(voiceUsage);
         }
 
         if (mappings != null)
         {
             foreach (var (button, mapping) in mappings)
             {
-                if (RemoteDevice.IsNativeKeyboardPassthroughButton(definition.ModelType, button) ||
-                    !TryGetKeyboardUsage(button, out byte usage))
+                if (!TryResolveKeyboardUsage(definition, button, out byte usage))
                     continue;
-                if (ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action, nativeNav) ||
-                    ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.DoubleClick).Action, nativeNav) ||
-                    ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.LongPress).Action, nativeNav))
+                if (ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action) ||
+                    ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.DoubleClick).Action) ||
+                    ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.LongPress).Action))
                 {
                     result.Add(usage);
                 }
@@ -216,12 +222,11 @@ public static class HidKeyboardUsageMap
             {
                 foreach (var ov in profile.Overrides ?? [])
                 {
-                    if (RemoteDevice.IsNativeKeyboardPassthroughButton(definition.ModelType, ov.Button) ||
-                        !TryGetKeyboardUsage(ov.Button, out byte usage))
+                    if (!TryResolveKeyboardUsage(definition, ov.Button, out byte usage))
                         continue;
-                    if ((ov.SingleClick is { } single && ShouldSuppressAction(single.Action, nativeNav)) ||
-                        (ov.DoubleClick is { } dbl && ShouldSuppressAction(dbl.Action, nativeNav)) ||
-                        (ov.LongPress is { } lng && ShouldSuppressAction(lng.Action, nativeNav)))
+                    if ((ov.SingleClick is { } single && ShouldSuppressAction(single.Action)) ||
+                        (ov.DoubleClick is { } dbl && ShouldSuppressAction(dbl.Action)) ||
+                        (ov.LongPress is { } lng && ShouldSuppressAction(lng.Action)))
                     {
                         result.Add(usage);
                     }
@@ -234,18 +239,64 @@ public static class HidKeyboardUsageMap
 
     /// <summary>
     /// Computes the set of consumer HID usages to intercept inside WUDFHost.exe for a remote.
+    /// Voice consumer usages (e.g. AC Search) are always suppressed for the remote; all other
+    /// consumer buttons are suppressed iff any gesture or app-profile override has an active
+    /// action (neither DirectPassthrough nor Disabled). When <paramref name="mappings"/> is null,
+    /// all consumer usages declared in <see cref="IRemoteDefinition.NativeKeys"/> are suppressed.
     /// </summary>
-    public static ushort[] ComputeSuppressedConsumerUsages(IRemoteDefinition definition)
+    public static ushort[] ComputeSuppressedConsumerUsages(
+        IRemoteDefinition definition,
+        IReadOnlyDictionary<RemoteButton, ButtonMapping>? mappings = null,
+        IEnumerable<ApplicationButtonProfile>? applicationProfiles = null)
     {
         var result = new SortedSet<ushort>();
-        foreach (var (_, policy) in definition.NativeKeys)
+
+        if (definition.NativeKeys.TryGetValue(RemoteButton.Voice, out var voicePolicy) &&
+            TryGetConsumerUsageForVirtualKey(voicePolicy.VirtualKey, out ushort voiceUsage))
         {
-            if (policy.Method is NativeKeyMethod.MatchRemoteReport or NativeKeyMethod.DirectSuppress &&
-                TryGetConsumerUsageForVirtualKey(policy.VirtualKey, out ushort usage))
+            result.Add(voiceUsage);
+        }
+
+        if (mappings == null)
+        {
+            foreach (var (_, policy) in definition.NativeKeys)
+            {
+                if (TryGetConsumerUsageForVirtualKey(policy.VirtualKey, out ushort usage))
+                    result.Add(usage);
+            }
+            return [.. result];
+        }
+
+        foreach (var (button, mapping) in mappings)
+        {
+            if (!TryResolveConsumerUsage(definition, button, out ushort usage))
+                continue;
+            if (ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action) ||
+                ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.DoubleClick).Action) ||
+                ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.LongPress).Action))
             {
                 result.Add(usage);
             }
         }
+
+        if (applicationProfiles != null)
+        {
+            foreach (var profile in applicationProfiles)
+            {
+                foreach (var ov in profile.Overrides ?? [])
+                {
+                    if (!TryResolveConsumerUsage(definition, ov.Button, out ushort usage))
+                        continue;
+                    if ((ov.SingleClick is { } single && ShouldSuppressAction(single.Action)) ||
+                        (ov.DoubleClick is { } dbl && ShouldSuppressAction(dbl.Action)) ||
+                        (ov.LongPress is { } lng && ShouldSuppressAction(lng.Action)))
+                    {
+                        result.Add(usage);
+                    }
+                }
+            }
+        }
+
         return [.. result];
     }
 }

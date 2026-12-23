@@ -31,36 +31,6 @@ public partial class MainViewModel
                !procName.Contains("xunit", StringComparison.OrdinalIgnoreCase);
     }
 
-    internal bool IsVirtualKeyInterceptedByWudfTap(IReadOnlyList<RemoteDevice> ready, int virtualKey)
-    {
-        var consumers = ready
-            .Where(device => ResolveEffectiveRemote(device).Definition.NativeKeys.Values.Any(p => p.VirtualKey == virtualKey))
-            .ToArray();
-        if (consumers.Length == 0)
-            return false;
-
-        bool hasKbdUsage = HidKeyboardUsageMap.TryGetKeyboardUsageForVirtualKey(virtualKey, out byte kbdUsage);
-        bool hasConsumerUsage = HidKeyboardUsageMap.TryGetConsumerUsageForVirtualKey(virtualKey, out ushort consumerUsage);
-        if (!hasKbdUsage && !hasConsumerUsage)
-            return false;
-
-        foreach (var device in consumers)
-        {
-            var receiver = WudfTapReceiverOverrideForTest?.Invoke(device.BluetoothAddress)
-                ?? _wudfTapReceivers.GetValueOrDefault(device.BluetoothAddress);
-            if (receiver == null || !receiver.IsActive)
-                return false;
-
-            bool intercepted =
-                (hasKbdUsage && receiver.ActiveSuppressedKeyboardUsages.Contains(kbdUsage)) ||
-                (hasConsumerUsage && receiver.ActiveSuppressedConsumerUsages.Contains(consumerUsage));
-            if (!intercepted)
-                return false;
-        }
-
-        return true;
-    }
-
     private void SyncWudfTapReceivers(IReadOnlyList<RemoteDevice> ready)
     {
         var readyAddresses = ready.Select(d => d.BluetoothAddress).ToHashSet();
@@ -96,7 +66,7 @@ public partial class MainViewModel
         else if (!string.IsNullOrEmpty(dllSha256) && !string.Equals(_loggedHidOverGattSha256, dllSha256, StringComparison.OrdinalIgnoreCase))
         {
             _loggedHidOverGattSha256 = dllSha256;
-            AppLogger.Info($"hidovergatt.dll sha256={dllSha256} is not in built-in layout table (no PDB download); UMDF_COPY_IOCTL remains available and ETW fallback is preserved", "MainViewModel");
+            AppLogger.Info($"hidovergatt.dll sha256={dllSha256} is not in built-in layout table (no PDB download); UMDF_COPY_IOCTL remains available", "MainViewModel");
         }
 
         foreach (var device in ready)
@@ -106,7 +76,7 @@ public partial class MainViewModel
             var (_, definition) = ResolveEffectiveRemote(device);
             var mappings = device.Mappings?.ToDictionary(m => m.Button);
             byte[] kbdUsages = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(definition, mappings, device.ApplicationButtonProfiles);
-            ushort[] consumerUsages = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(definition);
+            ushort[] consumerUsages = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(definition, mappings, device.ApplicationButtonProfiles);
 
             if (_wudfTapReceivers.TryGetValue(address, out var existing))
             {
@@ -126,7 +96,7 @@ public partial class MainViewModel
                 EnvironmentVm.ReportWudfTapDeviceState(address, deviceName, null, WudfTapStatus.Unavailable, locateReason);
                 if (_wudfUnavailableLogged.Add(address))
                 {
-                    AppLogger.Info($"WUDFHost tap unavailable for addr=0x{address:X12}: reason={locateReason}; falling back to ETW/RawInput", "MainViewModel");
+                    AppLogger.Info($"WUDFHost tap unavailable for addr=0x{address:X12}: reason={locateReason}; falling back to RawInput/HID", "MainViewModel");
                 }
                 continue;
             }
@@ -136,7 +106,7 @@ public partial class MainViewModel
                 EnvironmentVm.ReportWudfTapDeviceState(address, deviceName, hostTarget.HostPid, WudfTapStatus.Unavailable, "host_pid_busy");
                 if (_wudfUnavailableLogged.Add(address))
                 {
-                    AppLogger.Info($"WUDFHost PID {hostTarget.HostPid} already hosts an active tap; keeping addr=0x{address:X12} on ETW/RawInput fallback", "MainViewModel");
+                    AppLogger.Info($"WUDFHost PID {hostTarget.HostPid} already hosts an active tap; keeping addr=0x{address:X12} on RawInput/HID", "MainViewModel");
                 }
                 continue;
             }
@@ -148,7 +118,7 @@ public partial class MainViewModel
             }
 
             bool exclusive = WudfHostLocator.IsHostExclusiveForDevice(hostTarget.HostPid, hostTarget.ContainerId);
-            var hogpLayout = definition.Capabilities.UsesGoogleEtwCapture ? cachedHogpLayout : null;
+            var hogpLayout = cachedHogpLayout;
             var config = new WudfTapTargetConfig(
                 address,
                 hostTarget.SourceKey,
@@ -212,11 +182,7 @@ public partial class MainViewModel
                 reason,
                 sourceEntryStatus: receiver.SourceEntryStatus);
         }
-        var ready = KnownRemotes()
-            .DistinctBy(d => d.BluetoothAddress)
-            .Where(d => _bluetoothManager.IsDeviceReady(d.BluetoothAddress))
-            .ToArray();
-        UpdateNativeKeyGuard(ready);
+
     });
 
     private void OnWudfKeyboardButton(ulong address, RemoteButton button, bool isDown, bool intercepted)
@@ -276,10 +242,9 @@ public partial class MainViewModel
             var (_, definition) = ResolveEffectiveRemote(device);
             var mappings = device.Mappings?.ToDictionary(m => m.Button);
             byte[] kbdUsages = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(definition, mappings, device.ApplicationButtonProfiles);
-            ushort[] consumerUsages = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(definition);
+            ushort[] consumerUsages = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(definition, mappings, device.ApplicationButtonProfiles);
             receiver.UpdateSuppressedUsages(kbdUsages, consumerUsages);
         }
-        UpdateNativeKeyGuard(ready);
     }
 
     private void DisposeWudfTapReceiver(ulong address)

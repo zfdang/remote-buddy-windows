@@ -130,7 +130,7 @@ BLE 遥控器 (hidovergatt.dll)
    - 使用构建期校验下载的官方 `Frida Gadget 17.15.3`（Windows x64，`native/RemoteBuddyHidTap.dll`），在管理员权限下按 PnP `ContainerID` / 蓝牙 MAC 精确注入目标 `WUDFHost.exe`；
    - **内置 `microsoft.bluetooth.profiles.hidovergatt.dll` SHA-256 布局表（无 PDB）**：内置 104 个 Windows 10/11 版本的 `(OnReportValueChanged RVA, AddressOffset)` 映射，**不联网下载也不解析 PDB**；未命中内置表时明确记录 DLL SHA-256 并保持回退路径；
    - **选择性原地清零 + Fail-Open 租约**：在 `UMDF_COPY_IOCTL (0x80018483)` 处仅清零当前遥控器已接管/映射的 HID Usage（保留未映射/禁用键原生直通），通过本地回环令牌认证与 `<= 5000 ms` 租约保活，应用退出或断开立即恢复系统原生直通；
-   - **安全回退**：非管理员、ARM64、DLL 缺失/被安全软件拦截或驱动哈希未命中时，自动回退至现有 BthPort ETW + Raw Input + `RemoteVoiceKeyGuard` 路径（保留 G9N9N `0x011B` BthPort 恢复能力）。
+   - **统一单设备按键归属（Unified Per-Device Key Ownership）**：管理员权限为完整功能的必要运行形态，已彻底移除全局 `WH_KEYBOARD_LL` 钩子与 BthPort ETW 捕获。所有可拦截按键默认设为 `DirectPassthrough`（不拦截，原样交由 Windows 处理），一旦映射为任意动作即在 `WUDFHost.exe` 中仅针对该遥控器就地清零（含小米语音 F5），物理 PC 键盘完全不受影响。
 2. **长期正式产品路线**：若后续具备企业资质与预算申请 EV 证书及微软 Hardware Dev Center 签名，可评估以 **KMDF Device-level UpperFilter 驱动**替代用户态注入，参考 `Applet-LLC/OpenInputBridge` 与 `OmniSoundsLab/HandtaK` 的设计。
 
 ---

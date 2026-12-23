@@ -42,11 +42,9 @@ public sealed record RemoteUsageGuide(
 
 public sealed record RemoteCapabilities(
     bool SupportsSmartToggleVoiceMode = false,
-    bool HasNativeKeyboardNavigation = false,
     bool SuppressesAcSearchKey = false,
     bool DropsMultiKeyReleaseFrames = false,
     bool UsesPreparsedConsumerHid = false,
-    bool UsesGoogleEtwCapture = false,
     bool RequiresPnpVersionReadBeforeVoice = false,
     bool SupportsAtvvMicExtendKeepalive = false,
     bool SuppressesBrowserHomeKey = false,

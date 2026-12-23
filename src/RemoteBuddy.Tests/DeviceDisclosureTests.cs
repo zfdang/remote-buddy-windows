@@ -38,10 +38,9 @@ public class DeviceDisclosureTests
             Assert.Contains("WUDFHost.exe", device.OrdinaryButtonCaptureSummary);
             Assert.DoesNotContain(standard, device.OrdinaryButtonCaptureSummary);
 
-            device.OrdinaryButtonCaptureSources |= OrdinaryButtonCaptureSource.Etw | OrdinaryButtonCaptureSource.Gatt;
+            device.OrdinaryButtonCaptureSources |= OrdinaryButtonCaptureSource.Gatt;
             Assert.Contains("WUDFHost.exe", device.OrdinaryButtonCaptureSummary);
             Assert.DoesNotContain(standard, device.OrdinaryButtonCaptureSummary);
-            Assert.Contains("ETW", device.OrdinaryButtonCaptureSummary);
             Assert.Contains("GATT", device.OrdinaryButtonCaptureSummary);
 
             device.OrdinaryButtonCaptureSources |= OrdinaryButtonCaptureSource.RawInput;

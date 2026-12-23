@@ -82,7 +82,7 @@
                                 <StackPanel Orientation="Horizontal">
                                     <Ellipse Width="8" Height="8" Margin="0,0,6,0" VerticalAlignment="Center"
                                              Fill="{Binding IsAdministrator, Converter={StaticResource BoolToBrushConverter}}"/>
-                                    <TextBlock Text="{resources:Loc Probe_Badge_AdminEtw}" FontSize="12" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                    <TextBlock Text="{resources:Loc Probe_Badge_Admin}" FontSize="12" Foreground="{DynamicResource PrimaryTextBrush}"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -317,36 +317,9 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Optional BthPort ETW Recovery Card -->
-                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
-                        <StackPanel>
-                            <Button Command="{Binding ToggleEtwRecoveryDisclosureCommand}" HorizontalContentAlignment="Left" Background="Transparent" BorderThickness="0" Padding="2">
-                                <TextBlock Text="{Binding EtwDisclosureHeader}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap"/>
-                            </Button>
-
-                            <StackPanel Margin="0,10,0,0" Visibility="{Binding IsEtwRecoveryExpanded, Converter={StaticResource BoolToVisibilityConverter}}">
-                                <TextBlock Text="{resources:Loc Probe_Etw_Body}"
-                                           FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
-
-                                <CheckBox Content="{resources:Loc Probe_Etw_Toggle}" IsChecked="{Binding EtwCaptureEnabled, Mode=TwoWay}"
-                                          Foreground="{DynamicResource PrimaryTextBrush}" FontWeight="SemiBold" Margin="0,0,0,6"/>
-
-                                <TextBlock Text="{Binding EtwStatusDisplay}" FontSize="12" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,4"/>
-                                <TextBlock Text="{resources:Loc Probe_Etw_Redacted}"
-                                           FontSize="12" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" Margin="0,0,0,6"
-                                           Visibility="{Binding EtwRedactedObserved, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                                <TextBlock Text="{Binding EtwActionStatusMessage}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,6"
-                                           Visibility="{Binding EtwActionStatusMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
-
-                                <WrapPanel>
-                                    <Button Content="{resources:Loc Probe_Etw_ConfigRegistry}" Padding="10,4" Margin="0,0,8,4" Command="{Binding ConfigureBthPortRegistryCommand}"/>
-                                    <Button Content="{resources:Loc Probe_Etw_RestartBt}" Padding="10,4" Margin="0,0,8,4" Command="{Binding RestartBluetoothAdapterCommand}"/>
-                                    <Button Content="{resources:Loc Probe_Etw_RestartAdmin}" Padding="10,4" Margin="0,0,8,4" Command="{Binding RestartAsAdministratorCommand}"
-                                            Visibility="{Binding IsAdministrator, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
-                                    <Button Content="{resources:Loc Probe_Etw_Refresh}" Padding="10,4" Margin="0,0,0,4" Command="{Binding RefreshEtwStatusCommand}"/>
-                                </WrapPanel>
-                            </StackPanel>
-                        </StackPanel>
+                    <!-- WUDFHost Hook Capture Status -->
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="10,8">
+                        <TextBlock Text="{Binding WudfHookStatusDisplay}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
                     </Border>
                 </StackPanel>
 

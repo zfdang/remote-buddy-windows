@@ -16,8 +16,6 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
-    private const int WM_APPCOMMAND = 0x0319;
-
     private HwndSource? _hwndSource;
     private MainViewModel? _subscribedViewModel;
 
@@ -33,23 +31,6 @@ public partial class MainWindow : Window
         IsVisibleChanged += OnWindowVisibilityChanged;
         Closing += OnWindowClosing;
         Closed += OnWindowClosed;
-    }
-
-    protected override void OnSourceInitialized(EventArgs e)
-    {
-        base.OnSourceInitialized(e);
-        var hwnd = new WindowInteropHelper(this).Handle;
-        _hwndSource = HwndSource.FromHwnd(hwnd);
-        _hwndSource?.AddHook(WndProc);
-    }
-
-    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-    {
-        if (msg == WM_APPCOMMAND && DataContext is MainViewModel vmCommand)
-        {
-            vmCommand.ObserveAppCommand(lParam);
-        }
-        return IntPtr.Zero;
     }
 
     public void RestoreWindow()
@@ -92,9 +73,6 @@ public partial class MainWindow : Window
         IsVisibleChanged -= OnWindowVisibilityChanged;
         Closing -= OnWindowClosing;
         Closed -= OnWindowClosed;
-
-        _hwndSource?.RemoveHook(WndProc);
-        _hwndSource = null;
 
         if (PageContentContainer.Content is FrameworkElement activePage)
         {

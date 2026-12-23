@@ -43,8 +43,7 @@ public enum OrdinaryButtonCaptureStatus
 {
     Unverified,
     MissingKeyCode,
-    Decoded,
-    EtwStreamSilent
+    Decoded
 }
 
 [Flags]
@@ -53,7 +52,6 @@ public enum OrdinaryButtonCaptureSource
     None = 0,
     RawInput = 1,
     DirectHid = 2,
-    Etw = 4,
     Gatt = 8,
     WudfTap = 16
 }
@@ -302,18 +300,11 @@ public partial class RemoteDevice : ObservableObject
     [NotifyPropertyChangedFor(nameof(OrdinaryButtonCaptureSummary))]
     private OrdinaryButtonCaptureSource _ordinaryButtonCaptureSources;
 
-    [ObservableProperty]
-    [property: JsonIgnore]
-    [NotifyPropertyChangedFor(nameof(OrdinaryButtonCaptureSummary))]
-    private bool _ordinaryEtwReportTruncated;
-
     [JsonIgnore]
     public string OrdinaryButtonCaptureSummary
     {
         get
         {
-            if (OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.EtwStreamSilent)
-                return AppLocalization.Get(Definition.EtwSilentCaptureKey);
             if (OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.MissingKeyCode)
                 return AppLocalization.Get("Device_Capture_MissingKeyCode");
 
@@ -324,7 +315,6 @@ public partial class RemoteDevice : ObservableObject
             bool standard = (OrdinaryButtonCaptureSources &
                 (OrdinaryButtonCaptureSource.RawInput | OrdinaryButtonCaptureSource.DirectHid)) != 0;
             bool driverHost = OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.WudfTap);
-            bool etw = OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.Etw);
             if (standard || driverHost)
             {
                 string source = AppLocalization.Get((standard, driverHost) switch
@@ -333,14 +323,8 @@ public partial class RemoteDevice : ObservableObject
                     (false, true) => "Device_Source_DriverHost",
                     _ => "Device_Source_Standard"
                 });
-                if (etw)
-                    return AppLocalization.Format(gatt ? "Device_Capture_HidAndEtwWithGatt" : "Device_Capture_HidAndEtw", source);
-                if (OrdinaryEtwReportTruncated)
-                    return AppLocalization.Format(gatt ? "Device_Capture_HidTruncatedWithGatt" : "Device_Capture_HidTruncated", source);
                 return AppLocalization.Format(gatt ? "Device_Capture_HidWithGatt" : "Device_Capture_Hid", source);
             }
-            if (etw)
-                return AppLocalization.Get(gatt ? "Device_Capture_EtwWithGatt" : "Device_Capture_Etw");
             if (gatt) return AppLocalization.Get("Device_Capture_GattOnly");
             return AppLocalization.Get("Device_Capture_Other");
         }
@@ -557,15 +541,6 @@ public partial class RemoteDevice : ObservableObject
         return true;
     }
 
-    public static bool HasNativeKeyboardNavigation(RemoteModelType type) =>
-        RemoteCatalog.Get(type).Capabilities.HasNativeKeyboardNavigation;
-
-    public static bool IsNativeKeyboardPassthroughButton(RemoteModelType type, RemoteButton button) =>
-        HasNativeKeyboardNavigation(type) &&
-        (button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or RemoteButton.Ok
-            or RemoteButton.PageUp or RemoteButton.PageDown or RemoteButton.Delete ||
-         (button == RemoteButton.Menu && type != RemoteModelType.G10SProBT));
-
     // G10S Pro BT Power is a COL03 HID System Control report (0x81 SystemPowerDown)
     // handled directly by the Windows kernel power manager. User-mode hooks and
     // Raw Input never receive it, so the app cannot remap this button.
@@ -585,7 +560,7 @@ public partial class RemoteDevice : ObservableObject
     {
         var defaults = CreateDefaultMappings(type);
         var match = defaults.FirstOrDefault(m => m.Button == button);
-        return match?.GetConfiguredAction(trigger).Clone() ?? ConfiguredButtonAction.Disabled;
+        return match?.GetConfiguredAction(trigger).Clone() ?? ConfiguredButtonAction.DirectPassthrough;
     }
 
     public static List<ButtonMapping> CreateDefaultMappings(RemoteModelType type) =>

@@ -67,10 +67,8 @@ public partial class App : Application
             .Where(a => !string.Equals(a, BluetoothAdapterHelper.ElevationRelaunchArgument, StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
-        bool isCaptureWorker = e.Args.FirstOrDefault() == "--chromecast-worker";
         bool noLogArg = e.Args.Any(a => string.Equals(a, "--no-log", StringComparison.OrdinalIgnoreCase));
-        // Persist capture diagnostics only in the main process, which applies the live setting.
-        bool loggingEnabled = !isCaptureWorker && !noLogArg && ConfigService.ReadDiagnosticLoggingEnabled();
+        bool loggingEnabled = !noLogArg && ConfigService.ReadDiagnosticLoggingEnabled();
         bool isAdministrator = BluetoothAdapterHelper.IsAdministrator();
         AppLogger.Initialize(isEnabled: loggingEnabled);
         AppSelfUpdater.ConsumeUpdateResult();
@@ -78,12 +76,6 @@ public partial class App : Application
             $"=== Application Starting (PID: {Environment.ProcessId}, app_version={AboutViewModel.ResolveAppVersion()}, isAdmin={isAdministrator}, exe={Environment.ProcessPath ?? "unknown"}) ===",
             "App");
         AppLogger.Info($"OS: {Environment.OSVersion}, SystemUptimeSeconds: {Environment.TickCount64 / 1000}, .NET Runtime: {Environment.Version}", "App");
-
-        if (TryRunChromecastWorker(e.Args))
-        {
-            Shutdown();
-            return;
-        }
 
         bool elevationRelaunch = Array.Exists(e.Args, arg =>
             string.Equals(arg, BluetoothAdapterHelper.ElevationRelaunchArgument, StringComparison.OrdinalIgnoreCase));
@@ -522,7 +514,6 @@ public partial class App : Application
             _mainViewModel.MappingVm.LoadMappings();
             _mainViewModel.GeneralVm.RefreshState();
             _mainViewModel.RefreshConnectedDeviceName();
-            _mainViewModel.UpdateVoiceKeyGuard();
             ScheduleTransientMemoryTrimIfIdle();
         }
     }
@@ -686,54 +677,4 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    internal static bool IsValidWorkerPipeName(string? pipeName)
-    {
-        const string prefix = "RemoteBuddy_ChromecastEtw_";
-        if (string.IsNullOrWhiteSpace(pipeName) || !pipeName.StartsWith(prefix, StringComparison.Ordinal))
-            return false;
-
-        string suffix = pipeName[prefix.Length..];
-        return suffix.Length == 32 && Guid.TryParseExact(suffix, "N", out _);
-    }
-
-    internal static bool TryRunChromecastWorker(string[] args, Action<string, int, EtwButtonSource[]>? workerRunner = null)
-    {
-        if (args.Length < 3 || args[0] != "--chromecast-worker") return false;
-
-        string pipeName = args[1];
-        if (!IsValidWorkerPipeName(pipeName))
-        {
-            AppLogger.Warn("Rejected ETW worker startup with invalid pipe name.", "App");
-            return true;
-        }
-        int parentPid = 0;
-        string encodedSources;
-        if (args.Length >= 4 && int.TryParse(args[2], out int parsedPid))
-        {
-            parentPid = parsedPid;
-            encodedSources = args[3];
-        }
-        else
-        {
-            encodedSources = args[2];
-        }
-
-        try
-        {
-            var sources = System.Text.Json.JsonSerializer.Deserialize<EtwButtonSource[]>(
-                Convert.FromBase64String(encodedSources));
-            if (sources != null)
-            {
-                if (workerRunner != null)
-                    workerRunner(pipeName, parentPid, sources);
-                else
-                    ChromecastWorkerHost.RunWorker(pipeName, parentPid, sources);
-            }
-        }
-        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException)
-        {
-            AppLogger.Warn("Invalid ETW worker arguments", "App");
-        }
-        return true;
-    }
 }

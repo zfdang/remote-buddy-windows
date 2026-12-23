@@ -143,7 +143,7 @@ public partial class MappingGestureViewModel : ObservableObject
 
     public bool IsConfigured => _configured.Action switch
     {
-        ButtonAction.Disabled => false,
+        ButtonAction.Disabled or ButtonAction.DirectPassthrough => false,
         ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut => !string.IsNullOrWhiteSpace(_configured.Shortcut),
         ButtonAction.OpenUrl => !string.IsNullOrWhiteSpace(_configured.Url),
         ButtonAction.OpenCustomApplication => !string.IsNullOrWhiteSpace(_configured.ApplicationProfileId),
@@ -175,7 +175,7 @@ public partial class MappingGestureViewModel : ObservableObject
     public void Clear()
     {
         ShortcutValidationError = string.Empty;
-        _configured = ConfiguredButtonAction.Disabled;
+        _configured = ConfiguredButtonAction.DirectPassthrough;
         Commit();
     }
 
@@ -374,8 +374,6 @@ public partial class MappingViewModel : ObservableObject
     public bool IsEditorOpen => EditingButton.HasValue && EditingTrigger.HasValue;
     public bool HasShortcutError => !string.IsNullOrEmpty(ShortcutValidationError);
     public bool HasUrlTestFeedback => !string.IsNullOrEmpty(UrlTestFeedback);
-    public bool IsNativeKeyboardPassthrough(RemoteButton button) =>
-        SelectedDevice != null && RemoteDevice.IsNativeKeyboardPassthroughButton(SelectedDevice.ModelType, button);
     public bool IsSingleClickOnlyButton(RemoteButton button) =>
         SelectedDevice != null && RemoteDevice.IsSingleClickOnlyButton(SelectedDevice.ModelType, button);
     public bool IsEditingSingleClickOnly => EditingButton is { } btn && IsSingleClickOnlyButton(btn);
@@ -384,10 +382,7 @@ public partial class MappingViewModel : ObservableObject
     public bool IsSystemPowerLocked =>
         SelectedDevice != null && EditingButton is { } powerBtn &&
         RemoteDevice.IsSystemOwnedPowerButton(SelectedDevice.ModelType, powerBtn);
-    public bool ShowNativeKeyboardLockedNotice => IsNativeKeyboardLocked && !IsSystemPowerLocked;
-    public bool IsNativeKeyboardLocked =>
-        IsSystemPowerLocked ||
-        (EditingButton is { } lockedBtn && IsNativeKeyboardPassthrough(lockedBtn));
+    public bool IsNativeKeyboardLocked => IsSystemPowerLocked;
     public bool CanRestoreEditingDefault =>
         !IsNativeKeyboardLocked && EditingButton is { } button && EditingTrigger is { } trigger &&
         (!IsSingleClickOnlyButton(button) || trigger == ButtonTrigger.SingleClick) &&
@@ -422,7 +417,7 @@ public partial class MappingViewModel : ObservableObject
     };
 
     public ConfiguredButtonAction EditingConfiguredAction =>
-        GetEditingGesture()?.Configured ?? ConfiguredButtonAction.Disabled;
+        GetEditingGesture()?.Configured ?? ConfiguredButtonAction.DirectPassthrough;
 
     public bool IsEditingDisabled => !IsNativeKeyboardLocked && EditingConfiguredAction.Action == ButtonAction.Disabled;
 
@@ -507,17 +502,17 @@ public partial class MappingViewModel : ObservableObject
 
     public string TriggerTimingHint => EditingTrigger switch
     {
-        ButtonTrigger.DoubleClick when EditingConfiguredAction.Action != ButtonAction.Disabled =>
+        ButtonTrigger.DoubleClick when EditingConfiguredAction.Action is not (ButtonAction.Disabled or ButtonAction.DirectPassthrough) =>
             AppLocalization.Get("Mapping_Timing_Double"),
-        ButtonTrigger.LongPress when EditingConfiguredAction.Action is not (ButtonAction.Disabled or ButtonAction.RepeatSingleClick) =>
+        ButtonTrigger.LongPress when EditingConfiguredAction.Action is not (ButtonAction.Disabled or ButtonAction.DirectPassthrough or ButtonAction.RepeatSingleClick) =>
             AppLocalization.Get("Mapping_Timing_Long"),
         ButtonTrigger.SingleClick => AppLocalization.Get("Mapping_Timing_Single"),
         _ => string.Empty
     };
 
     public bool IsTriggerTimingWarning =>
-        (EditingTrigger == ButtonTrigger.DoubleClick && EditingConfiguredAction.Action != ButtonAction.Disabled) ||
-        (EditingTrigger == ButtonTrigger.LongPress && EditingConfiguredAction.Action is not (ButtonAction.Disabled or ButtonAction.RepeatSingleClick));
+        (EditingTrigger == ButtonTrigger.DoubleClick && EditingConfiguredAction.Action is not (ButtonAction.Disabled or ButtonAction.DirectPassthrough)) ||
+        (EditingTrigger == ButtonTrigger.LongPress && EditingConfiguredAction.Action is not (ButtonAction.Disabled or ButtonAction.DirectPassthrough or ButtonAction.RepeatSingleClick));
 
     public bool HasTriggerTimingHint => !string.IsNullOrEmpty(TriggerTimingHint);
 
@@ -837,7 +832,7 @@ public partial class MappingViewModel : ObservableObject
         if (GetEditingGesture() is not { } gesture) return;
 
         var def = IsApplicationMapping
-            ? SelectedDevice.ResolveButtonMapping(btn, null)?.GetConfiguredAction(trig) ?? ConfiguredButtonAction.Disabled
+            ? SelectedDevice.ResolveButtonMapping(btn, null)?.GetConfiguredAction(trig) ?? ConfiguredButtonAction.DirectPassthrough
             : RemoteDevice.GetDefaultAction(SelectedDevice.ModelType, btn, trig);
         gesture.SetConfigured(def);
         var visibleFilters = ButtonActionCatalog.GetVisibleCategories(btn, trig);
@@ -856,7 +851,7 @@ public partial class MappingViewModel : ObservableObject
     {
         if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
         gesture.Clear();
-        SyncSubEditorInputs(ConfiguredButtonAction.Disabled);
+        SyncSubEditorInputs(ConfiguredButtonAction.DirectPassthrough);
         RefreshEditorCollections();
         NotifyEditorProperties();
     }
@@ -1039,7 +1034,7 @@ public partial class MappingViewModel : ObservableObject
     public ConfiguredButtonAction GetConfiguredAction(RemoteButton button, ButtonTrigger trigger)
     {
         var item = CurrentMappings.FirstOrDefault(m => m.Button == button);
-        return item?.GetGesture(trigger).Configured ?? ConfiguredButtonAction.Disabled;
+        return item?.GetGesture(trigger).Configured ?? ConfiguredButtonAction.DirectPassthrough;
     }
 
     public string GetActionSummary(RemoteButton button, ButtonTrigger trigger, bool detailed = false)
@@ -1084,7 +1079,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void ClearSelectedMapping()
     {
-        if (SelectedMapping != null && !IsNativeKeyboardPassthrough(SelectedMapping.Button))
+        if (SelectedMapping != null && !(SelectedDevice != null && RemoteDevice.IsSystemOwnedPowerButton(SelectedDevice.ModelType, SelectedMapping.Button)))
         {
             SelectedMapping.Clear();
             SaveMappings();
@@ -1486,7 +1481,6 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(CanSelectDoubleClick));
         OnPropertyChanged(nameof(CanSelectLongPress));
         OnPropertyChanged(nameof(IsSystemPowerLocked));
-        OnPropertyChanged(nameof(ShowNativeKeyboardLockedNotice));
         OnPropertyChanged(nameof(CanClearEditingAction));
         OnPropertyChanged(nameof(IsEditingDisabled));
         OnPropertyChanged(nameof(IsDirectPassthroughLockActive));

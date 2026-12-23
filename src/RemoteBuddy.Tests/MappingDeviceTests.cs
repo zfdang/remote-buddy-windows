@@ -27,12 +27,12 @@ public class MappingDeviceTests
         Assert.Equal(11, rc003.Count);
         Assert.Equal(ButtonAction.DeleteBackward, rc003.Single(m => m.Button == RemoteButton.Power).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.RepeatSingleClick, rc003.Single(m => m.Button == RemoteButton.Power).GetConfiguredAction(ButtonTrigger.LongPress).Action);
-        // Xiaomi OK and directional keys keep Windows native keyboard behavior (no overlapping Enter / Ctrl+Enter actions)
+        // Xiaomi OK and directional keys default to DirectPassthrough (not intercepted) and can be remapped via WUDFHost.
         foreach (var nativeBtn in new[] { RemoteButton.Ok, RemoteButton.Up, RemoteButton.Down, RemoteButton.Left, RemoteButton.Right })
         {
             var mapping = rc003.Single(m => m.Button == nativeBtn);
             Assert.All(Enum.GetValues<ButtonTrigger>(), t =>
-                Assert.Equal(ButtonAction.Disabled, mapping.GetConfiguredAction(t).Action));
+                Assert.Equal(ButtonAction.DirectPassthrough, mapping.GetConfiguredAction(t).Action));
         }
         Assert.Equal(ButtonAction.Escape, rc003.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.DeleteLine, rc003.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
@@ -85,7 +85,7 @@ public class MappingDeviceTests
     [InlineData(RemoteModelType.Unknown)]
     [InlineData(RemoteModelType.XiaomiRC001)]
     [InlineData(RemoteModelType.XiaomiRC003)]
-    public void XiaomiDefaults_RepeatOnlyPowerAndVolume_WhileOkAndArrowsStayDisabled(RemoteModelType model)
+    public void XiaomiDefaults_RepeatOnlyPowerAndVolume_WhileOkAndArrowsDefaultToDirectPassthrough(RemoteModelType model)
     {
         var mappings = RemoteDevice.CreateDefaultMappings(model);
         var repeatButtons = mappings
@@ -96,7 +96,7 @@ public class MappingDeviceTests
 
         RemoteButton[] expected = [RemoteButton.Power, RemoteButton.VolumeUp, RemoteButton.VolumeDown];
         Assert.Equal(expected.Order().ToArray(), repeatButtons);
-        Assert.Equal(ButtonAction.Disabled, mappings.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.DirectPassthrough, mappings.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.LongPress).Action);
         Assert.Equal(ButtonAction.DeleteLine, mappings.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
     }
 
@@ -140,11 +140,11 @@ public class MappingDeviceTests
 
             vm.BeginEdit(RemoteButton.Back, ButtonTrigger.LongPress);
             vm.ClearEditingAction();
-            Assert.Equal(ButtonAction.Disabled, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.LongPress).Action);
+            Assert.Equal(ButtonAction.DirectPassthrough, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.LongPress).Action);
 
             var reloaded = new ConfigService(path).Current.Devices.Single().Mappings
                 .Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress);
-            Assert.Equal(ButtonAction.Disabled, reloaded.Action);
+            Assert.Equal(ButtonAction.DirectPassthrough, reloaded.Action);
 
             vm.RestoreDefaultAction();
             Assert.Equal(ButtonAction.DeleteLine, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.LongPress).Action);
@@ -213,7 +213,7 @@ public class MappingDeviceTests
             vm.ClearSelectedMapping();
             reloaded = new ConfigService(configPath).Current.Devices.Single().Mappings.Single(m => m.Button == RemoteButton.Up);
             Assert.All(Enum.GetValues<ButtonTrigger>(), trigger =>
-                Assert.Equal(ButtonAction.Disabled, reloaded.GetConfiguredAction(trigger).Action));
+                Assert.Equal(ButtonAction.DirectPassthrough, reloaded.GetConfiguredAction(trigger).Action));
         }
         finally
         {
@@ -247,37 +247,24 @@ public class MappingDeviceTests
     [Theory]
     [InlineData(RemoteModelType.XiaomiRC003)]
     [InlineData(RemoteModelType.T1Remote)]
-    public void MappingViewModel_XiaomiNativeNavigationButtons_AreLockedAgainstOverlappingActions(RemoteModelType modelType)
+    public void MappingViewModel_XiaomiAndT1Buttons_AllowRemappingFromDirectPassthrough(RemoteModelType modelType)
     {
-        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"vib-native-lock-{Guid.NewGuid():N}.json"));
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"vib-native-remap-{Guid.NewGuid():N}.json"));
         var device = new RemoteDevice { Id = "native", Name = modelType.ToString(), ModelType = modelType };
         config.Current.Devices.Add(device);
         config.Current.SelectedDeviceId = device.Id;
 
         var vm = new MappingViewModel(config);
-        Assert.Equal("原生 Enter", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick));
-        Assert.Equal("系统原生键盘输入（不叠加自定义动作）", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, detailed: true));
-        Assert.Equal("原生上下文菜单", vm.GetActionSummary(RemoteButton.Menu, ButtonTrigger.SingleClick));
+        Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick));
         Assert.Equal("-", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress));
-        Assert.Equal("原生 ↑", vm.GetActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick));
+        Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick));
 
         vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
-        Assert.True(vm.IsNativeKeyboardLocked);
-        Assert.False(vm.ShowCategoryGrid);
-        Assert.False(vm.ShowDirectPassthroughHelp);
-        Assert.Empty(vm.VisibleCategories);
-        Assert.Empty(vm.VisibleActionOptions);
+        Assert.False(vm.IsNativeKeyboardLocked);
+        Assert.True(vm.ShowCategoryGrid);
+        Assert.Contains(vm.VisibleCategories, c => c.Category == ButtonActionCategory.DirectPassthrough);
         Assert.DoesNotContain("空格", vm.DirectPassthroughHelpText);
         Assert.DoesNotContain("VK 0x20", vm.DirectPassthroughHelpText);
-
-        vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.LongPress);
-        Assert.True(vm.IsNativeKeyboardLocked);
-        Assert.False(vm.ShowCategoryGrid);
-        Assert.False(vm.CanClearEditingAction);
-        Assert.False(vm.CanRestoreEditingDefault);
-
-        vm.SelectAction(ButtonAction.CommandReturn);
-        Assert.Equal(ButtonAction.Disabled, vm.GetConfiguredAction(RemoteButton.Ok, ButtonTrigger.LongPress).Action);
     }
 
     [Fact]
@@ -300,32 +287,27 @@ public class MappingDeviceTests
             Assert.Contains(vm.VisibleCategories, c => c.Category == ButtonActionCategory.DirectPassthrough);
             vm.SelectCategory(ButtonActionCategory.DirectPassthrough);
             vm.SelectAction(ButtonAction.DirectPassthrough);
-            Assert.Equal("→ 直通", vm.GetActionSummary(RemoteButton.Right, ButtonTrigger.SingleClick));
-            Assert.Equal("按键直通 (→ · VK 0x27)", vm.GetActionSummary(RemoteButton.Right, ButtonTrigger.SingleClick, detailed: true));
+            Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Right, ButtonTrigger.SingleClick));
+            Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Right, ButtonTrigger.SingleClick, detailed: true));
             Assert.Equal(1, vm.ActionGridColumns);
-            Assert.Equal("→ · VK 0x27", vm.VisibleActionOptions.Single(o => o.Action == ButtonAction.DirectPassthrough).ShortcutBadge);
-            Assert.Contains("VK 0x27", vm.DirectPassthroughHelpText);
+            Assert.Null(vm.VisibleActionOptions.Single(o => o.Action == ButtonAction.DirectPassthrough).ShortcutBadge);
+            Assert.Contains("不拦截", vm.DirectPassthroughHelpText);
 
             // Secondary triggers are locked while SingleClick is DirectPassthrough
             vm.BeginEdit(RemoteButton.Right, ButtonTrigger.LongPress);
             Assert.True(vm.IsDirectPassthroughLockActive);
             Assert.Equal("-", vm.GetActionSummary(RemoteButton.Right, ButtonTrigger.LongPress));
-            Assert.Contains("VK 0x27", vm.DirectPassthroughActiveNote);
+            Assert.Contains("不拦截", vm.DirectPassthroughActiveNote);
 
-            // OK SingleClick exposes DirectPassthrough (Space / VK 0x20)
+            // OK SingleClick exposes unified DirectPassthrough
             vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
             Assert.Contains(vm.VisibleCategories, c => c.Category == ButtonActionCategory.DirectPassthrough);
             vm.SelectCategory(ButtonActionCategory.DirectPassthrough);
             Assert.Equal(1, vm.ActionGridColumns);
-            Assert.Equal("空格 · VK 0x20", vm.VisibleActionOptions.Single(o => o.Action == ButtonAction.DirectPassthrough).ShortcutBadge);
-            Assert.Contains("空格", vm.DirectPassthroughHelpText);
-            Assert.Contains("VK 0x20", vm.DirectPassthroughHelpText);
             vm.SelectAction(ButtonAction.DirectPassthrough);
-            Assert.Equal("空格 直通", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick));
-            Assert.Equal("按键直通 (空格 · VK 0x20)", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, detailed: true));
+            Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick));
             vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.DoubleClick);
             Assert.True(vm.IsDirectPassthroughLockActive);
-            Assert.Contains("（空格，VK 0x20）", vm.DirectPassthroughActiveNote);
 
             // Switching category restores 3-column grid
             vm.BeginEdit(RemoteButton.Right, ButtonTrigger.SingleClick);
@@ -353,10 +335,10 @@ public class MappingDeviceTests
             vm.DeleteCustomApplication(vm.CustomApplications[0].Id);
             Assert.Empty(vm.CustomApplications);
 
-            // Clear editing action
+            // Clear editing action resets to DirectPassthrough
             vm.ClearEditingAction();
-            Assert.True(vm.IsEditingDisabled);
-            Assert.Equal("未设置", vm.GetActionSummary(RemoteButton.YouTube, ButtonTrigger.SingleClick));
+            Assert.Equal(ButtonAction.DirectPassthrough, vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).Action);
+            Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.YouTube, ButtonTrigger.SingleClick));
 
             // Reset all defaults
             vm.ResetToDefaults();

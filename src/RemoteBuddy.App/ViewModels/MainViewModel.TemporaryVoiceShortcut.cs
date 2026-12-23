@@ -114,7 +114,6 @@ public partial class MainViewModel
             return;
         }
 
-        UpdateVoiceKeyGuard();
         OnPropertyChanged(nameof(VoiceShortcutState));
         OnPropertyChanged(nameof(TemporaryVoiceShortcutStatus));
         ActionFeedbackCenter.RecordStatus(
@@ -141,7 +140,6 @@ public partial class MainViewModel
         _temporaryVoiceShortcutTimer?.Stop();
         if (changed)
         {
-            if (hadSecondary) UpdateVoiceKeyGuard();
             OnPropertyChanged(nameof(VoiceShortcutState));
             OnPropertyChanged(nameof(TemporaryVoiceShortcutStatus));
         }

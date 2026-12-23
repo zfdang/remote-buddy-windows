@@ -75,8 +75,7 @@ Remote Buddy captures remote input via Windows Bluetooth and input APIs and disp
    > **About administrator privileges and button handling**
    >
    > Running as Administrator is required for Remote Buddy to operate in full:
-   > - In builds that include this feature, Remote Buddy automatically loads Frida Gadget into the Windows driver host process `WUDFHost.exe` to read remote button presses and block some of them from reaching Windows;
-   > - Configures BthPort ETW to capture ordinary buttons on Chromecast G9N9N and Back / Volume+ / Volume- on Xiaomi RC003;
+   > - Remote Buddy automatically loads Frida Gadget into the Windows driver host process `WUDFHost.exe` to read remote button reports per device and suppress mapped keys in place (keys set to Direct Passthrough pass straight to Windows natively);
    > - Prepares the USB/IP driver and activates the virtual keyboard on first dictation when using Doubao or Tencent Chatterfly;
    > - Crosses Windows **UIPI** boundaries so shortcuts work reliably in elevated terminals or admin windows;
    > - Enables in-app VB-CABLE driver installation and Bluetooth adapter restarts during troubleshooting.
@@ -93,10 +92,10 @@ For troubleshooting (pairing issues, IME configuration, button capture details),
 
 | Model | Ordinary Button Capture on Windows | Voice & Hardware Verification Status |
 | :--- | :--- | :--- |
-| **Google Chromecast Remote (G9N9N)** | Primarily relies on BthPort ETW decoding HID-over-GATT notifications; also accepts Raw Input / HID events with valid handles | ATVV (Smart Toggle hands-free default, 5-minute auto-stop configurable from General). Verified on Windows 11 for voice and ordinary buttons |
-| **Xiaomi Bluetooth Remote 2 Pro (`RC003`)** | D-pad, OK, Home, etc. arrive via Raw Input keyboard events; ETW recovers Back, Volume+, and Volume- omitted by Windows Raw Input | ATVV (Hold-to-talk; firmware limits each session to ~60s). Verified on Windows 11 for voice and buttons including ETW-recovered keys |
+| **Google Chromecast Remote (G9N9N)** | Reads HID-over-GATT notifications and HID reports via the `WUDFHost.exe` driver-host hook; also accepts Raw Input / HID events with valid handles | ATVV (Smart Toggle hands-free default, 5-minute auto-stop configurable from General). Verified on Windows 11 for voice and ordinary buttons |
+| **Xiaomi Bluetooth Remote 2 Pro (`RC003`)** | Per-device `WUDFHost.exe` driver-host hook captures D-pad, OK, Home, Back, Volume+/-, and voice F5 (without affecting physical PC keyboards); unmapped buttons pass through natively | ATVV (Hold-to-talk; firmware limits each session to ~60s). Verified on Windows 11 for voice and ordinary buttons |
 | **Xiaomi Bluetooth Remote 2 (`RC001`)** | Shares the Xiaomi handler path; specific key reports pending independent validation | ATVV. Windows hardware acceptance pending |
-| **Google TV Streamer Remote (`GY3LE`)** | Includes model detection and ETW/HID capture paths; full coverage pending independent validation | ATVV compatible. Windows hardware acceptance pending |
+| **Google TV Streamer Remote (`GY3LE`)** | Includes model detection and `WUDFHost.exe` / HID capture paths; full coverage pending independent validation | ATVV compatible. Windows hardware acceptance pending |
 | **T1 Air-Mouse & Keyboard Voice Remote (`T1-Remote`)** | Includes `T1RemoteProtocol` decoder; rear QWERTY keyboard and air mouse pass through natively | ATVV (Tap-to-toggle hands-free). Windows hardware acceptance pending |
 
 Multi-remote coexistence with one Xiaomi `RC003` and one Google `G9N9N` connected simultaneously has been verified on Windows 11: ordinary buttons follow each remote's independent mapping while the voice channel operates on a first-come occupancy rule. See [Windows Remote Input Implementation](docs/windows-remote-input.md) (Chinese) for detailed logs and troubleshooting order.
@@ -128,7 +127,7 @@ Single-click on D-pad (`↑` / `↓` / `←` / `→`) and **OK** (`Space` / `VK 
 ## Architecture & Tech Stack
 
 ```text
-Ordinary buttons → Raw Input / Direct HID or BthPort ETW → Routed by Bluetooth address → Single / Double / Long-press actions (SendInput)
+Ordinary buttons → `WUDFHost.exe` driver-host hook (primary, per-device suppression / native passthrough) or Raw Input / Direct HID → Routed by Bluetooth address → Single / Double / Long-press actions (SendInput)
 Voice button     → BLE GATT ATVV control notifications   → Voice session lock          → SendInput or USB/IP virtual keyboard (Doubao / Chatterfly)
 Microphone audio → ATVV audio notifications              → Pure C# IMA ADPCM decoder   → WASAPI Render → VB-CABLE Virtual Mic → Input tool
 ```
@@ -140,7 +139,7 @@ Microphone audio → ATVV audio notifications              → Pure C# IMA ADPCM
 | **Bluetooth** | Native Windows 10/11 WinRT BLE API (`Windows.Devices.Bluetooth`) |
 | **Audio Decoding & Output** | Pure C# IMA ADPCM decoder (with `AUDIO_SYNC` alignment) + [NAudio](https://github.com/naudio/NAudio) WASAPI Render stream |
 | **Virtual Microphone** | [VB-CABLE](https://vb-audio.com/Cable/) (WHQL-signed virtual audio cable; downloaded and checksum-verified on demand—not redistributed) |
-| **Input Capture & Injection** | Win32 `RegisterRawInputDevices` / `SendInput` (40-byte x64 aligned), BthPort ETW Event 402, plus `HIDMaestro` / `usbip-win2` USB/IP virtual keyboard for Doubao and Chatterfly |
+| **Input Capture & Injection** | `WUDFHost.exe` + Frida Gadget per-device driver-host tap, Win32 `RegisterRawInputDevices` / `SendInput` (40-byte x64 aligned), plus `HIDMaestro` / `usbip-win2` USB/IP virtual keyboard for Doubao and Chatterfly |
 
 ---
 

@@ -7,6 +7,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using RemoteBuddy.Core.Diagnostics;
+using RemoteBuddy.Platform.Windows.Bluetooth;
 
 namespace RemoteBuddy.Platform.Windows.Input;
 
@@ -168,7 +169,7 @@ public static class WudfHostInjector
             return new(WudfInjectResultKind.Skipped, "unsupported_arch");
         if (hostPid <= 0)
             return new(WudfInjectResultKind.Skipped, "invalid_pid");
-        if (!ChromecastButtonReceiver.IsAdministrator())
+        if (!BluetoothAdapterHelper.IsAdministrator())
             return new(WudfInjectResultKind.Skipped, "elevation_required");
 
         string? bundledDll = FridaGadgetAssets.FindBundledDllPath();

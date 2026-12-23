@@ -133,7 +133,7 @@ public enum PresetApplication
 
 public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
 {
-    public ButtonAction Action { get; set; } = ButtonAction.Disabled;
+    public ButtonAction Action { get; set; } = ButtonAction.DirectPassthrough;
     public string? Shortcut { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ShortcutDeliveryMode DeliveryMode { get; set; } = ShortcutDeliveryMode.Standard;
@@ -150,6 +150,7 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         !string.IsNullOrWhiteSpace(Shortcut);
 
     public static ConfiguredButtonAction Disabled => new() { Action = ButtonAction.Disabled };
+    public static ConfiguredButtonAction DirectPassthrough => new() { Action = ButtonAction.DirectPassthrough };
 
     public void Normalize()
     {
@@ -281,39 +282,6 @@ public static class CustomActionUrlPolicy
     }
 }
 
-public sealed record DirectPassthroughRepeatTiming(int InitialDelayMilliseconds, int RepeatIntervalMilliseconds)
-{
-    /// <summary>
-    /// Validates and bounds raw millisecond timings; returns null when repeat is disabled or out of range.
-    /// </summary>
-    public static DirectPassthroughRepeatTiming? FromMilliseconds(int delayMs, int intervalMs)
-    {
-        if (delayMs <= 0 || intervalMs <= 0 || delayMs > 5000 || intervalMs > 2000)
-        {
-            return null;
-        }
-
-        return new DirectPassthroughRepeatTiming(
-            Math.Clamp(delayMs, 100, 5000),
-            Math.Clamp(intervalMs, 15, 2000));
-    }
-
-    /// <summary>
-    /// Converts Windows SPI_GETKEYBOARDDELAY (0..3 -> 250..1000ms) and SPI_GETKEYBOARDSPEED (0..31 -> ~2.5..30 Hz) to milliseconds.
-    /// Windows typematic repeat speed follows a non-linear curve, so geometric interpolation is used as an approximation
-    /// (while Windows FilterKeys supplies exact millisecond timings when enabled).
-    /// </summary>
-    public static DirectPassthroughRepeatTiming FromWindowsKeyboardSettings(int keyboardDelay, int keyboardSpeed)
-    {
-        int delay = Math.Clamp(keyboardDelay, 0, 3);
-        int initialDelayMs = (delay + 1) * 250;
-        int speed = Math.Clamp(keyboardSpeed, 0, 31);
-        double repeatsPerSecond = 2.5 * Math.Pow(12.0, speed / 31.0);
-        int intervalMs = Math.Clamp((int)Math.Round(1000.0 / repeatsPerSecond), 15, 2000);
-        return new DirectPassthroughRepeatTiming(initialDelayMs, intervalMs);
-    }
-}
-
 public static class ButtonActionCatalog
 {
     public static bool UsesShortcut(ButtonAction action) =>
@@ -371,97 +339,17 @@ public static class ButtonActionCatalog
     public static bool IsDirectional(RemoteButton button) =>
         button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right;
 
-    public static bool SupportsDirectPassthrough(RemoteButton button) =>
-        IsDirectional(button) || button == RemoteButton.Ok;
+    public static bool SupportsDirectPassthrough(RemoteButton button, RemoteModelType? modelType = null) =>
+        button is not (RemoteButton.None or RemoteButton.Voice) &&
+        !(modelType is { } mt && RemoteDevice.IsSystemOwnedPowerButton(mt, button));
 
-    public static bool TryGetDirectPassthroughVirtualKey(RemoteButton button, out ushort virtualKey)
-    {
-        virtualKey = button switch
-        {
-            RemoteButton.Up => 0x26,
-            RemoteButton.Down => 0x28,
-            RemoteButton.Left => 0x25,
-            RemoteButton.Right => 0x27,
-            RemoteButton.Ok => 0x20,
-            _ => 0
-        };
-        return virtualKey != 0;
-    }
+    public static string? GetDirectPassthroughBadgeLabel(RemoteButton button, RemoteModelType? modelType = null) => null;
 
-    public static string? GetDirectPassthroughKeySymbol(RemoteButton button) => button switch
-    {
-        RemoteButton.Up => "↑",
-        RemoteButton.Down => "↓",
-        RemoteButton.Left => "←",
-        RemoteButton.Right => "→",
-        RemoteButton.Ok => AppLocalization.Get("Key_Space"),
-        _ => null
-    };
+    public static string GetDirectPassthroughHelpText(RemoteButton? button, RemoteModelType? modelType = null) =>
+        AppLocalization.Get("Passthrough_Help_Generic");
 
-    public static string? GetDirectPassthroughTargetLabel(RemoteButton button) => button switch
-    {
-        RemoteButton.Up => AppLocalization.Get("Key_ArrowUp"),
-        RemoteButton.Down => AppLocalization.Get("Key_ArrowDown"),
-        RemoteButton.Left => AppLocalization.Get("Key_ArrowLeft"),
-        RemoteButton.Right => AppLocalization.Get("Key_ArrowRight"),
-        RemoteButton.Ok => AppLocalization.Get("Key_Space"),
-        _ => null
-    };
-
-    public static string? GetDirectPassthroughBadgeLabel(RemoteButton button, RemoteModelType? modelType = null)
-    {
-        if (modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, button))
-        {
-            return null;
-        }
-
-        if (GetDirectPassthroughKeySymbol(button) is not { } symbol ||
-            !TryGetDirectPassthroughVirtualKey(button, out ushort vk))
-        {
-            return null;
-        }
-        return $"{symbol} · VK 0x{vk:X2}";
-    }
-
-    public static string GetDirectPassthroughHelpText(RemoteButton? button, RemoteModelType? modelType = null)
-    {
-        if (button is { } btn && modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, btn))
-        {
-            return AppLocalization.Get("Passthrough_Help_Native");
-        }
-
-        if (button is { } passthroughBtn && TryGetDirectPassthroughVirtualKey(passthroughBtn, out ushort vk))
-        {
-            if (passthroughBtn == RemoteButton.Ok)
-            {
-                return AppLocalization.Format("Passthrough_Help_Ok", vk);
-            }
-
-            if (GetDirectPassthroughTargetLabel(passthroughBtn) is { } targetLabel)
-            {
-                return AppLocalization.Format("Passthrough_Help_Directional", targetLabel, vk);
-            }
-        }
-
-        return AppLocalization.Get("Passthrough_Help_Generic");
-    }
-
-    public static string GetDirectPassthroughActiveNote(RemoteButton? button, RemoteModelType? modelType = null)
-    {
-        if (button is { } btn && modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, btn))
-        {
-            return AppLocalization.Get("Passthrough_Note_Native");
-        }
-
-        if (button is { } passthroughBtn &&
-            GetDirectPassthroughTargetLabel(passthroughBtn) is { } targetLabel &&
-            TryGetDirectPassthroughVirtualKey(passthroughBtn, out ushort vk))
-        {
-            return AppLocalization.Format("Passthrough_Note_Active", targetLabel, vk);
-        }
-
-        return AppLocalization.Get("Passthrough_Note_Generic");
-    }
+    public static string GetDirectPassthroughActiveNote(RemoteButton? button, RemoteModelType? modelType = null) =>
+        AppLocalization.Get("Passthrough_Note_Generic");
 
     public static PresetApplication? GetPresetApplication(ButtonAction action) => action switch
     {
@@ -693,9 +581,8 @@ public static class ButtonActionCatalog
         RemoteModelType? modelType = null)
     {
         if (button is { } btn &&
-            SupportsDirectPassthrough(btn) &&
-            (trigger == null || trigger == ButtonTrigger.SingleClick) &&
-            !(modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, btn)))
+            SupportsDirectPassthrough(btn, modelType) &&
+            (trigger == null || trigger == ButtonTrigger.SingleClick))
         {
             return
             [
@@ -727,9 +614,8 @@ public static class ButtonActionCatalog
     {
         var result = new List<ButtonAction>();
         bool allowPassthrough = button is { } btn &&
-            SupportsDirectPassthrough(btn) &&
-            (trigger == null || trigger == ButtonTrigger.SingleClick) &&
-            !(modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, btn));
+            SupportsDirectPassthrough(btn, modelType) &&
+            (trigger == null || trigger == ButtonTrigger.SingleClick);
 
         foreach (var action in Enum.GetValues<ButtonAction>())
         {
@@ -772,33 +658,6 @@ public static class ButtonActionCatalog
         bool detailed = false,
         RemoteModelType? modelType = null)
     {
-        if (modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, button))
-        {
-            if (trigger != ButtonTrigger.SingleClick)
-            {
-                return detailed ? AppLocalization.Get("Native_Passthrough_UnsupportedDetailed") : "-";
-            }
-
-            if (detailed)
-            {
-                return AppLocalization.Get("Native_Passthrough_Detailed");
-            }
-
-            return button switch
-            {
-                RemoteButton.Up => AppLocalization.Get("Native_Passthrough_Up"),
-                RemoteButton.Down => AppLocalization.Get("Native_Passthrough_Down"),
-                RemoteButton.Left => AppLocalization.Get("Native_Passthrough_Left"),
-                RemoteButton.Right => AppLocalization.Get("Native_Passthrough_Right"),
-                RemoteButton.Ok => AppLocalization.Get("Native_Passthrough_Ok"),
-                RemoteButton.Menu => AppLocalization.Get("Native_Passthrough_Menu"),
-                RemoteButton.PageUp => AppLocalization.Get("Native_Passthrough_PageUp"),
-                RemoteButton.PageDown => AppLocalization.Get("Native_Passthrough_PageDown"),
-                RemoteButton.Delete => AppLocalization.Get("Native_Passthrough_Delete"),
-                _ => AppLocalization.Get("Native_Passthrough_Other")
-            };
-        }
-
         if (trigger != ButtonTrigger.SingleClick && singleClick.Action == ButtonAction.DirectPassthrough)
         {
             return detailed ? AppLocalization.Get("Passthrough_LockedDetailed") : "-";
@@ -811,13 +670,9 @@ public static class ButtonActionCatalog
 
         if (configured.Action == ButtonAction.DirectPassthrough)
         {
-            if (detailed && GetDirectPassthroughBadgeLabel(button) is { } badge)
+            if (trigger != ButtonTrigger.SingleClick)
             {
-                return AppLocalization.Format("Action_Passthrough_Detailed", badge);
-            }
-            if (GetDirectPassthroughKeySymbol(button) is { } symbol)
-            {
-                return AppLocalization.Format("Action_Passthrough_Short", symbol);
+                return AppLocalization.Get("Action_NotSet");
             }
             return AppLocalization.Get("Action_DirectPassthrough");
         }
@@ -926,6 +781,6 @@ public static class ButtonActionCatalog
         MediaCommand.Mute => ButtonAction.VolumeMute,
         MediaCommand.NextTrack => ButtonAction.NextTrack,
         MediaCommand.PreviousTrack => ButtonAction.PreviousTrack,
-        _ => ButtonAction.Disabled
+        _ => ButtonAction.DirectPassthrough
     };
 }

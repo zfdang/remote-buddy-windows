@@ -29,6 +29,13 @@ public sealed record WudfTapTargetConfig(
     ushort[] SuppressedConsumerUsages,
     HidOverGattLayout? HogpLayout = null);
 
+public sealed record WudfTapRawEvent(
+    ulong BluetoothAddress,
+    string Kind,
+    string RawHex,
+    int ByteCount,
+    bool Intercepted);
+
 /// <summary>
 /// Loopback control and event server for the Frida Gadget injected into WUDFHost.exe.
 /// Enforces per-session token authentication and a fail-open lease so native input
@@ -42,6 +49,7 @@ public sealed class WudfHidTapReceiver : IDisposable
     public event Action<ulong, RemoteButton, bool, bool>? KeyboardButtonEvent;
     public event Action<ulong, RemoteButton, bool, bool>? ConsumerButtonEvent;
     public event Action<ulong, byte[]>? HogpReportReceived;
+    public event Action<WudfTapRawEvent>? RawEventReceived;
     public event Action<WudfTapStatus, string>? StatusChanged;
 
     private readonly object _lock = new();
@@ -633,6 +641,13 @@ public sealed class WudfHidTapReceiver : IDisposable
         try { report = Convert.FromHexString(rawHex); }
         catch (FormatException) { return; }
 
+        bool intercepted = TryGetBoolean(root, "intercepted", out bool ic) && ic;
+        ulong rawAddress = ActiveBluetoothAddress;
+        if (rawAddress != 0)
+        {
+            RawEventReceived?.Invoke(new WudfTapRawEvent(rawAddress, "keyboard_report", rawHex, report.Length, intercepted));
+        }
+
         if (!HidKeyboardUsageMap.TryReadKeyboardUsages(report, out var currentUsages))
             return;
 
@@ -687,6 +702,11 @@ public sealed class WudfHidTapReceiver : IDisposable
             return;
 
         bool intercepted = TryGetBoolean(root, "intercepted", out bool ic) && ic;
+        ulong rawAddress = ActiveBluetoothAddress;
+        if (rawAddress != 0)
+        {
+            RawEventReceived?.Invoke(new WudfTapRawEvent(rawAddress, "consumer_report", rawHex, report.Length, intercepted));
+        }
         ulong address;
         var transitions = new List<(RemoteButton Button, bool IsDown)>();
         lock (_lock)
@@ -731,6 +751,7 @@ public sealed class WudfHidTapReceiver : IDisposable
         if (address == 0) return;
 
         AppLogger.Info($"WUDFHost HOGP report: len={report.Length}, raw={rawHex}, addr=0x{address:X12}", "WudfHidTapReceiver");
+        RawEventReceived?.Invoke(new WudfTapRawEvent(address, "hogp_report", rawHex, report.Length, false));
         HogpReportReceived?.Invoke(address, report);
     }
 

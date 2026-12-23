@@ -16,19 +16,17 @@ public interface IRemoteDefinition
     string IllustrationResourcePath { get; }
     string MappingDeviceNoteKey { get; }
     string? MappingNoticeKey { get; }
-    string EtwSilentCaptureKey { get; }
 
     IReadOnlyList<ushort> VendorIds { get; }
     IReadOnlyList<ushort> ProductIds { get; }
     IReadOnlyList<string> HidPathKeywords { get; }
-    RemoteEtwStrategy EtwStrategy { get; }
 
     RemoteCapabilities Capabilities { get; }
     RemoteMappingCanvasSpec MappingCanvas { get; }
     RemoteCommonPhraseLayout CommonPhraseLayout { get; }
 
     /// <summary>
-    /// Native Windows behavior, activation condition and handling strategy per physical button.
+    /// Native Windows key or consumer behavior emitted per physical button.
     /// </summary>
     IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys { get; }
 
@@ -64,12 +62,10 @@ public abstract class RemoteDefinitionBase : IRemoteDefinition
     public abstract string IllustrationResourcePath { get; }
     public abstract string MappingDeviceNoteKey { get; }
     public virtual string? MappingNoticeKey => null;
-    public virtual string EtwSilentCaptureKey => "Device_Capture_SilentOther";
 
     public virtual IReadOnlyList<ushort> VendorIds => [];
     public virtual IReadOnlyList<ushort> ProductIds => [];
     public virtual IReadOnlyList<string> HidPathKeywords => [];
-    public abstract RemoteEtwStrategy EtwStrategy { get; }
 
     protected abstract string UsageGuideTitleKey { get; }
     protected abstract IReadOnlyList<string> UsageGuideStepKeys { get; }
@@ -171,15 +167,16 @@ public abstract class RemoteDefinitionBase : IRemoteDefinition
         ButtonAction singleAction,
         ButtonAction? longPressOverride = null)
     {
-        bool repeats = singleAction != ButtonAction.Disabled &&
+        bool repeats = singleAction is not (ButtonAction.Disabled or ButtonAction.DirectPassthrough) &&
             button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or
                 RemoteButton.Power or RemoteButton.VolumeUp or RemoteButton.VolumeDown;
-        var longPress = longPressOverride ?? (repeats ? ButtonAction.RepeatSingleClick : ButtonAction.Disabled);
+        var longPress = longPressOverride ?? (repeats ? ButtonAction.RepeatSingleClick : ButtonAction.DirectPassthrough);
+        var doubleClick = singleAction == ButtonAction.Disabled ? ButtonAction.Disabled : ButtonAction.DirectPassthrough;
         list.Add(new ButtonMapping
         {
             Button = button,
             SingleClick = new ConfiguredButtonAction { Action = singleAction },
-            DoubleClick = ConfiguredButtonAction.Disabled,
+            DoubleClick = new ConfiguredButtonAction { Action = doubleClick },
             LongPress = new ConfiguredButtonAction { Action = longPress }
         });
     }

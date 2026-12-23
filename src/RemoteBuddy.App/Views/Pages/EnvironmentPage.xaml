@@ -58,7 +58,6 @@
                     <StackPanel TextBlock.Foreground="{DynamicResource SecondaryTextBrush}" TextBlock.FontSize="13">
                         <TextBlock Text="{resources:Loc Env_Admin_Bullet_DriverHost}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                         <TextBlock Text="{resources:Loc Env_Admin_Bullet_Usb}" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                        <TextBlock Text="{resources:Loc Env_Admin_Bullet_Etw}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                         <TextBlock Text="{resources:Loc Env_Admin_Bullet_Mic}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                         <TextBlock Text="{resources:Loc Env_Admin_Bullet_Uipi}" TextWrapping="Wrap"/>
                     </StackPanel>
@@ -133,51 +132,6 @@
                 </StackPanel>
             </Border>
 
-            <!-- ETW Button Capture Service -->
-            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
-                    BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,18,0,0">
-                <StackPanel>
-                    <DockPanel LastChildFill="False" Margin="0,0,0,12">
-                        <TextBlock Text="{resources:Loc Env_Etw_Title}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" DockPanel.Dock="Left"/>
-                        <Border Background="{Binding EtwStatusBadgeBgColor, Converter={StaticResource ThemeBrushConverter}}" BorderBrush="{Binding EtwStatusBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}" BorderThickness="1" CornerRadius="10" Padding="10,3" DockPanel.Dock="Right">
-                            <TextBlock Text="{Binding EtwStatusBadgeText}" Foreground="{Binding EtwStatusBadgeColor, Converter={StaticResource ThemeBrushConverter}}" FontSize="12" FontWeight="Medium"/>
-                        </Border>
-                    </DockPanel>
-                    <TextBlock Text="{resources:Loc Env_Etw_Intro}"
-                               Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                    <TextBlock Text="{Binding EtwStatusDescription}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12"/>
-
-                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,2,0,12"/>
-                    <DockPanel LastChildFill="False" Margin="0,0,0,8">
-                        <TextBlock Text="{resources:Loc Env_BthPort_Title}" FontWeight="SemiBold" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource PrimaryTextBrush}" DockPanel.Dock="Left"/>
-                        <Border Background="{Binding BthPortStatusBadgeBgColor, Converter={StaticResource ThemeBrushConverter}}"
-                                BorderBrush="{Binding BthPortStatusBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}"
-                                BorderThickness="1" CornerRadius="10" Padding="10,3" DockPanel.Dock="Right">
-                            <TextBlock Text="{Binding BthPortRegistryStatus}"
-                                       Foreground="{Binding BthPortStatusBadgeColor, Converter={StaticResource ThemeBrushConverter}}"
-                                       FontSize="12" FontWeight="Medium"/>
-                        </Border>
-                    </DockPanel>
-                    <TextBlock Text="{resources:Loc Env_BthPort_Desc}"
-                               Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                    <TextBlock Text="{resources:Loc Env_BthPort_VerifyHint}"
-                               Foreground="{DynamicResource Palette_7BC3FF}" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,8"
-                               Visibility="{Binding ShowBthPortVerifyHint, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                    <TextBlock Text="{resources:Loc Env_BthPort_NeedAdmin}"
-                               Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8"
-                               Visibility="{Binding BthPortRestartNeedsElevation, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                    <StackPanel Visibility="{Binding ShowRestartBluetooth, Converter={StaticResource BoolToVisibilityConverter}}">
-                        <TextBlock Text="{resources:Loc Env_BthPort_RestartHint}"
-                                   Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                        <Button Content="{resources:Loc Env_BthPort_RestartBtn}" Padding="14,8" HorizontalAlignment="Left"
-                                Command="{Binding RestartBluetoothCommand}"/>
-                    </StackPanel>
-                    <TextBlock Text="{Binding BluetoothRestartStatus}" Foreground="{DynamicResource SecondaryTextBrush}"
-                               FontSize="13" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"
-                               Visibility="{Binding BluetoothRestartStatus, Converter={StaticResource StringToVisibilityConverter}}"/>
-                </StackPanel>
-            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

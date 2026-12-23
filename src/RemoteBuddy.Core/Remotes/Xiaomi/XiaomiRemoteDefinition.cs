@@ -45,16 +45,15 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
     public override string MappingDeviceNoteKey => "Mapping_DeviceNote_Xiaomi";
     public override string? MappingNoticeKey => "Mapping_XiaomiNotice";
     public override IReadOnlyList<ushort> VendorIds { get; } = [XiaomiProtocol.VendorId];
-    public override RemoteEtwStrategy EtwStrategy => RemoteEtwStrategy.Xiaomi;
     protected override string UsageGuideTitleKey => "Devices_Guide_Xiaomi_Title";
     protected override IReadOnlyList<string> UsageGuideStepKeys => GuideSteps;
     protected static readonly IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> WithVoiceF5 =
         new Dictionary<RemoteButton, NativeKeyPolicy>
         {
-            [RemoteButton.Voice] = NativeKeyPolicy.VoiceF5,
-            [RemoteButton.Back] = NativeKeyPolicy.Mapped(NativeKeyBehavior.BrowserBack),
-            [RemoteButton.VolumeUp] = NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeUp),
-            [RemoteButton.VolumeDown] = NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeDown),
+            [RemoteButton.Voice] = NativeKeyPolicy.For(NativeKeyBehavior.Refresh),
+            [RemoteButton.Back] = NativeKeyPolicy.For(NativeKeyBehavior.BrowserBack),
+            [RemoteButton.VolumeUp] = NativeKeyPolicy.For(NativeKeyBehavior.VolumeUp),
+            [RemoteButton.VolumeDown] = NativeKeyPolicy.For(NativeKeyBehavior.VolumeDown),
         };
 
     public override RemoteMappingCanvasSpec MappingCanvas => CanvasSpec;
@@ -69,14 +68,14 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();
-        // Arrow keys and OK emit native Windows HID keyboard Enter/arrows that Raw Input cannot suppress per-device;
-        // keep them disabled here so native input passes cleanly without overlapping synthetic actions.
+        // Arrow keys and OK default to DirectPassthrough (not intercepted) and can be remapped
+        // per-device via the WUDFHost hook without touching physical PC keyboards.
         AddDefaultMapping(list, RemoteButton.Power, ButtonAction.DeleteBackward);
-        AddDefaultMapping(list, RemoteButton.Up, ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.Left, ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.Right, ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.Down, ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Up, ButtonAction.DirectPassthrough);
+        AddDefaultMapping(list, RemoteButton.Left, ButtonAction.DirectPassthrough);
+        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.DirectPassthrough);
+        AddDefaultMapping(list, RemoteButton.Right, ButtonAction.DirectPassthrough);
+        AddDefaultMapping(list, RemoteButton.Down, ButtonAction.DirectPassthrough);
         AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, ButtonAction.DeleteLine);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView);
@@ -88,8 +87,7 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
 
 public sealed class XiaomiRC001Remote : XiaomiRemoteDefinitionBase
 {
-    private static readonly RemoteCapabilities SharedCapabilities = new(
-        HasNativeKeyboardNavigation: true);
+    private static readonly RemoteCapabilities SharedCapabilities = new();
 
     public override RemoteModelType ModelType => RemoteModelType.XiaomiRC001;
     public override IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys => WithVoiceF5;
@@ -108,8 +106,7 @@ public sealed class XiaomiRC001Remote : XiaomiRemoteDefinitionBase
 
 public sealed class XiaomiRC003Remote : XiaomiRemoteDefinitionBase
 {
-    private static readonly RemoteCapabilities SharedCapabilities = new(
-        HasNativeKeyboardNavigation: true);
+    private static readonly RemoteCapabilities SharedCapabilities = new();
 
     public override RemoteModelType ModelType => RemoteModelType.XiaomiRC003;
     public override IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys => WithVoiceF5;

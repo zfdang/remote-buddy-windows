@@ -254,33 +254,82 @@ public sealed record NewRemoteProbeWindowsKeyEvent(
     }
 }
 
-public sealed record NewRemoteProbeEtwEvent(
+public sealed record NewRemoteProbeWudfHookEvent(
     int ElapsedMilliseconds,
-    ushort AttributeHandle,
-    byte Opcode,
-    int? ByteCount,
-    int? ExpectedByteCount,
-    string? RawHex,
-    bool IsRedacted)
+    string Kind,
+    int ByteCount,
+    string RawHex,
+    bool Intercepted = false)
 {
     public bool IsAllZeroRelease
     {
         get
         {
-            if (IsRedacted || string.IsNullOrWhiteSpace(RawHex)) return false;
+            if (string.IsNullOrWhiteSpace(RawHex))
+                return false;
+
             var tokens = RawHex.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            return tokens.Length > 0 && tokens.All(static t => t == "00");
+            if (tokens.Length == 0) return false;
+
+            var bytes = new byte[tokens.Length];
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                if (!byte.TryParse(tokens[i], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out bytes[i]))
+                    return false;
+            }
+
+            if (string.Equals(Kind, "keyboard_report", StringComparison.OrdinalIgnoreCase) && bytes.Length >= 8)
+            {
+                // Standard 8-byte HID keyboard report (or 9-byte with leading report ID):
+                // all modifier and keycode bytes zero => release.
+                int start = bytes.Length == 9 ? 1 : 0;
+                for (int i = start; i < bytes.Length; i++)
+                {
+                    if (bytes[i] != 0) return false;
+                }
+                return true;
+            }
+
+            if (string.Equals(Kind, "consumer_report", StringComparison.OrdinalIgnoreCase) && bytes.Length >= 2)
+            {
+                int start = bytes.Length == 3 ? 1 : 0;
+                for (int i = start; i < bytes.Length; i++)
+                {
+                    if (bytes[i] != 0) return false;
+                }
+                return true;
+            }
+
+            for (int i = 0; i < bytes.Length; i++)
+            {
+                if (bytes[i] != 0) return false;
+            }
+            return true;
         }
     }
 
-    public bool ShouldMarkButtonCaptured =>
-        !IsRedacted &&
-        !IsAllZeroRelease &&
-        !string.Equals(RawHex, "<omitted>", StringComparison.Ordinal);
+    public bool ShouldMarkButtonCaptured => !IsAllZeroRelease;
 
-    public string CompactSummary => IsRedacted
-        ? $"ETW 0x{AttributeHandle:X4} <redacted>"
-        : $"ETW 0x{AttributeHandle:X4} {RawHex ?? string.Empty}".Trim();
+    public string CompactSummary => $"{Kind} ({ByteCount}B) {RawHex}";
+}
+
+public sealed record NewRemoteProbeWudfHookSummary
+{
+    public bool Attempted { get; set; }
+    public bool Connected { get; set; }
+    public int? HostPid { get; set; }
+    public string? SourceKey { get; set; }
+    public bool? ExclusiveSourceVerified { get; set; }
+    public string? GadgetVersion { get; set; }
+    public string? HidOverGattSha256 { get; set; }
+    public bool HidOverGattLayoutMatched { get; set; }
+    public string? HidOverGattBuildVersion { get; set; }
+    public string Status { get; set; } = "not_attempted";
+    public string? Reason { get; set; }
+    public string? SourceEntryStatus { get; set; }
+    public int? Win32Error { get; set; }
+    public Dictionary<string, int> ReportKindCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<int, int> HogpReportLengthCounts { get; } = [];
 }
 
 public sealed class NewRemoteProbeButtonRecord
@@ -291,7 +340,7 @@ public sealed class NewRemoteProbeButtonRecord
     public NewRemoteProbeButtonStatus Status { get; set; }
     public List<NewRemoteProbeHidEventSample> HidEvents { get; }
     public List<NewRemoteProbeWindowsKeyEvent> WindowsKeyEvents { get; }
-    public List<NewRemoteProbeEtwEvent> EtwEvents { get; }
+    public List<NewRemoteProbeWudfHookEvent> WudfHookEvents { get; }
     public string UserNote { get; set; }
 
     public NewRemoteProbeButtonRecord(
@@ -299,7 +348,7 @@ public sealed class NewRemoteProbeButtonRecord
         NewRemoteProbeButtonStatus status = NewRemoteProbeButtonStatus.Pending,
         IEnumerable<NewRemoteProbeHidEventSample>? hidEvents = null,
         IEnumerable<NewRemoteProbeWindowsKeyEvent>? windowsKeyEvents = null,
-        IEnumerable<NewRemoteProbeEtwEvent>? etwEvents = null,
+        IEnumerable<NewRemoteProbeWudfHookEvent>? wudfHookEvents = null,
         string userNote = "")
     {
         Slot = slot;
@@ -308,7 +357,7 @@ public sealed class NewRemoteProbeButtonRecord
         Status = status;
         HidEvents = hidEvents?.ToList() ?? [];
         WindowsKeyEvents = windowsKeyEvents?.ToList() ?? [];
-        EtwEvents = etwEvents?.ToList() ?? [];
+        WudfHookEvents = wudfHookEvents?.ToList() ?? [];
         UserNote = userNote;
     }
 
@@ -318,7 +367,7 @@ public sealed class NewRemoteProbeButtonRecord
         NewRemoteProbeButtonStatus status = NewRemoteProbeButtonStatus.Pending,
         IEnumerable<NewRemoteProbeHidEventSample>? hidEvents = null,
         IEnumerable<NewRemoteProbeWindowsKeyEvent>? windowsKeyEvents = null,
-        IEnumerable<NewRemoteProbeEtwEvent>? etwEvents = null,
+        IEnumerable<NewRemoteProbeWudfHookEvent>? wudfHookEvents = null,
         string userNote = "")
     {
         Id = customId;
@@ -327,7 +376,7 @@ public sealed class NewRemoteProbeButtonRecord
         Status = status;
         HidEvents = hidEvents?.ToList() ?? [];
         WindowsKeyEvents = windowsKeyEvents?.ToList() ?? [];
-        EtwEvents = etwEvents?.ToList() ?? [];
+        WudfHookEvents = wudfHookEvents?.ToList() ?? [];
         UserNote = userNote;
     }
 
@@ -553,6 +602,7 @@ public sealed class NewRemoteProbeVoiceModeAttempt
     public List<NewRemoteProbeVoicePacketEvent> ControlEvents { get; } = [];
     public List<NewRemoteProbeHidEventSample> HidEvents { get; } = [];
     public List<NewRemoteProbeWindowsKeyEvent> WindowsKeyEvents { get; } = [];
+    public List<NewRemoteProbeWudfHookEvent> WudfHookEvents { get; } = [];
     public NewRemoteProbeAudioStreamStats AudioStreamStats { get; } = new();
 
     public NewRemoteProbeVoiceModeAttempt(NewRemoteProbeVoiceTestMode mode, bool tested = false)
@@ -602,7 +652,8 @@ public sealed class NewRemoteProbeVoiceModeAttempt
         bool hasAudio = AudioStreamStats.PacketCount > 0;
         bool hasInboundControlOrHid = ControlEvents.Any(e => e.Direction == "rx")
             || HidEvents.Count > 0
-            || WindowsKeyEvents.Count > 0;
+            || WindowsKeyEvents.Count > 0
+            || WudfHookEvents.Count > 0;
 
         if (Mode == NewRemoteProbeVoiceTestMode.HostInitiatedMicOpen && !HostSentMicOpen)
         {
@@ -750,10 +801,7 @@ public sealed record NewRemoteProbeReport
     public IReadOnlyList<NewRemoteProbeGattService> GattServices { get; init; } = [];
     public NewRemoteProbeAtvvSummary Atvv { get; init; } = new();
     public NewRemoteProbeHidCandidate? HidCandidate { get; init; }
-    public bool EtwCaptureEnabled { get; init; }
-    public bool BthPortRegistryConfigured { get; init; }
-    public bool EtwRedactedObserved { get; init; }
-    public ushort? EtwBoundAclHandle { get; init; }
+    public NewRemoteProbeWudfHookSummary WudfHook { get; init; } = new();
     public IReadOnlyList<NewRemoteProbeButtonRecord> ButtonRecords { get; init; } = [];
     public NewRemoteProbeVoiceModeAttempt TapVoiceAttempt { get; init; } = new(NewRemoteProbeVoiceTestMode.TapMode);
     public NewRemoteProbeVoiceModeAttempt HoldVoiceAttempt { get; init; } = new(NewRemoteProbeVoiceTestMode.HoldMode);
@@ -941,11 +989,6 @@ public sealed record NewRemoteProbeReport
         lines.Add(string.Empty);
 
         lines.Add("[HID_DEVICE]");
-        lines.Add($"etw_capture_enabled={EtwCaptureEnabled.ToString().ToLowerInvariant()}");
-        lines.Add($"bthport_registry_configured={BthPortRegistryConfigured.ToString().ToLowerInvariant()}");
-        lines.Add($"etw_redacted_observed={EtwRedactedObserved.ToString().ToLowerInvariant()}");
-        if (EtwBoundAclHandle is { } aclHandle)
-            lines.Add($"etw_bound_acl_handle=0x{aclHandle:X4}");
         if (HidCandidate is { } hid)
         {
             lines.Add($"product_name={hid.Name}");
@@ -963,6 +1006,41 @@ public sealed record NewRemoteProbeReport
         }
         lines.Add(string.Empty);
 
+        lines.Add("[WUDF_HOOK]");
+        lines.Add($"attempted={WudfHook.Attempted.ToString().ToLowerInvariant()}");
+        lines.Add($"connected={WudfHook.Connected.ToString().ToLowerInvariant()}");
+        lines.Add($"status={WudfHook.Status}");
+        if (!string.IsNullOrEmpty(WudfHook.Reason))
+            lines.Add($"reason={WudfHook.Reason}");
+        if (WudfHook.HostPid is { } wudfPid)
+            lines.Add($"host_pid={wudfPid}");
+        if (!string.IsNullOrEmpty(WudfHook.SourceKey))
+            lines.Add($"source_key={WudfHook.SourceKey}");
+        if (WudfHook.ExclusiveSourceVerified is { } excl)
+            lines.Add($"exclusive_source_verified={excl.ToString().ToLowerInvariant()}");
+        if (!string.IsNullOrEmpty(WudfHook.SourceEntryStatus))
+            lines.Add($"source_entry_status={WudfHook.SourceEntryStatus}");
+        if (!string.IsNullOrEmpty(WudfHook.GadgetVersion))
+            lines.Add($"gadget_version={WudfHook.GadgetVersion}");
+        if (!string.IsNullOrEmpty(WudfHook.HidOverGattSha256))
+            lines.Add($"hidovergatt_sha256={WudfHook.HidOverGattSha256}");
+        lines.Add($"hidovergatt_layout_matched={WudfHook.HidOverGattLayoutMatched.ToString().ToLowerInvariant()}");
+        if (!string.IsNullOrEmpty(WudfHook.HidOverGattBuildVersion))
+            lines.Add($"hidovergatt_build={WudfHook.HidOverGattBuildVersion}");
+        if (WudfHook.Win32Error is > 0)
+            lines.Add($"win32_error={WudfHook.Win32Error.Value}");
+        if (WudfHook.ReportKindCounts.Count > 0)
+        {
+            string kindCounts = string.Join(", ", WudfHook.ReportKindCounts.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}={kv.Value}"));
+            lines.Add($"report_kind_counts={kindCounts}");
+        }
+        if (WudfHook.HogpReportLengthCounts.Count > 0)
+        {
+            string lenCounts = string.Join(", ", WudfHook.HogpReportLengthCounts.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}B={kv.Value}"));
+            lines.Add($"hogp_report_lengths={lenCounts}");
+        }
+        lines.Add(string.Empty);
+
         lines.Add("[BUTTON_CAPTURE]");
         if (ButtonRecords.Count == 0)
         {
@@ -973,7 +1051,7 @@ public sealed record NewRemoteProbeReport
             foreach (var record in ButtonRecords)
             {
                 string noteText = record.UserNote.Trim().Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
-                string header = $"BUTTON id={record.LogIdentifier} status={record.Status.ToLogValue()} hid_events={record.HidEvents.Count} win_key_events={record.WindowsKeyEvents.Count} etw_events={record.EtwEvents.Count}";
+                string header = $"BUTTON id={record.LogIdentifier} status={record.Status.ToLogValue()} hid_events={record.HidEvents.Count} wudf_hook_events={record.WudfHookEvents.Count} win_key_events={record.WindowsKeyEvents.Count}";
                 if (!string.IsNullOrEmpty(noteText))
                     header += $" note={FormatLogValue(noteText)}";
                 lines.Add(header);
@@ -991,16 +1069,9 @@ public sealed record NewRemoteProbeReport
                         lines.Add($"  HID +{evt.ElapsedMilliseconds}ms REPORT source={evt.Source} id={evt.ReportId} page={page} usage={usage} bytes={evt.ByteCount ?? 0} hex={evt.RawHex ?? ""}");
                     }
                 }
-                foreach (var etwEvt in record.EtwEvents.Take(12))
+                foreach (var hookEvt in record.WudfHookEvents.Take(12))
                 {
-                    if (etwEvt.IsRedacted)
-                    {
-                        lines.Add($"  ETW +{etwEvt.ElapsedMilliseconds}ms REDACTED opcode=0x{etwEvt.Opcode:X2} attr=0x{etwEvt.AttributeHandle:X4} expected_bytes={etwEvt.ExpectedByteCount ?? 0}");
-                    }
-                    else
-                    {
-                        lines.Add($"  ETW +{etwEvt.ElapsedMilliseconds}ms REPORT opcode=0x{etwEvt.Opcode:X2} attr=0x{etwEvt.AttributeHandle:X4} bytes={etwEvt.ByteCount ?? 0} hex={etwEvt.RawHex ?? ""}");
-                    }
+                    lines.Add($"  WUDF_HOOK +{hookEvt.ElapsedMilliseconds}ms kind={hookEvt.Kind} bytes={hookEvt.ByteCount} intercepted={hookEvt.Intercepted.ToString().ToLowerInvariant()} hex={hookEvt.RawHex}");
                 }
                 foreach (var keyEvt in record.WindowsKeyEvents.Take(12))
                 {
@@ -1088,6 +1159,10 @@ public sealed record NewRemoteProbeReport
             {
                 lines.Add($"  HID +{evt.ElapsedMilliseconds}ms REPORT source={evt.Source} id={evt.ReportId} bytes={evt.ByteCount ?? 0} hex={evt.RawHex ?? ""}");
             }
+        }
+        foreach (var hookEvt in attempt.WudfHookEvents.Take(20))
+        {
+            lines.Add($"  WUDF_HOOK +{hookEvt.ElapsedMilliseconds}ms kind={hookEvt.Kind} bytes={hookEvt.ByteCount} intercepted={hookEvt.Intercepted.ToString().ToLowerInvariant()} hex={hookEvt.RawHex}");
         }
         foreach (var keyEvt in attempt.WindowsKeyEvents.Take(12))
         {

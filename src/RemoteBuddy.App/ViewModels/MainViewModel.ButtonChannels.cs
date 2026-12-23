@@ -27,7 +27,6 @@ public partial class MainViewModel
         InputSource.HidReader => Channel.DirectHid,
         InputSource.RawInput => Channel.RawInput,
         InputSource.Gatt => Channel.Gatt,
-        InputSource.Etw => Channel.Etw,
         _ => Channel.None
     };
 
@@ -37,7 +36,6 @@ public partial class MainViewModel
         if ((mask & Channel.DirectHid) != 0) return InputSource.HidReader;
         if ((mask & Channel.RawInput) != 0) return InputSource.RawInput;
         if ((mask & Channel.Gatt) != 0) return InputSource.Gatt;
-        if ((mask & Channel.Etw) != 0) return InputSource.Etw;
         return null;
     }
 
@@ -47,7 +45,6 @@ public partial class MainViewModel
         Channel.DirectHid => _hidReaders.GetValueOrDefault(address)?.IsRunning == true,
         Channel.RawInput => RawInputRegistered && _bluetoothManager.IsDeviceReady(address),
         Channel.Gatt => _bluetoothManager.IsDeviceReady(address),
-        Channel.Etw => IsEtwEffectivelyRunning,
         _ => false
     };
 
@@ -174,7 +171,7 @@ public partial class MainViewModel
             state.Down &= ~channel;
             if (winner != source)
             {
-                // A delayed ETW echo is not evidence that the winner disappeared.
+                // A delayed echo from a secondary channel is not evidence that the winner disappeared.
                 if (state.LastWinner is long last && GetTickCount64ForTest() - last < 500) return winner;
                 if (state.Missed == Channel.None) state.FirstMiss = GetTickCount64ForTest();
                 state.Missed |= channel;
