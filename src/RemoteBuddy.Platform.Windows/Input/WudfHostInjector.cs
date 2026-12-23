@@ -195,8 +195,38 @@ public static class WudfHostInjector
         }
         catch (Exception ex)
         {
-            AppLogger.Warn($"WUDFHostInjector: unexpected failure for PID {hostPid}: {ex.Message}", "WudfHostInjector");
+            AppLogger.Warn($"WUDFHostInjector: unexpected failure for PID {hostPid}: {ex}", "WudfHostInjector");
             return new(WudfInjectResultKind.Failed, "unexpected_error");
+        }
+    }
+
+    /// <summary>
+    /// Writes a disarmed config and script (port 0, empty token) so an already-loaded or
+    /// late-loading Gadget reloads via on_change and stops attempting loopback reconnects
+    /// after an injection timeout or shutdown.
+    /// </summary>
+    public static void TryDisarmRuntimeConfig()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        try
+        {
+            string runtimeDir = Path.GetFullPath(GetProtectedRuntimeDirectory());
+            string configPath = Path.Combine(runtimeDir, FridaGadgetAssets.ConfigFileName);
+            string scriptPath = Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName);
+            if (!Directory.Exists(runtimeDir) || (!File.Exists(configPath) && !File.Exists(scriptPath)))
+                return;
+
+            string programFiles = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
+            AssertNoReparsePoints(runtimeDir, programFiles);
+            WriteProtectedText(configPath, WudfGadgetScript.BuildConfigJson(0, string.Empty));
+            WriteProtectedText(scriptPath, WudfGadgetScript.BuildScriptSource(0, string.Empty));
+            AppLogger.Info($"WUDFHostInjector: disarmed runtime config and script in {runtimeDir}", "WudfHostInjector");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"WUDFHostInjector: failed to disarm runtime config: {ex}", "WudfHostInjector");
         }
     }
 
@@ -416,6 +446,7 @@ public static class WudfHostInjector
         IntPtr remotePath = IntPtr.Zero;
         IntPtr thread = IntPtr.Zero;
         bool threadCompleted = false;
+        bool cleanupDeferred = false;
 
         try
         {
@@ -444,7 +475,17 @@ public static class WudfHostInjector
 
             uint waitResult = WaitForSingleObject(thread, 20_000);
             if (waitResult == WAIT_TIMEOUT)
+            {
+                // Transfer handle and buffer ownership to a bounded background waiter so we never
+                // cause a remote use-after-free while still reclaiming memory once LoadLibraryW returns.
+                AppLogger.Warn($"WUDFHostInjector: LoadLibraryW timed out after 20000ms for PID {pid}; deferring remote buffer release", "WudfHostInjector");
+                IntPtr deferredProcess = process;
+                IntPtr deferredThread = thread;
+                IntPtr deferredPath = remotePath;
+                cleanupDeferred = true;
+                _ = Task.Run(() => ReclaimDeferredInjection(pid, deferredProcess, deferredThread, deferredPath));
                 return new(WudfInjectResultKind.Failed, "remote_load_timeout");
+            }
             if (waitResult == WAIT_FAILED || waitResult != WAIT_OBJECT_0)
                 return new(WudfInjectResultKind.Failed, "remote_wait_failed", Marshal.GetLastWin32Error());
 
@@ -457,10 +498,36 @@ public static class WudfHostInjector
         }
         finally
         {
-            if (thread != IntPtr.Zero) CloseHandle(thread);
-            // Avoid freeing remote memory if LoadLibraryW may still be reading it.
-            if (remotePath != IntPtr.Zero && (thread == IntPtr.Zero || threadCompleted))
-                VirtualFreeEx(process, remotePath, 0, MEM_RELEASE);
+            if (!cleanupDeferred)
+            {
+                if (thread != IntPtr.Zero) CloseHandle(thread);
+                // Avoid freeing remote memory if LoadLibraryW may still be reading it.
+                if (remotePath != IntPtr.Zero && (thread == IntPtr.Zero || threadCompleted))
+                    VirtualFreeEx(process, remotePath, 0, MEM_RELEASE);
+                CloseHandle(process);
+            }
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void ReclaimDeferredInjection(int pid, IntPtr process, IntPtr thread, IntPtr remotePath)
+    {
+        try
+        {
+            uint waitResult = WaitForSingleObject(thread, 300_000);
+            if (waitResult == WAIT_OBJECT_0)
+            {
+                bool freed = VirtualFreeEx(process, remotePath, 0, MEM_RELEASE);
+                AppLogger.Info($"WUDFHostInjector: deferred remote LoadLibraryW completed for PID {pid} (freed={freed})", "WudfHostInjector");
+            }
+            else
+            {
+                AppLogger.Warn($"WUDFHostInjector: deferred remote LoadLibraryW still incomplete for PID {pid} (wait=0x{waitResult:X}); leaving remote buffer unfreed", "WudfHostInjector");
+            }
+        }
+        finally
+        {
+            CloseHandle(thread);
             CloseHandle(process);
         }
     }

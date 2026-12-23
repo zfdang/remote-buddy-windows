@@ -101,7 +101,7 @@ public class WudfHidTapTests
         Assert.DoesNotContain((byte)0x52, g10sUpdated);
 
         // Remappable (non-native-passthrough) remotes suppress mapped keyboard usages and app overrides.
-        var g9n9n = new GoogleG9N9NDefinition();
+        var g9n9n = new GoogleG9N9NRemote();
         var g9Map = g9n9n.CreateDefaultMappings().ToDictionary(m => m.Button);
         g9Map[RemoteButton.Up].SingleClick = ConfiguredButtonAction.Disabled;
         g9Map[RemoteButton.Up].DoubleClick = ConfiguredButtonAction.Disabled;
@@ -139,9 +139,21 @@ public class WudfHidTapTests
         Assert.Equal(WudfHostLocator.ComputeSourceKey(targetCid), target.SourceKey);
         Assert.Equal("matched_unique", reason);
 
-        // Shared host with two distinct ContainerIDs must NOT be marked exclusive.
+        // Shared host with two distinct ContainerIDs (including non-HID UMDF drivers) must NOT be marked exclusive.
         Assert.False(WudfHostLocator.IsHostExclusiveForDevice(nodes, 4200, targetCid));
         Assert.True(WudfHostLocator.IsHostExclusiveForDevice(nodes[..1], 4200, targetCid));
+        var mixedBusNodes = new WudfRegistryHidNode[]
+        {
+            nodes[0],
+            new("USB\\VID_04F2&PID_B604", "inst_cam", otherCid, 4200)
+        };
+        Assert.False(WudfHostLocator.IsHostExclusiveForDevice(mixedBusNodes, 4200, targetCid));
+        var missingCidNodes = new WudfRegistryHidNode[]
+        {
+            nodes[0],
+            new("USB\\VID_04F2&PID_B604", "inst_unknown", null, 4200)
+        };
+        Assert.False(WudfHostLocator.IsHostExclusiveForDevice(missingCidNodes, 4200, targetCid));
 
         byte[] macBytes = WudfHostLocator.ToReversedMacBytes(targetMac);
         Assert.Equal([0xCC, 0xBB, 0xAA, 0x33, 0x22, 0x11], macBytes);
@@ -190,6 +202,10 @@ public class WudfHidTapTests
         Assert.Contains("const SCRIPT_TOKEN = \"abc123\";", script);
         Assert.Contains("0x80018483", script);
         Assert.Contains("RemoteBuddy physical remote v1", script);
+
+        string disarmedScript = WudfGadgetScript.BuildScriptSource(0, string.Empty);
+        Assert.Contains("const SCRIPT_PORT = 0;", disarmedScript);
+        Assert.Contains("const SCRIPT_TOKEN = \"\";", disarmedScript);
     }
 
     [Fact]
@@ -305,7 +321,18 @@ public class WudfHidTapTests
                 intercepted = true
             }));
 
-            // HOGP 8-byte indexed report.
+            // Malformed JSON and wrong field types must be logged and ignored without killing the loop.
+            await writer.WriteLineAsync("{not-json");
+            await writer.WriteLineAsync("{\"kind\":123}");
+            await writer.WriteLineAsync("{\"kind\":\"copy_candidate\",\"handle\":\"0x1234\",\"epoch\":\"bad\"}");
+
+            // Live usage update must be pushed to the connected Gadget.
+            receiver.UpdateSuppressedUsages([0x65], [0x00E9, 0x0223]);
+            string? updateLine = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.NotNull(updateLine);
+            Assert.Contains("update_usages", updateLine);
+
+            // HOGP 8-byte indexed report still succeeds after malformed lines.
             await writer.WriteLineAsync(JsonSerializer.Serialize(new
             {
                 kind = "hogp_report",

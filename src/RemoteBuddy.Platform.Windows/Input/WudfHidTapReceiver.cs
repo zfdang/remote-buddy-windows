@@ -122,7 +122,8 @@ public sealed class WudfHidTapReceiver : IDisposable
     public WudfInjectResult StartAndInject(
         int hostPid,
         WudfTapTargetConfig target,
-        Func<int, int, string, WudfInjectResult>? injector = null)
+        Func<int, int, string, WudfInjectResult>? injector = null,
+        Action? disarmConfig = null)
     {
         if (!StartServer(target))
             return new(WudfInjectResultKind.Failed, "listen_failed");
@@ -131,6 +132,10 @@ public sealed class WudfHidTapReceiver : IDisposable
         if (!result.Succeeded)
         {
             Stop();
+            if (result.Reason == "remote_load_timeout")
+            {
+                (disarmConfig ?? WudfHostInjector.TryDisarmRuntimeConfig)();
+            }
             SetStatus(
                 result.Kind == WudfInjectResultKind.Skipped ? WudfTapStatus.Unavailable : WudfTapStatus.Failed,
                 result.Reason);
@@ -324,75 +329,79 @@ public sealed class WudfHidTapReceiver : IDisposable
         {
             doc = JsonDocument.Parse(line);
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
+            AppLogger.Warn($"WudfHidTapReceiver ignored malformed JSON line (len={line.Length}): {ex.Message}", "WudfHidTapReceiver");
             return;
         }
 
-        using (doc)
+        string? kind = null;
+        try
         {
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("kind", out var kindProp))
-                return;
-
-            string? kind = kindProp.GetString();
-            if (kind == "ready")
+            using (doc)
             {
-                HandleReady(root, client);
-                return;
-            }
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object || !TryGetString(root, "kind", out kind))
+                    return;
 
-            if (!_isAuthenticated)
-                return;
+                if (kind == "ready")
+                {
+                    HandleReady(root, client);
+                    return;
+                }
 
-            switch (kind)
-            {
-                case "copy_candidate":
-                    HandleCopyCandidate(root);
-                    break;
-                case "keyboard_report":
-                    HandleKeyboardReport(root);
-                    break;
-                case "consumer_report":
-                    HandleConsumerReport(root);
-                    break;
-                case "hogp_report":
-                    HandleHogpReport(root);
-                    break;
-                case "control_ack":
-                    if (root.TryGetProperty("detail", out var detailProp))
-                    {
-                        string? detail = detailProp.GetString();
-                        if (root.TryGetProperty("action", out var actProp) && actProp.GetString() == "enable" && !string.IsNullOrEmpty(detail))
+                if (!_isAuthenticated)
+                    return;
+
+                switch (kind)
+                {
+                    case "copy_candidate":
+                        HandleCopyCandidate(root);
+                        break;
+                    case "keyboard_report":
+                        HandleKeyboardReport(root);
+                        break;
+                    case "consumer_report":
+                        HandleConsumerReport(root);
+                        break;
+                    case "hogp_report":
+                        HandleHogpReport(root);
+                        break;
+                    case "control_ack":
+                        if (TryGetString(root, "action", out string? action) && action == "enable" &&
+                            TryGetString(root, "detail", out string? detail) && !string.IsNullOrEmpty(detail))
                         {
                             lock (_lock) _hogpHookState = detail;
                         }
-                    }
-                    break;
-                case "heartbeat":
-                    if (root.TryGetProperty("hogp_hook_state", out var hogpProp))
-                    {
-                        string? hs = hogpProp.GetString();
-                        if (!string.IsNullOrEmpty(hs))
+                        break;
+                    case "heartbeat":
+                        if (TryGetString(root, "hogp_hook_state", out string? hs) && !string.IsNullOrEmpty(hs))
                         {
                             lock (_lock) _hogpHookState = hs;
                         }
-                    }
-                    break;
-                case "error":
-                    string code = root.TryGetProperty("code", out var errProp) ? errProp.GetString() ?? "unknown" : "unknown";
-                    AppLogger.Warn($"WUDFHost Gadget reported error: code={code}", "WudfHidTapReceiver");
-                    break;
-                case "intercept_expired":
-                    AppLogger.Warn("WUDFHost Gadget interception lease expired; passthrough restored", "WudfHidTapReceiver");
-                    break;
+                        break;
+                    case "error":
+                        string code = TryGetString(root, "code", out string? errCode) ? errCode : "unknown";
+                        string errDetail = TryGetString(root, "detail", out string? d) ? d : string.Empty;
+                        AppLogger.Warn($"WUDFHost Gadget reported error: code={code}" + (string.IsNullOrEmpty(errDetail) ? string.Empty : $", detail={errDetail}"), "WudfHidTapReceiver");
+                        break;
+                    case "intercept_expired":
+                        string expReason = TryGetString(root, "reason", out string? r) ? r : "lease_timeout";
+                        AppLogger.Warn($"WUDFHost Gadget interception lease expired (reason={expReason}); passthrough restored", "WudfHidTapReceiver");
+                        break;
+                }
             }
+        }
+        catch (Exception ex)
+        {
+            string preview = line.Length > 160 ? line[..160] + "..." : line;
+            AppLogger.Warn($"WudfHidTapReceiver ignored invalid message (kind={kind ?? "unknown"}, error={ex.GetType().Name}: {ex.Message}, preview={preview})", "WudfHidTapReceiver");
         }
     }
 
     private void HandleReady(JsonElement root, TcpClient client)
     {
-        string providedToken = root.TryGetProperty("token", out var tokProp) ? tokProp.GetString() ?? string.Empty : string.Empty;
+        string providedToken = TryGetString(root, "token", out string? tok) ? tok : string.Empty;
         if (!TokenMatches(_sessionToken, providedToken))
         {
             AppLogger.Warn("WudfHidTapReceiver rejected client with invalid session token", "WudfHidTapReceiver");
@@ -400,17 +409,16 @@ public sealed class WudfHidTapReceiver : IDisposable
             return;
         }
 
-        int protocol = root.TryGetProperty("protocol", out var protoProp) ? protoProp.GetInt32() : 0;
-        if (protocol != WudfGadgetScript.InterceptProtocolVersion)
+        if (!TryGetInt32(root, "protocol", out int protocol) || protocol != WudfGadgetScript.InterceptProtocolVersion)
         {
-            AppLogger.Warn($"WudfHidTapReceiver rejected protocol mismatch: got={protocol}, expected={WudfGadgetScript.InterceptProtocolVersion}", "WudfHidTapReceiver");
+            AppLogger.Warn($"WudfHidTapReceiver rejected protocol mismatch: got={(TryGetInt32(root, "protocol", out int p) ? p.ToString() : "invalid")}, expected={WudfGadgetScript.InterceptProtocolVersion}", "WudfHidTapReceiver");
             try { client.Close(); } catch { }
             return;
         }
 
-        bool hookInstalled = root.TryGetProperty("hook_installed", out var hookProp) && hookProp.GetBoolean();
-        string hogpState = root.TryGetProperty("hogp_hook_state", out var hsProp) ? hsProp.GetString() ?? "idle" : "idle";
-        int remotePid = root.TryGetProperty("pid", out var pidProp) ? pidProp.GetInt32() : 0;
+        bool hookInstalled = TryGetBoolean(root, "hook_installed", out bool hi) && hi;
+        string hogpState = TryGetString(root, "hogp_hook_state", out string? hs) ? hs : "idle";
+        int remotePid = TryGetInt32(root, "pid", out int pid) ? pid : 0;
 
         WudfTapTargetConfig? target;
         StreamWriter? writer;
@@ -480,9 +488,9 @@ public sealed class WudfHidTapReceiver : IDisposable
 
     private void HandleCopyCandidate(JsonElement root)
     {
-        string? handle = root.TryGetProperty("handle", out var h) ? h.GetString() : null;
-        int epoch = root.TryGetProperty("epoch", out var e) ? e.GetInt32() : 0;
-        string? sourceKey = root.TryGetProperty("source_key", out var sk) ? sk.GetString() : null;
+        string? handle = TryGetString(root, "handle", out string? h) ? h : null;
+        int epoch = TryGetInt32(root, "epoch", out int e) ? e : 0;
+        string? sourceKey = TryGetString(root, "source_key", out string? sk) ? sk : null;
 
         bool accept = false;
         StreamWriter? writer;
@@ -511,9 +519,7 @@ public sealed class WudfHidTapReceiver : IDisposable
 
     private void HandleKeyboardReport(JsonElement root)
     {
-        if (!root.TryGetProperty("raw", out var rawProp)) return;
-        string? rawHex = rawProp.GetString();
-        if (string.IsNullOrEmpty(rawHex) || rawHex.Length != HidKeyboardUsageMap.KeyboardReportLength * 2)
+        if (!TryGetString(root, "raw", out string? rawHex) || rawHex.Length != HidKeyboardUsageMap.KeyboardReportLength * 2)
             return;
 
         byte[] report;
@@ -563,9 +569,7 @@ public sealed class WudfHidTapReceiver : IDisposable
 
     private void HandleConsumerReport(JsonElement root)
     {
-        if (!root.TryGetProperty("raw", out var rawProp)) return;
-        string? rawHex = rawProp.GetString();
-        if (string.IsNullOrEmpty(rawHex) || rawHex.Length != HidKeyboardUsageMap.ConsumerReportLength * 2)
+        if (!TryGetString(root, "raw", out string? rawHex) || rawHex.Length != HidKeyboardUsageMap.ConsumerReportLength * 2)
             return;
 
         byte[] report;
@@ -575,7 +579,7 @@ public sealed class WudfHidTapReceiver : IDisposable
         if (!HidKeyboardUsageMap.TryReadConsumerUsage(report, out ushort usage))
             return;
 
-        bool intercepted = root.TryGetProperty("intercepted", out var intProp) && intProp.GetBoolean();
+        bool intercepted = TryGetBoolean(root, "intercepted", out bool ic) && ic;
         ulong address;
         var transitions = new List<(RemoteButton Button, bool IsDown)>();
         lock (_lock)
@@ -609,9 +613,7 @@ public sealed class WudfHidTapReceiver : IDisposable
 
     private void HandleHogpReport(JsonElement root)
     {
-        if (!root.TryGetProperty("raw", out var rawProp)) return;
-        string? rawHex = rawProp.GetString();
-        if (string.IsNullOrEmpty(rawHex) || rawHex.Length == 0 || rawHex.Length % 2 != 0)
+        if (!TryGetString(root, "raw", out string? rawHex) || rawHex.Length == 0 || rawHex.Length % 2 != 0)
             return;
 
         byte[] report;
@@ -623,6 +625,31 @@ public sealed class WudfHidTapReceiver : IDisposable
 
         AppLogger.Info($"WUDFHost HOGP report: len={report.Length}, raw={rawHex}, addr=0x{address:X12}", "WudfHidTapReceiver");
         HogpReportReceived?.Invoke(address, report);
+    }
+
+    private static bool TryGetString(JsonElement root, string name, out string value)
+    {
+        value = string.Empty;
+        if (!root.TryGetProperty(name, out var prop) || prop.ValueKind != JsonValueKind.String)
+            return false;
+        value = prop.GetString() ?? string.Empty;
+        return true;
+    }
+
+    private static bool TryGetInt32(JsonElement root, string name, out int value)
+    {
+        value = 0;
+        return root.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out value);
+    }
+
+    private static bool TryGetBoolean(JsonElement root, string name, out bool value)
+    {
+        value = false;
+        if (!root.TryGetProperty(name, out var prop))
+            return false;
+        if (prop.ValueKind == JsonValueKind.True) { value = true; return true; }
+        if (prop.ValueKind == JsonValueKind.False) { value = false; return true; }
+        return false;
     }
 
     private static bool TokenMatches(string expected, string actual)

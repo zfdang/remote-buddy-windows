@@ -94,7 +94,7 @@ The Remote Buddy release ZIP does not contain VB-CABLE. When a user requests ins
 
 ## 5. Frida Gadget
 
-- **Source:** <https://github.com/frida/frida>
+- **Source:** <https://github.com/frida/frida> (tag `17.15.3`, release asset `frida-gadget-17.15.3-windows-x86_64.dll.xz`; see upstream repository for source tarball and Windows build instructions)
 - **Version:** 17.15.3 (Windows x86_64)
-- **License:** wxWindows Library Licence, Version 3.1 (see `licenses/Frida-17.15.3-COPYING.txt`)
-- Remote Buddy fetches the official `frida-gadget-17.15.3-windows-x86_64.dll.xz` release asset at build time, verifies its SHA-256 digest, and ships the verified binary at `native/RemoteBuddyHidTap.dll` for optional per-device HID report interception inside `WUDFHost.exe`.
+- **License:** wxWindows Library Licence, Version 3.1 (GNU LGPL v2.0 or later with the wxWindows exception `WXEXCEPTION`, compatible with Remote Buddy's GPL-3.0-only license; see `licenses/Frida-17.15.3-COPYING.txt`)
+- Remote Buddy fetches the official `frida-gadget-17.15.3-windows-x86_64.dll.xz` release asset at build time, verifies its SHA-256 digest (`B566D70189B6D551AD8F4E0BEA24DE08A3D4C0F559BB35B2BDB67D45182240C2` compressed; `6FCA4007B2284C765A6C15C967A741F536B5865BF83867326A54029A3B752748` extracted), and ships the verified binary at `native/RemoteBuddyHidTap.dll` for optional per-device HID report interception inside `WUDFHost.exe`.

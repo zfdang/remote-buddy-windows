@@ -28,6 +28,7 @@ public sealed record WudfRegistryHidNode(
 /// </summary>
 public static partial class WudfHostLocator
 {
+    public const string EnumRootKeyPath = @"SYSTEM\CurrentControlSet\Enum";
     public const string BthLeEnumKeyPath = @"SYSTEM\CurrentControlSet\Enum\BTHLEDevice";
     public const string HidServicePrefix = "{00001812-0000-1000-8000-00805f9b34fb}";
     public const string WudfDiagnosticSuffix = @"Device Parameters\WUDFDiagnosticInfo";
@@ -164,7 +165,7 @@ public static partial class WudfHostLocator
         if (!OperatingSystem.IsWindows() || hostPid <= 0 || containerId == Guid.Empty)
             return false;
 
-        return IsHostExclusiveForDevice(EnumerateWindowsHidNodes(), hostPid, containerId);
+        return IsHostExclusiveForDevice(EnumerateAllWudfNodes(), hostPid, containerId);
     }
 
     internal static bool IsHostExclusiveForDevice(
@@ -189,6 +190,60 @@ public static partial class WudfHostLocator
         }
 
         return sawTarget && hostedContainers.Count == 1;
+    }
+
+    /// <summary>
+    /// Scans all device nodes across every bus under HKLM\SYSTEM\CurrentControlSet\Enum
+    /// so non-HID UMDF drivers sharing the same WUDFHost.exe PID prevent an unsafe exclusive claim.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static List<WudfRegistryHidNode> EnumerateAllWudfNodes()
+    {
+        var result = new List<WudfRegistryHidNode>();
+        try
+        {
+            using var enumRoot = Registry.LocalMachine.OpenSubKey(EnumRootKeyPath);
+            if (enumRoot == null) return result;
+
+            foreach (string busName in enumRoot.GetSubKeyNames())
+            {
+                using var busKey = enumRoot.OpenSubKey(busName);
+                if (busKey == null) continue;
+
+                foreach (string deviceName in busKey.GetSubKeyNames())
+                {
+                    using var deviceKey = busKey.OpenSubKey(deviceName);
+                    if (deviceKey == null) continue;
+
+                    foreach (string instanceName in deviceKey.GetSubKeyNames())
+                    {
+                        using var instanceKey = deviceKey.OpenSubKey(instanceName);
+                        if (instanceKey == null) continue;
+
+                        using var diagKey = instanceKey.OpenSubKey(WudfDiagnosticSuffix);
+                        if (diagKey?.GetValue("HostPid") is not int rawPid || rawPid <= 0)
+                            continue;
+
+                        Guid? containerId = null;
+                        if (instanceKey.GetValue("ContainerID") is string rawContainer &&
+                            Guid.TryParse(rawContainer, out var parsedContainer) &&
+                            parsedContainer != Guid.Empty)
+                        {
+                            containerId = parsedContainer;
+                        }
+
+                        result.Add(new WudfRegistryHidNode($"{busName}\\{deviceName}", instanceName, containerId, rawPid));
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Return empty so exclusivity fails closed if the full Enum scan cannot complete.
+            return [];
+        }
+
+        return result;
     }
 
     [SupportedOSPlatform("windows")]

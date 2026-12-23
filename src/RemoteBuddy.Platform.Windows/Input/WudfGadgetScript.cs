@@ -40,7 +40,7 @@ public static class WudfGadgetScript
         return JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }) + "\n";
     }
 
-    public static string BuildScriptSource(int port = 0, string sessionToken = "") => ScriptTemplate
+    public static string BuildScriptSource(int port = -1, string sessionToken = "") => ScriptTemplate
         .Replace("__INTERCEPT_PROTOCOL__", InterceptProtocolVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))
         .Replace("__SCRIPT_BUILD_ID__", ScriptBuildId)
         .Replace("__MAX_INTERCEPT_LEASE_MS__", MaxInterceptLeaseMs.ToString(System.Globalization.CultureInfo.InvariantCulture))
@@ -405,7 +405,7 @@ public static class WudfGadgetScript
         }
 
         function scheduleReconnect() {
-          if (disposed || reconnectTimer !== null) return;
+          if (disposed || reconnectTimer !== null || !port) return;
           reconnectTimer = setTimeout(() => {
             reconnectTimer = null;
             connectToHub();
@@ -693,6 +693,8 @@ public static class WudfGadgetScript
               this.outLen = outLen;
               const handleStr = args[0].toString();
               if (boundCopyHandle === null) {
+                // Only prebind when the exact device-stack callsite proved ownership.
+                // Exclusive-host fallback always waits for explicit bind_copy_handle.
                 const prebound = selectedSourceKey !== null && source.kind === "device" && source.key === selectedSourceKey;
                 pendingCopyCandidate = { handle: handleStr, epoch: ++copyHandleEpoch, neutral: false, announced: false, source_kind: source.kind, source_key: source.key, prebound };
                 this.copyCandidate = pendingCopyCandidate;
@@ -769,8 +771,23 @@ public static class WudfGadgetScript
               while (nl !== -1) {
                 const line = buffer.slice(0, nl);
                 buffer = buffer.slice(nl + 1);
-                try { handleControl(JSON.parse(line)); }
-                catch (_err) { interceptLeaseDeadline = 0; interceptionReady = false; }
+                let parsed;
+                try {
+                  parsed = JSON.parse(line);
+                } catch (parseErr) {
+                  interceptLeaseDeadline = 0;
+                  interceptionReady = false;
+                  emit({ kind: "error", code: "control_parse_error", detail: String(parseErr && parseErr.message || parseErr) });
+                  nl = buffer.indexOf("\n");
+                  continue;
+                }
+                try {
+                  handleControl(parsed);
+                } catch (ctrlErr) {
+                  interceptLeaseDeadline = 0;
+                  interceptionReady = false;
+                  emit({ kind: "error", code: "control_exception", detail: String(ctrlErr && ctrlErr.message || ctrlErr) });
+                }
                 nl = buffer.indexOf("\n");
               }
             }
@@ -836,10 +853,8 @@ public static class WudfGadgetScript
               port = Number(parameters.port) || port;
               authToken = parameters.token || authToken;
             }
-            if (SCRIPT_PORT > 0) {
+            if (SCRIPT_PORT >= 0) {
               port = SCRIPT_PORT;
-            }
-            if (SCRIPT_TOKEN) {
               authToken = SCRIPT_TOKEN;
             }
             try { installHook(); }
