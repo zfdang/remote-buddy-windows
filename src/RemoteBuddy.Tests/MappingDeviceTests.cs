@@ -277,8 +277,8 @@ public class MappingDeviceTests
             Assert.False(vm.IsNativeKeyboardLocked);
             Assert.True(vm.ShowCategoryGrid);
             Assert.Contains(vm.VisibleCategories, c => c.Category == ButtonActionCategory.DirectPassthrough);
-            Assert.DoesNotContain("空格", vm.DirectPassthroughHelpText);
-            Assert.DoesNotContain("VK 0x20", vm.DirectPassthroughHelpText);
+            Assert.Contains("空格", vm.DirectPassthroughHelpText);
+            Assert.Contains("0x2C", vm.DirectPassthroughHelpText);
 
             vm.SelectAction(ButtonAction.ReturnKey);
             Assert.Equal(ButtonAction.ReturnKey, vm.GetConfiguredAction(RemoteButton.Ok, ButtonTrigger.SingleClick).Action);
@@ -324,9 +324,7 @@ public class MappingDeviceTests
             vm.BeginEdit(RemoteButton.Menu, ButtonTrigger.SingleClick);
             Assert.False(vm.IsNativeKeyboardLocked);
             Assert.True(vm.ShowCategoryGrid);
-            Assert.Contains(vm.VisibleCategories, c => c.Category == ButtonActionCategory.DirectPassthrough);
-            Assert.DoesNotContain("空格", vm.DirectPassthroughHelpText);
-            Assert.DoesNotContain("VK 0x20", vm.DirectPassthroughHelpText);
+            Assert.DoesNotContain(vm.VisibleCategories, c => c.Category == ButtonActionCategory.DirectPassthrough);
 
             vm.SelectAction(ButtonAction.OpenCommonPhrases);
             Assert.Equal(ButtonAction.OpenCommonPhrases, vm.GetConfiguredAction(RemoteButton.Menu, ButtonTrigger.SingleClick).Action);
@@ -364,8 +362,8 @@ public class MappingDeviceTests
             Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Right, ButtonTrigger.SingleClick));
             Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Right, ButtonTrigger.SingleClick, detailed: true));
             Assert.Equal(1, vm.ActionGridColumns);
-            Assert.Null(vm.VisibleActionOptions.Single(o => o.Action == ButtonAction.DirectPassthrough).ShortcutBadge);
-            Assert.Contains("不拦截", vm.DirectPassthroughHelpText);
+            Assert.Equal("→ · HID 0x4F", vm.VisibleActionOptions.Single(o => o.Action == ButtonAction.DirectPassthrough).ShortcutBadge);
+            Assert.Contains("0x4F", vm.DirectPassthroughHelpText);
 
             // Secondary triggers are locked while SingleClick is DirectPassthrough
             Assert.False(vm.CanEditGesture(RemoteButton.Right, ButtonTrigger.DoubleClick));
@@ -375,7 +373,7 @@ public class MappingDeviceTests
             vm.BeginEdit(RemoteButton.Right, ButtonTrigger.LongPress);
             Assert.Equal(ButtonTrigger.SingleClick, vm.EditingTrigger);
             Assert.Equal("—", vm.GetActionSummary(RemoteButton.Right, ButtonTrigger.LongPress));
-            Assert.Contains("不会拦截", vm.DirectPassthroughActiveNote);
+            Assert.Contains("0x4F", vm.DirectPassthroughActiveNote);
 
             // OK SingleClick exposes unified DirectPassthrough
             vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);

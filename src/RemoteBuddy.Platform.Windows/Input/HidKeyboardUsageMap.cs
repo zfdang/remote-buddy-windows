@@ -239,6 +239,28 @@ public static class HidKeyboardUsageMap
     }
 
     /// <summary>
+    /// Enumerates (keyboard usage, button) pairs emitted by a remote definition, including
+    /// protocol-specific key codes such as Xiaomi's 0xF1 Back and 0x80/0x81 volume keys.
+    /// </summary>
+    private static IEnumerable<(byte Usage, RemoteButton Button)> EnumerateKeyboardUsages(IRemoteDefinition definition)
+    {
+        var seen = new HashSet<(byte, RemoteButton)>();
+        foreach (var button in Enum.GetValues<RemoteButton>())
+        {
+            if (TryGetKeyboardUsage(button, out byte usage) && seen.Add((usage, button)))
+                yield return (usage, button);
+        }
+        if (definition.ModelType is RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003)
+        {
+            foreach (var (protocolUsage, protocolButton) in Core.Protocols.XiaomiProtocol.KeyboardUsages)
+            {
+                if (protocolUsage <= 0xFF && seen.Add(((byte)protocolUsage, protocolButton)))
+                    yield return ((byte)protocolUsage, protocolButton);
+            }
+        }
+    }
+
+    /// <summary>
     /// Computes the set of keyboard HID usages to intercept inside WUDFHost.exe for a remote.
     /// Voice keyboard usages (e.g. Xiaomi F5) are always suppressed for the remote; all other
     /// buttons are suppressed iff any gesture or app-profile override has an active action
@@ -257,34 +279,29 @@ public static class HidKeyboardUsageMap
             result.Add(voiceUsage);
         }
 
-        if (mappings != null)
+        foreach (var (usage, button) in EnumerateKeyboardUsages(definition))
         {
-            foreach (var (button, mapping) in mappings)
+            if (mappings != null && mappings.TryGetValue(button, out var mapping) &&
+                (ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action) ||
+                 ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.DoubleClick).Action) ||
+                 ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.LongPress).Action)))
             {
-                if (!TryResolveKeyboardUsage(definition, button, out byte usage))
-                    continue;
-                if (ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action) ||
-                    ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.DoubleClick).Action) ||
-                    ShouldSuppressAction(mapping.GetEffectiveAction(ButtonTrigger.LongPress).Action))
-                {
-                    result.Add(usage);
-                }
+                result.Add(usage);
+                continue;
             }
-        }
 
-        if (applicationProfiles != null)
-        {
+            if (applicationProfiles == null) continue;
             foreach (var profile in applicationProfiles)
             {
                 foreach (var ov in profile.Overrides ?? [])
                 {
-                    if (!TryResolveKeyboardUsage(definition, ov.Button, out byte usage))
-                        continue;
+                    if (ov.Button != button) continue;
                     if (ShouldSuppressAction(ov.GetEffectiveAction(ButtonTrigger.SingleClick).Action) ||
                         ShouldSuppressAction(ov.GetEffectiveAction(ButtonTrigger.DoubleClick).Action) ||
                         ShouldSuppressAction(ov.GetEffectiveAction(ButtonTrigger.LongPress).Action))
                     {
                         result.Add(usage);
+                        break;
                     }
                 }
             }

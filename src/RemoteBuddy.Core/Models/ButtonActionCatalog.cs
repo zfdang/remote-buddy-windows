@@ -144,6 +144,12 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
     public string? ApplicationProfileId { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Arguments { get; set; }
+    /// <summary>
+    /// Optional HID Keyboard usage (Usage Page 0x07) emitted to Windows when this button is
+    /// configured as DirectPassthrough. 0 uses <see cref="ButtonActionCatalog.GetDirectPassthroughKeyUsage"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public byte PassthroughUsage { get; set; }
 
     [JsonIgnore]
     public bool UsesUsbIpKeyboard =>
@@ -171,6 +177,11 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         {
             Arguments = Arguments.Trim();
         }
+
+        if (Action != ButtonAction.DirectPassthrough)
+        {
+            PassthroughUsage = 0;
+        }
     }
 
     public ConfiguredButtonAction Clone() => new()
@@ -187,7 +198,8 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         ApplicationProfileId = ApplicationProfileId,
         Arguments = Action == ButtonAction.OpenCustomApplication && !string.IsNullOrWhiteSpace(Arguments)
             ? Arguments.Trim()
-            : null
+            : null,
+        PassthroughUsage = Action == ButtonAction.DirectPassthrough ? PassthroughUsage : (byte)0
     };
 
     public bool Equals(ConfiguredButtonAction? other) =>
@@ -198,12 +210,13 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         Text == other.Text &&
         Url == other.Url &&
         ApplicationProfileId == other.ApplicationProfileId &&
-        Arguments == other.Arguments;
+        Arguments == other.Arguments &&
+        PassthroughUsage == other.PassthroughUsage;
 
     public override bool Equals(object? obj) => Equals(obj as ConfiguredButtonAction);
 
     public override int GetHashCode() =>
-        HashCode.Combine(Action, Shortcut, DeliveryMode, Text, Url, ApplicationProfileId, Arguments);
+        HashCode.Combine(Action, Shortcut, DeliveryMode, Text, Url, ApplicationProfileId, Arguments, PassthroughUsage);
 }
 
 public static class CustomActionUrlPolicy
@@ -344,16 +357,52 @@ public static class ButtonActionCatalog
         button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right;
 
     public static bool SupportsDirectPassthrough(RemoteButton button, RemoteModelType? modelType = null) =>
-        button is not (RemoteButton.None or RemoteButton.Voice) &&
+        button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or RemoteButton.Ok &&
         !(modelType is { } mt && RemoteDevice.IsSystemOwnedPowerButton(mt, button));
 
-    public static string? GetDirectPassthroughBadgeLabel(RemoteButton button, RemoteModelType? modelType = null) => null;
+    /// <summary>
+    /// Default HID Keyboard usage (Usage Page 0x07) emitted to Windows for a direct-passthrough button.
+    /// Mirrors the macOS implementation: direction keys keep their native arrow usage, while OK emits Space.
+    /// </summary>
+    public static byte GetDirectPassthroughKeyUsage(RemoteButton button) => button switch
+    {
+        RemoteButton.Up => 0x52,
+        RemoteButton.Down => 0x51,
+        RemoteButton.Left => 0x50,
+        RemoteButton.Right => 0x4F,
+        RemoteButton.Ok => 0x2C,
+        _ => 0
+    };
+
+    public static byte ResolveDirectPassthroughKeyUsage(RemoteButton button, ConfiguredButtonAction? action) =>
+        action is { PassthroughUsage: not 0 } && SupportsDirectPassthrough(button)
+            ? action.PassthroughUsage
+            : GetDirectPassthroughKeyUsage(button);
+
+    public static string? GetDirectPassthroughBadgeLabel(RemoteButton button, RemoteModelType? modelType = null) =>
+        SupportsDirectPassthrough(button, modelType)
+            ? $"{GetDirectPassthroughKeyLabel(button)} · HID 0x{GetDirectPassthroughKeyUsage(button):X2}"
+            : null;
 
     public static string GetDirectPassthroughHelpText(RemoteButton? button, RemoteModelType? modelType = null) =>
-        AppLocalization.Get("Passthrough_Help_Generic");
+        button is { } btn && SupportsDirectPassthrough(btn, modelType)
+            ? AppLocalization.Format("Passthrough_Help_Key", GetDirectPassthroughKeyLabel(btn), $"0x{GetDirectPassthroughKeyUsage(btn):X2}")
+            : AppLocalization.Get("Passthrough_Help_Generic");
 
     public static string GetDirectPassthroughActiveNote(RemoteButton? button, RemoteModelType? modelType = null) =>
-        AppLocalization.Get("Passthrough_Note_Generic");
+        button is { } btn && SupportsDirectPassthrough(btn, modelType)
+            ? AppLocalization.Format("Passthrough_Note_Key", GetDirectPassthroughKeyLabel(btn), $"0x{GetDirectPassthroughKeyUsage(btn):X2}")
+            : AppLocalization.Get("Passthrough_Note_Generic");
+
+    public static string GetDirectPassthroughKeyLabel(RemoteButton button) => button switch
+    {
+        RemoteButton.Up => "↑",
+        RemoteButton.Down => "↓",
+        RemoteButton.Left => "←",
+        RemoteButton.Right => "→",
+        RemoteButton.Ok => AppLocalization.Get("Action_Space"),
+        _ => string.Empty
+    };
 
     public static PresetApplication? GetPresetApplication(ButtonAction action) => action switch
     {

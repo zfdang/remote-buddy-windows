@@ -11,7 +11,7 @@ public sealed class ButtonActionCatalogTests
     [Fact]
     public void VisibleCategories_IncludesDirectPassthroughForInterceptionCapableSingleClickOnly()
     {
-        foreach (var button in new[] { RemoteButton.Up, RemoteButton.Down, RemoteButton.Left, RemoteButton.Right, RemoteButton.Ok, RemoteButton.Home, RemoteButton.Back, RemoteButton.Menu, RemoteButton.VolumeUp, RemoteButton.YouTube })
+        foreach (var button in new[] { RemoteButton.Up, RemoteButton.Down, RemoteButton.Left, RemoteButton.Right, RemoteButton.Ok })
         {
             Assert.Contains(ButtonActionCategory.DirectPassthrough,
                 ButtonActionCatalog.GetVisibleCategories(button, ButtonTrigger.SingleClick));
@@ -19,6 +19,12 @@ public sealed class ButtonActionCatalogTests
                 ButtonActionCatalog.GetVisibleCategories(button, ButtonTrigger.DoubleClick));
             Assert.DoesNotContain(ButtonActionCategory.DirectPassthrough,
                 ButtonActionCatalog.GetVisibleCategories(button, ButtonTrigger.LongPress));
+        }
+
+        foreach (var button in new[] { RemoteButton.Home, RemoteButton.Back, RemoteButton.Menu, RemoteButton.VolumeUp, RemoteButton.YouTube })
+        {
+            Assert.DoesNotContain(ButtonActionCategory.DirectPassthrough,
+                ButtonActionCatalog.GetVisibleCategories(button, ButtonTrigger.SingleClick));
         }
 
         // Voice and G10S system-owned Power do not expose DirectPassthrough.
@@ -31,14 +37,20 @@ public sealed class ButtonActionCatalogTests
     }
 
     [Fact]
-    public void DirectPassthrough_IsUnifiedNativePassthroughAcrossAllSupportedButtons()
+    public void DirectPassthrough_IsConfigurableHidKeyEmissionAcrossFiveButtons()
     {
-        Assert.Null(ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Up));
-        Assert.Null(ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Ok));
+        Assert.Equal("↑ · HID 0x52", ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Up));
+        Assert.Equal("空格 · HID 0x2C", ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Ok));
         Assert.Null(ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Back));
 
-        Assert.Contains("不拦截", ButtonActionCatalog.GetDirectPassthroughHelpText(RemoteButton.Ok));
-        Assert.Contains("不会拦截", ButtonActionCatalog.GetDirectPassthroughActiveNote(RemoteButton.Ok));
+        Assert.Equal((byte)0x2C, ButtonActionCatalog.GetDirectPassthroughKeyUsage(RemoteButton.Ok));
+        Assert.Equal((byte)0x52, ButtonActionCatalog.GetDirectPassthroughKeyUsage(RemoteButton.Up));
+        Assert.Equal((byte)0x2D, ButtonActionCatalog.ResolveDirectPassthroughKeyUsage(
+            RemoteButton.Ok, new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough, PassthroughUsage = 0x2D }));
+
+        Assert.Contains("空格", ButtonActionCatalog.GetDirectPassthroughHelpText(RemoteButton.Ok));
+        Assert.Contains("0x2C", ButtonActionCatalog.GetDirectPassthroughHelpText(RemoteButton.Ok));
+        Assert.Contains("空格", ButtonActionCatalog.GetDirectPassthroughActiveNote(RemoteButton.Ok));
 
         var okMapping = new ButtonMapping
         {
@@ -50,13 +62,6 @@ public sealed class ButtonActionCatalogTests
         Assert.Equal(ButtonAction.DirectPassthrough, okMapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.DirectPassthrough, okMapping.GetEffectiveAction(ButtonTrigger.DoubleClick).Action);
         Assert.Equal(ButtonAction.DirectPassthrough, okMapping.GetEffectiveAction(ButtonTrigger.LongPress).Action);
-
-        var backMapping = new ButtonMapping
-        {
-            Button = RemoteButton.Back,
-            SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
-        };
-        Assert.Equal(ButtonAction.DirectPassthrough, backMapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
     }
 
     [Fact]
@@ -66,7 +71,7 @@ public sealed class ButtonActionCatalogTests
         var actions = ButtonActionCatalog.GetPickerActions(
             installed,
             currentAction: ButtonAction.OpenCursor,
-            button: RemoteButton.Home,
+            button: RemoteButton.Ok,
             trigger: ButtonTrigger.SingleClick);
 
         Assert.Contains(ButtonAction.OpenWeChat, actions);
@@ -133,14 +138,14 @@ public sealed class ButtonActionCatalogTests
             ButtonActionCatalog.GetVisibleCategories(RemoteButton.Ok, ButtonTrigger.SingleClick, modelType));
         Assert.Contains(ButtonAction.DirectPassthrough,
             ButtonActionCatalog.GetPickerActions(new HashSet<PresetApplication>(), ButtonAction.Disabled, RemoteButton.Ok, ButtonTrigger.SingleClick, modelType));
-        Assert.Null(ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Ok, modelType));
+        Assert.Equal("空格 · HID 0x2C", ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Ok, modelType));
 
         string helpText = ButtonActionCatalog.GetDirectPassthroughHelpText(RemoteButton.Ok, modelType);
         string activeNote = ButtonActionCatalog.GetDirectPassthroughActiveNote(RemoteButton.Ok, modelType);
-        Assert.DoesNotContain("空格", helpText);
-        Assert.DoesNotContain("VK 0x20", helpText);
-        Assert.DoesNotContain("空格", activeNote);
-        Assert.DoesNotContain("VK 0x20", activeNote);
+        Assert.Contains("空格", helpText);
+        Assert.Contains("0x2C", helpText);
+        Assert.Contains("空格", activeNote);
+        Assert.Contains("0x2C", activeNote);
 
         var passthrough = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough };
         Assert.Equal("按键直通",
