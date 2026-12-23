@@ -235,7 +235,7 @@ public partial class MainViewModel
         RunOnUi(() => HandleDeviceButton(address, button, isDown, InputSource.WudfTap));
     }
 
-    private void OnWudfHogpReport(ulong address, byte[] report)
+    internal void OnWudfHogpReport(ulong address, byte[] report)
     {
         RunOnUi(() =>
         {

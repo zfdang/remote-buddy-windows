@@ -4151,4 +4151,75 @@ public class MainViewModelTests
             if (File.Exists(path)) File.Delete(path);
         }
     }
+
+    public static IEnumerable<object[]> WudfHogpHardwareVariantReports()
+    {
+        // G9N9N 8-byte indexed HOGP report (index 3 = Up) and 1-byte short report (index 7 = Ok).
+        yield return [RemoteModelType.GoogleG9N9N, "Chromecast Remote", "0300000000000000", "0000000000000000", RemoteButton.Up];
+        yield return [RemoteModelType.GoogleG9N9N, "Chromecast Remote", "07", "00", RemoteButton.Ok];
+        // GY3LE 8-byte indexed report (index 17 = Custom on GY3LE) and 3-byte Consumer usage (0x0089).
+        yield return [RemoteModelType.GoogleGY3LE, "Google TV Remote", "1100000000000000", "0000000000000000", RemoteButton.Custom];
+        yield return [RemoteModelType.GoogleGY3LE, "Google TV Remote", "028900", "000000", RemoteButton.Custom];
+        // ZTKA-IR57 Report ID 2 compact key (0x0001 = Up) and Report ID 1 6-byte volume (0x01 = VolumeUp).
+        yield return [RemoteModelType.GoogleZTKAIR57, "Google TV Remote", "020100", "020000", RemoteButton.Up];
+        yield return [RemoteModelType.GoogleZTKAIR57, "Google TV Remote", "01010000000000", "01000000000000", RemoteButton.VolumeUp];
+        // T1 System Control (0x03, 0x01 = Power), Consumer (0x00E9 = VolumeUp), and 9-byte keyboard (0x65 = Menu).
+        yield return [RemoteModelType.T1Remote, "T1 Remote", "0301", "0300", RemoteButton.Power];
+        yield return [RemoteModelType.T1Remote, "T1 Remote", "02E900", "020000", RemoteButton.VolumeUp];
+        yield return [RemoteModelType.T1Remote, "T1 Remote", "010000650000000000", "010000000000000000", RemoteButton.Menu];
+    }
+
+    [Theory]
+    [MemberData(nameof(WudfHogpHardwareVariantReports))]
+    public void WudfHogpReport_DispatchesMappedButtonForEveryHardwareVariant(
+        RemoteModelType modelType, string name, string pressHex, string releaseHex, RemoteButton expected)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"hogp-variant-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            const ulong addr = 0x4754514C6FCC;
+            var device = new RemoteDevice
+            {
+                Id = "HOGP_VARIANT",
+                BluetoothAddress = addr,
+                Name = name,
+                ModelType = modelType,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = expected,
+                        SingleClick = new ConfiguredButtonAction
+                        {
+                            Action = ButtonAction.TextSnippet,
+                            Text = $"{modelType}:{expected}"
+                        }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = addr };
+            bt.ReadyAddresses.Add(addr);
+            var executed = new List<string?>();
+            using var vm = new MainViewModel(config, bt, a => executed.Add(a.Text));
+            byte[] press = Convert.FromHexString(pressHex);
+            byte[] release = Convert.FromHexString(releaseHex);
+
+            // Repeated identical HOGP frames must not re-trigger a held button; release clears the held state.
+            vm.OnWudfHogpReport(addr, press);
+            vm.OnWudfHogpReport(addr, press);
+            vm.OnWudfHogpReport(addr, release);
+            vm.OnWudfHogpReport(addr, press);
+            vm.OnWudfHogpReport(addr, release);
+
+            Assert.Equal([$"{modelType}:{expected}", $"{modelType}:{expected}"], executed);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
 }

@@ -54,6 +54,11 @@ public class G9N9NProtocolTests
         byte[] releaseNoId = [0x00, 0x00];
         Assert.True(G9N9NProtocol.TryParseReport(releaseNoId, out var buttonsNoId));
         Assert.Empty(buttonsNoId);
+
+        // Key release without Report ID (3 bytes zero, GY3LE Consumer Control): [0x00, 0x00, 0x00]
+        byte[] release3NoId = [0x00, 0x00, 0x00];
+        Assert.True(G9N9NProtocol.TryParseReport(release3NoId, out var buttons3NoId));
+        Assert.Empty(buttons3NoId);
     }
 
     [Fact]
