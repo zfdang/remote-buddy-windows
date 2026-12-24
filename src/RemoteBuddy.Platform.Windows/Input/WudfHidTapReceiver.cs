@@ -588,7 +588,12 @@ public sealed class WudfHidTapReceiver : IDisposable
         }
 
         string reason = TryGetString(root, "reason", out var r) ? r : "unknown";
-        AppLogger.Info($"WUDFHost Gadget HOGP hook stalled (reason={reason}); staging script reload for PID {hostPid}, nonce={nonce}", "WudfHidTapReceiver");
+        string evidence = TryGetInt32(root, "mac_matches", out int macMatches) ? $", mac_matches={macMatches}" : string.Empty;
+        if (TryGetInt32(root, "mac_mismatches", out int macMismatches)) evidence += $", mac_mismatches={macMismatches}";
+        if (TryGetInt32(root, "target_copy_matches", out int copyMatches)) evidence += $", target_copy_matches={copyMatches}";
+        if (TryGetInt32(root, "ms_since_target_match", out int msSinceMatch)) evidence += $", ms_since_target_match={msSinceMatch}";
+        if (TryGetInt32(root, "ms_since_enable", out int msSinceEnable)) evidence += $", ms_since_enable={msSinceEnable}";
+        AppLogger.Info($"WUDFHost Gadget HOGP hook stalled (reason={reason}{evidence}); staging script reload for PID {hostPid}, nonce={nonce}", "WudfHidTapReceiver");
         var handler = ScriptReloadHandler ?? ((int p, int port, string token, long nonce) =>
             WudfHostInjector.EnsureInjected(p, port, token, nonce));
         _ = Task.Run(() =>

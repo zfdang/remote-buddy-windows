@@ -217,7 +217,7 @@ public class WudfHidTapTests
         Assert.Contains("dataPtr.writeByteArray(zeroed);", script);
         Assert.Contains("let disabledByHost = false;", script);
         Assert.Contains("key: candidate.source_key,", script);
-        Assert.Contains("lastHogpCopyActivity", script);
+        Assert.Contains("lastTargetCopyActivity", script);
         Assert.Contains("processKeyboardCopy", script);
         Assert.Contains("processConsumerCopy", script);
         Assert.Contains("ptrOut.add(1).writeByteArray(new Uint8Array(EXPECTED_KBD_LENGTH - 1));", script);
@@ -911,12 +911,20 @@ public class WudfHidTapTests
     {
         string script = WudfGadgetScript.BuildScriptSource(45678, "abc123", 7);
         Assert.Contains("const RELOAD_NONCE = 7;", script);
-        Assert.Contains("const HOGP_STALL_DETECT_MS = 15000;", script);
+        Assert.Contains("const HOGP_STALL_DETECT_MS = 45000;", script);
         Assert.Contains("let hogpInstallKey = \"\";", script);
         Assert.Contains("function refreshHogpTargetMacs(macMap)", script);
         Assert.Contains("function installHogpHook(layout, macMap) {", script);
         Assert.Contains("if (hogpInterceptor !== null && hogpInstallKey === key)", script);
+        Assert.Contains("lastTargetHogpMatchMs = Date.now();", script);
+        Assert.Contains("lastTargetCopyActivity = copyHealth.layout_matches;", script);
+        Assert.Contains("hogpDiag.mac_matches > 0 &&", script);
+        Assert.Contains("targetCopyActivity > lastTargetCopyActivity &&", script);
+        Assert.Contains("nowMs - lastTargetHogpMatchMs > HOGP_STALL_DETECT_MS", script);
+        Assert.DoesNotContain("if (hogpDiag.calls > 0) hogpStallReported = false;", script);
+        Assert.DoesNotContain("copyHealth.layout_matches + copyHealth.ioctl_calls", script);
         Assert.Contains("kind: \"hogp_hook_stalled\"", script);
+        Assert.Contains("target_copy_matches: targetCopyActivity", script);
         Assert.DoesNotContain("force = false", script);
         Assert.DoesNotContain("hogpSavedLayout", script);
         Assert.Contains("\"reload_nonce\": 7", WudfGadgetScript.BuildConfigJson(45678, "abc123", 7));

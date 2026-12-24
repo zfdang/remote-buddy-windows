@@ -60,7 +60,7 @@ public static class WudfGadgetScript
         const INTERCEPT_PROTOCOL = __INTERCEPT_PROTOCOL__;
         const SCRIPT_BUILD_ID = "__SCRIPT_BUILD_ID__";
         const HEARTBEAT_INTERVAL_MS = 5000;
-        const HOGP_STALL_DETECT_MS = 15000;
+        const HOGP_STALL_DETECT_MS = 45000;
         const RECONNECT_DELAY_MS = 1000;
         const MAX_INTERCEPT_LEASE_MS = __MAX_INTERCEPT_LEASE_MS__;
         const SCRIPT_PORT = __SCRIPT_PORT__;
@@ -101,9 +101,9 @@ public static class WudfGadgetScript
         let hogpDiag = { calls: 0, mac_matches: 0, mac_mismatches: 0, buffer_failures: 0, reports_emitted: 0, first_mac: "", first_raw: "", first_error: "" };
         let hogpInstallKey = "";
         let lastHogpEnableMs = 0;
-        let lastHogpCallbackMs = 0;
+        let lastTargetHogpMatchMs = 0;
         let hogpStallReported = false;
-        let lastHogpCopyActivity = 0;
+        let lastTargetCopyActivity = 0;
 
         function asciiBytes(text) {
           const result = [];
@@ -564,8 +564,6 @@ public static class WudfGadgetScript
             onEnter(args) {
               try {
                 hogpDiag.calls++;
-                lastHogpCallbackMs = Date.now();
-                lastHogpCopyActivity = copyHealth.layout_matches + copyHealth.ioctl_calls;
                 if (!interceptionActive()) return;
                 const adapter = args[0];
                 const mac = hex(adapter.add(hogpAddressOffset), 6);
@@ -577,6 +575,9 @@ public static class WudfGadgetScript
                   return;
                 }
                 hogpDiag.mac_matches++;
+                lastTargetHogpMatchMs = Date.now();
+                lastTargetCopyActivity = copyHealth.layout_matches;
+                hogpStallReported = false;
                 const processed = processHogpBuffer(args[2], target.observeOnly);
                 if (processed === null) {
                   hogpDiag.buffer_failures++;
@@ -618,7 +619,7 @@ public static class WudfGadgetScript
             resetCopyOwnership();
             installHogpHook(null);
             lastHogpEnableMs = 0;
-            lastHogpCopyActivity = 0;
+            lastTargetCopyActivity = copyHealth.layout_matches;
             hogpStallReported = false;
             ack(action, true, "disabled", "");
             return;
@@ -695,8 +696,8 @@ public static class WudfGadgetScript
               installHogpHook(null, macMap);
             }
             lastHogpEnableMs = Date.now();
-            lastHogpCallbackMs = Date.now();
-            lastHogpCopyActivity = copyHealth.layout_matches + copyHealth.ioctl_calls;
+            lastTargetHogpMatchMs = Date.now();
+            lastTargetCopyActivity = copyHealth.layout_matches;
             hogpStallReported = false;
           }
           interceptLeaseDeadline = Date.now() + leaseMs;
@@ -966,12 +967,16 @@ public static class WudfGadgetScript
           if (output === null) {
             scheduleReconnect();
           } else {
-            if (hogpDiag.calls > 0) hogpStallReported = false;
-            const copyActivity = copyHealth.layout_matches + copyHealth.ioctl_calls;
+            // Only target-bound evidence counts: copyHealth.ioctl_calls and hogpDiag.calls
+            // also advance for unrelated HID devices sharing this WUDFHost. A silent target
+            // remote must never trigger a Gadget reload just because another device is active.
+            const targetCopyActivity = copyHealth.layout_matches;
+            const nowMs = Date.now();
             if (hogpHookState === "ready" && targets.size > 0 && !hogpStallReported &&
-                lastHogpEnableMs > 0 && copyActivity > lastHogpCopyActivity &&
-                Date.now() - lastHogpEnableMs > HOGP_STALL_DETECT_MS &&
-                Date.now() - lastHogpCallbackMs > HOGP_STALL_DETECT_MS) {
+                lastHogpEnableMs > 0 && hogpDiag.mac_matches > 0 &&
+                targetCopyActivity > lastTargetCopyActivity &&
+                nowMs - lastHogpEnableMs > HOGP_STALL_DETECT_MS &&
+                nowMs - lastTargetHogpMatchMs > HOGP_STALL_DETECT_MS) {
               hogpStallReported = true;
               // Ask the app to stage a fresh script so Gadget reloads and reattaches cleanly.
               // In-place detach/reattach permanently kills HOGP callbacks on this host.
@@ -979,7 +984,13 @@ public static class WudfGadgetScript
                 kind: "hogp_hook_stalled",
                 reason: "stalled_after_enable",
                 reload_nonce: RELOAD_NONCE,
-                calls: hogpDiag.calls
+                calls: hogpDiag.calls,
+                mac_matches: hogpDiag.mac_matches,
+                mac_mismatches: hogpDiag.mac_mismatches,
+                target_copy_matches: targetCopyActivity,
+                ioctl_calls: copyHealth.ioctl_calls,
+                ms_since_target_match: nowMs - lastTargetHogpMatchMs,
+                ms_since_enable: nowMs - lastHogpEnableMs
               });
             }
             emit({
