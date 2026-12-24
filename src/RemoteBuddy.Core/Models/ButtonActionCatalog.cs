@@ -304,7 +304,8 @@ public static class ButtonActionCatalog
         action is ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut;
 
     public static bool CanRepeatOnHold(ButtonAction action) =>
-        action is not (ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough or ButtonAction.TemporaryVoiceShortcut);
+        action is not (ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough or
+            ButtonAction.SystemPower or ButtonAction.TemporaryVoiceShortcut);
 
     public static bool CanRepeatOnHold(ConfiguredButtonAction configured) =>
         configured is not null &&

@@ -75,6 +75,20 @@ public sealed class RemoteButtonGesturesTests
     }
 
     [Fact]
+    public void HoldingSystemPowerDoesNotRepeatSleepRequests()
+    {
+        var fixture = new Fixture();
+        fixture.Mapping.SingleClick = new ConfiguredButtonAction { Action = ButtonAction.SystemPower };
+        fixture.Mapping.LongPress = new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick };
+
+        fixture.Down();
+        fixture.Advance(2000);
+        fixture.Up();
+
+        Assert.Equal([ButtonAction.SystemPower], fixture.Fired);
+    }
+
+    [Fact]
     public void DoubleClickReplacesPendingSingleClick()
     {
         var fixture = new Fixture();
