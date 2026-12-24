@@ -1,0 +1,128 @@
+[
+  {
+    "sha256": "3783fdfcf8f08d14b7c1001ede9b7f41b192feeacf0cecdb42aae6756ba790d2",
+    "size": 3276,
+    "target_md5": "31a3ff4ee371f079304ef8e12d38c145",
+    "target_size": 194560,
+    "winbindex_sha256": "8d8f902eba79fca768442b562a43a986b5c5c2b7088f78e7a865e6525fb0f7f1",
+    "winbindex_version": "10.0.19041.4355",
+    "in_layout_table": true
+  },
+  {
+    "sha256": "c92d755d6efb8365a7bfbe79da64c167ec3d815d69bc9916c24beb94d8a292c5",
+    "size": 3087,
+    "target_md5": "3834730d776df3c10249ebfa12067107",
+    "target_size": 194048,
+    "winbindex_sha256": "19dc8cb52c2bdf577bfc9451719f7bfd267671dbf501a56ad58eb903f8426c20",
+    "winbindex_version": "10.0.19041.1",
+    "in_layout_table": true
+  },
+  {
+    "sha256": "4df5de84c7b93d6101db7ed611739dedd3fe4e8340ddb307c7f5980e03f5d723",
+    "size": 5509,
+    "target_md5": "69e17c089eb56efec57cdc25a9c0dab6",
+    "target_size": 193536,
+    "winbindex_sha256": "b2a4ae4829ae36991ef334ded3c2fe0ee89f4185c2e625954a5bf652120f8451",
+    "winbindex_version": null,
+    "in_layout_table": true
+  },
+  {
+    "sha256": "6959af620080371ca92afaea4236ef6211f43c00a7a32de3a461affa94555616",
+    "size": 5509,
+    "target_md5": "69e17c089eb56efec57cdc25a9c0dab6",
+    "target_size": 193536,
+    "winbindex_sha256": "b2a4ae4829ae36991ef334ded3c2fe0ee89f4185c2e625954a5bf652120f8451",
+    "winbindex_version": null,
+    "in_layout_table": true
+  },
+  {
+    "sha256": "8977c7e8005dbcf6f3ff5eeeea5ebb7f93796edc6836e738d167172cfe851820",
+    "size": 3267,
+    "target_md5": "952d4dfe593475f56671369abd1511fa",
+    "target_size": 194560,
+    "winbindex_sha256": "68347e2a71a5204066be5dc2533de9b139c32265e5a8ad31323ef1388e754a83",
+    "winbindex_version": "10.0.19041.3636",
+    "in_layout_table": true
+  },
+  {
+    "sha256": "c3f6671d4209bf7aa1115bbd69f626bb00aafae2fc7a496bce036a39e4a1c036",
+    "size": 3267,
+    "target_md5": "952d4dfe593475f56671369abd1511fa",
+    "target_size": 194560,
+    "winbindex_sha256": "68347e2a71a5204066be5dc2533de9b139c32265e5a8ad31323ef1388e754a83",
+    "winbindex_version": "10.0.19041.3636",
+    "in_layout_table": true
+  },
+  {
+    "sha256": "424db9c157bd6d3eccdd74b6fbe7abc3c68b2c4028acf28dd4078113388825ee",
+    "size": 18086,
+    "target_md5": "9c78bfa02f05f087d86fa0a71ebfe01d",
+    "target_size": 219136,
+    "winbindex_sha256": "2f8c0e79c97c3db304306413b638e1feb36463e1566b15728dc6aeded7d0e081",
+    "winbindex_version": "10.0.19041.5848",
+    "in_layout_table": true
+  },
+  {
+    "sha256": "58fcf8e09dad768b3b63a0943318cd75de5402affa9b7979e2528d153cb5e296",
+    "size": 18086,
+    "target_md5": "9c78bfa02f05f087d86fa0a71ebfe01d",
+    "target_size": 219136,
+    "winbindex_sha256": "2f8c0e79c97c3db304306413b638e1feb36463e1566b15728dc6aeded7d0e081",
+    "winbindex_version": "10.0.19041.5848",
+    "in_layout_table": true
+  },
+  {
+    "sha256": "68109aaad8f6d7aeeae87b21860212178ec735a2f6a3b4a40052162fa08c303d",
+    "size": 18086,
+    "target_md5": "9c78bfa02f05f087d86fa0a71ebfe01d",
+    "target_size": 219136,
+    "winbindex_sha256": "2f8c0e79c97c3db304306413b638e1feb36463e1566b15728dc6aeded7d0e081",
+    "winbindex_version": "10.0.19041.5848",
+    "in_layout_table": true
+  },
+  {
+    "sha256": "3945510f106df957f504b80b253145758e800d24e9bc47aa0e1971eca923fc59",
+    "size": 5366,
+    "target_md5": "b5eed0f8316ad2fa9ce8dd5c9e4d57cc",
+    "target_size": 193024,
+    "winbindex_sha256": "82ce390cfa5b9f8cc8f37fd5d3bec8ab54f00952e1cc69235eb2a7eda341a67b",
+    "winbindex_version": "10.0.17763.1",
+    "in_layout_table": true
+  },
+  {
+    "sha256": "8cb2a4c4efea9c38b5c058739d799f2494b14a316bb5a8776997c9dda6eef4ff",
+    "size": 6324,
+    "target_md5": "b5eed0f8316ad2fa9ce8dd5c9e4d57cc",
+    "target_size": 193024,
+    "winbindex_sha256": "82ce390cfa5b9f8cc8f37fd5d3bec8ab54f00952e1cc69235eb2a7eda341a67b",
+    "winbindex_version": "10.0.17763.1",
+    "in_layout_table": true
+  },
+  {
+    "sha256": "d08b61595718f4d9c3752fdac4398844d1755b04680b61806f118c5bba189b97",
+    "size": 3735,
+    "target_md5": "cc77f5c5780ae4eb3c8e80b30313cc9b",
+    "target_size": 207360,
+    "winbindex_sha256": "74cec06c599ccea1d113efd8b29a9487f01099a7168de59f0a02a4bdeac2c5c4",
+    "winbindex_version": "10.0.18362.1316",
+    "in_layout_table": false
+  },
+  {
+    "sha256": "e7eb6c125595d33444f5a7af384df57d50b6d22673c9ed2665e56236b3832e58",
+    "size": 6878,
+    "target_md5": "e2f0402dd229a9bc2097f8f6624b20cf",
+    "target_size": 194048,
+    "winbindex_sha256": "89779c75ebd3941ef2989281a9f8c9b7b1a6a9d35115be26accb5ad025d1605d",
+    "winbindex_version": "10.0.17763.7309",
+    "in_layout_table": true
+  },
+  {
+    "sha256": "c2e55f0973bc0c9d3798fa35ff65ed6fd126446eca2a95d8d11b0b46bc88253c",
+    "size": 3743,
+    "target_md5": "e8575f65e0d8e5a2ec5485bce538f4c4",
+    "target_size": 207360,
+    "winbindex_sha256": "c2df20af84831d4a11ed2223bbd5a3b2f0b6dfa5ce2b8125a5c14d6abb182e61",
+    "winbindex_version": "10.0.18362.1",
+    "in_layout_table": false
+  }
+]
