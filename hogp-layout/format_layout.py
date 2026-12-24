@@ -32,6 +32,7 @@ LINE = re.compile(
 )
 
 RELEASES = [
+    ("Windows 10 1703", "15063"),
     ("Windows 10 1709", "16299"),
     ("Windows 10 1803", "17134"),
     ("Windows 10 1809 / LTSC 2019", "17763"),
