@@ -48,9 +48,12 @@ public static class BluetoothAdapterHelper
     public const string ElevationRelaunchArgument = "--elevation-relaunch";
     public const string OnboardingResumeArgumentPrefix = "--onboarding-resume=";
 
-    public static bool RestartAppAsAdministrator() => RestartAppAsAdministrator(null);
+    public static bool RestartAppAsAdministrator() => RestartAppAsAdministrator((Guid?)null, null);
 
-    public static bool RestartAppAsAdministrator(Guid? onboardingDraftId)
+    public static bool RestartAppAsAdministrator(Guid? onboardingDraftId) =>
+        RestartAppAsAdministrator(onboardingDraftId, null);
+
+    public static bool RestartAppAsAdministrator(Guid? onboardingDraftId, IEnumerable<string>? launchArgs)
     {
         try
         {
@@ -65,6 +68,15 @@ public static class BluetoothAdapterHelper
             };
 
             psi.ArgumentList.Add(ElevationRelaunchArgument);
+            foreach (string arg in launchArgs ?? [])
+            {
+                if (string.IsNullOrWhiteSpace(arg) ||
+                    string.Equals(arg, ElevationRelaunchArgument, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                psi.ArgumentList.Add(arg);
+            }
             if (onboardingDraftId is { } id)
                 psi.ArgumentList.Add(OnboardingResumeArgumentPrefix + id.ToString("N"));
             return Process.Start(psi) != null;

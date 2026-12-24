@@ -1009,10 +1009,10 @@ public class MainViewModelTests
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Back, false);
             // Native fallback channels (RawInput / HidReader) must NOT emit synthetic direct passthrough keys
             // because Windows already received the native HID keystroke.
-            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, true, InputSource.RawInput);
-            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, false, InputSource.RawInput);
-            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, true, InputSource.HidReader);
-            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, false, InputSource.HidReader);
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, true, MainViewModel.InputSource.RawInput);
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, false, MainViewModel.InputSource.RawInput);
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, true, MainViewModel.InputSource.HidReader);
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, false, MainViewModel.InputSource.HidReader);
 
             Assert.Equal([((ushort)0x20, false), ((ushort)0x20, true)], directKeys); // VK_SPACE
             Assert.Empty(executedActions);

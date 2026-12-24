@@ -145,7 +145,7 @@ public partial class App : Application
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
             if (elevatePrompt == MessageBoxResult.Yes &&
-                BluetoothAdapterHelper.RestartAppAsAdministrator(OriginalLaunchArgs))
+                BluetoothAdapterHelper.RestartAppAsAdministrator(null, OriginalLaunchArgs))
             {
                 Shutdown(0);
                 return;
