@@ -51,6 +51,7 @@ public static class WudfHostInjector
     private const uint SE_PRIVILEGE_ENABLED = 0x00000002;
     private const int ERROR_NOT_ALL_ASSIGNED = 1300;
     private const int ERROR_INVALID_PARAMETER = 87;
+    private const int ERROR_NO_MORE_FILES = 18;
     private const uint TH32CS_SNAPMODULE = 0x00000008;
     private const uint TH32CS_SNAPMODULE32 = 0x00000010;
 
@@ -191,6 +192,20 @@ public static class WudfHostInjector
                 return new(WudfInjectResultKind.Failed, "target_validation_failed", nameErr);
             }
 
+            string expectedRuntimeDir = Path.GetFullPath(GetRuntimeDirectory(hostPid));
+            string expectedStagedDll = Path.Combine(expectedRuntimeDir, FridaGadgetAssets.DllFileName);
+            string? loadedDllPath = TryGetLoadedModulePath(hostPid, FridaGadgetAssets.DllFileName, out int moduleErr);
+            if (loadedDllPath != null && !IsMatchingLoadedGadgetPath(loadedDllPath, expectedStagedDll))
+            {
+                // Never adopt a Gadget loaded from a different installation directory: its
+                // on_change watcher monitors that older directory, so our config would not be
+                // picked up and it would keep reconnecting to a dead listener port.
+                AppLogger.Warn($"WUDFHostInjector: stale Gadget loaded from {loadedDllPath} in WUDFHost PID {hostPid}, expected {expectedStagedDll}; host process must be restarted", "WudfHostInjector");
+                return new(WudfInjectResultKind.Failed, "stale_gadget_loaded");
+            }
+            if (loadedDllPath == null && moduleErr != 0)
+                return new(WudfInjectResultKind.Failed, "module_enumeration_failed", moduleErr);
+
             string runtimeDir = StageRuntime(bundledDll, hostPid, listenPort, sessionToken, reloadNonce);
             string stagedDll = Path.Combine(runtimeDir, FridaGadgetAssets.DllFileName);
             if (!FridaGadgetAssets.VerifyDllHash(stagedDll, out string stagedHash))
@@ -199,23 +214,11 @@ public static class WudfHostInjector
                 return new(WudfInjectResultKind.Failed, "staged_hash_mismatch", ActualHash: stagedHash);
             }
 
-            string? loadedDllPath = TryGetLoadedModulePath(hostPid, FridaGadgetAssets.DllFileName, out int moduleErr);
             if (loadedDllPath != null)
             {
-                // Never adopt a Gadget loaded from a different installation directory: its
-                // on_change watcher monitors that older directory, so our config would not be
-                // picked up and it would keep reconnecting to a dead listener port.
-                if (!string.Equals(loadedDllPath, stagedDll, StringComparison.OrdinalIgnoreCase))
-                {
-                    AppLogger.Warn($"WUDFHostInjector: stale Gadget loaded from {loadedDllPath} in WUDFHost PID {hostPid}, expected {stagedDll}; host process must be restarted", "WudfHostInjector");
-                    return new(WudfInjectResultKind.Failed, "stale_gadget_loaded");
-                }
-
                 AppLogger.Info($"WUDFHostInjector: {FridaGadgetAssets.DllFileName} already loaded in WUDFHost PID {hostPid}; config updated for reload", "WudfHostInjector");
                 return new(WudfInjectResultKind.AlreadyLoaded, "already_loaded");
             }
-            if (moduleErr != 0)
-                return new(WudfInjectResultKind.Failed, "module_enumeration_failed", moduleErr);
 
             return InjectLibrary(hostPid, stagedDll);
         }
@@ -254,12 +257,33 @@ public static class WudfHostInjector
         }
     }
 
-    [SupportedOSPlatform("windows")]
-    private static string StageRuntime(string bundledDll, int hostPid, int listenPort, string sessionToken, long reloadNonce)
+    internal static bool IsMatchingLoadedGadgetPath(string loadedDllPath, string expectedStagedDll)
+    {
+        if (string.IsNullOrWhiteSpace(loadedDllPath) || string.IsNullOrWhiteSpace(expectedStagedDll))
+            return false;
+
+        return string.Equals(
+            NormalizeModulePath(loadedDllPath),
+            NormalizeModulePath(expectedStagedDll),
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeModulePath(string path)
+    {
+        string trimmed = path.Trim();
+        if (trimmed.StartsWith(@"\\?\", StringComparison.Ordinal))
+            trimmed = trimmed[4..];
+        try { trimmed = Path.GetFullPath(trimmed); }
+        catch { }
+        return trimmed.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    internal static string StageRuntime(string bundledDll, int hostPid, int listenPort, string sessionToken, long reloadNonce)
     {
         string baseDir = Path.GetFullPath(GetRuntimeDirectory());
         Directory.CreateDirectory(baseDir);
-        TryCleanupExitedHostDirectories(baseDir, hostPid);
+        if (OperatingSystem.IsWindows())
+            TryCleanupExitedHostDirectories(baseDir, hostPid);
 
         string runtimeDir = Path.GetFullPath(GetRuntimeDirectory(hostPid));
         Directory.CreateDirectory(runtimeDir);
@@ -309,7 +333,6 @@ public static class WudfHostInjector
         catch { }
     }
 
-    [SupportedOSPlatform("windows")]
     private static void WriteTextFile(string targetPath, string content)
     {
         byte[] encoded = Encoding.UTF8.GetBytes(content);
@@ -442,8 +465,12 @@ public static class WudfHostInjector
             do
             {
                 if (string.Equals(entry.szModule, moduleName, StringComparison.OrdinalIgnoreCase))
-                    return Path.GetFullPath(entry.szExePath);
+                    return NormalizeModulePath(entry.szExePath);
             } while (Module32NextW(snap, ref entry));
+
+            int nextErr = Marshal.GetLastWin32Error();
+            if (nextErr != 0 && nextErr != ERROR_NO_MORE_FILES)
+                win32Error = nextErr;
 
             return null;
         }

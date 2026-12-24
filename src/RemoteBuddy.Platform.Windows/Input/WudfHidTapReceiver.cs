@@ -81,6 +81,8 @@ public sealed class WudfHidTapReceiver : IDisposable
     private Timer? _leaseTimer;
     private Timer? _startingTimer;
     private long _startGeneration;
+    private int _pendingHostPid;
+    private Action<int>? _pendingDisarmConfig;
     private string _sessionToken = string.Empty;
     private volatile WudfTapStatus _status = WudfTapStatus.Idle;
     private volatile bool _isAuthenticated;
@@ -134,7 +136,10 @@ public sealed class WudfHidTapReceiver : IDisposable
     public bool StartServer(WudfTapTargetConfig target, string? sessionToken = null) =>
         StartServer([target], sessionToken);
 
-    public bool StartServer(IReadOnlyList<WudfTapTargetConfig> targets, string? sessionToken = null)
+    public bool StartServer(IReadOnlyList<WudfTapTargetConfig> targets, string? sessionToken = null) =>
+        StartServerCore(targets, sessionToken, armStartingTimer: true);
+
+    private bool StartServerCore(IReadOnlyList<WudfTapTargetConfig> targets, string? sessionToken, bool armStartingTimer)
     {
         lock (_lock)
         {
@@ -169,7 +174,8 @@ public sealed class WudfHidTapReceiver : IDisposable
                 ListenPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
                 _cts = new CancellationTokenSource();
                 SetStatusLocked(WudfTapStatus.Starting, "listening");
-                ArmStartingTimerLocked();
+                if (armStartingTimer)
+                    ArmStartingTimerLocked();
                 _acceptTask = Task.Run(() => AcceptLoopAsync(_listener, _cts.Token));
                 return true;
             }
@@ -195,7 +201,7 @@ public sealed class WudfHidTapReceiver : IDisposable
         Func<int, int, string, WudfInjectResult>? injector = null,
         Action<int>? disarmConfig = null)
     {
-        if (!StartServer(targets))
+        if (!StartServerCore(targets, sessionToken: null, armStartingTimer: false))
             return new(WudfInjectResultKind.Failed, "listen_failed");
 
         var result = (injector ?? WudfHostInjector.EnsureInjected)(hostPid, ListenPort, _sessionToken);
@@ -209,6 +215,17 @@ public sealed class WudfHidTapReceiver : IDisposable
             SetStatus(
                 result.Kind == WudfInjectResultKind.Skipped ? WudfTapStatus.Unavailable : WudfTapStatus.Failed,
                 result.Reason);
+            return result;
+        }
+
+        lock (_lock)
+        {
+            if (_status == WudfTapStatus.Starting && !_isAuthenticated)
+            {
+                _pendingHostPid = hostPid;
+                _pendingDisarmConfig = disarmConfig;
+                ArmStartingTimerLocked();
+            }
         }
         return result;
     }
@@ -320,11 +337,13 @@ public sealed class WudfHidTapReceiver : IDisposable
         }
     }
 
-    private void StopLocked()
+    private void StopLocked(WudfTapStatus finalStatus = WudfTapStatus.Idle, string finalReason = "stopped")
     {
         _leaseTimer?.Dispose();
         _leaseTimer = null;
         DisarmStartingTimerLocked();
+        _pendingHostPid = 0;
+        _pendingDisarmConfig = null;
 
         if (_writer != null && _isAuthenticated)
         {
@@ -352,7 +371,7 @@ public sealed class WudfHidTapReceiver : IDisposable
         _activeKeyboardUsages.Clear();
         _activeConsumerUsage.Clear();
         ListenPort = 0;
-        SetStatusLocked(WudfTapStatus.Idle, "stopped");
+        SetStatusLocked(finalStatus, finalReason);
     }
 
     private void SetStatus(WudfTapStatus status, string reason)
@@ -378,6 +397,8 @@ public sealed class WudfHidTapReceiver : IDisposable
 
     private void OnStartingTimeout(long generation)
     {
+        int pendingHostPid = 0;
+        Action<int>? pendingDisarm = null;
         lock (_lock)
         {
             if (generation != _startGeneration || _status != WudfTapStatus.Starting || _isAuthenticated)
@@ -386,11 +407,15 @@ public sealed class WudfHidTapReceiver : IDisposable
             AppLogger.Warn(
                 $"WUDFHost Gadget did not connect within {(int)StartingTimeout.TotalSeconds}s; failing injection (reason=gadget_connect_timeout)",
                 "WudfHidTapReceiver");
-            try { _cts?.Cancel(); } catch { }
-            try { _client?.Close(); } catch { }
-            try { _listener?.Stop(); } catch { }
-            DisarmStartingTimerLocked();
-            SetStatusLocked(WudfTapStatus.Failed, "gadget_connect_timeout");
+            pendingHostPid = _pendingHostPid;
+            pendingDisarm = _pendingDisarmConfig;
+            StopLocked(WudfTapStatus.Failed, "gadget_connect_timeout");
+        }
+
+        if (pendingHostPid > 0)
+        {
+            try { (pendingDisarm ?? WudfHostInjector.TryDisarmRuntimeConfig)(pendingHostPid); }
+            catch (Exception ex) { AppLogger.Warn($"WudfHidTapReceiver failed to disarm timed-out host PID {pendingHostPid}: {ex.Message}", "WudfHidTapReceiver"); }
         }
     }
 

@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Runtime.Versioning;
+using System.Text;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Platform.Windows.Bluetooth;
 
@@ -20,8 +21,9 @@ public sealed record WudfHostRestartResult(
 public static class WudfHostRecovery
 {
     internal const int AutoRecoveryCooldownSeconds = 90;
+    internal const int MaxAutoRecoveryAttempts = 2;
     private const string SafeInstanceIdPrefix = @"BTHLEDevice\{00001812-0000-1000-8000-00805f9b34fb}_";
-    private static readonly Dictionary<ulong, DateTimeOffset> LastAutoRecoveryAttempts = [];
+    private static readonly Dictionary<ulong, (DateTimeOffset LastAttempt, int AttemptCount)> AutoRecoveryStates = [];
     private static readonly object AttemptLock = new();
 
     /// <summary>Test seam for pnputil invocation; never set in production.</summary>
@@ -31,25 +33,27 @@ public static class WudfHostRecovery
     internal static Func<bool>? IsAdministratorOverride { get; set; }
 
     [SupportedOSPlatform("windows")]
-    public static bool TryFindHidInstanceId(ulong bluetoothAddress, out string instanceId)
+    public static bool TryFindHidInstanceId(ulong bluetoothAddress, out string instanceId, Guid? containerId = null)
     {
         instanceId = string.Empty;
         if (!OperatingSystem.IsWindows() || bluetoothAddress == 0)
             return false;
 
-        return TryFindHidInstanceId(WudfHostLocator.EnumerateWindowsHidNodes(), bluetoothAddress, out instanceId);
+        return TryFindHidInstanceId(WudfHostLocator.EnumerateWindowsHidNodes(), bluetoothAddress, out instanceId, containerId);
     }
 
     internal static bool TryFindHidInstanceId(
         IReadOnlyList<WudfRegistryHidNode> nodes,
         ulong bluetoothAddress,
-        out string instanceId)
+        out string instanceId,
+        Guid? containerId = null)
     {
         instanceId = string.Empty;
         if (bluetoothAddress == 0)
             return false;
 
         string busLeaf = WudfHostLocator.BthLeEnumKeyPath.Split('\\')[^1];
+        string? fallbackCandidate = null;
         foreach (var node in nodes)
         {
             if (!node.ServiceKeyName.StartsWith(WudfHostLocator.HidServicePrefix, StringComparison.OrdinalIgnoreCase))
@@ -62,10 +66,19 @@ public static class WudfHostRecovery
             if (!IsSafeInstanceId(candidate))
                 continue;
 
-            instanceId = candidate;
-            return true;
+            if (containerId is { } cid && cid != Guid.Empty && node.ContainerId == cid)
+            {
+                instanceId = candidate;
+                return true;
+            }
+            fallbackCandidate ??= candidate;
         }
 
+        if (fallbackCandidate != null)
+        {
+            instanceId = fallbackCandidate;
+            return true;
+        }
         return false;
     }
 
@@ -91,8 +104,12 @@ public static class WudfHostRecovery
     {
         lock (AttemptLock)
         {
-            return !LastAutoRecoveryAttempts.TryGetValue(bluetoothAddress, out var last) ||
-                   now - last >= TimeSpan.FromSeconds(AutoRecoveryCooldownSeconds);
+            if (!AutoRecoveryStates.TryGetValue(bluetoothAddress, out var state))
+                return true;
+            if (state.AttemptCount >= MaxAutoRecoveryAttempts)
+                return false;
+            var cooldown = TimeSpan.FromSeconds(AutoRecoveryCooldownSeconds * (1L << (state.AttemptCount - 1)));
+            return now - state.LastAttempt >= cooldown;
         }
     }
 
@@ -100,11 +117,28 @@ public static class WudfHostRecovery
     {
         lock (AttemptLock)
         {
-            LastAutoRecoveryAttempts[bluetoothAddress] = now;
+            int nextCount = AutoRecoveryStates.TryGetValue(bluetoothAddress, out var state)
+                ? state.AttemptCount + 1
+                : 1;
+            AutoRecoveryStates[bluetoothAddress] = (now, nextCount);
         }
     }
 
-    internal static void ClearAutoRecoveryHistoryForTest() => LastAutoRecoveryAttempts.Clear();
+    public static void ResetAutoRecoveryState(ulong bluetoothAddress)
+    {
+        lock (AttemptLock)
+        {
+            AutoRecoveryStates.Remove(bluetoothAddress);
+        }
+    }
+
+    internal static void ClearAutoRecoveryHistoryForTest()
+    {
+        lock (AttemptLock)
+        {
+            AutoRecoveryStates.Clear();
+        }
+    }
 
     public static WudfHostRestartResult RestartHidDevice(string instanceId)
     {
@@ -168,7 +202,8 @@ public static class WudfHostRecovery
 
         try
         {
-            var psi = new ProcessStartInfo("pnputil", arguments)
+            string pnputilPath = Path.Combine(Environment.SystemDirectory, "pnputil.exe");
+            var psi = new ProcessStartInfo(pnputilPath, arguments)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -179,14 +214,23 @@ public static class WudfHostRecovery
             if (process == null)
                 return (-1, "pnputil_start_failed");
 
-            string stdout = process.StandardOutput.ReadToEnd();
-            string stderr = process.StandardError.ReadToEnd();
+            var stdoutBuilder = new StringBuilder();
+            var stderrBuilder = new StringBuilder();
+            process.OutputDataReceived += (_, e) => { if (e.Data != null) stdoutBuilder.AppendLine(e.Data); };
+            process.ErrorDataReceived += (_, e) => { if (e.Data != null) stderrBuilder.AppendLine(e.Data); };
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+
             if (!process.WaitForExit(30000))
             {
                 try { process.Kill(); } catch { }
                 return (-1, "pnputil_timeout");
             }
-            return (process.ExitCode, string.IsNullOrWhiteSpace(stderr) ? stdout.Trim() : (stdout + " " + stderr).Trim());
+            // Flush asynchronous stdout/stderr event handlers before reading the builders.
+            process.WaitForExit();
+            string stdout = stdoutBuilder.ToString().Trim();
+            string stderr = stderrBuilder.ToString().Trim();
+            return (process.ExitCode, string.IsNullOrWhiteSpace(stderr) ? stdout : $"{stdout} {stderr}".Trim());
         }
         catch (Exception ex)
         {

@@ -566,8 +566,22 @@ public static class WudfGadgetScript
           const iidBytes = new Uint8Array([0xef, 0x0f, 0x5a, 0x90, 0x53, 0xbc, 0xdf, 0x11, 0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda]);
           const iid = Memory.alloc(16);
           iid.writeByteArray(iidBytes);
-          const hogpScratch = Memory.alloc(32);
+          const hogpScratchByThread = new Map();
           const vmethodCache = new Map();
+
+          function getHogpScratch() {
+            const tid = Process.getCurrentThreadId();
+            let scratch = hogpScratchByThread.get(tid);
+            if (scratch === undefined) {
+              if (hogpScratchByThread.size >= 64) {
+                const oldestTid = hogpScratchByThread.keys().next().value;
+                hogpScratchByThread.delete(oldestTid);
+              }
+              scratch = Memory.alloc(32);
+              hogpScratchByThread.set(tid, scratch);
+            }
+            return scratch;
+          }
 
           function vmethod(obj, slot, ret, argTypes) {
             const vtable = obj.readPointer();
@@ -587,6 +601,7 @@ public static class WudfGadgetScript
                 if (hogpDiag.first_error === "") hogpDiag.first_error = "null_buffer";
                 return null;
               }
+              const hogpScratch = getHogpScratch();
               const lenOut = hogpScratch;
               const lenHr = vmethod(buf, 7, "int", ["pointer", "pointer"])(buf, lenOut);
               if (lenHr !== 0) {
@@ -915,6 +930,8 @@ public static class WudfGadgetScript
             onEnter(args) {
               this.capture = false;
               this.ownedEvent = null;
+              this.targetRef = null;
+              this.prevManagedKbdHeldUsages = null;
               this.suppressRawCopyEmit = false;
               this.copyCandidate = null;
               this.boundKey = null;
@@ -962,6 +979,8 @@ public static class WudfGadgetScript
               const target = targets.get(bound.key);
               if (!target) return;
               this.boundKey = bound.key;
+              this.targetRef = target;
+              this.prevManagedKbdHeldUsages = new Set(target.managedKbdHeldUsages);
               try {
                 this.ownedEvent = outLen === EXPECTED_KBD_LENGTH
                   ? processKeyboardCopy(args[8], target)
@@ -990,6 +1009,9 @@ public static class WudfGadgetScript
               if (status !== 0) {
                 copyHealth.copy_failures++;
                 copyHealth.last_ntstatus = status;
+                if (this.targetRef !== null && this.prevManagedKbdHeldUsages !== null) {
+                  this.targetRef.managedKbdHeldUsages = this.prevManagedKbdHeldUsages;
+                }
                 if (this.ownedEvent !== null && this.ownedEvent.intercepted && this.ownedEvent.original) {
                   try { this.output.writeByteArray(this.ownedEvent.original); } catch (_err) {}
                 }
