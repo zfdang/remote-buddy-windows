@@ -1511,4 +1511,109 @@ public class WudfHidTapTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public void WudfHostRecovery_ValidatesInstanceIdAndAutoRecoveryCooldown()
+    {
+        const string safeId = @"BTHLEDevice\{00001812-0000-1000-8000-00805f9b34fb}_Dev_VID&01620a_PID&0407_REV&0000_961b5cf862eb\9&1fc1aee&0&0023";
+        Assert.True(WudfHostRecovery.IsSafeInstanceId(safeId));
+        Assert.False(WudfHostRecovery.IsSafeInstanceId(@"BTHLEDevice\{00001812-0000-1000-8000-00805f9b34fb}_x & calc"));
+        Assert.False(WudfHostRecovery.IsSafeInstanceId(@"USB\VID_1234&PID_5678\1"));
+
+        WudfHostRecovery.ClearAutoRecoveryHistoryForTest();
+        var now = DateTimeOffset.UtcNow;
+        Assert.True(WudfHostRecovery.CanAttemptAutoRecovery(0x961B5CF862EB, now));
+        WudfHostRecovery.RecordAutoRecoveryAttempt(0x961B5CF862EB, now);
+        Assert.False(WudfHostRecovery.CanAttemptAutoRecovery(0x961B5CF862EB, now.AddSeconds(30)));
+        Assert.True(WudfHostRecovery.CanAttemptAutoRecovery(0x961B5CF862EB, now.AddSeconds(91)));
+        Assert.True(WudfHostRecovery.CanAttemptAutoRecovery(0x4754514CA28D, now));
+    }
+
+    [Fact]
+    public void WudfHostRecovery_RestartHidDevice_RequiresElevationAndValidatesCommand()
+    {
+        const string safeId = @"BTHLEDevice\{00001812-0000-1000-8000-00805f9b34fb}_Dev_VID&01620a_PID&0407_REV&0000_961b5cf862eb\9&1fc1aee&0&0023";
+        var commands = new List<string>();
+        var previousRunner = WudfHostRecovery.PnputilRunnerOverride;
+        var previousAdmin = WudfHostRecovery.IsAdministratorOverride;
+        try
+        {
+            WudfHostRecovery.IsAdministratorOverride = () => false;
+            WudfHostRecovery.PnputilRunnerOverride = args => { commands.Add(args); return (0, ""); };
+            var denied = WudfHostRecovery.RestartHidDevice(safeId);
+            Assert.False(denied.Success);
+            Assert.Equal("elevation_required", denied.Error);
+            Assert.Empty(commands);
+
+            WudfHostRecovery.IsAdministratorOverride = () => true;
+            var ok = WudfHostRecovery.RestartHidDevice(safeId);
+            Assert.True(ok.Success);
+            Assert.Equal([safeId], ok.RestartedInstanceIds);
+            Assert.Equal([$"/restart-device \"{safeId}\""], commands);
+
+            var rejected = WudfHostRecovery.RestartHidDevice("BTHLEDevice\\bad & calc");
+            Assert.False(rejected.Success);
+            Assert.Equal("invalid_instance_id", rejected.Error);
+            Assert.Single(commands);
+
+            WudfHostRecovery.PnputilRunnerOverride = args => { commands.Add(args); return (1, "access denied"); };
+            var failed = WudfHostRecovery.RestartHidDevice(safeId);
+            Assert.False(failed.Success);
+            Assert.Equal("pnputil_exit_1", failed.Error);
+        }
+        finally
+        {
+            WudfHostRecovery.PnputilRunnerOverride = previousRunner;
+            WudfHostRecovery.IsAdministratorOverride = previousAdmin;
+        }
+    }
+
+    [Fact]
+    public async Task EnvironmentViewModel_RestartWudfHostCommand_ReportsProgressAndResult()
+    {
+        var vm = new EnvironmentViewModel(() => true);
+        vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Verified, FridaGadgetAssets.DllSha256);
+        Assert.True(vm.CanRestartWudfHost);
+        Assert.False(vm.HasWudfHostRestartStatus);
+
+        vm.ReportWudfTapDeviceState(0x961B5CF862EB, "G10_REMOTE", null, WudfTapStatus.Unavailable, "no_matching_host");
+        Assert.Contains("重启 WUDF 宿主", EnvironmentViewModel.ResolveWudfReasonGuidance("no_matching_host"));
+
+        var calledAddresses = new List<ulong>();
+        vm.RestartWudfHostHandler = addresses =>
+        {
+            calledAddresses.AddRange(addresses);
+            Assert.False(vm.CanRestartWudfHost);
+            return Task.FromResult(new WudfHostRestartResult(true, ["instance-1"]));
+        };
+        await vm.RestartWudfHostCommand.ExecuteAsync(null);
+        Assert.Equal([0x961B5CF862EB], calledAddresses);
+        Assert.True(vm.CanRestartWudfHost);
+        Assert.Contains("已重启 WUDF 宿主", vm.WudfHostRestartStatusText);
+
+        vm.RestartWudfHostHandler = _ => Task.FromResult(new WudfHostRestartResult(false, [], "pnputil_exit_1"));
+        await vm.RestartWudfHostCommand.ExecuteAsync(null);
+        Assert.Contains("pnputil_exit_1", vm.WudfHostRestartStatusText);
+
+        vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Missing, null);
+        Assert.False(vm.CanRestartWudfHost);
+    }
+
+    [Fact]
+    public void EnvironmentViewModel_RestartWudfHostDisabledWithoutAdmin_AndLocalized()
+    {
+        var vm = new EnvironmentViewModel(() => false);
+        Assert.False(vm.CanRestartWudfHost);
+
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            AppLocalization.SetLanguage("en-US");
+            Assert.Contains("Restart WUDF Host", EnvironmentViewModel.ResolveWudfReasonGuidance("no_matching_host"));
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
 }

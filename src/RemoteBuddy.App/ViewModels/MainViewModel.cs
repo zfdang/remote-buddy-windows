@@ -393,7 +393,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             UsbKeyboardDriver = _usbKeyboardDriver,
             RestartApplicationAsAdministrator = RestartAsAdministrator,
-            RetryFailedButtonCapture = RefreshInputSources
+            RetryFailedButtonCapture = RefreshInputSources,
+            RestartWudfHostHandler = RestartWudfHostDevicesAsync
         };
         GeneralVm.ObservePermissionDetails(EnvironmentVm);
         UpdateUsbKeyboardRequirement();

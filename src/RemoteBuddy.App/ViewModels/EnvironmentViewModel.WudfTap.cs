@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RemoteBuddy.App.Services;
+using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Platform.Windows.Input;
 
@@ -322,8 +323,52 @@ public partial class EnvironmentViewModel
 
     internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
 
+    private bool _isRestartingWudfHost;
+    private string? _wudfHostRestartStatusText;
+
+    public bool CanRestartWudfHost => IsAdministrator &&
+        !_isRestartingWudfHost &&
+        _wudfGadgetAssetState is not (WudfGadgetAssetState.Missing or WudfGadgetAssetState.HashMismatch);
+
+    public string WudfHostRestartStatusText => _wudfHostRestartStatusText ?? string.Empty;
+    public bool HasWudfHostRestartStatus => !string.IsNullOrEmpty(WudfHostRestartStatusText);
+
+    internal Func<IReadOnlyList<ulong>, Task<WudfHostRestartResult>>? RestartWudfHostHandler { get; set; }
+
     [RelayCommand]
     private void DownloadFullPackage() => OpenUrlAction(AppLinks.WebsiteUrl);
+
+    [RelayCommand]
+    private async Task RestartWudfHostAsync()
+    {
+        if (!CanRestartWudfHost)
+            return;
+
+        _isRestartingWudfHost = true;
+        _wudfHostRestartStatusText = AppLocalization.Get("Env_Wudf_Restart_Running");
+        NotifyWudfSummaryChanged();
+        try
+        {
+            var addresses = WudfDevices.Select(d => d.BluetoothAddress).ToArray();
+            var result = RestartWudfHostHandler is { } handler
+                ? await handler(addresses)
+                : await Task.Run(() => WudfHostRecovery.RestartRemoteHidDevices(addresses));
+            _wudfHostRestartStatusText = result.Success
+                ? AppLocalization.Get("Env_Wudf_Restart_Success")
+                : AppLocalization.Format("Env_Wudf_Restart_Failed", result.Error ?? "unknown");
+            AppLogger.Info($"WUDFHost manual restart from Permissions page: success={result.Success}, count={result.RestartedInstanceIds.Count}, error={result.Error ?? "none"}", "EnvironmentViewModel");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"WUDFHost manual restart failed: {ex}", "EnvironmentViewModel");
+            _wudfHostRestartStatusText = AppLocalization.Format("Env_Wudf_Restart_Failed", ex.Message);
+        }
+        finally
+        {
+            _isRestartingWudfHost = false;
+            NotifyWudfSummaryChanged();
+        }
+    }
 
     internal static string ResolveWudfReasonGuidance(string? reason) => reason switch
     {
@@ -335,6 +380,8 @@ public partial class EnvironmentViewModel
             AppLocalization.Get("Env_Wudf_Hint_ElevationRequired"),
         "debug_privilege_failed" =>
             AppLocalization.Get("Env_Wudf_Hint_DebugPrivilege"),
+        "no_matching_host" =>
+            AppLocalization.Get("Env_Wudf_Hint_NoMatchingHost"),
         _ => string.Empty
     };
 
@@ -464,5 +511,8 @@ public partial class EnvironmentViewModel
         OnPropertyChanged(nameof(HasWudfAssetGuidance));
         OnPropertyChanged(nameof(ShowIncompleteInstallSection));
         OnPropertyChanged(nameof(IncompleteInstallMessage));
+        OnPropertyChanged(nameof(CanRestartWudfHost));
+        OnPropertyChanged(nameof(WudfHostRestartStatusText));
+        OnPropertyChanged(nameof(HasWudfHostRestartStatus));
     }
 }

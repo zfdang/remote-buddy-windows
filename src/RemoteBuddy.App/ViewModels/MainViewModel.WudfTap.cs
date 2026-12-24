@@ -18,6 +18,8 @@ public partial class MainViewModel
     private readonly Dictionary<ulong, int> _wudfReceiverHostPids = [];
     private readonly HashSet<int> _wudfArmedHostPids = [];
     private readonly HashSet<ulong> _wudfUnavailableLogged = [];
+    private readonly HashSet<ulong> _wudfAutoRecoveryInFlight = [];
+    private readonly object _wudfAutoRecoveryLock = new();
     private string? _loggedHidOverGattSha256;
 
     internal Func<ulong, WudfHidTapReceiver?>? WudfTapReceiverOverrideForTest { get; set; }
@@ -78,6 +80,7 @@ public partial class MainViewModel
         }
 
         var hostGroups = new Dictionary<int, List<WudfTapTargetConfig>>();
+        var missingHostAddresses = new List<ulong>();
         foreach (var device in ready)
         {
             ulong address = device.BluetoothAddress;
@@ -89,6 +92,8 @@ public partial class MainViewModel
                 {
                     AppLogger.Info($"WUDFHost tap unavailable for addr=0x{address:X12}: reason={locateReason}; falling back to RawInput/HID", "MainViewModel");
                 }
+                if (locateReason == "no_matching_host")
+                    missingHostAddresses.Add(address);
                 continue;
             }
 
@@ -211,6 +216,97 @@ public partial class MainViewModel
                 }
             });
         }
+
+        ScheduleMissingWudfHostRecovery(missingHostAddresses);
+    }
+
+    private void ScheduleMissingWudfHostRecovery(IReadOnlyList<ulong> missingHostAddresses)
+    {
+        if (missingHostAddresses.Count == 0 || !IsAdministratorForTest() ||
+            FridaGadgetAssets.FindBundledDllPath() == null)
+            return;
+
+        DateTimeOffset now = DateTimeOffset.Now;
+        var candidates = new List<ulong>();
+        lock (_wudfAutoRecoveryLock)
+        {
+            foreach (ulong address in missingHostAddresses)
+            {
+                if (_wudfAutoRecoveryInFlight.Contains(address) ||
+                    !WudfHostRecovery.CanAttemptAutoRecovery(address, now))
+                    continue;
+                _wudfAutoRecoveryInFlight.Add(address);
+                WudfHostRecovery.RecordAutoRecoveryAttempt(address, now);
+                candidates.Add(address);
+            }
+        }
+
+        if (candidates.Count == 0)
+            return;
+
+        ulong[] addresses = [.. candidates];
+        AppLogger.Info($"WUDFHost auto-recovery scheduled: addrs={string.Join(",", addresses.Select(a => $"0x{a:X12}"))}", "MainViewModel");
+        _ = Task.Run(() => RunMissingWudfHostRecovery(addresses));
+    }
+
+    private void RunMissingWudfHostRecovery(ulong[] addresses)
+    {
+        try
+        {
+            // Give Windows a moment to publish HostPid for a device that is still enumerating.
+            Task.Delay(1500).GetAwaiter().GetResult();
+            var stillMissing = addresses.Where(a => !CanLocateWudfHost(a)).ToArray();
+            if (stillMissing.Length == 0)
+            {
+                AppLogger.Info("WUDFHost auto-recovery skipped: host bindings appeared before device restart", "MainViewModel");
+                return;
+            }
+
+            var result = WudfHostRecovery.RestartRemoteHidDevices(stillMissing);
+            AppLogger.Info($"WUDFHost auto-recovery restart: success={result.Success}, restarted={result.RestartedInstanceIds.Count}, error={result.Error ?? "none"}", "MainViewModel");
+            if (!result.Success)
+                return;
+
+            for (int attempt = 0; attempt < 12; attempt++)
+            {
+                Task.Delay(500).GetAwaiter().GetResult();
+                if (stillMissing.Any(CanLocateWudfHost))
+                    break;
+            }
+        }
+        finally
+        {
+            lock (_wudfAutoRecoveryLock)
+            {
+                foreach (ulong address in addresses)
+                    _wudfAutoRecoveryInFlight.Remove(address);
+            }
+        }
+
+        RunOnUi(RefreshInputSources);
+    }
+
+    private static bool CanLocateWudfHost(ulong address) =>
+        WudfHostLocator.TryFindHost(address, null, out _, out _);
+
+    private async Task<WudfHostRestartResult> RestartWudfHostDevicesAsync(IReadOnlyList<ulong> addresses)
+    {
+        var result = await Task.Run(() =>
+        {
+            var restart = WudfHostRecovery.RestartRemoteHidDevices(addresses);
+            if (restart.Success)
+            {
+                for (int attempt = 0; attempt < 10; attempt++)
+                {
+                    Task.Delay(500).GetAwaiter().GetResult();
+                    if (addresses.Any(CanLocateWudfHost))
+                        break;
+                }
+            }
+            return restart;
+        });
+        RunOnUi(RefreshInputSources);
+        return result;
     }
 
     private void OnWudfTapStatusChanged(WudfHidTapReceiver receiver, int hostPid, WudfTapStatus status, string reason) => RunOnUi(() =>

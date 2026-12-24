@@ -272,7 +272,7 @@ public static partial class WudfHostLocator
     }
 
     [SupportedOSPlatform("windows")]
-    private static List<WudfRegistryHidNode> EnumerateWindowsHidNodes()
+    internal static List<WudfRegistryHidNode> EnumerateWindowsHidNodes()
     {
         var result = new List<WudfRegistryHidNode>();
         try

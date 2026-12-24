@@ -144,6 +144,16 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+
+                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,14,0,12"/>
+                    <Button Content="{resources:Loc Env_Wudf_Restart}" Padding="14,8" HorizontalAlignment="Left"
+                            Command="{Binding RestartWudfHostCommand}"
+                            IsEnabled="{Binding CanRestartWudfHost}"/>
+                    <TextBlock Text="{resources:Loc Env_Wudf_Restart_Hint}" Margin="0,8,0,0" FontSize="12"
+                               Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding WudfHostRestartStatusText}" Margin="0,8,0,0" FontSize="12.5" TextWrapping="Wrap"
+                               Foreground="{Binding WudfStatusBadgeColor, Converter={StaticResource ThemeBrushConverter}}"
+                               Visibility="{Binding HasWudfHostRestartStatus, Converter={StaticResource BoolToVisibilityConverter}}"/>
                 </StackPanel>
             </Border>
 
