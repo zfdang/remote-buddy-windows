@@ -68,8 +68,8 @@ python3 scripts/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
   手工下载时也必须校验，否则会把错误 RVA/偏移写入布局表。
   反过来，撞库实际返回的 DLL 本身可能也是尚未收录的版本（例如 `5207616c...` 撞库返回 `3680e91f...` / `10.0.22621.1578`），
   校验其真实 SHA-256 后可直接 `probe` 并作为新布局收录。
-- **Winbindex 不是全集**：布局表目前有 115 条，与 Winbindex x64 的 69 条重叠 41 条（另有较新的 26100/28000/29591 构建）。  
-  Winbindex 中剩余 28 条多数因 MSDL 键冲突无法从符号服务器直接拿到精确 DLL；其中 21 条已在布局表对应分支位置留下  
+- **Winbindex 不是全集**：布局表目前有 117 条，与 Winbindex x64 的 69 条重叠 43 条（另有较新的 26100/28000/29591 构建）。  
+  Winbindex 中剩余 26 条多数因 MSDL 键冲突无法从符号服务器直接拿到精确 DLL；其中 20 条已在布局表对应分支位置留下  
   `? … INFERRED` 候选注释，方便定位缺口，但**未经真实 DLL 验证前不可作为运行时布局**。
 - **`.mui` 不是 DLL**：附件中只有语言资源文件（约 4KB）时无法分析，必须索取 DLL 本体。
 - **累积更新 MSU/CAB 里多为 PA30 增量，但可用同分支真实 DLL 还原**：对 Win10 19041/18362/17763 等多个 KB 的 MSU  
@@ -77,7 +77,9 @@ python3 scripts/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
   `DELTA_HEADER_INFO` 只记录目标大小/时间/MD5，不含基线哈希，传空源必然失败。   
   但实测 `msdelta.dll!ApplyDeltaB` **不要求精确基线**：拿同分支、尺寸接近的任意真实 DLL 作源，只要输出 MD5 与头中  
   `TargetHash` 一致，即还原出完整 PE（如 `19dc8cb5…` / 19041.1 与 `68347e2a…` / 19041.3636 就是这样还原的）。  
-  还原后必须校验 SHA-256 与 `probe` 解析 PDB，才能写入布局表；不要直接用未校验的输出。
+  还原后必须校验 SHA-256 与 `probe` 解析 PDB，才能写入布局表；不要直接用未校验的输出。  
+  实操顺序：先把 Winbindex 全部 MSDL URL 下载一遍，**不论是否撞库都按真实 SHA-256 保留所有真实 PE**（`fetch` 默认会删除撞库文件，批量场景需另行保留），  
+  用扩充后的源池迭代匹配从 Catalog MSU 解出的 PA30；Win11 的 LCU CAB 通常不含 `hidovergatt` 条目，优先处理 Win10 分支的 KB。
 - **无公开 PDB 的兜底**：若微软符号服务器上没有对应 PDB，需用 Ghidra/IDA 在  
   `HogpGattAdapter::OnReportValueChanged`（含 `IGattClientCharacteristic`、`IBuffer`、`DateTime` 参数的成员函数）  
   中定位函数入口，并沿入口对 `this` 的 6 字节 MAC 读取确定 `AddressOffset`；记录分析依据后手工加入布局表。

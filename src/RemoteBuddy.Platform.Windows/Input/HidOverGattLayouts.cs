@@ -64,14 +64,14 @@ public static class HidOverGattLayouts
             //     ? 10.0.18362.1316 · 74cec06c599c… · INFERRED 0xEB64, 24 (EDGE between 18362.329..None) · unverified, not in lookup table · KB4598229/KB4598298
 
             // ── Windows 10 2004 / 20H2 / 21H1 / 21H2 / 22H2 · 10.0.19041 ─────────────────────────
-            //     7 verified patches · RVA chain: 0xF1B8 → 0xF378 · MAC offset: 24
+            //     8 verified patches · RVA chain: 0xF1B8 → 0xF378 · MAC offset: 24
             ["19dc8cb52c2bdf577bfc9451719f7bfd267671dbf501a56ad58eb903f8426c20"] = new(0xF1B8, 24, "10.0.19041.1"), // 2004, 20H2
             ["bd21283baeaa3d01058bce30323b4f930bbd061b68366773a29376684b27e62b"] = new(0xF1B8, 24, "10.0.19041.746"), // 2004, 20H2, 21H1, 21H2, 22H2 · KB4598242/KB4598291
             ["440a7fec332fa1d4c03070e000c632d1b1a433b13d46434f95606ff8e548848b"] = new(0xF1B8, 24, "10.0.19041.1001"),
             //     ? 10.0.19041.3570 · e74b913a4603… · INFERRED 0xF1B8, 24 (SAME between 19041.1001..19041.3636) · unverified, not in lookup table · KB5031356
             ["68347e2a71a5204066be5dc2533de9b139c32265e5a8ad31323ef1388e754a83"] = new(0xF1B8, 24, "10.0.19041.3636"), // 21H2, 22H2 · KB5031445/KB5032189
             ["aa5b49cc5466384d15268fa41b078da0a8cf6aa916f8b3f235d5c8d67754cd4d"] = new(0xF1B8, 24, "10.0.19041.4170"),
-            //     ? 10.0.19041.4355 · 8d8f902eba79… · INFERRED 0xF1B8, 24 (SAME between 19041.4170..19041.5125) · unverified, not in lookup table · KB5036979/KB5037768
+            ["8d8f902eba79fca768442b562a43a986b5c5c2b7088f78e7a865e6525fb0f7f1"] = new(0xF1B8, 24, "10.0.19041.4355"), // 21H2, 22H2 · KB5036979/KB5037768
             ["38bc43fddd625df4a35c27d66a937188cd1b161cecf0bd17d30d8323f1feae76"] = new(0xF1B8, 24, "10.0.19041.5125"),
             //     ? 10.0.19041.5848 · 2f8c0e79c97c… · INFERRED 0xF1B8, 24 (DIFF between 19041.5125..19041.7811) · unverified, not in lookup table · KB5058379/KB5058481
             ["c3ecffe0efcaf9b540d87d9e818c4742a79f6435fbb96ac2a6af937372bf7afe"] = new(0xF378, 24, "10.0.19041.7811"), // ◀ layout change: RVA 0xF1B8 → 0xF378
@@ -202,10 +202,11 @@ public static class HidOverGattLayouts
             ["f46dffc77f31f267e8cfd9e73621fe4629c6be5115ab8385de23d60070bb448a"] = new(0x1B6A4, 8, "10.0.29704.1000"), // ◀ layout change: RVA 0x17134 → 0x1B6A4, MAC offset 24 → 8
 
             // ── Unversioned / unknown build branch ───────────────────────────────────────────────
-            //     3 verified patches · RVA chain: 0x157FC → 0x12FCC → 0x1580C · MAC offset: 8 → 24 → 8
+            //     4 verified patches · RVA chain: 0x157FC → 0x12FCC → 0xCD40 → 0x1580C · MAC offset: 8 → 24 → 8
             ["372c3628e3366c18152199eb8fb554d27bb4f02d1356b1f514f711328df4a8d6"] = new(0x157FC, 8, null), // 11-24H2 · KB5120998/KB5124008
             ["8a18571ddfa447bd590354ccdf7800b815a098806359ab195d395158f9d07cc5"] = new(0x12FCC, 24, null), // ◀ layout change: RVA 0x157FC → 0x12FCC, MAC offset 8 → 24; 11-22H2 · KB5050092/KB5051989
-            ["de2b7ff2a61d50473cfe1e00ec012e99bda9361d563249ef93dce59f576e9936"] = new(0x1580C, 8, null), // ◀ layout change: RVA 0x12FCC → 0x1580C, MAC offset 24 → 8; 11-24H2 · KB5095093/KB5101650
+            ["b2a4ae4829ae36991ef334ded3c2fe0ee89f4185c2e625954a5bf652120f8451"] = new(0xCD40, 24, null), // ◀ layout change: RVA 0x12FCC → 0xCD40; 1809 · KB5063877/KB5065428
+            ["de2b7ff2a61d50473cfe1e00ec012e99bda9361d563249ef93dce59f576e9936"] = new(0x1580C, 8, null), // ◀ layout change: RVA 0xCD40 → 0x1580C, MAC offset 24 → 8; 11-24H2 · KB5095093/KB5101650
         };
 
     public static int Count => KnownLayouts.Count;

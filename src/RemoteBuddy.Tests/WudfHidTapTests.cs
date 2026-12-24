@@ -62,6 +62,20 @@ public class WudfHidTapTests
         Assert.Equal(24, hogp19041.AddressOffset);
         Assert.Equal("10.0.19041.3636", hogp19041.BuildVersion);
 
+        // Reconstructed from PA30 deltas with TargetHash verification + PDB RVA
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "8d8f902eba79fca768442b562a43a986b5c5c2b7088f78e7a865e6525fb0f7f1",
+            out var hogp19041Later));
+        Assert.Equal(0xF1B8u, hogp19041Later.OnReportValueChangedRva);
+        Assert.Equal(24, hogp19041Later.AddressOffset);
+        Assert.Equal("10.0.19041.4355", hogp19041Later.BuildVersion);
+
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "b2a4ae4829ae36991ef334ded3c2fe0ee89f4185c2e625954a5bf652120f8451",
+            out var hogpUnversioned));
+        Assert.Equal(0xCD40u, hogpUnversioned.OnReportValueChangedRva);
+        Assert.Equal(24, hogpUnversioned.AddressOffset);
+
         Assert.False(HidOverGattLayouts.TryResolveBySha256(new string('0', 64), out _));
         Assert.False(HidOverGattLayouts.TryResolveBySha256("", out _));
     }
