@@ -16,7 +16,7 @@
 | --- | --- | --- | --- | --- |
 | COL01 | HID Keyboard Device | `0x01 / 0x06` | Report 1 键盘（方向、确认、菜单、翻页、删除、语音长按） | `WUDFHost.exe` Hook 9B 键盘 / HOGP 全清零并上报 App |
 | COL02 | HID-compliant consumer control device | `0x0C / 0x01` | Report 2 消费控制（返回、主页、媒体、音量） | `WUDFHost.exe` Hook 3B Consumer / HOGP 全清零并上报 App |
-| COL03 | HID-compliant system controller | `0x01 / 0x80` | Report 3 `0x81 SystemPowerDown`（电源） | HOGP 1B 与 `UMDF_COPY_IOCTL` 2B 全清零并上报 App，默认执行 `SystemPower`（睡眠） |
+| COL03 | HID-compliant system controller | `0x01 / 0x80` | Report 3 `0x81 SystemPowerDown`（电源） | HOGP 1B 与 `UMDF_COPY_IOCTL` 2B 全清零并上报 App，默认 `Disabled`（未配置，不触发睡眠） |
 | COL04 | HID-compliant mouse | `0x01 / 0x02` | Report 4 飞鼠移动/左键 | **non-managed（Hook 不处理）**（`non_managed_report_ids=[0x04]`、`non_managed_hogp_lengths=[5]`）；协议忽略，不解码为 `RemoteButton`，Windows 原生鼠标可用 |
 | COL05 | HID-compliant vendor-defined device | 厂商自定义 | Report `0x5A` | 协议主动忽略 |
 
@@ -48,7 +48,7 @@
 
 | 来源 | 报告 | 含义 | 当前处理 |
 | --- | --- | --- | --- |
-| COL03 | `03 81` 或单字节 `81` | `SystemPowerDownUsage` → `RemoteButton.Power` | Hook 清零（`hogp_report 1B` + `raw_copy_report 2B`），App 解码并默认执行 `SystemPower`；映射编辑器可自由重映射 |
+| COL03 | `03 81` 或单字节 `81` | `SystemPowerDownUsage` → `RemoteButton.Power` | Hook 清零（`hogp_report 1B` + `raw_copy_report 2B`），App 解码，默认 `Disabled`（未配置）；映射编辑器可自由重映射 |
 | COL04 | Report 4 | 飞鼠移动与左键 | **non-managed**（`non_managed_report_ids=[0x04]`、`non_managed_hogp_lengths=[5]`）；协议忽略移动流，Windows 原生鼠标可用 |
 | COL05 | Report `0x5A` | 厂商自定义 | 协议主动忽略 |
 
@@ -66,26 +66,27 @@ G10S Pro BT 语音走独立 ATVV GATT 路径，点按免提（再按一次停止
 1. `WudfHidTapReceiver.HandleKeyboardReport` / `HandleConsumerReport` 将清零前的 usage 解码为 `RemoteButton`（不再按 usage 白名单过滤）；HOGP 报告则交给 `G10SProBTProtocol.TryParseReport`。
 2. `MainViewModel.HandleDeviceButton` 按蓝牙地址分发：非直通键执行 v2 默认/自定义映射；仅 `Up/Down/Left/Right/Ok` 五键可设为直通，由 App 按可配置键码发送 `KeyDown`/`KeyUp` 与连发。
 3. Hook 生效时 Raw Input / 直接 HID 事件被忽略，避免双重触发；物理 PC 键盘完全不受影响。
-4. 电源（COL03）由 Hook 清零后交给 App，`SystemPower` 动作通过 `powrprof!SetSuspendState(false, false, false)` 复现默认电源键睡眠行为，并可像其他按键一样重映射；飞鼠（COL04）因协议未定义对应 `RemoteButton` 而属于 non-managed，Hook 不处理，保留 Windows 原生鼠标与「飞鼠开启时 OK 作左键」行为。
+4. 电源（COL03）由 Hook 清零后交给 App，默认 `Disabled`（未配置），不自动触发睡眠；若需在映射中启用睡眠，可选 `SystemPower` 动作（通过 `powrprof!SetSuspendState(false, false, false)` 实现）；飞鼠（COL04）因协议未定义对应 `RemoteButton` 而属于 non-managed，Hook 不处理，保留 Windows 原生鼠标与「飞鼠开启时 OK 作左键」行为。
 
 ### 当前默认映射（`CreateDefaultMappings`）
 
 | 按键 | 单击 | 长按 | 说明 |
 | --- | --- | --- | --- |
-| Power | 系统电源（睡眠） | Disabled | Hook 清零后由 App 接管，可自由重映射；飞鼠（COL04）为 non-managed，Hook 不处理 |
+| Power | Disabled（未配置） | Disabled | Hook 清零后由 App 接管，默认不触发睡眠、可自由重映射；飞鼠（COL04）为 non-managed，Hook 不处理 |
 | PlayPause | 播放／暂停 | Disabled | Hook 清零后由 App 输出 |
 | Back | Esc | Disabled | 与 Home 共用物理键，长按由固件发 Home |
 | Home | TaskView (Win+Tab) | Disabled | Hook 清零后由 App 输出 |
 | Menu | 常用语 | Disabled | Hook 清零；长按由硬件切换背光 |
 | VolumeUp / VolumeDown / Mute | 音量加 / 减 / 静音 | 音量键连发 | Hook 清零后由 App 输出 |
-| ↑↓←→、OK、PageUp/Down、Delete | 对应方向键 / 回车 / 翻页 / 退格 | 方向键与 Delete 长按连发 | Hook 清零后由 App 输出；其中五键可设为可配置键码直通 |
+| ↑↓←→、PageUp/Down、Delete | 对应方向键 / 翻页 / 退格 | 方向键与 Delete 长按连发 | Hook 清零后由 App 输出；其中方向键与 OK 可设为可配置键码直通 |
+| OK | 回车 | 发送（Ctrl+Enter / `CommandReturn`） | Hook 清零后由 App 输出 |
 | Voice | — | — | 固定用于遥控器麦克风 |
 
 ## 5. 真机验证记录
 
 - **2026-12-23**：核对 5 个 HID 集合与报告码表，确认电源键由内核直接处理，默认改 `Disabled` 并在映射编辑器锁定；菜单键曾因旧 `WH_KEYBOARD_LL` 阻断 `WM_INPUT` 导致常用语不触发。
 - **2026-12-24**：该问题已随新架构消除。添加向导阶段 9B 键盘报告经 `UMDF_COPY_IOCTL` 全清零并上报（此前该通道仅按 usage 白名单选择性抑制，导致方向键/OK 在向导中无响应）；修复后 `Ordinary button decoded ... source=WudfTap, button=Ok` → `routed to wizard`，向导 Step2→3→4 与保存 v2 配置全部通过，35 条 HOGP 报告均为 `intercepted=True`，无 `native HID disabled (hook-only)` 丢弃。
-- **2026-12-24（[#202](https://github.com/zfdang/remote-buddy-windows/issues/202) 探测验收）**：`probe_schema=2` 真机记录 17 键 `captured=17, no_response=0`。电源键 `hogp_report 1B hex=01` 与 `raw_copy_report 2B hex=03 00` 均 `intercepted=true`，释放 `1B hex=00`，`hid_events=0 win_key_events=0`，系统未睡眠；飞鼠键 `hogp_report 5B` / `raw_copy_report 6B` 同样全清零，`hid_events=0 win_key_events=0`。据此推翻 12-23 关于「电源由内核独占、用户态不可拦截」的假设，电源键改为可配置并默认映射 `SystemPower`；飞鼠键属于内置 non-managed 报告类，Hook 不再清零其报告（`non_managed=True`），恢复 Windows 原生鼠标行为。
+- **2026-12-24（[#202](https://github.com/zfdang/remote-buddy-windows/issues/202) 探测验收）**：`probe_schema=2` 真机记录 17 键 `captured=17, no_response=0`。电源键 `hogp_report 1B hex=01` 与 `raw_copy_report 2B hex=03 00` 均 `intercepted=true`，释放 `1B hex=00`，`hid_events=0 win_key_events=0`，系统未睡眠；飞鼠键 `hogp_report 5B` / `raw_copy_report 6B` 同样全清零，`hid_events=0 win_key_events=0`。据此推翻 12-23 关于「电源由内核独占、用户态不可拦截」的假设，电源键改为可配置并默认映射 `SystemPower`；飞鼠键属于内置 non-managed 报告类，Hook 不再清零其报告（`non_managed=True`），恢复 Windows 原生鼠标行为。同日后续按用户要求把电源键默认改为 `Disabled`（未配置，仍由 Hook 拦截以防误触睡眠），并将 OK 长按默认设为发送（`CommandReturn` / Ctrl+Enter）。
 
 详见 [Frida Gadget 驱动宿主 HID 拦截设计](frida-gadget-hid-tap-design.md) 与 [Windows 遥控器输入实现](windows-remote-input.md)。
 

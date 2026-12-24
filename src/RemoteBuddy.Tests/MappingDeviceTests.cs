@@ -299,7 +299,7 @@ public class MappingDeviceTests
     }
 
     [Fact]
-    public void MappingViewModel_G10SProBTPower_DefaultsToSystemPowerAndCanBeRemapped()
+    public void MappingViewModel_G10SProBTPower_DefaultsToDisabledAndCanBeRemapped()
     {
         string path = Path.Combine(Path.GetTempPath(), $"vib-g10s-power-{Guid.NewGuid():N}.json");
         try
@@ -311,7 +311,7 @@ public class MappingDeviceTests
             config.Current.SelectedDeviceId = device.Id;
 
             var vm = new MappingViewModel(config);
-            Assert.Equal(ButtonAction.SystemPower,
+            Assert.Equal(ButtonAction.Disabled,
                 vm.GetConfiguredAction(RemoteButton.Power, ButtonTrigger.SingleClick).Action);
 
             vm.BeginEdit(RemoteButton.Power, ButtonTrigger.SingleClick);

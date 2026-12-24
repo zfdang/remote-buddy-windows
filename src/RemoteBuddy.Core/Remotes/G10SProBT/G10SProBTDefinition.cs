@@ -140,15 +140,15 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         // Menu intercepts UsageApplication (0x65) in WUDFHost and opens Common Phrases on single click;
         // its long press toggles hardware backlight in firmware, so long press stays Disabled.
         // Power (COL03 HID System Control 0x81 SystemPowerDown) is zeroed by the WUDFHost hook,
-        // so the kernel power manager never sees it; the app replays it as SystemPower (sleep) and
+        // so the kernel power manager never sees it; the app leaves it Disabled by default and
         // keeps the button fully configurable. Air mouse (COL04 / Report 4) is non-managed
         // and left untouched by the hook so Windows keeps native mouse behavior.
         // Back shares a physical key with Home (long press emits Home in firmware), so Back stays single-click.
-        AddDefaultMapping(list, RemoteButton.Power, ButtonAction.SystemPower, longPressOverride: ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Power, ButtonAction.Disabled, longPressOverride: ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.PlayPause, ButtonAction.PlayPause);
         AddDefaultMapping(list, RemoteButton.Up, ButtonAction.ArrowUp);
         AddDefaultMapping(list, RemoteButton.Left, ButtonAction.ArrowLeft);
-        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.ReturnKey);
+        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.ReturnKey, longPressOverride: ButtonAction.CommandReturn);
         AddDefaultMapping(list, RemoteButton.Right, ButtonAction.ArrowRight);
         AddDefaultMapping(list, RemoteButton.Down, ButtonAction.ArrowDown);
         AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, longPressOverride: ButtonAction.Disabled, doubleClickOverride: ButtonAction.Disabled);

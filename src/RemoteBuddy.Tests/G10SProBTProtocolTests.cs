@@ -233,16 +233,21 @@ public class G10SProBTProtocolTests
         var deleteMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Delete);
         Assert.Equal(ButtonAction.RepeatSingleClick, deleteMapping.GetEffectiveAction(ButtonTrigger.LongPress).Action);
 
+        // OK sends Enter on tap and Send (Ctrl+Enter) on hold.
+        var okMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Ok);
+        Assert.Equal(ButtonAction.ReturnKey, okMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.CommandReturn, okMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+
         // Menu defaults to OpenCommonPhrases on single click with long press disabled (hardware toggles backlight).
         var menuMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Menu);
         Assert.Equal(ButtonAction.OpenCommonPhrases, menuMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.Disabled, menuMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
         // Power (COL03 System Control) is zeroed by the WUDFHost hook, so the app
-        // owns it and replays SystemPower (sleep) by default; it stays fully configurable.
+        // owns it and leaves it Disabled by default; it stays fully configurable.
         // Air mouse (Report 4) is non-managed by the WUDFHost hook and ignored by the protocol so Windows keeps native mouse behavior.
         var powerMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Power);
-        Assert.Equal(ButtonAction.SystemPower, powerMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.Disabled, powerMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.Disabled, powerMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
         Assert.False(RemoteDevice.IsSingleClickOnlyButton(RemoteModelType.G10SProBT, RemoteButton.Power));
         Assert.Equal(ButtonActionCategory.SystemAndMedia, ButtonActionCatalog.GetCategory(ButtonAction.SystemPower));
