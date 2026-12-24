@@ -3,8 +3,6 @@
 
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using System.Security.AccessControl;
-using System.Security.Principal;
 using System.Text;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Platform.Windows.Bluetooth;
@@ -29,8 +27,9 @@ public readonly record struct WudfInjectResult(
 }
 
 /// <summary>
-/// Stages the verified Frida Gadget DLL/config/script into a hardened Program Files directory
-/// and injects it into the validated target WUDFHost.exe process (x64 elevated only).
+/// Stages the verified Frida Gadget DLL/config/script into a per-host directory under the
+/// application's own directory and injects it into the validated target WUDFHost.exe process
+/// (x64 elevated only).
 /// </summary>
 public static class WudfHostInjector
 {
@@ -54,10 +53,6 @@ public static class WudfHostInjector
     private const int ERROR_INVALID_PARAMETER = 87;
     private const uint TH32CS_SNAPMODULE = 0x00000008;
     private const uint TH32CS_SNAPMODULE32 = 0x00000010;
-
-    private static readonly SecurityIdentifier LocalServiceSid = new("S-1-5-19");
-    private static readonly SecurityIdentifier SystemSid = new(WellKnownSidType.LocalSystemSid, null);
-    private static readonly SecurityIdentifier AdminsSid = new(WellKnownSidType.BuiltinAdministratorsSid, null);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct LUID { public uint LowPart; public int HighPart; }
@@ -141,25 +136,24 @@ public static class WudfHostInjector
     private static extern bool AdjustTokenPrivileges(IntPtr TokenHandle, bool DisableAllPrivileges,
         ref TOKEN_PRIVILEGES NewState, uint BufferLength, IntPtr PreviousState, IntPtr ReturnLength);
 
-    public static string GetProtectedRuntimeDirectory()
+    public static string GetRuntimeDirectory()
     {
-        string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         return Path.Combine(
-            programFiles,
-            "RemoteBuddy",
+            AppContext.BaseDirectory,
             "HidRuntime",
             $"{FridaGadgetAssets.Version}-x64-{FridaGadgetAssets.DllSha256[..12]}");
     }
 
     /// <summary>
-    /// Returns a host-PID-isolated runtime directory so multiple WUDFHost.exe processes
-    /// never overwrite each other's Gadget config/script or trigger cross-device reloads.
+    /// Returns a host-PID-isolated runtime directory inside the app directory so multiple
+    /// WUDFHost.exe processes never overwrite each other's Gadget config/script or trigger
+    /// cross-device reloads.
     /// </summary>
-    public static string GetProtectedRuntimeDirectory(int hostPid)
+    public static string GetRuntimeDirectory(int hostPid)
     {
         if (hostPid <= 0)
             throw new ArgumentOutOfRangeException(nameof(hostPid), "Host PID must be positive.");
-        return Path.Combine(GetProtectedRuntimeDirectory(), $"pid-{hostPid}");
+        return Path.Combine(GetRuntimeDirectory(), $"pid-{hostPid}");
     }
 
     public static WudfInjectResult EnsureInjected(int hostPid, int listenPort, string sessionToken) =>
@@ -197,7 +191,7 @@ public static class WudfHostInjector
                 return new(WudfInjectResultKind.Failed, "target_validation_failed", nameErr);
             }
 
-            string runtimeDir = StageProtectedRuntime(bundledDll, hostPid, listenPort, sessionToken, reloadNonce);
+            string runtimeDir = StageRuntime(bundledDll, hostPid, listenPort, sessionToken, reloadNonce);
             string stagedDll = Path.Combine(runtimeDir, FridaGadgetAssets.DllFileName);
             if (!FridaGadgetAssets.VerifyDllHash(stagedDll, out string stagedHash))
             {
@@ -232,16 +226,14 @@ public static class WudfHostInjector
 
         try
         {
-            string runtimeDir = Path.GetFullPath(GetProtectedRuntimeDirectory(hostPid));
+            string runtimeDir = Path.GetFullPath(GetRuntimeDirectory(hostPid));
             string configPath = Path.Combine(runtimeDir, FridaGadgetAssets.ConfigFileName);
             string scriptPath = Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName);
             if (!Directory.Exists(runtimeDir) || (!File.Exists(configPath) && !File.Exists(scriptPath)))
                 return;
 
-            string programFiles = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
-            AssertNoReparsePoints(runtimeDir, programFiles);
-            WriteProtectedText(configPath, WudfGadgetScript.BuildConfigJson(0, string.Empty));
-            WriteProtectedText(scriptPath, WudfGadgetScript.BuildScriptSource(0, string.Empty));
+            WriteTextFile(configPath, WudfGadgetScript.BuildConfigJson(0, string.Empty));
+            WriteTextFile(scriptPath, WudfGadgetScript.BuildScriptSource(0, string.Empty));
             AppLogger.Info($"WUDFHostInjector: disarmed runtime config and script for PID {hostPid} in {runtimeDir}", "WudfHostInjector");
         }
         catch (Exception ex)
@@ -251,19 +243,14 @@ public static class WudfHostInjector
     }
 
     [SupportedOSPlatform("windows")]
-    private static string StageProtectedRuntime(string bundledDll, int hostPid, int listenPort, string sessionToken, long reloadNonce)
+    private static string StageRuntime(string bundledDll, int hostPid, int listenPort, string sessionToken, long reloadNonce)
     {
-        string programFiles = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
-        string baseDir = Path.GetFullPath(GetProtectedRuntimeDirectory());
+        string baseDir = Path.GetFullPath(GetRuntimeDirectory());
         Directory.CreateDirectory(baseDir);
-        AssertNoReparsePoints(baseDir, programFiles);
-        ApplyDirectoryAcl(baseDir);
         TryCleanupExitedHostDirectories(baseDir, hostPid);
 
-        string runtimeDir = Path.GetFullPath(GetProtectedRuntimeDirectory(hostPid));
+        string runtimeDir = Path.GetFullPath(GetRuntimeDirectory(hostPid));
         Directory.CreateDirectory(runtimeDir);
-        AssertNoReparsePoints(runtimeDir, programFiles);
-        ApplyDirectoryAcl(runtimeDir);
 
         string dllPath = Path.Combine(runtimeDir, FridaGadgetAssets.DllFileName);
         if (!File.Exists(dllPath) || !FridaGadgetAssets.VerifyDllHash(dllPath, out _))
@@ -272,7 +259,6 @@ public static class WudfHostInjector
             try
             {
                 File.Copy(bundledDll, tmp, overwrite: true);
-                ApplyFileAcl(tmp);
                 File.Move(tmp, dllPath, overwrite: true);
             }
             finally
@@ -280,12 +266,11 @@ public static class WudfHostInjector
                 try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
             }
         }
-        ApplyFileAcl(dllPath);
 
-        WriteProtectedText(
+        WriteTextFile(
             Path.Combine(runtimeDir, FridaGadgetAssets.ConfigFileName),
             WudfGadgetScript.BuildConfigJson(listenPort, sessionToken, reloadNonce));
-        WriteProtectedText(
+        WriteTextFile(
             Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName),
             WudfGadgetScript.BuildScriptSource(listenPort, sessionToken, reloadNonce));
 
@@ -313,7 +298,7 @@ public static class WudfHostInjector
     }
 
     [SupportedOSPlatform("windows")]
-    private static void WriteProtectedText(string targetPath, string content)
+    private static void WriteTextFile(string targetPath, string content)
     {
         byte[] encoded = Encoding.UTF8.GetBytes(content);
         if (File.Exists(targetPath))
@@ -321,10 +306,7 @@ public static class WudfHostInjector
             try
             {
                 if (File.ReadAllBytes(targetPath).AsSpan().SequenceEqual(encoded))
-                {
-                    ApplyFileAcl(targetPath);
                     return;
-                }
             }
             catch { }
         }
@@ -333,51 +315,12 @@ public static class WudfHostInjector
         try
         {
             File.WriteAllBytes(tmp, encoded);
-            ApplyFileAcl(tmp);
             File.Move(tmp, targetPath, overwrite: true);
         }
         finally
         {
             try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
         }
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static void AssertNoReparsePoints(string path, string trustedRoot)
-    {
-        string current = Path.GetFullPath(path);
-        string root = Path.GetFullPath(trustedRoot).TrimEnd(Path.DirectorySeparatorChar);
-        while (!string.IsNullOrEmpty(current) && current.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-        {
-            var attrs = File.GetAttributes(current);
-            if ((attrs & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidOperationException($"Reparse point rejected in runtime path: {current}");
-            if (string.Equals(current.TrimEnd(Path.DirectorySeparatorChar), root, StringComparison.OrdinalIgnoreCase))
-                break;
-            current = Path.GetDirectoryName(current) ?? string.Empty;
-        }
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static void ApplyDirectoryAcl(string path)
-    {
-        var security = new DirectorySecurity();
-        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        security.AddAccessRule(new FileSystemAccessRule(SystemSid, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        security.AddAccessRule(new FileSystemAccessRule(AdminsSid, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        security.AddAccessRule(new FileSystemAccessRule(LocalServiceSid, FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        new DirectoryInfo(path).SetAccessControl(security);
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static void ApplyFileAcl(string path)
-    {
-        var security = new FileSecurity();
-        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        security.AddAccessRule(new FileSystemAccessRule(SystemSid, FileSystemRights.FullControl, AccessControlType.Allow));
-        security.AddAccessRule(new FileSystemAccessRule(AdminsSid, FileSystemRights.FullControl, AccessControlType.Allow));
-        security.AddAccessRule(new FileSystemAccessRule(LocalServiceSid, FileSystemRights.ReadAndExecute, AccessControlType.Allow));
-        new FileInfo(path).SetAccessControl(security);
     }
 
     [SupportedOSPlatform("windows")]

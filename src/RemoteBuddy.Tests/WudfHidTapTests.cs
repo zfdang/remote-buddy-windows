@@ -258,10 +258,13 @@ public class WudfHidTapTests
         Assert.Contains("const SCRIPT_PORT = 0;", disarmedScript);
         Assert.Contains("const SCRIPT_TOKEN = \"\";", disarmedScript);
 
-        // Runtime directories must be isolated per host PID so multiple WUDFHost processes never collide.
-        string dirA = WudfHostInjector.GetProtectedRuntimeDirectory(1001);
-        string dirB = WudfHostInjector.GetProtectedRuntimeDirectory(2002);
+        // Runtime directories stay inside the app directory and remain isolated per host PID
+        // so multiple WUDFHost processes never collide.
+        string dirA = WudfHostInjector.GetRuntimeDirectory(1001);
+        string dirB = WudfHostInjector.GetRuntimeDirectory(2002);
         Assert.NotEqual(dirA, dirB);
+        Assert.StartsWith(AppContext.BaseDirectory, dirA, StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith(AppContext.BaseDirectory, dirB, StringComparison.OrdinalIgnoreCase);
         Assert.EndsWith("pid-1001", dirA, StringComparison.OrdinalIgnoreCase);
         Assert.EndsWith("pid-2002", dirB, StringComparison.OrdinalIgnoreCase);
     }
