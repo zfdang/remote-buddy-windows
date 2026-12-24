@@ -353,37 +353,7 @@ public partial class EnvironmentViewModel
 
     internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
 
-    private enum WudfRestartStatusKind { None, Running, Success, Failed }
     private enum UnknownHogpUploadStatusKind { None, Running, HashMismatch, Ready, Error }
-
-    private bool _isRestartingWudfHost;
-    private WudfRestartStatusKind _wudfHostRestartStatusKind;
-    private string? _wudfHostRestartStatusArg;
-
-    public bool CanRestartWudfHost => IsAdministrator &&
-        !_isRestartingWudfHost &&
-        HasWudfDevices &&
-        _wudfGadgetAssetState is not (WudfGadgetAssetState.Missing or WudfGadgetAssetState.HashMismatch or WudfGadgetAssetState.UnsupportedArch);
-
-    public string WudfHostRestartStatusText => _wudfHostRestartStatusKind switch
-    {
-        WudfRestartStatusKind.Running => AppLocalization.Get("Env_Wudf_Restart_Running"),
-        WudfRestartStatusKind.Success => AppLocalization.Get("Env_Wudf_Restart_Success"),
-        WudfRestartStatusKind.Failed => AppLocalization.Format("Env_Wudf_Restart_Failed", _wudfHostRestartStatusArg ?? "unknown"),
-        _ => string.Empty
-    };
-
-    public string WudfHostRestartStatusColor => _wudfHostRestartStatusKind switch
-    {
-        WudfRestartStatusKind.Success => "#44FF88",
-        WudfRestartStatusKind.Failed => "#FF6666",
-        WudfRestartStatusKind.Running => "#88CCFF",
-        _ => "#AAB1BE"
-    };
-
-    public bool HasWudfHostRestartStatus => !string.IsNullOrEmpty(WudfHostRestartStatusText);
-
-    internal Func<IReadOnlyList<ulong>, Task<WudfHostRestartResult>>? RestartWudfHostHandler { get; set; }
 
     private UnknownHogpDllInfo? _unknownHogpDllInfo;
     private bool _isReportingUnknownHogpDll;
@@ -481,47 +451,6 @@ public partial class EnvironmentViewModel
             Multiselect = false
         };
         return dialog.ShowDialog() == true ? dialog.FileName : null;
-    }
-
-    [RelayCommand(CanExecute = nameof(CanRestartWudfHost))]
-    private async Task RestartWudfHostAsync()
-    {
-        if (!CanRestartWudfHost)
-            return;
-
-        _isRestartingWudfHost = true;
-        _wudfHostRestartStatusKind = WudfRestartStatusKind.Running;
-        _wudfHostRestartStatusArg = null;
-        NotifyWudfSummaryChanged();
-        try
-        {
-            var addresses = WudfDevices.Select(d => d.BluetoothAddress).ToArray();
-            var result = RestartWudfHostHandler is { } handler
-                ? await handler(addresses)
-                : await Task.Run(() => WudfHostRecovery.RestartRemoteHidDevices(addresses));
-            if (result.Success)
-            {
-                _wudfHostRestartStatusKind = WudfRestartStatusKind.Success;
-                _wudfHostRestartStatusArg = null;
-            }
-            else
-            {
-                _wudfHostRestartStatusKind = WudfRestartStatusKind.Failed;
-                _wudfHostRestartStatusArg = result.Error ?? "unknown";
-            }
-            AppLogger.Info($"WUDFHost manual restart from Permissions page: success={result.Success}, count={result.RestartedInstanceIds.Count}, error={result.Error ?? "none"}", "EnvironmentViewModel");
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Warn($"WUDFHost manual restart failed: {ex}", "EnvironmentViewModel");
-            _wudfHostRestartStatusKind = WudfRestartStatusKind.Failed;
-            _wudfHostRestartStatusArg = ex.Message;
-        }
-        finally
-        {
-            _isRestartingWudfHost = false;
-            NotifyWudfSummaryChanged();
-        }
     }
 
     internal static string ResolveWudfReasonGuidance(string? reason) => reason switch
@@ -678,17 +607,12 @@ public partial class EnvironmentViewModel
         OnPropertyChanged(nameof(HasWudfAssetGuidance));
         OnPropertyChanged(nameof(ShowIncompleteInstallSection));
         OnPropertyChanged(nameof(IncompleteInstallMessage));
-        OnPropertyChanged(nameof(CanRestartWudfHost));
-        OnPropertyChanged(nameof(WudfHostRestartStatusText));
-        OnPropertyChanged(nameof(WudfHostRestartStatusColor));
-        OnPropertyChanged(nameof(HasWudfHostRestartStatus));
         OnPropertyChanged(nameof(ShowUnknownHogpDllSection));
         OnPropertyChanged(nameof(UnknownHogpDllSummaryText));
         OnPropertyChanged(nameof(CanReportUnknownHogpDll));
         OnPropertyChanged(nameof(UnknownHogpDllUploadStatusText));
         OnPropertyChanged(nameof(HasUnknownHogpDllUploadStatus));
         OnPropertyChanged(nameof(WudfInjectionNeedsAttention));
-        RestartWudfHostCommand.NotifyCanExecuteChanged();
         ReportUnknownHogpDllCommand.NotifyCanExecuteChanged();
     }
 }

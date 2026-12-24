@@ -1599,77 +1599,6 @@ public class WudfHidTapTests
     }
 
     [Fact]
-    public async Task EnvironmentViewModel_RestartWudfHostCommand_ReportsProgressAndResult()
-    {
-        string previousLanguage = AppLocalization.LanguageSetting;
-        try
-        {
-            AppLocalization.SetLanguage("zh-CN");
-            var vm = new EnvironmentViewModel(() => true);
-            vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Verified, FridaGadgetAssets.DllSha256);
-            Assert.False(vm.CanRestartWudfHost);
-            Assert.False(vm.HasWudfHostRestartStatus);
-
-            vm.ReportWudfTapDeviceState(0x961B5CF862EB, "G10_REMOTE", null, WudfTapStatus.Unavailable, "no_matching_host");
-            Assert.True(vm.CanRestartWudfHost);
-            Assert.Contains("重启 WUDF 宿主", EnvironmentViewModel.ResolveWudfReasonGuidance("no_matching_host"));
-
-            var calledAddresses = new List<ulong>();
-            vm.RestartWudfHostHandler = addresses =>
-            {
-                calledAddresses.AddRange(addresses);
-                Assert.False(vm.CanRestartWudfHost);
-                return Task.FromResult(new WudfHostRestartResult(true, ["instance-1"]));
-            };
-            await vm.RestartWudfHostCommand.ExecuteAsync(null);
-            Assert.Equal([0x961B5CF862EB], calledAddresses);
-            Assert.True(vm.CanRestartWudfHost);
-            Assert.Contains("已重启 WUDF 宿主", vm.WudfHostRestartStatusText);
-            Assert.Equal("#44FF88", vm.WudfHostRestartStatusColor);
-
-            // Switching UI language must refresh restart status text dynamically.
-            AppLocalization.SetLanguage("en-US");
-            vm.RefreshLocalization();
-            Assert.Contains("Restarted WUDF host", vm.WudfHostRestartStatusText, StringComparison.OrdinalIgnoreCase);
-
-            AppLocalization.SetLanguage("zh-CN");
-            vm.RefreshLocalization();
-            vm.RestartWudfHostHandler = _ => Task.FromResult(new WudfHostRestartResult(false, [], "pnputil_exit_1"));
-            await vm.RestartWudfHostCommand.ExecuteAsync(null);
-            Assert.Contains("pnputil_exit_1", vm.WudfHostRestartStatusText);
-            Assert.Equal("#FF6666", vm.WudfHostRestartStatusColor);
-
-            vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.UnsupportedArch, null);
-            Assert.False(vm.CanRestartWudfHost);
-
-            vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Missing, null);
-            Assert.False(vm.CanRestartWudfHost);
-        }
-        finally
-        {
-            AppLocalization.SetLanguage(previousLanguage);
-        }
-    }
-
-    [Fact]
-    public void EnvironmentViewModel_RestartWudfHostDisabledWithoutAdmin_AndLocalized()
-    {
-        var vm = new EnvironmentViewModel(() => false);
-        Assert.False(vm.CanRestartWudfHost);
-
-        string previousLanguage = AppLocalization.LanguageSetting;
-        try
-        {
-            AppLocalization.SetLanguage("en-US");
-            Assert.Contains("Restart WUDF Host", EnvironmentViewModel.ResolveWudfReasonGuidance("no_matching_host"));
-        }
-        finally
-        {
-            AppLocalization.SetLanguage(previousLanguage);
-        }
-    }
-
-    [Fact]
     public void UnknownHogpDllReporter_PreparesVerifiedCopyAndIssue()
     {
         string root = Path.Combine(Path.GetTempPath(), "rb-unknown-hogp-" + Guid.NewGuid().ToString("N"));
@@ -1777,20 +1706,19 @@ public class WudfHidTapTests
     }
 
     [Fact]
-    public void EnvironmentViewModel_StaleGadgetAndConnectTimeoutGuidance_RecommendsMachineRestart()
+    public void EnvironmentViewModel_InjectFailureGuidance_RecommendsMachineRestart()
     {
+        string[] reasons = ["no_matching_host", "stale_gadget_loaded", "gadget_connect_timeout"];
         string previousLanguage = AppLocalization.LanguageSetting;
         try
         {
             AppLocalization.SetLanguage("zh-CN");
-            Assert.Contains("重新启动计算机", EnvironmentViewModel.ResolveWudfReasonGuidance("stale_gadget_loaded"));
-            Assert.Contains("重启", EnvironmentViewModel.ResolveWudfReasonGuidance("gadget_connect_timeout"));
-            Assert.Contains("重启计算机", AppLocalization.Get("Env_Wudf_Restart_Hint"));
+            foreach (string reason in reasons)
+                Assert.Contains("重新启动计算机", EnvironmentViewModel.ResolveWudfReasonGuidance(reason));
 
             AppLocalization.SetLanguage("en-US");
-            Assert.Contains("Restart your computer", EnvironmentViewModel.ResolveWudfReasonGuidance("stale_gadget_loaded"));
-            Assert.Contains("restart your computer", EnvironmentViewModel.ResolveWudfReasonGuidance("gadget_connect_timeout"));
-            Assert.Contains("restart your computer", AppLocalization.Get("Env_Wudf_Restart_Hint"));
+            foreach (string reason in reasons)
+                Assert.Contains("Restart your computer", EnvironmentViewModel.ResolveWudfReasonGuidance(reason));
         }
         finally
         {

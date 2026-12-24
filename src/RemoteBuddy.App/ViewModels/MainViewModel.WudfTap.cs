@@ -293,53 +293,6 @@ public partial class MainViewModel
     private static bool CanLocateWudfHost(ulong address, Guid? containerId) =>
         WudfHostLocator.TryFindHost(address, containerId, out _, out _);
 
-    private async Task<WudfHostRestartResult> RestartWudfHostDevicesAsync(IReadOnlyList<ulong> addresses)
-    {
-        if (addresses.Count == 0)
-            return new WudfHostRestartResult(false, [], "no_devices");
-
-        var containerLookup = KnownRemotes().ToDictionary(d => d.BluetoothAddress, d => d.ContainerId);
-        var claimed = new List<(ulong Address, Guid? ContainerId)>();
-        lock (_wudfAutoRecoveryLock)
-        {
-            foreach (ulong addr in addresses.Distinct())
-            {
-                if (_wudfAutoRecoveryInFlight.Add(addr))
-                {
-                    WudfHostRecovery.ResetAutoRecoveryState(addr);
-                    claimed.Add((addr, containerLookup.TryGetValue(addr, out var cid) ? cid : null));
-                }
-            }
-        }
-
-        if (claimed.Count == 0)
-            return new WudfHostRestartResult(false, [], "recovery_in_progress");
-
-        try
-        {
-            var restart = await Task.Run(() => WudfHostRecovery.RestartRemoteHidDevices(claimed.Select(c => c.Address))).ConfigureAwait(false);
-            if (restart.Success)
-            {
-                for (int attempt = 0; attempt < 10; attempt++)
-                {
-                    await Task.Delay(500).ConfigureAwait(false);
-                    if (claimed.Any(c => CanLocateWudfHost(c.Address, c.ContainerId)))
-                        break;
-                }
-            }
-            return restart;
-        }
-        finally
-        {
-            lock (_wudfAutoRecoveryLock)
-            {
-                foreach (var item in claimed)
-                    _wudfAutoRecoveryInFlight.Remove(item.Address);
-            }
-            RunOnUi(RefreshInputSources);
-        }
-    }
-
     private void OnWudfTapStatusChanged(WudfHidTapReceiver receiver, int hostPid, WudfTapStatus status, string reason) => RunOnUi(() =>
     {
         AppLogger.Info($"WUDFHost tap status changed: hostPid={hostPid}, status={status}, reason={reason}, sourceEntryStatus={receiver.SourceEntryStatus}", "MainViewModel");
