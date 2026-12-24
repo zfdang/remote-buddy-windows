@@ -99,12 +99,12 @@ public static class WudfGadgetScript
         const sourceCallsites = new Map();
         const sourceVtables = new Map();
         let copyHealth = { ioctl_calls: 0, layout_matches: 0, intercepted_reports: 0, non_managed_reports: 0, copy_failures: 0, last_ntstatus: 0 };
-        let hogpDiag = { calls: 0, mac_matches: 0, mac_mismatches: 0, buffer_failures: 0, reports_emitted: 0, first_mac: "", first_raw: "", first_error: "" };
+        let hogpDiag = { calls: 0, mac_matches: 0, mac_mismatches: 0, buffer_failures: 0, reports_emitted: 0, non_managed_reports: 0, first_mac: "", first_raw: "", first_error: "" };
         let hogpInstallKey = "";
         let lastHogpEnableMs = 0;
         let lastTargetHogpMatchMs = 0;
         let hogpStallReported = false;
-        let lastTargetCopyActivity = 0;
+        let lastTargetCopyMs = 0;
 
         function asciiBytes(text) {
           const result = [];
@@ -502,7 +502,7 @@ public static class WudfGadgetScript
           }
           refreshHogpTargetMacs(macMap);
           hogpAddressOffset = addrOffset;
-          hogpDiag = { calls: 0, mac_matches: 0, mac_mismatches: 0, buffer_failures: 0, reports_emitted: 0, first_mac: "", first_raw: "", first_error: "" };
+          hogpDiag = { calls: 0, mac_matches: 0, mac_mismatches: 0, buffer_failures: 0, reports_emitted: 0, non_managed_reports: 0, first_mac: "", first_raw: "", first_error: "" };
           const callback = mod.base.add(rva);
           const iidBytes = new Uint8Array([0xef, 0x0f, 0x5a, 0x90, 0x53, 0xbc, 0xdf, 0x11, 0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda]);
           const iid = Memory.alloc(16);
@@ -571,6 +571,7 @@ public static class WudfGadgetScript
                 hogpDiag.calls++;
                 if (!interceptionActive()) return;
                 const adapter = args[0];
+                if (adapter.isNull()) return;
                 const mac = hex(adapter.add(hogpAddressOffset), 6);
                 if (hogpDiag.first_mac === "") hogpDiag.first_mac = mac;
                 const sourceKey = hogpTargetMacs.get(mac);
@@ -580,8 +581,8 @@ public static class WudfGadgetScript
                   return;
                 }
                 hogpDiag.mac_matches++;
+                if (!target.observeOnly) target.hogpActive = true;
                 lastTargetHogpMatchMs = Date.now();
-                lastTargetCopyActivity = copyHealth.layout_matches;
                 hogpStallReported = false;
                 const processed = processHogpBuffer(args[2], target);
                 if (processed === null) {
@@ -589,6 +590,10 @@ public static class WudfGadgetScript
                   return;
                 }
                 const { bytes, intercepted, non_managed: nonManaged } = processed;
+                if (nonManaged) {
+                  hogpDiag.non_managed_reports++;
+                  return;
+                }
                 let hexStr = "";
                 for (let i = 0; i < bytes.length; i++) hexStr += bytes[i].toString(16).padStart(2, "0");
                 hogpDiag.reports_emitted++;
@@ -622,9 +627,13 @@ public static class WudfGadgetScript
             }
             interceptLeaseDeadline = 0;
             resetCopyOwnership();
-            installHogpHook(null);
+            // Keep hogpInterceptor attached: in-place detach/reattach permanently stops
+            // OnReportValueChanged callbacks; clearing targets makes onEnter a no-op.
+            targets.clear();
+            hogpTargetMacs.clear();
+            exclusiveFallbackKey = null;
             lastHogpEnableMs = 0;
-            lastTargetCopyActivity = copyHealth.layout_matches;
+            lastTargetCopyMs = 0;
             hogpStallReported = false;
             ack(action, true, "disabled", "");
             return;
@@ -697,6 +706,7 @@ public static class WudfGadgetScript
                 key: item.selected_key,
                 macHex: item.mac_hex,
                 observeOnly: item.observe_only === true,
+                hogpActive: false,
                 nonManagedReportIds,
                 nonManagedHogpLengths,
                 nonManagedHogpExcludedFirstBytes
@@ -710,11 +720,11 @@ public static class WudfGadgetScript
               try { installHogpHook(message.hogp_layout, macMap); }
               catch (_err) { hogpHookState = "hook_exception"; }
             } else {
-              installHogpHook(null, macMap);
+              hogpTargetMacs.clear();
             }
             lastHogpEnableMs = Date.now();
             lastTargetHogpMatchMs = Date.now();
-            lastTargetCopyActivity = copyHealth.layout_matches;
+            lastTargetCopyMs = 0;
             hogpStallReported = false;
           }
           interceptLeaseDeadline = Date.now() + leaseMs;
@@ -811,6 +821,7 @@ public static class WudfGadgetScript
             onEnter(args) {
               this.capture = false;
               this.ownedEvent = null;
+              this.suppressRawCopyEmit = false;
               this.copyCandidate = null;
               this.boundKey = null;
               this.captureEpoch = copyHandleEpoch;
@@ -863,6 +874,13 @@ public static class WudfGadgetScript
                   : outLen === EXPECTED_CONSUMER_LENGTH
                     ? processConsumerCopy(args[8], bound.key, target.observeOnly)
                     : processRawCopy(args[8], outLen, target);
+                // When HOGP is actively intercepting this target, UMDF_COPY_IOCTL reads the
+                // post-zeroed buffer moments later; emitting raw_copy_report would feed a
+                // zeroed frame into HogpReportReceived and cause a 1ms phantom key release.
+                this.suppressRawCopyEmit = this.ownedEvent !== null &&
+                  this.ownedEvent.kind === "raw_copy_report" &&
+                  target.hogpActive &&
+                  !target.observeOnly;
               } catch (_err) {
                 lastHookError = "copy_entry_exception";
               }
@@ -884,8 +902,13 @@ public static class WudfGadgetScript
                 return;
               }
               if (this.captureEpoch !== copyHandleEpoch || !interceptionActive() || this.ownedEvent === null || this.boundKey === null) return;
-              if (this.ownedEvent.non_managed) copyHealth.non_managed_reports++;
-              else copyHealth.intercepted_reports++;
+              if (this.ownedEvent.non_managed) {
+                copyHealth.non_managed_reports++;
+                return;
+              }
+              copyHealth.intercepted_reports++;
+              lastTargetCopyMs = Date.now();
+              if (this.suppressRawCopyEmit) return;
               const payload = Object.assign({}, this.ownedEvent, { protocol: INTERCEPT_PROTOCOL, source_key: this.boundKey });
               delete payload.original;
               emit(payload);
@@ -987,27 +1010,29 @@ public static class WudfGadgetScript
           if (output === null) {
             scheduleReconnect();
           } else {
-            // Only target-bound evidence counts: copyHealth.ioctl_calls and hogpDiag.calls
-            // also advance for unrelated HID devices sharing this WUDFHost. A silent target
-            // remote must never trigger a Gadget reload just because another device is active.
-            const targetCopyActivity = copyHealth.layout_matches;
+            // Only target-bound managed copy activity arriving well after the last HOGP match
+            // counts as stall evidence: UMDF_COPY_IOCTL normally fires milliseconds after
+            // OnReportValueChanged for the same frame, so comparing timestamps avoids idle
+            // false positives while also catching a hook that never fired after enable.
             const nowMs = Date.now();
+            const managedCopyAfterHogp = hogpDiag.mac_matches > 0
+              ? (lastTargetCopyMs > lastTargetHogpMatchMs + 2000 && nowMs - lastTargetHogpMatchMs > HOGP_STALL_DETECT_MS)
+              : (hogpDiag.calls === 0 && lastTargetCopyMs > lastHogpEnableMs + 2000);
             if (hogpHookState === "ready" && targets.size > 0 && !hogpStallReported &&
-                lastHogpEnableMs > 0 && hogpDiag.mac_matches > 0 &&
-                targetCopyActivity > lastTargetCopyActivity &&
-                nowMs - lastHogpEnableMs > HOGP_STALL_DETECT_MS &&
-                nowMs - lastTargetHogpMatchMs > HOGP_STALL_DETECT_MS) {
+                lastHogpEnableMs > 0 && nowMs - lastHogpEnableMs > HOGP_STALL_DETECT_MS &&
+                managedCopyAfterHogp) {
               hogpStallReported = true;
               // Ask the app to stage a fresh script so Gadget reloads and reattaches cleanly.
               // In-place detach/reattach permanently kills HOGP callbacks on this host.
               emit({
                 kind: "hogp_hook_stalled",
-                reason: "stalled_after_enable",
+                reason: hogpDiag.mac_matches > 0 ? "stalled_after_enable" : "no_hogp_callbacks_after_enable",
                 reload_nonce: RELOAD_NONCE,
                 calls: hogpDiag.calls,
                 mac_matches: hogpDiag.mac_matches,
                 mac_mismatches: hogpDiag.mac_mismatches,
-                target_copy_matches: targetCopyActivity,
+                target_copy_matches: copyHealth.layout_matches,
+                last_target_copy_ms: lastTargetCopyMs,
                 ioctl_calls: copyHealth.ioctl_calls,
                 ms_since_target_match: nowMs - lastTargetHogpMatchMs,
                 ms_since_enable: nowMs - lastHogpEnableMs

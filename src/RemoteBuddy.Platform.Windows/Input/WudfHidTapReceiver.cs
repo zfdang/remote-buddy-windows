@@ -502,10 +502,6 @@ public sealed class WudfHidTapReceiver : IDisposable
                     case "hogp_hook_stalled":
                         HandleHogpHookStalled(root);
                         break;
-                    case "hogp_hook_rebuilt":
-                        string rebuildReason = TryGetString(root, "reason", out string? r) ? r : "unknown";
-                        AppLogger.Info($"WUDFHost Gadget rebuilt stalled HOGP hook: reason={rebuildReason}", "WudfHidTapReceiver");
-                        break;
                 }
             }
         }
@@ -848,8 +844,8 @@ public sealed class WudfHidTapReceiver : IDisposable
 
         foreach (var (btn, isDown) in transitions)
         {
-            AppLogger.Info($"WUDFHost keyboard event: {btn} {(isDown ? "Down" : "Up")} (raw={rawHex}, addr=0x{address:X12})", "WudfHidTapReceiver");
-            KeyboardButtonEvent?.Invoke(address, btn, isDown, true);
+            AppLogger.Info($"WUDFHost keyboard event: {btn} {(isDown ? "Down" : "Up")} (intercepted={intercepted}, raw={rawHex}, addr=0x{address:X12})", "WudfHidTapReceiver");
+            KeyboardButtonEvent?.Invoke(address, btn, isDown, intercepted);
         }
     }
 
@@ -951,7 +947,10 @@ public sealed class WudfHidTapReceiver : IDisposable
 
         bool intercepted = TryGetBoolean(root, "intercepted", out bool ic) && ic;
         bool nonManaged = TryGetBoolean(root, "non_managed", out bool pt) && pt;
-        AppLogger.Info($"WUDFHost HOGP report: len={report.Length}, intercepted={intercepted}, nonManaged={nonManaged}, raw={rawHex}, addr=0x{address:X12}", "WudfHidTapReceiver");
+        if (!nonManaged)
+        {
+            AppLogger.Info($"WUDFHost HOGP report: len={report.Length}, intercepted={intercepted}, raw={rawHex}, addr=0x{address:X12}", "WudfHidTapReceiver");
+        }
         RawEventReceived?.Invoke(new WudfTapRawEvent(address, "hogp_report", rawHex, report.Length, intercepted));
         if (nonManaged) return;
         HogpReportReceived?.Invoke(address, report);
@@ -969,12 +968,14 @@ public sealed class WudfHidTapReceiver : IDisposable
         int mismatches = TryGetInt32(diag, "mac_mismatches", out var mm) ? mm : 0;
         int bufferFailures = TryGetInt32(diag, "buffer_failures", out var bf) ? bf : 0;
         int emitted = TryGetInt32(diag, "reports_emitted", out var re) ? re : 0;
+        int nonManaged = TryGetInt32(diag, "non_managed_reports", out var nm) ? nm : 0;
         string firstMac = TryGetString(diag, "first_mac", out var fm) ? fm : string.Empty;
         string firstRaw = TryGetString(diag, "first_raw", out var fr) ? fr : string.Empty;
         string firstError = TryGetString(diag, "first_error", out var fe) ? fe : string.Empty;
 
         return $"hogpState={state}, targets={targetCount}, calls={calls}, macMatches={matches}, macMismatches={mismatches}, " +
                $"bufferFailures={bufferFailures}, reports={emitted}" +
+               (nonManaged > 0 ? $", nonManaged={nonManaged}" : string.Empty) +
                (string.IsNullOrEmpty(firstMac) ? string.Empty : $", firstMac={firstMac}") +
                (string.IsNullOrEmpty(firstRaw) ? string.Empty : $", firstRaw={firstRaw}") +
                (string.IsNullOrEmpty(firstError) ? string.Empty : $", firstError={firstError}");

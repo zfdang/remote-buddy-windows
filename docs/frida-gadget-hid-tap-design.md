@@ -41,9 +41,9 @@ Remote Buddy 以 **Frida Gadget 注入 `WUDFHost.exe`** 的方式，在 Windows 
 
 - 内置 `Frida Gadget 17.15.3`（Windows x64，`native/RemoteBuddyHidTap.dll`），随发布包分发，固定 SHA-256 校验；
 - 通过本地回环 TCP 建立控制通道，使用会话令牌认证，命令行参数含 `selected_key`；
-- `intercept_control / enable` 携带目标列表 `targets[]`（`selected_key`、`mac_hex`、`exclusive_source_verified`、`observe_only`、`non_managed_report_ids`、`non_managed_hogp_lengths`）与 `hogp_layout`；
-- 租约 `<= 5000 ms` 定期续期，应用退出、断开或租约过期时释放 Hook 与按住状态，恢复系统原生输入；
-- 目标列表变化通过 `update_usages` / `remove_target` 热更新，无需重新注入。
+- `intercept_control / enable` 携带目标列表 `targets[]`（`selected_key`、`mac_hex`、`exclusive_source_verified`、`observe_only`、`non_managed_report_ids`、`non_managed_hogp_lengths`、`non_managed_hogp_excluded_first_bytes`）与 `hogp_layout`；
+- 租约 `<= 5000 ms` 定期续期，应用退出、断开或租约过期时释放拦截状态与按住状态，恢复系统原生输入（`disable` 清空目标但不就地 detach HOGP 拦截器，避免回调永久失效）；
+- 目标列表变化通过重新发送 `enable` / `disable` 热更新，无需重新注入。
 
 脚本构建标识 `ScriptBuildId = rb-wudf-tap-5`，协议版本 `InterceptProtocolVersion = 2`。
 
@@ -57,8 +57,8 @@ Remote Buddy 以 **Frida Gadget 注入 `WUDFHost.exe`** 的方式，在 Windows 
 
 - `HidOverGattLayouts.cs` 内置 **104 个** Windows 10/11 构建版本的 `(SHA-256 → OnReportValueChanged RVA, this + AddressOffset)` 映射，**不联网下载 PDB**；
 - 在回调入口读取 `adapter + hogpAddressOffset` 的 6 字节蓝牙 MAC，与 `hogpTargetMacs` 比对。**同时存正序与反序 MAC**，兼容不同固件/驱动的字节序；
-- `processHogpBuffer(args[2], target)` 通过 WinRT `IBuffer` 虚表读出原始 `len` 字节（1–64 B）。命中 `non_managed_hogp_lengths` 且首字节不在 `non_managed_hogp_excluded_first_bytes`（如 5B Consumer Control 的 `0x02`）时保持原样（`intercepted=false, non_managed=true`），App 不解码；其余报告**整包就地清零**（`len >= 3` 且 `reportId` 为 `0x01`/`0x02` 时保留 Report ID），发出 `hogp_report`（`raw`、`len`、`intercepted=true`、`non_managed=false`、`source_key`、`mac`）；
-- 心跳 `hogp_diag` 记录 `calls / mac_matches / mac_mismatches / buffer_failures / reports_emitted / first_mac / first_raw / first_error`。`macMismatches` 高通常来自同宿主其他蓝牙 HOGP 设备，属噪声。
+- `processHogpBuffer(args[2], target)` 通过 WinRT `IBuffer` 虚表读出原始 `len` 字节（1–64 B）。命中 `non_managed_hogp_lengths` 且首字节不在 `non_managed_hogp_excluded_first_bytes`（如 5B Consumer Control 的 `0x02`）时保持原样并仅累加 `non_managed_reports`（不经 TCP 上报，避免高频飞鼠刷爆通道与日志）；其余报告**整包就地清零**（`len >= 3` 且 `reportId` 为 `0x01`/`0x02` 时保留 Report ID），发出 `hogp_report`（`raw`、`len`、`intercepted=true`、`non_managed=false`、`source_key`、`mac`）；
+- 心跳 `hogp_diag` 记录 `calls / mac_matches / mac_mismatches / buffer_failures / reports_emitted / non_managed_reports / first_mac / first_raw / first_error`。`macMismatches` 高通常来自同宿主其他蓝牙 HOGP 设备，属噪声。
 
 这条路径与遥控器型号无关，覆盖 G9N9N / GY3LE / ZTKA-IR57 的 1B/2B/3B/8B 报告、小米 RC003 的 8B 键盘报告、G10S Pro BT、T1 的各 HID 报告。原始报告交给 `MainViewModel.OnWudfHogpReport` → `definition.DecodeHidReport(report)` 按型号解码。
 
@@ -66,12 +66,11 @@ Remote Buddy 以 **Frida Gadget 注入 `WUDFHost.exe`** 的方式，在 Windows 
 
 Hook `WUDFHost.exe` 的 `DeviceIoControl` / `NtDeviceIoControlFile`，关注 `UMDF_COPY_IOCTL = 0x80018483`：
 
-- **9 字节键盘报告** `[0x01, mod, reserved, k1..k6]` 与 **3 字节 Consumer 报告** `[0x02, lo, hi]`；
+- **9 字节键盘报告** `[0x01, mod, reserved, k1..k6]`、**3 字节 Consumer 报告** `[0x02, lo, hi]`，以及 **1–64 字节通用报告**（`raw_copy_report`）；
 - `bind_copy_handle` 绑定后即视为 `interceptionReady=true`，不再要求 neutral 报告握手；
-- `processKeyboardCopy` / `processConsumerCopy` / `processRawCopy` 与 HOGP 路径统一策略：**managed 的目标设备报告全清零并上报原始报告**（`keyboard_report` / `consumer_report` / `raw_copy_report`，`intercepted=true`），不再按 usage 白名单选择性抑制；命中 `non_managed_report_ids` 的报告（如 G10S Report 4 飞鼠）保持原样，`non_managed=true`；
+- `processKeyboardCopy` / `processConsumerCopy` / `processRawCopy` 与 HOGP 路径统一策略：**managed 的目标设备报告全清零并上报原始报告**（`keyboard_report` / `consumer_report` / `raw_copy_report`，`intercepted=true`），不再按 usage 白名单选择性抑制；命中 `non_managed_report_ids` 的报告（如 G10S / T1 Report 4 飞鼠）保持原样并仅累加 `copyHealth.non_managed_reports`；
+- 当 HOGP 路径已对该目标生效（`target.hogpActive=true` 且非 `observeOnly`）时，抑制 `raw_copy_report` 上报（仍更新看门狗时间戳），防止清零后的二次读取被误判为按键释放；当 `hidovergatt.dll` 未命中内置偏移表时，`raw_copy_report` 作为兜底路径直接交给协议解码器；
 - `WudfHidTapReceiver.HandleKeyboardReport` 将解码出的所有键盘 usage 派发给 App，由 App 决定执行映射还是直通。
-
-> **已知限制**：这条兜底路径只处理 9B/3B 报告。G9N9N 的 8B 索引 / 1B 短包、ZTKA-IR57 的 7B/3B、T1 的 5B/2B/1B 等非 9B/3B 报告依赖 HOGP 路径；因此 `Matched built-in hidovergatt.dll layout` 与 `hogpState=ready` 是这些型号正常工作的前提。
 
 ---
 
@@ -81,16 +80,15 @@ Hook `WUDFHost.exe` 的 `DeviceIoControl` / `NtDeviceIoControlFile`，关注 `UM
 
 | 类别 | Hook 行为 | App 行为 |
 | :--- | :--- | :--- |
-| **non-managed**（内置，G10S Pro BT / T1 Remote 的 COL04 飞鼠） | **不拦截、不清零**，原始报告直接交给 Windows 原生处理 | 仅记录诊断，不解码、不发键 |
-| **managed** | 在驱动宿主内整包清零，清零前的原始报告只上报 Remote Buddy App；系统收不到有效输入 | 按 **passthrough（按键直通）** 或 **其他映射** 主动输出 |
+| **non-managed**（内置，G10S Pro BT / T1 Remote 的 COL04 飞鼠） | **不拦截、不清零**，原始报告直接交给 Windows 原生处理（仅累加心跳计数，不经 TCP 上报） | 不接收、不解码、不发键 |
+| **managed** | 在驱动宿主内整包清零，清零前的原始报告只上报 Remote Buddy App；系统收不到有效输入 | 分为**直通（DirectPassthrough）**与**映射（Mapped）**两种状态 |
 
-对 managed 按键，App 的输出规则如下：
+对 managed 按键，App 的两种状态规则如下：
 
-| 按键类别 | App 行为 |
+| managed 状态 | App 行为 |
 | :--- | :--- |
-| 非直通键 | 执行该键的单击／双击／长按／前台应用专属映射，通过 `SendInput` 输出 |
-| 直通五键（`Up/Down/Left/Right/Ok`） | 按配置的发送键码调用 `KeyDown` / `KeyUp`（500 ms 初始延迟 + 83 ms 连发），不执行映射。Ok 默认发送 `Space` |
-| 其他键 | **不允许设为直通**，也没有「恢复直通」按钮；「清除设置」仅用于双击／长按恢复未设置 |
+| **直通（DirectPassthrough）**（仅支持 `Up/Down/Left/Right/Ok` 五键） | 单击、双击、长按统一处于直通状态（锁定双击/长按）；按配置的发送键码调用 `KeyDown` / `KeyUp`（500 ms 初始延迟 + 83 ms 连发），Ok 默认发送 `Space` |
+| **映射（Mapped）** | 单击、双击、长按（及前台应用专属覆盖）各自独立配置为**具体映射动作**（通过 `SendInput` 等输出）或 **`Disabled`（无操作/未设置）** |
 
 配置升为 **v2**：加载旧配置时丢弃旧 `Mappings`、`ApplicationButtonProfiles` 与 `PreferredButtonChannels` 并重建保存，不兼容旧按键映射。
 

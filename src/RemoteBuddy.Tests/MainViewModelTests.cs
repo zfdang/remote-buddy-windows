@@ -4309,4 +4309,78 @@ public class MainViewModelTests
             if (File.Exists(path)) File.Delete(path);
         }
     }
+
+    [Fact]
+    public void WudfHogpReport_IsolatesHeldButtonsAcrossReportGroups_AndDispatchesVoiceHold()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"hogp-group-isolation-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong addr = 0x961B5CF862EB;
+            var config = new ConfigService(path);
+            var device = new RemoteDevice
+            {
+                Id = "T1_GROUP",
+                BluetoothAddress = addr,
+                Name = "T1 Remote",
+                ModelType = RemoteModelType.T1Remote,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Menu,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TextSnippet, Text = "menu-click" },
+                        LongPress = new ConfiguredButtonAction { Action = ButtonAction.TextSnippet, Text = "menu-long" }
+                    },
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.VolumeUp,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TextSnippet, Text = "vol-up" }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = addr };
+            bt.ReadyAddresses.Add(addr);
+            var clock = new ControlledClock();
+            var executed = new List<string?>();
+            using var vm = new MainViewModel(config, bt, a => executed.Add(a.Text))
+            {
+                ScheduleButtonGestureForTest = clock.Schedule
+            };
+
+            // Verify distinct report groups for Keyboard (1), Consumer (2), and SystemControl (3).
+            byte[] kbdMenuDown = Convert.FromHexString("010000650000000000");
+            byte[] kbdRelease = Convert.FromHexString("010000000000000000");
+            byte[] consumerVolUp = Convert.FromHexString("02E900");
+            byte[] consumerRelease = Convert.FromHexString("020000");
+            byte[] systemPower = Convert.FromHexString("0301");
+            Assert.Equal((byte)1, MainViewModel.ResolveHogpReportGroup(RemoteModelType.T1Remote, kbdMenuDown));
+            Assert.Equal((byte)2, MainViewModel.ResolveHogpReportGroup(RemoteModelType.T1Remote, consumerVolUp));
+            Assert.Equal((byte)3, MainViewModel.ResolveHogpReportGroup(RemoteModelType.T1Remote, systemPower));
+
+            // Hold Keyboard Menu (group 1), then press & release Consumer VolumeUp (group 2):
+            // Consumer release must NOT prematurely release Keyboard Menu, so Menu still completes LongPress.
+            vm.OnWudfHogpReport(addr, kbdMenuDown);
+            vm.OnWudfHogpReport(addr, consumerVolUp);
+            vm.OnWudfHogpReport(addr, consumerRelease);
+            Assert.Equal(["vol-up"], executed);
+
+            clock.AdvanceTo(700);
+            Assert.Equal(["vol-up", "menu-long"], executed);
+            vm.OnWudfHogpReport(addr, kbdRelease);
+
+            // Keyboard Voice hold (0xAA) sets VoiceHoldPressed without adding to Buttons and must trigger voice.
+            byte[] kbdVoiceDown = Convert.FromHexString("010000AA0000000000");
+            vm.OnWudfHogpReport(addr, kbdVoiceDown);
+            vm.OnWudfHogpReport(addr, kbdRelease);
+            Assert.Equal(1, bt.StartVoiceSessionCount);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
 }

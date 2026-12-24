@@ -14,7 +14,7 @@ public partial class MainViewModel
 {
     // One Gadget runs per WUDFHost.exe PID, so receivers are shared by all devices hosted by that PID.
     private readonly Dictionary<int, WudfHidTapReceiver> _wudfTapReceivers = [];
-    private readonly Dictionary<ulong, HashSet<RemoteButton>> _wudfHogpHeldButtons = [];
+    private readonly Dictionary<(ulong Address, byte ReportGroup), HashSet<RemoteButton>> _wudfHogpHeldButtons = [];
     private readonly Dictionary<ulong, int> _wudfReceiverHostPids = [];
     private readonly HashSet<ulong> _wudfUnavailableLogged = [];
     private string? _loggedHidOverGattSha256;
@@ -235,6 +235,28 @@ public partial class MainViewModel
         RunOnUi(() => HandleDeviceButton(address, button, isDown, InputSource.WudfTap));
     }
 
+    internal static byte ResolveHogpReportGroup(RemoteModelType model, byte[] report)
+    {
+        if (report.Length == 0) return 0;
+        return model switch
+        {
+            RemoteModelType.G10SProBT or RemoteModelType.T1Remote =>
+                (report.Length == 9 && report[0] == 1) || report.Length == 8 ? (byte)1
+                : (report.Length is 3 or 5 && report[0] == 2) || (report.Length == 2 && report[0] != 3) ? (byte)2
+                : (report.Length == 2 && report[0] == 3) || report.Length == 1 ? (byte)3
+                : (byte)0,
+            RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003 =>
+                (report.Length == 9 && report[0] == 1) || report.Length == 8 ? (byte)1
+                : report.Length is 2 or 3 ? (byte)2
+                : (byte)0,
+            RemoteModelType.GoogleZTKAIR57 =>
+                report.Length is 6 or 7 ? (byte)1
+                : report.Length is 2 or 3 ? (byte)2
+                : (byte)0,
+            _ => 0
+        };
+    }
+
     internal void OnWudfHogpReport(ulong address, byte[] report)
     {
         RunOnUi(() =>
@@ -246,13 +268,19 @@ public partial class MainViewModel
             var decoded = definition.DecodeHidReport(report);
             if (!decoded.Recognized) return;
 
-            if (!_wudfHogpHeldButtons.TryGetValue(address, out var held))
+            byte reportGroup = ResolveHogpReportGroup(definition.ModelType, report);
+            var groupKey = (address, reportGroup);
+            if (!_wudfHogpHeldButtons.TryGetValue(groupKey, out var held))
             {
                 held = [];
-                _wudfHogpHeldButtons[address] = held;
+                _wudfHogpHeldButtons[groupKey] = held;
             }
 
             var current = new HashSet<RemoteButton>(decoded.Buttons);
+            if (decoded.VoiceHoldPressed)
+            {
+                current.Add(RemoteButton.Voice);
+            }
             foreach (var btn in held.Except(current).ToArray())
             {
                 held.Remove(btn);
@@ -275,12 +303,19 @@ public partial class MainViewModel
 
     private void ReleaseWudfHogpHeldButtons(ulong address)
     {
-        if (!_wudfHogpHeldButtons.Remove(address, out var held) || held.Count == 0)
+        var keys = _wudfHogpHeldButtons.Keys.Where(k => k.Address == address).ToArray();
+        if (keys.Length == 0)
             return;
 
-        foreach (var btn in held.ToArray())
+        foreach (var key in keys)
         {
-            HandleDeviceButton(address, btn, false, InputSource.WudfTap);
+            if (!_wudfHogpHeldButtons.Remove(key, out var held) || held.Count == 0)
+                continue;
+
+            foreach (var btn in held.ToArray())
+            {
+                HandleDeviceButton(address, btn, false, InputSource.WudfTap);
+            }
         }
     }
 

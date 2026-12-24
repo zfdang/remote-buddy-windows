@@ -219,7 +219,7 @@ public class WudfHidTapTests
         Assert.Contains("dataPtr.writeByteArray(zeroed);", script);
         Assert.Contains("let disabledByHost = false;", script);
         Assert.Contains("key: candidate.source_key,", script);
-        Assert.Contains("lastTargetCopyActivity", script);
+        Assert.Contains("lastTargetCopyMs", script);
         Assert.Contains("processKeyboardCopy", script);
         Assert.Contains("processConsumerCopy", script);
         Assert.Contains("ptrOut.add(1).writeByteArray(new Uint8Array(EXPECTED_KBD_LENGTH - 1));", script);
@@ -364,6 +364,7 @@ public class WudfHidTapTests
             {
                 kind = "keyboard_report",
                 raw = "010000650000000000",
+                intercepted = true,
                 source_key = sourceKey
             }));
             await readyTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -922,15 +923,17 @@ public class WudfHidTapTests
         Assert.Contains("function refreshHogpTargetMacs(macMap)", script);
         Assert.Contains("function installHogpHook(layout, macMap) {", script);
         Assert.Contains("if (hogpInterceptor !== null && hogpInstallKey === key)", script);
+        Assert.Contains("if (adapter.isNull()) return;", script);
+        Assert.DoesNotContain("installHogpHook(null)", script);
         Assert.Contains("lastTargetHogpMatchMs = Date.now();", script);
-        Assert.Contains("lastTargetCopyActivity = copyHealth.layout_matches;", script);
-        Assert.Contains("hogpDiag.mac_matches > 0 &&", script);
-        Assert.Contains("targetCopyActivity > lastTargetCopyActivity &&", script);
-        Assert.Contains("nowMs - lastTargetHogpMatchMs > HOGP_STALL_DETECT_MS", script);
+        Assert.Contains("lastTargetCopyMs = Date.now();", script);
+        Assert.Contains("lastTargetCopyMs > lastTargetHogpMatchMs + 2000 && nowMs - lastTargetHogpMatchMs > HOGP_STALL_DETECT_MS", script);
+        Assert.Contains("hogpDiag.calls === 0 && lastTargetCopyMs > lastHogpEnableMs + 2000", script);
         Assert.DoesNotContain("if (hogpDiag.calls > 0) hogpStallReported = false;", script);
         Assert.DoesNotContain("copyHealth.layout_matches + copyHealth.ioctl_calls", script);
+        Assert.DoesNotContain("lastTargetCopyActivity", script);
         Assert.Contains("kind: \"hogp_hook_stalled\"", script);
-        Assert.Contains("target_copy_matches: targetCopyActivity", script);
+        Assert.Contains("target_copy_matches: copyHealth.layout_matches", script);
         Assert.DoesNotContain("force = false", script);
         Assert.DoesNotContain("hogpSavedLayout", script);
         Assert.Contains("\"reload_nonce\": 7", WudfGadgetScript.BuildConfigJson(45678, "abc123", 7));
@@ -1018,7 +1021,10 @@ public class WudfHidTapTests
         Assert.Contains("target.nonManagedHogpLengths.includes(len) &&", script);
         Assert.Contains("!target.nonManagedHogpExcludedFirstBytes.includes(bytes[0]);", script);
         Assert.Contains("non_managed: nonManaged", script);
-        Assert.Contains("if (this.ownedEvent.non_managed) copyHealth.non_managed_reports++;", script);
+        Assert.Contains("hogpDiag.non_managed_reports++;", script);
+        Assert.Contains("copyHealth.non_managed_reports++;", script);
+        Assert.Contains("this.suppressRawCopyEmit = this.ownedEvent !== null &&", script);
+        Assert.Contains("if (this.suppressRawCopyEmit) return;", script);
     }
 
     [Fact]
@@ -1081,12 +1087,12 @@ public class WudfHidTapTests
         {
             DefinitionResolver = _ => RemoteCatalog.Get(RemoteModelType.XiaomiRC003)
         };
-        var downTcs = new TaskCompletionSource<RemoteButton>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var downTcs = new TaskCompletionSource<(RemoteButton Button, bool Intercepted)>(TaskCreationOptions.RunContinuationsAsynchronously);
         var upTcs = new TaskCompletionSource<RemoteButton>(TaskCreationOptions.RunContinuationsAsynchronously);
         var hogpReleaseTcs = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
-        receiver.KeyboardButtonEvent += (_, btn, isDown, _) =>
+        receiver.KeyboardButtonEvent += (_, btn, isDown, intercepted) =>
         {
-            if (isDown) downTcs.TrySetResult(btn);
+            if (isDown) downTcs.TrySetResult((btn, intercepted));
             else upTcs.TrySetResult(btn);
         };
         receiver.HogpReleaseAllRequested += a => hogpReleaseTcs.TrySetResult(a);
@@ -1122,7 +1128,8 @@ public class WudfHidTapTests
             intercepted = false,
             source_key = sourceKey
         }));
-        Assert.Equal(RemoteButton.Back, await downTcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        var downEvent = await downTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal((RemoteButton.Back, false), downEvent);
 
         // Clearing targets must synthesize release for 0xF1 (Back), release HOGP state, and send disable.
         receiver.UpdateTargets([]);
