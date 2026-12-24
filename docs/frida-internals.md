@@ -166,9 +166,9 @@ Hook 目标是 `%SystemRoot%\System32\drivers\umdf\microsoft.bluetooth.profiles.
 
 由于该函数不是导出符号，且不同 Windows 10/11 构建的偏移不同，项目内置了 `HidOverGattLayouts.cs`：**104 个**系统文件 SHA-256 → `(OnReportValueChanged RVA, adapter 的 MAC 字段偏移)` 映射表。加载时：
 
-1. 用 `Process.findModuleByName` 拿到模块基址和磁盘文件路径；
-2. 计算该文件 SHA-256，在内置表中精确查表；
-3. 命中后才用 `base + RVA` 计算绝对地址并 `Interceptor.attach`；
+1. 由 C# 端 `HidOverGattLayouts.TryResolveFromFile` 读取系统磁盘上的 `microsoft.bluetooth.profiles.hidovergatt.dll`，计算 SHA-256 并在内置表中精确查表；
+2. 命中后，App 在 loopback 控制消息 `intercept_control / enable` 中把 `(rva, address_offset)` 作为 `hogp_layout` 下发给脚本；
+3. 脚本通过 `Process.findModuleByName("microsoft.bluetooth.profiles.hidovergatt.dll")` 获取模块基址，仅在命中布局时用 `mod.base.add(rva)` 计算绝对地址并 `Interceptor.attach`；
 4. 在回调入口读取 `adapter + AddressOffset` 的 6 字节蓝牙 MAC，与目标列表 `targets[]` 比对；
 5. 通过 `args[2]` 的 WinRT `IBuffer` 虚表拿到原始报告字节；
 6. 按 managed / non-managed 策略决定**就地清零并上报原始报告给 App**，或原样放行并仅累加 `non_managed_reports` 计数。
@@ -202,10 +202,10 @@ Hook 目标是 `%SystemRoot%\System32\drivers\umdf\microsoft.bluetooth.profiles.
 当 `HidOverGattLayouts` 的 SHA-256 表未命中当前系统的 `microsoft.bluetooth.profiles.hidovergatt.dll` 时，HOGP 主力路径无法启用。为了让新 Windows 构建尽快获得支持，App 在「权限与驱动」页提供**上报未知 DLL**入口：
 
 1. 显示当前系统 DLL 的完整路径、SHA-256、文件版本与构建号；
-2. 允许用户选择/上传该 DLL 文件（或从诊断信息中带出哈希），自动生成含这些信息的 GitHub Issue 草稿并打开浏览器；
+2. 应用**不会自动上传文件**：点击按钮后由用户在本地选择该 DLL，应用校验其 SHA-256 与当前系统模块一致后，在本地 `%APPDATA%\RemoteBuddy\hogp-dll-uploads\<sha12>\` 准备核验副本，并打开预填哈希、版本与构建号的 GitHub Issue 页面，由用户自行决定是否拖入附件；
 3. 开发者据此分析 `HogpGattAdapter::OnReportValueChanged` 的新 RVA 与 MAC 偏移，加入 `HidOverGattLayouts.cs` 并发布新版本。
 
-> 注意：系统 DLL 属于 Microsoft 受版权保护的二进制文件，用户提交时应仅按 issue 模板提供必要的哈希、版本与偏移分析所需信息，并遵守相关许可与隐私要求；上传前界面会给出提示。
+> 注意：系统 DLL 属于 Microsoft 受版权保护的二进制文件，用户提交时应仅按 issue 模板提供必要的哈希、版本与偏移分析所需信息，并遵守相关许可与隐私要求；操作前界面会给出明确提示。
 
 ---
 

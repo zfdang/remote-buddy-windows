@@ -1457,31 +1457,32 @@ public class WudfHidTapTests
     [Fact]
     public void EnvironmentViewModel_IncompleteInstallSection_OnlyShowsWhenDllUnavailable()
     {
-        var vm = new EnvironmentViewModel(() => true);
-        Assert.False(vm.ShowIncompleteInstallSection);
-
-        vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Verified, FridaGadgetAssets.DllSha256);
-        Assert.False(vm.ShowIncompleteInstallSection);
-
-        vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.UnsupportedArch, null);
-        Assert.False(vm.ShowIncompleteInstallSection);
-
-        vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Missing, null);
-        Assert.True(vm.ShowIncompleteInstallSection);
-        Assert.Contains("RemoteBuddyHidTap.dll", vm.IncompleteInstallMessage);
-        Assert.Contains("请从官网下载完整发布包", vm.IncompleteInstallMessage);
-
-        vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.HashMismatch, new string('b', 64));
-        Assert.True(vm.ShowIncompleteInstallSection);
-
-        var opened = new List<string>();
-        vm.OpenUrlAction = url => opened.Add(url);
-        vm.DownloadFullPackageCommand.Execute(null);
-        Assert.Equal([AppLinks.WebsiteUrl], opened);
-
         string previousLanguage = AppLocalization.LanguageSetting;
         try
         {
+            AppLocalization.SetLanguage("zh-CN");
+            var vm = new EnvironmentViewModel(() => true);
+            Assert.False(vm.ShowIncompleteInstallSection);
+
+            vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Verified, FridaGadgetAssets.DllSha256);
+            Assert.False(vm.ShowIncompleteInstallSection);
+
+            vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.UnsupportedArch, null);
+            Assert.False(vm.ShowIncompleteInstallSection);
+
+            vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Missing, null);
+            Assert.True(vm.ShowIncompleteInstallSection);
+            Assert.Contains("RemoteBuddyHidTap.dll", vm.IncompleteInstallMessage);
+            Assert.Contains("请从官网下载完整发布包", vm.IncompleteInstallMessage);
+
+            vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.HashMismatch, new string('b', 64));
+            Assert.True(vm.ShowIncompleteInstallSection);
+
+            var opened = new List<string>();
+            vm.OpenUrlAction = url => opened.Add(url);
+            vm.DownloadFullPackageCommand.Execute(null);
+            Assert.Equal([AppLinks.WebsiteUrl], opened);
+
             AppLocalization.SetLanguage("en-US");
             vm.RefreshLocalization();
             Assert.Contains("RemoteBuddyHidTap.dll", vm.IncompleteInstallMessage);
@@ -1490,7 +1491,6 @@ public class WudfHidTapTests
         finally
         {
             AppLocalization.SetLanguage(previousLanguage);
-            vm.RefreshLocalization();
         }
     }
 
@@ -1521,12 +1521,26 @@ public class WudfHidTapTests
         Assert.False(WudfHostRecovery.IsSafeInstanceId(@"USB\VID_1234&PID_5678\1"));
 
         WudfHostRecovery.ClearAutoRecoveryHistoryForTest();
-        var now = DateTimeOffset.UtcNow;
-        Assert.True(WudfHostRecovery.CanAttemptAutoRecovery(0x961B5CF862EB, now));
-        WudfHostRecovery.RecordAutoRecoveryAttempt(0x961B5CF862EB, now);
-        Assert.False(WudfHostRecovery.CanAttemptAutoRecovery(0x961B5CF862EB, now.AddSeconds(30)));
-        Assert.True(WudfHostRecovery.CanAttemptAutoRecovery(0x961B5CF862EB, now.AddSeconds(91)));
-        Assert.True(WudfHostRecovery.CanAttemptAutoRecovery(0x4754514CA28D, now));
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            Assert.True(WudfHostRecovery.CanAttemptAutoRecovery(0x961B5CF862EB, now));
+            WudfHostRecovery.RecordAutoRecoveryAttempt(0x961B5CF862EB, now);
+            Assert.False(WudfHostRecovery.CanAttemptAutoRecovery(0x961B5CF862EB, now.AddSeconds(30)));
+            Assert.True(WudfHostRecovery.CanAttemptAutoRecovery(0x961B5CF862EB, now.AddSeconds(91)));
+            Assert.True(WudfHostRecovery.CanAttemptAutoRecovery(0x4754514CA28D, now));
+
+            // Second attempt hits MaxAutoRecoveryAttempts cap until explicitly reset.
+            WudfHostRecovery.RecordAutoRecoveryAttempt(0x961B5CF862EB, now.AddSeconds(91));
+            Assert.False(WudfHostRecovery.CanAttemptAutoRecovery(0x961B5CF862EB, now.AddHours(1)));
+
+            WudfHostRecovery.ResetAutoRecoveryState(0x961B5CF862EB);
+            Assert.True(WudfHostRecovery.CanAttemptAutoRecovery(0x961B5CF862EB, now.AddHours(1)));
+        }
+        finally
+        {
+            WudfHostRecovery.ClearAutoRecoveryHistoryForTest();
+        }
     }
 
     [Fact]
@@ -1587,32 +1601,54 @@ public class WudfHidTapTests
     [Fact]
     public async Task EnvironmentViewModel_RestartWudfHostCommand_ReportsProgressAndResult()
     {
-        var vm = new EnvironmentViewModel(() => true);
-        vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Verified, FridaGadgetAssets.DllSha256);
-        Assert.True(vm.CanRestartWudfHost);
-        Assert.False(vm.HasWudfHostRestartStatus);
-
-        vm.ReportWudfTapDeviceState(0x961B5CF862EB, "G10_REMOTE", null, WudfTapStatus.Unavailable, "no_matching_host");
-        Assert.Contains("重启 WUDF 宿主", EnvironmentViewModel.ResolveWudfReasonGuidance("no_matching_host"));
-
-        var calledAddresses = new List<ulong>();
-        vm.RestartWudfHostHandler = addresses =>
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
         {
-            calledAddresses.AddRange(addresses);
+            AppLocalization.SetLanguage("zh-CN");
+            var vm = new EnvironmentViewModel(() => true);
+            vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Verified, FridaGadgetAssets.DllSha256);
             Assert.False(vm.CanRestartWudfHost);
-            return Task.FromResult(new WudfHostRestartResult(true, ["instance-1"]));
-        };
-        await vm.RestartWudfHostCommand.ExecuteAsync(null);
-        Assert.Equal([0x961B5CF862EB], calledAddresses);
-        Assert.True(vm.CanRestartWudfHost);
-        Assert.Contains("已重启 WUDF 宿主", vm.WudfHostRestartStatusText);
+            Assert.False(vm.HasWudfHostRestartStatus);
 
-        vm.RestartWudfHostHandler = _ => Task.FromResult(new WudfHostRestartResult(false, [], "pnputil_exit_1"));
-        await vm.RestartWudfHostCommand.ExecuteAsync(null);
-        Assert.Contains("pnputil_exit_1", vm.WudfHostRestartStatusText);
+            vm.ReportWudfTapDeviceState(0x961B5CF862EB, "G10_REMOTE", null, WudfTapStatus.Unavailable, "no_matching_host");
+            Assert.True(vm.CanRestartWudfHost);
+            Assert.Contains("重启 WUDF 宿主", EnvironmentViewModel.ResolveWudfReasonGuidance("no_matching_host"));
 
-        vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Missing, null);
-        Assert.False(vm.CanRestartWudfHost);
+            var calledAddresses = new List<ulong>();
+            vm.RestartWudfHostHandler = addresses =>
+            {
+                calledAddresses.AddRange(addresses);
+                Assert.False(vm.CanRestartWudfHost);
+                return Task.FromResult(new WudfHostRestartResult(true, ["instance-1"]));
+            };
+            await vm.RestartWudfHostCommand.ExecuteAsync(null);
+            Assert.Equal([0x961B5CF862EB], calledAddresses);
+            Assert.True(vm.CanRestartWudfHost);
+            Assert.Contains("已重启 WUDF 宿主", vm.WudfHostRestartStatusText);
+            Assert.Equal("#44FF88", vm.WudfHostRestartStatusColor);
+
+            // Switching UI language must refresh restart status text dynamically.
+            AppLocalization.SetLanguage("en-US");
+            vm.RefreshLocalization();
+            Assert.Contains("Restarted WUDF host", vm.WudfHostRestartStatusText, StringComparison.OrdinalIgnoreCase);
+
+            AppLocalization.SetLanguage("zh-CN");
+            vm.RefreshLocalization();
+            vm.RestartWudfHostHandler = _ => Task.FromResult(new WudfHostRestartResult(false, [], "pnputil_exit_1"));
+            await vm.RestartWudfHostCommand.ExecuteAsync(null);
+            Assert.Contains("pnputil_exit_1", vm.WudfHostRestartStatusText);
+            Assert.Equal("#FF6666", vm.WudfHostRestartStatusColor);
+
+            vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.UnsupportedArch, null);
+            Assert.False(vm.CanRestartWudfHost);
+
+            vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Missing, null);
+            Assert.False(vm.CanRestartWudfHost);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+        }
     }
 
     [Fact]
@@ -1666,12 +1702,14 @@ public class WudfHidTapTests
     }
 
     [Fact]
-    public void EnvironmentViewModel_ReportUnknownHogpDllCommand_PreparesAttachmentAndOpensIssue()
+    public async Task EnvironmentViewModel_ReportUnknownHogpDllCommand_PreparesAttachmentAndOpensIssue()
     {
+        string previousLanguage = AppLocalization.LanguageSetting;
         string root = Path.Combine(Path.GetTempPath(), "rb-unknown-hogp-vm-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {
+            AppLocalization.SetLanguage("zh-CN");
             string dll = Path.Combine(root, UnknownHogpDllReporter.DllFileName);
             File.WriteAllText(dll, "fake-hidovergatt-binary");
             Assert.True(UnknownHogpDllReporter.TryComputeSha256(dll, out string sha));
@@ -1688,25 +1726,33 @@ public class WudfHidTapTests
             vm.OpenUrlAction = url => openedUrl = url;
             vm.UnknownDllUploadRootOverride = Path.Combine(root, "uploads");
             vm.UnknownDllPickerOverride = () => dll;
-            vm.ReportUnknownHogpDllCommand.Execute(null);
+            await vm.ReportUnknownHogpDllCommand.ExecuteAsync(null);
 
             Assert.NotNull(openedUrl);
             Assert.Contains(sha, Uri.UnescapeDataString(openedUrl));
             Assert.Contains("拖入", vm.UnknownHogpDllUploadStatusText);
             Assert.True(vm.CanReportUnknownHogpDll);
 
+            // Switching UI language must refresh upload status text dynamically.
+            AppLocalization.SetLanguage("en-US");
+            vm.RefreshLocalization();
+            Assert.Contains("drag", vm.UnknownHogpDllUploadStatusText, StringComparison.OrdinalIgnoreCase);
+
+            AppLocalization.SetLanguage("zh-CN");
+            vm.RefreshLocalization();
             vm.UnknownDllPickerOverride = () => null;
-            vm.ReportUnknownHogpDllCommand.Execute(null);
+            await vm.ReportUnknownHogpDllCommand.ExecuteAsync(null);
             Assert.False(vm.HasUnknownHogpDllUploadStatus);
 
             string wrong = Path.Combine(root, "wrong.dll");
             File.WriteAllText(wrong, "different binary");
             vm.UnknownDllPickerOverride = () => wrong;
-            vm.ReportUnknownHogpDllCommand.Execute(null);
+            await vm.ReportUnknownHogpDllCommand.ExecuteAsync(null);
             Assert.Contains("SHA-256", vm.UnknownHogpDllUploadStatusText);
         }
         finally
         {
+            AppLocalization.SetLanguage(previousLanguage);
             Directory.Delete(root, recursive: true);
         }
     }
@@ -1764,5 +1810,132 @@ public class WudfHidTapTests
         Assert.NotNull(openedUrl);
         Assert.Equal(vm.FridaInternalsDocUrl, openedUrl);
         Assert.EndsWith("/blob/main/docs/frida-internals.md", openedUrl);
+    }
+
+    [Fact]
+    public void WudfHostInjector_IsMatchingLoadedGadgetPath_NormalizesPrefixAndRejectsStaleDirectory()
+    {
+        string expected = Path.Combine(WudfHostInjector.GetRuntimeDirectory(4200), FridaGadgetAssets.DllFileName);
+        Assert.True(WudfHostInjector.IsMatchingLoadedGadgetPath(expected, expected));
+        Assert.True(WudfHostInjector.IsMatchingLoadedGadgetPath(@"\\?\" + expected, expected));
+        Assert.False(WudfHostInjector.IsMatchingLoadedGadgetPath(
+            Path.Combine(WudfHostInjector.GetRuntimeDirectory(9999), FridaGadgetAssets.DllFileName),
+            expected));
+        Assert.False(WudfHostInjector.IsMatchingLoadedGadgetPath("", expected));
+    }
+
+    [Fact]
+    public void WudfHostInjector_StageRuntime_WritesDllConfigAndScriptInIsolatedHostDir()
+    {
+        int testPid = 900_000 + Random.Shared.Next(1000, 9999);
+        string tempDll = Path.Combine(Path.GetTempPath(), $"rb-stage-src-{Guid.NewGuid():N}.dll");
+        string runtimeDir = WudfHostInjector.GetRuntimeDirectory(testPid);
+        try
+        {
+            File.WriteAllText(tempDll, "staged-dll-payload");
+            string stagedDir = WudfHostInjector.StageRuntime(tempDll, testPid, 54321, "tok123", 3);
+            Assert.Equal(Path.GetFullPath(runtimeDir), stagedDir);
+            Assert.True(File.Exists(Path.Combine(stagedDir, FridaGadgetAssets.DllFileName)));
+            Assert.Contains("54321", File.ReadAllText(Path.Combine(stagedDir, FridaGadgetAssets.ConfigFileName)));
+            Assert.Contains("const RELOAD_NONCE = 3;", File.ReadAllText(Path.Combine(stagedDir, FridaGadgetAssets.ScriptFileName)));
+        }
+        finally
+        {
+            if (File.Exists(tempDll)) File.Delete(tempDll);
+            if (Directory.Exists(runtimeDir)) Directory.Delete(runtimeDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task WudfHidTapReceiver_StartingTimeout_DisarmsPendingHostAndCancelsWhenConnected()
+    {
+        // Case 1: StartAndInject succeeds but Gadget never connects -> timeout disarms host PID and resets listener.
+        int disarmedPid = 0;
+        using (var receiver = new WudfHidTapReceiver { StartingTimeout = TimeSpan.FromMilliseconds(120) })
+        {
+            var failedTcs = new TaskCompletionSource<(WudfTapStatus, string)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            receiver.StatusChanged += (status, reason) =>
+            {
+                if (status == WudfTapStatus.Failed) failedTcs.TrySetResult((status, reason));
+            };
+            var result = receiver.StartAndInject(
+                hostPid: 5511,
+                target: new WudfTapTargetConfig(0x961B5CF862EB, @"BTHLEDevice\test", true),
+                injector: (_, _, _) => new WudfInjectResult(WudfInjectResultKind.Injected, "injected"),
+                disarmConfig: pid => disarmedPid = pid);
+            Assert.True(result.Succeeded);
+            var (status, reason) = await failedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(WudfTapStatus.Failed, status);
+            Assert.Equal("gadget_connect_timeout", reason);
+            Assert.Equal(0, receiver.ListenPort);
+            // Wait briefly for the post-lock disarm callback.
+            for (int i = 0; i < 20 && disarmedPid == 0; i++) await Task.Delay(25);
+            Assert.Equal(5511, disarmedPid);
+        }
+
+        // Case 2: Gadget connects before timeout -> timer is disarmed and receiver stays Connected.
+        using (var receiver = new WudfHidTapReceiver { StartingTimeout = TimeSpan.FromMilliseconds(250) })
+        {
+            string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("11111111-2222-3333-4444-555555555555"));
+            var target = new WudfTapTargetConfig(0x961B5CF862EB, sourceKey, true);
+            Assert.True(receiver.StartServer(target));
+            using var client = new TcpClient();
+            await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+            using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+            using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+            await writer.WriteLineAsync(JsonSerializer.Serialize(new
+            {
+                kind = "ready",
+                token = receiver.SessionTokenForTest,
+                pid = 5512,
+                hook_installed = true,
+                protocol = WudfGadgetScript.InterceptProtocolVersion
+            }));
+            Assert.NotNull(await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+            await Task.Delay(350);
+            Assert.Equal(WudfTapStatus.Connected, receiver.Status);
+            Assert.True(receiver.IsActive);
+        }
+    }
+
+    [Fact]
+    public void EnvironmentViewModel_WudfInjectionNeedsAttention_FlagsMixedConnectedAndFailedDevices()
+    {
+        var vm = new EnvironmentViewModel(() => true);
+        vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Verified, FridaGadgetAssets.DllSha256);
+        vm.ReportWudfTapDeviceState(0x111111111111, "RC003", 4200, WudfTapStatus.Connected, "ready");
+        Assert.False(vm.WudfInjectionNeedsAttention);
+
+        vm.ReportWudfTapDeviceState(0x222222222222, "G10_REMOTE", null, WudfTapStatus.Unavailable, "no_matching_host");
+        Assert.True(vm.WudfInjectionNeedsAttention);
+
+        vm.ReportWudfTapDeviceState(0x222222222222, "G10_REMOTE", 4200, WudfTapStatus.Connected, "ready");
+        Assert.False(vm.WudfInjectionNeedsAttention);
+
+        vm.ReportWudfTapDeviceState(0x222222222222, "G10_REMOTE", 4200, WudfTapStatus.Failed, "stale_gadget_loaded");
+        Assert.True(vm.WudfInjectionNeedsAttention);
+    }
+
+    [Fact]
+    public void WudfHostRecovery_TryFindHidInstanceId_PrefersMatchingContainerId()
+    {
+        const string serviceKey = @"{00001812-0000-1000-8000-00805f9b34fb}_Dev_VID&01620a_PID&0407_REV&0000_961b5cf862eb";
+        Guid cidA = Guid.Parse("10000000-0000-0000-0000-000000000001");
+        Guid cidB = Guid.Parse("20000000-0000-0000-0000-000000000002");
+        var nodes = new[]
+        {
+            new WudfRegistryHidNode(serviceKey, "inst_a", cidA, null),
+            new WudfRegistryHidNode(serviceKey, "inst_b", cidB, null)
+        };
+
+        Assert.True(WudfHostRecovery.TryFindHidInstanceId(nodes, 0x961B5CF862EB, out string matchedB, cidB));
+        Assert.EndsWith("\\inst_b", matchedB);
+    }
+
+    [Fact]
+    public void UnknownHogpDllReporter_RejectsShortHashAndMissingFile()
+    {
+        Assert.Null(UnknownHogpDllReporter.Inspect(Path.Combine(Path.GetTempPath(), "does-not-exist-" + Guid.NewGuid().ToString("N") + ".dll")));
+        Assert.Null(UnknownHogpDllReporter.PrepareUploadCopy("missing.dll", "short"));
     }
 }

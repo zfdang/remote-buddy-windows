@@ -210,7 +210,7 @@
   "Env_Wudf_Hogp_UnknownTitle": "Unrecognized Bluetooth HID driver detected",
   "Env_Wudf_Hogp_UnknownDesc": "After a Windows update, microsoft.bluetooth.profiles.hidovergatt.dll is not in the built-in layout table, so the primary HOGP hook is unavailable. Select the DLL to prepare an attachment and open an issue; drag the DLL into the issue editor to upload it so we can analyze the new offsets and ship an update. No file is uploaded automatically.",
   "Env_Wudf_Hogp_UnknownSummary": "Driver version: {0} · sha256={1}…",
-  "Env_Wudf_Hogp_ReportButton": "Upload DLL and create issue",
+  "Env_Wudf_Hogp_ReportButton": "Prepare DLL & create issue",
   "Env_Wudf_Hogp_Report_PickerTitle": "Select the system microsoft.bluetooth.profiles.hidovergatt.dll",
   "Env_Wudf_Hogp_Report_Running": "Verifying DLL and preparing issue…",
   "Env_Wudf_Hogp_Report_Ready": "Issue page opened. Drag this DLL into the editor as an attachment: {0}",

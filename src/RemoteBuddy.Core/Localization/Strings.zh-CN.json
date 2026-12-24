@@ -210,7 +210,7 @@
   "Env_Wudf_Hogp_UnknownTitle": "检测到未识别的蓝牙 HID 驱动",
   "Env_Wudf_Hogp_UnknownDesc": "Windows 更新后的 microsoft.bluetooth.profiles.hidovergatt.dll 不在内置布局表中，HOGP 主力拦截暂不可用。请选择该 DLL 以准备附件并创建 Issue；在 Issue 页面将 DLL 拖入编辑器上传，我们会据此分析新偏移并发布升级。程序不会自动上传任何文件。",
   "Env_Wudf_Hogp_UnknownSummary": "当前驱动版本: {0} · sha256={1}…",
-  "Env_Wudf_Hogp_ReportButton": "上传 DLL 并创建 Issue",
+  "Env_Wudf_Hogp_ReportButton": "准备 DLL 并创建 Issue",
   "Env_Wudf_Hogp_Report_PickerTitle": "选择系统的 microsoft.bluetooth.profiles.hidovergatt.dll",
   "Env_Wudf_Hogp_Report_Running": "正在校验 DLL 并准备 Issue…",
   "Env_Wudf_Hogp_Report_Ready": "已打开 Issue 页面，请将此 DLL 拖入编辑器作为附件：{0}",

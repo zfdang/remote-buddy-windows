@@ -401,10 +401,16 @@ public class AppSelfUpdaterTests
     [Fact]
     public void ApplyUpdateReplacesGadgetDllBesideExecutable()
     {
-        string gadgetDll = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory, "..", "..", "..", "..",
-            "RemoteBuddy.Platform.Windows", "obj", "frida-gadget",
-            FridaGadgetAssets.Version, FridaGadgetAssets.DllFileName));
+        // Locate the pinned Frida Gadget DLL produced by the Windows build (needed so
+        // FridaGadgetAssets.VerifyDllHash succeeds against the production SHA-256).
+        string? gadgetDll = FridaGadgetAssets.FindBundledDllPath(AppContext.BaseDirectory);
+        if (gadgetDll == null || !File.Exists(gadgetDll))
+        {
+            gadgetDll = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory, "..", "..", "..", "..",
+                "RemoteBuddy.Platform.Windows", "obj", "frida-gadget",
+                FridaGadgetAssets.Version, FridaGadgetAssets.DllFileName));
+        }
         Assert.True(File.Exists(gadgetDll), $"Built Frida Gadget DLL not found at {gadgetDll}");
         byte[] gadgetBytes = File.ReadAllBytes(gadgetDll);
 

@@ -1,6 +1,6 @@
 # G10S Pro BT 按键、HID 报告与 Windows 处理策略
 
-本文记录 G10S Pro BT（`G10_REMOTE`）在 Windows 11 上的 HID 集合、按键报告、Hook 拦截/映射链路与系统级边界。2026-12-24 在真机（`961B5CF862EB`、`v26-12-24.432`）完成添加向导与全键链路验证；同日真机探测（[#202](https://github.com/zfdang/remote-buddy-windows/issues/202)，`v26-12-24.443`）证实 COL03 电源报告与 COL04 飞鼠报告均可被 WUDFHost Hook 捕获。据此**电源键由应用接管并默认执行系统电源（睡眠）；飞鼠（COL04）为内置 non-managed（非托管）报告类，Hook 不拦截不清零，保留 Windows 原生鼠标行为**。
+本文记录 G10S Pro BT（`G10_REMOTE`）在 Windows 11 上的 HID 集合、按键报告、Hook 拦截/映射链路与系统级边界。2026-12-24 在真机（`961B5CF862EB`、`v26-12-24.432`）完成添加向导与全键链路验证；同日真机探测（[#202](https://github.com/zfdang/remote-buddy-windows/issues/202)，`v26-12-24.443`）证实 COL03 电源报告与 COL04 飞鼠报告均可被 WUDFHost Hook 捕获。据此**电源键由应用接管并默认 `Disabled`（未配置，防止误触睡眠，可自由重映射为系统电源等动作）；飞鼠（COL04）为内置 non-managed（非托管）报告类，Hook 不拦截不清零，保留 Windows 原生鼠标行为**。
 
 ## 1. 设备识别
 
