@@ -2,6 +2,9 @@
 
 `src/RemoteBuddy.Platform.Windows/Input/HidOverGattLayouts.cs` 内置 `microsoft.bluetooth.profiles.hidovergatt.dll`（x64）的  
 `SHA-256 → (OnReportValueChanged RVA, this + AddressOffset, BuildVersion)` 映射。  
+表内条目按 **Windows 构建分支 → patch 版本** 分组排列，每组注释标明分支对应的 Windows 版本、patch 数、  
+RVA 集合与 MAC 偏移；有 Winbindex 记录的条目在行尾补充 Windows release 与 KB 线索。  
+运行时仍展平为 `Dictionary<string, HidOverGattLayout>`，按 SHA-256 O(1) 精确查表，不依赖注释。  
 WUDFHost 内的 Frida Gadget 在回调入口读取 `adapter + AddressOffset` 处的 6 字节蓝牙 MAC，  
 与目标遥控器 MAC（正序/反序）比对后清零并上报原始 HID 报告。未命中布局时仅保留 `UMDF_COPY_IOCTL` 兜底。
 
@@ -50,7 +53,8 @@ python3 scripts/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
 3. **解析**：运行 `probe`（或对 Winbindex 中可下载的条目运行 `fetch`）。
 4. **确认 `AddressOffset`**：在 `OnReportValueChanged` 入口附近查看对 `this` 对象的访问，  
    6 字节 MAC 通常位于 `this + 0x18`（24）或 `this + 0x08`（8）。可用同分支已知布局与反汇编证据交叉验证。
-5. **写入布局表**：按 `BuildVersion` 顺序插入 `HidOverGattLayouts.cs`，再运行  
+5. **写入布局表**：按「分支 → patch 版本」插入到 `HidOverGattLayouts.cs` 对应分组内，  
+   保持每组头的 patch 数 / RVA / MAC offset 摘要与行尾 release/KB 注释同步；再运行  
    `dotnet test` 确认布局表相关测试通过（尤其是 SHA-256 唯一性与已知布局解析测试）。
 6. **提交并发布**：布局表更新需要随新版本发布后，用户侧才会生效；在 issue 中告知对应版本。
 

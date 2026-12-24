@@ -43,7 +43,7 @@ MSF_MAGIC = b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\x00\x00\x00"
 SYMBOL_NAME_NEEDLE = b"OnReportValueChanged@HogpGattAdapter@"
 LAYOUT_FILE = "src/RemoteBuddy.Platform.Windows/Input/HidOverGattLayouts.cs"
 LAYOUT_LINE = re.compile(
-    r'^\s*\["([0-9a-fA-F]{64})"\]\s*=\s*new\(0x([0-9A-Fa-f]+),\s*(\d+),\s*("[^"]*"|null)\),?\s*$',
+    r'^\s*\["([0-9a-fA-F]{64})"\]\s*=\s*new\(0x([0-9A-Fa-f]+),\s*(\d+),\s*("[^"]*"|null)\),?\s*(?://.*)?$',
     re.MULTILINE,
 )
 
@@ -353,7 +353,8 @@ def cmd_emit(args: argparse.Namespace) -> int:
         rows.append((version or "", sha, rva, int(offset)))
     for version, sha, rva, offset in sorted(rows):
         ver = f'"{version}"' if version else "null"
-        print(f'            ["{sha}"] = new(0x{rva:X}, {offset}, {ver}),')
+        note = f" // {version}" if version else ""
+        print(f'            ["{sha}"] = new(0x{rva:X}, {offset}, {ver}),{note}')
     return 0
 
 
