@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.ComponentModel;
 using System.Windows;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
@@ -188,7 +189,10 @@ public partial class App : Application
         _memoryManager = new TrayMemoryManager(
             canTrimNow: CanTrimBackgroundMemory,
             releaseUiCaches: ReleaseBackgroundUiCaches,
-            dispatcher: Dispatcher);
+            dispatcher: Dispatcher,
+            canReleaseCaches: CanReleaseBackgroundUiCaches,
+            keepRetryingAfterBackoff: true);
+        _mainViewModel.PropertyChanged += OnMainViewModelPropertyChanged;
 
         // Create a lightweight hidden Win32 window for tray notifications, RawInput,
         // clipboard ownership, and OS broadcasts without instantiating WPF MainWindow.
@@ -448,14 +452,29 @@ public partial class App : Application
         }
     }
 
-    private bool CanTrimBackgroundMemory() =>
+    private bool CanReleaseBackgroundUiCaches() =>
         !_isExplicitExit &&
         Volatile.Read(ref _isShuttingDown) == 0 &&
         !_isSystemShutdown &&
         Volatile.Read(ref _mainWindow) == null &&
         Volatile.Read(ref _activeDialogCount) == 0 &&
-        _trayHost is { HasTransientWindowsOpen: false } &&
+        _trayHost is { HasTransientWindowsOpen: false };
+
+    private bool CanTrimBackgroundMemory() =>
+        CanReleaseBackgroundUiCaches() &&
         _mainViewModel is { IsVoiceActive: false };
+
+    private void OnMainViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.IsVoiceActive) &&
+            _mainViewModel is { IsVoiceActive: false } &&
+            CanReleaseBackgroundUiCaches())
+        {
+            // Voice just ended: retry the deferred compact/trim promptly instead of
+            // waiting for the next backoff tick.
+            _memoryManager?.ScheduleTrim(TimeSpan.FromSeconds(2));
+        }
+    }
 
     private void ReleaseBackgroundUiCaches()
     {
@@ -671,7 +690,11 @@ public partial class App : Application
         _exitRequestWait = null;
         _exitRequestEvent?.Dispose();
         _exitRequestEvent = null;
-        if (_mainViewModel != null) _mainViewModel.GeneralVm.ColorModeChanged -= RefreshColorModeIfApplied;
+        if (_mainViewModel != null)
+        {
+            _mainViewModel.GeneralVm.ColorModeChanged -= RefreshColorModeIfApplied;
+            _mainViewModel.PropertyChanged -= OnMainViewModelPropertyChanged;
+        }
         _trayHost?.Dispose();
         _trayHost = null;
         _mainViewModel?.Dispose();

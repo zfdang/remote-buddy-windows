@@ -790,6 +790,71 @@ public class TrayMemoryOptimizationTests
         if (threadEx != null) throw threadEx;
     }
 
+    [Fact]
+    public void TrayMemoryManager_ReleasesUiCachesWhileVoiceBlocksCompactAndKeepsRetrying()
+    {
+        int releaseCount = 0;
+        int trimCount = 0;
+        int checkCount = 0;
+        using var released = new ManualResetEventSlim(false);
+        using var manager = new TrayMemoryManager(
+            canTrimNow: () =>
+            {
+                Interlocked.Increment(ref checkCount);
+                return false;
+            },
+            releaseUiCaches: () =>
+            {
+                Interlocked.Increment(ref releaseCount);
+                released.Set();
+            },
+            compactAndTrim: () => Interlocked.Increment(ref trimCount),
+            retryDelays:
+            [
+                TimeSpan.FromMilliseconds(20),
+                TimeSpan.FromMilliseconds(40)
+            ],
+            canReleaseCaches: () => true,
+            keepRetryingAfterBackoff: true);
+
+        manager.ScheduleTrim(TimeSpan.FromMilliseconds(20));
+
+        Assert.True(released.Wait(TimeSpan.FromSeconds(3)), "Expected UI caches to be released even when compact is deferred.");
+        Thread.Sleep(300);
+
+        Assert.True(Volatile.Read(ref checkCount) >= 6, "Expected deferred trim to keep polling after the backoff budget.");
+        Assert.True(Volatile.Read(ref releaseCount) >= 2);
+        Assert.Equal(0, Volatile.Read(ref trimCount));
+    }
+
+    [Fact]
+    public void TrayMemoryManager_CompactsOnceVoiceEndsAfterBackoffExhaustion()
+    {
+        int checkCount = 0;
+        int trimCount = 0;
+        using var trimmed = new ManualResetEventSlim(false);
+        using var manager = new TrayMemoryManager(
+            canTrimNow: () => Volatile.Read(ref checkCount) >= 5,
+            releaseUiCaches: () => Interlocked.Increment(ref checkCount),
+            compactAndTrim: () =>
+            {
+                Interlocked.Increment(ref trimCount);
+                trimmed.Set();
+            },
+            retryDelays:
+            [
+                TimeSpan.FromMilliseconds(20),
+                TimeSpan.FromMilliseconds(40)
+            ],
+            canReleaseCaches: () => true,
+            keepRetryingAfterBackoff: true);
+
+        manager.ScheduleTrim(TimeSpan.FromMilliseconds(20));
+
+        Assert.True(trimmed.Wait(TimeSpan.FromSeconds(3)), "Expected trim to run once voice ended, even after backoff budget was spent.");
+        Assert.Equal(1, Volatile.Read(ref trimCount));
+    }
+
     private static T? FindVisualChild<T>(DependencyObject root) where T : DependencyObject
     {
         if (root is T match) return match;

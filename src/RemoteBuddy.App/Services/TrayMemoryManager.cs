@@ -27,11 +27,13 @@ internal sealed class TrayMemoryManager : IDisposable
     ];
 
     private readonly object _lock = new();
+    private readonly Func<bool> _canReleaseCaches;
     private readonly Func<bool> _canTrimNow;
     private readonly Action _releaseUiCaches;
     private readonly Action _compactAndTrim;
     private readonly Dispatcher? _dispatcher;
     private readonly TimeSpan[] _retryDelays;
+    private readonly bool _keepRetryingAfterBackoff;
     private readonly Timer _timer;
 
     private long _generation;
@@ -45,13 +47,17 @@ internal sealed class TrayMemoryManager : IDisposable
         Action releaseUiCaches,
         Action? compactAndTrim = null,
         Dispatcher? dispatcher = null,
-        IReadOnlyList<TimeSpan>? retryDelays = null)
+        IReadOnlyList<TimeSpan>? retryDelays = null,
+        Func<bool>? canReleaseCaches = null,
+        bool keepRetryingAfterBackoff = false)
     {
         _canTrimNow = canTrimNow ?? throw new ArgumentNullException(nameof(canTrimNow));
+        _canReleaseCaches = canReleaseCaches ?? _canTrimNow;
         _releaseUiCaches = releaseUiCaches ?? throw new ArgumentNullException(nameof(releaseUiCaches));
         _compactAndTrim = compactAndTrim ?? CompactHeapAndTrimWorkingSet;
         _dispatcher = dispatcher;
         _retryDelays = retryDelays == null ? DefaultRetryBackoffDelays : [.. retryDelays];
+        _keepRetryingAfterBackoff = keepRetryingAfterBackoff;
         _timer = new Timer(OnTimerTick, null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -94,7 +100,17 @@ internal sealed class TrayMemoryManager : IDisposable
         lock (_lock)
         {
             if (_disposed || gen != Volatile.Read(ref _generation)) return;
-            if (_retryIndex >= _retryDelays.Length)
+            if (_retryIndex >= _retryDelays.Length && _keepRetryingAfterBackoff && _retryDelays.Length > 0)
+            {
+                // Keep polling at the longest backoff while the tray stays idle-blocked
+                // (e.g. during continuous voice use), so a later quiet moment still trims.
+                scheduledDelay = _retryDelays[^1];
+                attempt = _retryDelays.Length;
+                Volatile.Write(ref _pendingGeneration, gen);
+                ChangeTimerLocked(scheduledDelay);
+                scheduled = true;
+            }
+            else if (_retryIndex >= _retryDelays.Length)
             {
                 exhausted = true;
             }
@@ -147,7 +163,7 @@ internal sealed class TrayMemoryManager : IDisposable
         try
         {
             if (_disposed || gen != Volatile.Read(ref _generation)) return;
-            if (!_canTrimNow())
+            if (!_canReleaseCaches())
             {
                 shouldRetry = true;
                 return;
@@ -164,12 +180,14 @@ internal sealed class TrayMemoryManager : IDisposable
                     try
                     {
                         if (_disposed || gen != Volatile.Read(ref _generation)) return;
-                        if (!_canTrimNow())
+                        if (!_canReleaseCaches())
                         {
                             retryAfterUiCheck = true;
                             return;
                         }
 
+                        // UI caches can be released even while voice is active; only the
+                        // blocking GC / working-set trim below needs the voice-idle gate.
                         _releaseUiCaches();
 
                         if (_disposed || gen != Volatile.Read(ref _generation)) return;
@@ -199,9 +217,16 @@ internal sealed class TrayMemoryManager : IDisposable
                     }
                 });
 
-                operation.Aborted += (_, _) => ReleaseTrimSlot();
+                void OnOperationAborted(object? _, EventArgs __)
+                {
+                    ReleaseTrimSlot();
+                    TryScheduleRetry(gen);
+                }
+                operation.Aborted += OnOperationAborted;
                 if (operation.Status == DispatcherOperationStatus.Aborted)
                 {
+                    operation.Aborted -= OnOperationAborted;
+                    OnOperationAborted(this, EventArgs.Empty);
                     return;
                 }
 
@@ -279,7 +304,7 @@ internal sealed class TrayMemoryManager : IDisposable
                 using var proc = Process.GetCurrentProcess();
                 double wsMb = proc.WorkingSet64 / (1024.0 * 1024.0);
                 double privMb = proc.PrivateMemorySize64 / (1024.0 * 1024.0);
-                AppLogger.Debug(
+                AppLogger.Info(
                     $"Tray idle memory trim complete: workingSetTrimmed={trimmed}, workingSetMB={wsMb:F1}, privateMB={privMb:F1}",
                     nameof(TrayMemoryManager));
             }
