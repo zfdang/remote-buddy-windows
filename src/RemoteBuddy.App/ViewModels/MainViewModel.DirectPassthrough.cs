@@ -84,7 +84,21 @@ public partial class MainViewModel
         ushort vk = MapHidKeyboardUsageToVirtualKey(keyboardUsage);
         if (vk == 0) return;
 
-        StopDirectPassthrough(address, button);
+        // Windows tracks the output key globally. Share its timer until the last
+        // physical owner releases it, even when the owners are different remotes.
+        var owner = (address, button);
+        if (_directPassthroughHeld.TryGetValue(owner, out var previous))
+        {
+            if (previous.VirtualKey == vk) return;
+            StopDirectPassthrough(address, button);
+        }
+        var existing = _directPassthroughHeld.Values.FirstOrDefault(h => h.VirtualKey == vk);
+        if (existing != null)
+        {
+            _directPassthroughHeld[owner] = existing;
+            return;
+        }
+
         var hold = new DirectPassthroughHold(keyboardUsage, vk);
         _directPassthroughHeld[(address, button)] = hold;
         SendDirectPassthroughKeyForTest(vk, false);
@@ -95,6 +109,7 @@ public partial class MainViewModel
     private bool StopDirectPassthrough(ulong address, RemoteButton button)
     {
         if (!_directPassthroughHeld.Remove((address, button), out var hold)) return false;
+        if (_directPassthroughHeld.ContainsValue(hold)) return true;
         hold.Stop(SendDirectPassthroughKeyForTest);
         AppLogger.Info($"Direct passthrough key up: addr=0x{address:X12}, button={button}, hidUsage=0x{hold.Usage:X2}, vk=0x{hold.VirtualKey:X2}", "MainViewModel");
         return true;

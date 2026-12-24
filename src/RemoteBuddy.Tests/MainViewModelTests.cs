@@ -4239,6 +4239,63 @@ public class MainViewModelTests
         }
     }
 
+    private sealed class TwoHogpRemotes : IDisposable
+    {
+        public const ulong First = 0x112233445501;
+        public const ulong Second = 0x112233445502;
+        private readonly string _path = Path.Combine(Path.GetTempPath(), $"hogp-pair-{Guid.NewGuid():N}.json");
+        public TestBluetoothManager Bluetooth { get; } = new() { IsConnected = true, IsReady = true };
+        public MainViewModel Vm { get; }
+        public List<ushort> Releases { get; } = [];
+        public List<ButtonAction> Actions { get; } = [];
+
+        public TwoHogpRemotes()
+        {
+            var config = new ConfigService(_path);
+            foreach (ulong address in new[] { First, Second })
+            {
+                config.Current.Devices.Add(new RemoteDevice
+                {
+                    Id = $"{address:X12}", BluetoothAddress = address, Name = "Chromecast Remote",
+                    ModelType = RemoteModelType.GoogleG9N9N,
+                    Mappings = [new ButtonMapping { Button = RemoteButton.Ok, SingleClick = ConfiguredButtonAction.DirectPassthrough }]
+                });
+                Bluetooth.ReadyAddresses.Add(address);
+            }
+            config.Current.SelectedDeviceId = config.Current.Devices[0].Id;
+            Vm = new MainViewModel(config, Bluetooth, action => Actions.Add(action.Action))
+            {
+                SendDirectPassthroughKeyForTest = (key, up) =>
+                {
+                    if (up) Releases.Add(key);
+                    return true;
+                }
+            };
+        }
+
+        public void Dispose()
+        {
+            Vm.Dispose();
+            File.Delete(_path);
+            File.Delete(_path + ".bak");
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Hogp_SameOutputKeyStaysDownUntilBothRemotesRelease(bool releaseFirstOwner)
+    {
+        using var pair = new TwoHogpRemotes();
+        pair.Vm.OnWudfHogpReport(TwoHogpRemotes.First, [7]);
+        pair.Vm.OnWudfHogpReport(TwoHogpRemotes.Second, [7]);
+        pair.Vm.OnWudfHogpReport(releaseFirstOwner ? TwoHogpRemotes.First : TwoHogpRemotes.Second, [0]);
+        Assert.Empty(pair.Releases);
+        pair.Vm.OnWudfHogpReport(releaseFirstOwner ? TwoHogpRemotes.Second : TwoHogpRemotes.First, [0]);
+        Assert.Equal([(ushort)0x20], pair.Releases);
+        Assert.Empty(pair.Actions);
+    }
+
     public static IEnumerable<object[]> WudfHogpHardwareVariantReports()
     {
         // G9N9N 8-byte indexed HOGP report (index 3 = Up) and 1-byte short report (index 7 = Ok).
