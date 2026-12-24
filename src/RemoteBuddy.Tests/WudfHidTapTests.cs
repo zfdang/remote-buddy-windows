@@ -1338,4 +1338,58 @@ public class WudfHidTapTests
         var only = Assert.Single(hogpReports);
         Assert.Equal([0x02, 0xE9, 0x00], only);
     }
+
+    [Fact]
+    public async Task WudfHidTapReceiver_NonManagedKeyboardReport_IsLoggedButNotDecoded()
+    {
+        ulong mac = 0x112233445566;
+        string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("f1e2d3c4-b5a6-4789-8012-3456789abcde"));
+        var target = new WudfTapTargetConfig(mac, sourceKey, true, NonManaged: new T1RemoteDefinition().HookNonManaged);
+        using var receiver = new WudfHidTapReceiver();
+        var rawEvents = new List<WudfTapRawEvent>();
+        var keyboardEvents = new List<(RemoteButton Button, bool IsDown, bool Intercepted)>();
+        var rawTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        receiver.RawEventReceived += raw => { lock (rawEvents) rawEvents.Add(raw); rawTcs.TrySetResult(); };
+        receiver.KeyboardButtonEvent += (_, btn, isDown, intercepted) =>
+        {
+            lock (keyboardEvents) keyboardEvents.Add((btn, isDown, intercepted));
+        };
+
+        Assert.True(receiver.StartServer(target));
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+        using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "ready",
+            token = receiver.SessionTokenForTest,
+            pid = 3804,
+            hook_installed = true,
+            hogp_hook_state = "ready",
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+        Assert.NotNull(await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+
+        // T1 OK (0x28) is non-managed in the keyboard allowlist: Windows handles it natively.
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "keyboard_report",
+            raw = "010000280000000000",
+            intercepted = false,
+            non_managed = true,
+            source_key = sourceKey
+        }));
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "heartbeat",
+            pid = 3804,
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+        await rawTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(100);
+
+        Assert.Contains(rawEvents, e => e.Kind == "keyboard_report" && !e.Intercepted && e.ByteCount == 9);
+        Assert.Empty(keyboardEvents);
+    }
 }

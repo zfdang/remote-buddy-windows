@@ -807,11 +807,16 @@ public sealed class WudfHidTapReceiver : IDisposable
         catch (FormatException) { return; }
 
         bool intercepted = TryGetBoolean(root, "intercepted", out bool ic) && ic;
+        bool nonManaged = TryGetBoolean(root, "non_managed", out bool nm) && nm;
         ulong address = ResolveAddress(TryGetString(root, "source_key", out string? sk) ? sk : null);
         if (address != 0)
         {
             RawEventReceived?.Invoke(new WudfTapRawEvent(address, "keyboard_report", rawHex, report.Length, intercepted));
         }
+
+        // Non-managed keyboard usages (e.g. T1 OK/arrows/rear QWERTY) pass through to Windows
+        // untouched: log the raw diagnostic but never decode or dispatch them to the app.
+        if (nonManaged) return;
 
         if (!HidKeyboardUsageMap.TryReadKeyboardUsages(report, out var currentUsages))
             return;
@@ -882,11 +887,14 @@ public sealed class WudfHidTapReceiver : IDisposable
             return;
 
         bool intercepted = TryGetBoolean(root, "intercepted", out bool ic) && ic;
+        bool nonManaged = TryGetBoolean(root, "non_managed", out bool nm) && nm;
         ulong address = ResolveAddress(TryGetString(root, "source_key", out string? sk) ? sk : null);
         if (address != 0)
         {
             RawEventReceived?.Invoke(new WudfTapRawEvent(address, "consumer_report", rawHex, report.Length, intercepted));
         }
+
+        if (nonManaged) return;
 
         var transitions = new List<(RemoteButton Button, bool IsDown)>();
         lock (_lock)

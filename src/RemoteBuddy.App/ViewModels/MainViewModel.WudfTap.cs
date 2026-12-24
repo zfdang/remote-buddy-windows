@@ -232,11 +232,13 @@ public partial class MainViewModel
 
     private void OnWudfKeyboardButton(ulong address, RemoteButton button, bool isDown, bool intercepted)
     {
+        if (!intercepted) return;
         RunOnUi(() => HandleDeviceButton(address, button, isDown, InputSource.WudfTap));
     }
 
     private void OnWudfConsumerButton(ulong address, RemoteButton button, bool isDown, bool intercepted)
     {
+        if (!intercepted) return;
         RunOnUi(() => HandleDeviceButton(address, button, isDown, InputSource.WudfTap));
     }
 
