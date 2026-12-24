@@ -66,6 +66,22 @@
                 </StackPanel>
             </Border>
 
+            <!-- Incomplete installation: required DLL missing or mismatched after a partial upgrade -->
+            <Border Background="{Binding WudfStatusBadgeBgColor, Converter={StaticResource ThemeBrushConverter}}"
+                    BorderBrush="{Binding WudfStatusBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}"
+                    BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,18,0,0"
+                    Visibility="{Binding ShowIncompleteInstallSection, Converter={StaticResource BoolToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="{resources:Loc Env_Install_Title}" FontSize="16" FontWeight="SemiBold"
+                               Foreground="{Binding WudfStatusBadgeColor, Converter={StaticResource ThemeBrushConverter}}"/>
+                    <TextBlock Text="{Binding IncompleteInstallMessage}" Margin="0,10,0,0"
+                               Foreground="{DynamicResource PrimaryTextBrush}" FontSize="13" TextWrapping="Wrap"/>
+                    <Button Content="{resources:Loc Env_Install_Download}" Foreground="White" Margin="0,12,0,0"
+                            Padding="14,8" HorizontalAlignment="Left" Background="{DynamicResource Palette_007ACC}"
+                            Command="{Binding DownloadFullPackageCommand}"/>
+                </StackPanel>
+            </Border>
+
             <!-- WUDFHost / Frida Gadget Driver-Host Interception -->
             <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,18,0,0">

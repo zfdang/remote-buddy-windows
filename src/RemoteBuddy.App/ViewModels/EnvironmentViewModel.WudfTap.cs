@@ -4,6 +4,8 @@
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using RemoteBuddy.App.Services;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Platform.Windows.Input;
 
@@ -308,6 +310,21 @@ public partial class EnvironmentViewModel
 
     public bool HasWudfAssetGuidance => !string.IsNullOrEmpty(WudfAssetGuidanceText);
 
+    /// <summary>
+    /// True when the bundled HID-tap DLL is missing or fails hash verification
+    /// (typical of an updater that replaced only the executable).
+    /// </summary>
+    public bool ShowIncompleteInstallSection => _wudfGadgetAssetState is WudfGadgetAssetState.Missing or WudfGadgetAssetState.HashMismatch;
+
+    public string IncompleteInstallMessage => AppLocalization.Format(
+        "Env_Install_Message",
+        FridaGadgetAssets.RelativeDllPath.Replace('/', '\\'));
+
+    internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
+
+    [RelayCommand]
+    private void DownloadFullPackage() => OpenUrlAction(AppLinks.WebsiteUrl);
+
     internal static string ResolveWudfReasonGuidance(string? reason) => reason switch
     {
         "bundled_hash_mismatch" or "staged_hash_mismatch" or "gadget_dll_missing" =>
@@ -445,5 +462,7 @@ public partial class EnvironmentViewModel
         OnPropertyChanged(nameof(WudfHidOverGattSummaryText));
         OnPropertyChanged(nameof(WudfAssetGuidanceText));
         OnPropertyChanged(nameof(HasWudfAssetGuidance));
+        OnPropertyChanged(nameof(ShowIncompleteInstallSection));
+        OnPropertyChanged(nameof(IncompleteInstallMessage));
     }
 }

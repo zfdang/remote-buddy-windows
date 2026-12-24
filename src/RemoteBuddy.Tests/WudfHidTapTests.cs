@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Win32;
+using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
@@ -1448,5 +1449,45 @@ public class WudfHidTapTests
         string summary = WudfHidTapReceiver.FormatHogpHeartbeat(doc.RootElement);
         Assert.Contains("nonManaged=3", summary);
         Assert.Contains("copyNonManaged=42", summary);
+    }
+
+    [Fact]
+    public void EnvironmentViewModel_IncompleteInstallSection_OnlyShowsWhenDllUnavailable()
+    {
+        var vm = new EnvironmentViewModel(() => true);
+        Assert.False(vm.ShowIncompleteInstallSection);
+
+        vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Verified, FridaGadgetAssets.DllSha256);
+        Assert.False(vm.ShowIncompleteInstallSection);
+
+        vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.UnsupportedArch, null);
+        Assert.False(vm.ShowIncompleteInstallSection);
+
+        vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Missing, null);
+        Assert.True(vm.ShowIncompleteInstallSection);
+        Assert.Contains(@"native\RemoteBuddyHidTap.dll", vm.IncompleteInstallMessage);
+        Assert.Contains("请从官网下载完整发布包", vm.IncompleteInstallMessage);
+
+        vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.HashMismatch, new string('b', 64));
+        Assert.True(vm.ShowIncompleteInstallSection);
+
+        var opened = new List<string>();
+        vm.OpenUrlAction = url => opened.Add(url);
+        vm.DownloadFullPackageCommand.Execute(null);
+        Assert.Equal([AppLinks.WebsiteUrl], opened);
+
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            AppLocalization.SetLanguage("en-US");
+            vm.RefreshLocalization();
+            Assert.Contains(@"native\RemoteBuddyHidTap.dll", vm.IncompleteInstallMessage);
+            Assert.Contains("Download the complete release package", vm.IncompleteInstallMessage);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+            vm.RefreshLocalization();
+        }
     }
 }
