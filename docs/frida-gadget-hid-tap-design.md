@@ -41,11 +41,11 @@ Remote Buddy 以 **Frida Gadget 注入 `WUDFHost.exe`** 的方式，在 Windows 
 
 - 内置 `Frida Gadget 17.15.3`（Windows x64，`native/RemoteBuddyHidTap.dll`），随发布包分发，固定 SHA-256 校验；
 - 通过本地回环 TCP 建立控制通道，使用会话令牌认证，命令行参数含 `selected_key`；
-- `intercept_control / enable` 携带目标列表 `targets[]`（`selected_key`、`mac_hex`、`exclusive_source_verified`、`observe_only`、`non_managed_report_ids`、`non_managed_hogp_lengths`、`non_managed_hogp_excluded_first_bytes`）与 `hogp_layout`；
+- `intercept_control / enable` 携带目标列表 `targets[]`（`selected_key`、`mac_hex`、`exclusive_source_verified`、`observe_only`、`non_managed_report_ids`、`non_managed_hogp_lengths`、`non_managed_hogp_excluded_first_bytes`、`managed_keyboard_usages`）与 `hogp_layout`；
 - 租约 `<= 5000 ms` 定期续期，应用退出、断开或租约过期时释放拦截状态与按住状态，恢复系统原生输入（`disable` 清空目标但不就地 detach HOGP 拦截器，避免回调永久失效）；
 - 目标列表变化通过重新发送 `enable` / `disable` 热更新，无需重新注入。
 
-脚本构建标识 `ScriptBuildId = rb-wudf-tap-6`，协议版本 `InterceptProtocolVersion = 2`。
+脚本构建标识 `ScriptBuildId = rb-wudf-tap-7`，协议版本 `InterceptProtocolVersion = 2`。
 
 ---
 
@@ -68,7 +68,7 @@ Hook `WUDFHost.exe` 的 `DeviceIoControl` / `NtDeviceIoControlFile`，关注 `UM
 
 - **9 字节键盘报告** `[0x01, mod, reserved, k1..k6]`、**3 字节 Consumer 报告** `[0x02, lo, hi]`，以及 **1–64 字节通用报告**（`raw_copy_report`）；
 - `bind_copy_handle` 绑定后即视为 `interceptionReady=true`，不再要求 neutral 报告握手；
-- `processKeyboardCopy` / `processConsumerCopy` / `processRawCopy` 与 HOGP 路径统一策略：**managed 的目标设备报告全清零并上报原始报告**（`keyboard_report` / `consumer_report` / `raw_copy_report`，`intercepted=true`），不再按 usage 白名单选择性抑制；命中 `non_managed_report_ids`（G10S / T1 Report 4 飞鼠、T1 Vendor `0x5A`）或 `classifyKeyboardNonManaged`（T1 非托管键盘 usage）的报告以 `intercepted=false, non_managed=true` 上报，仅累加 `copyHealth.non_managed_reports`，接收器不解码、不派发；
+- `processKeyboardCopy` / `processConsumerCopy` / `processRawCopy` 与 HOGP 路径统一策略：**managed 的目标设备报告全清零并上报原始报告**（`keyboard_report` / `consumer_report` / `raw_copy_report`，`intercepted=true`），不再按 usage 白名单选择性抑制；命中 `non_managed_report_ids`（G10S / T1 Report 4 飞鼠、T1 Vendor `0x5A`）或 `classifyKeyboardNonManaged`（T1 非托管键盘 usage）的报告**不拦截、不清零且不逐帧上报**，仅累加 `copyHealth.non_managed_reports` 并在心跳中输出为 `copyNonManaged`；接收器对旧版脚本可能上报的 `non_managed=true` 帧仍仅记录诊断、不解码、不派发；
 - 当 HOGP 路径已对该目标生效（`target.hogpActive=true` 且非 `observeOnly`）时，抑制 `raw_copy_report` 上报（仍更新看门狗时间戳），防止清零后的二次读取被误判为按键释放；当 `hidovergatt.dll` 未命中内置偏移表时，`raw_copy_report` 作为兜底路径直接交给协议解码器；
 - `WudfHidTapReceiver.HandleKeyboardReport` 对 `non_managed=true` 仅记录诊断、不解码不派发；对 managed 报告将解码出的所有键盘 usage 派发给 App，由 App 决定执行映射还是直通。
 
@@ -80,7 +80,7 @@ Hook `WUDFHost.exe` 的 `DeviceIoControl` / `NtDeviceIoControlFile`，关注 `UM
 
 | 类别 | Hook 行为 | App 行为 |
 | :--- | :--- | :--- |
-| **non-managed**（内置，G10S Pro BT / T1 Remote 的 COL04 飞鼠；T1 另含 Vendor `0x5A` 与非白名单键盘 usage） | **不拦截、不清零**，原始报告直接交给 Windows 原生处理（HOGP 路径仅累加心跳计数；copy 路径仅上报诊断） | 不解码、不派发、不发键 |
+| **non-managed**（内置，G10S Pro BT / T1 Remote 的 COL04 飞鼠；T1 另含 Vendor `0x5A` 与非白名单键盘 usage） | **不拦截、不清零**，原始报告直接交给 Windows 原生处理（HOGP 与 copy 路径均仅累加心跳计数，不逐帧上报） | 不解码、不派发、不发键 |
 | **managed** | 在驱动宿主内整包清零，清零前的原始报告只上报 Remote Buddy App；系统收不到有效输入 | 分为**直通（DirectPassthrough）**与**映射（Mapped）**两种状态 |
 
 对 managed 按键，App 的两种状态规则如下：

@@ -110,7 +110,7 @@ BLE 遥控器 (hidovergatt.dll)
 
 - **原理**：在 `WUDFHost.exe` 内 Hook `DeviceIoControl` / `NtDeviceIoControlFile`（`UMDF_COPY_IOCTL = 0x80018483`，9B 键盘 / 3B Consumer）与 `microsoft.bluetooth.profiles.hidovergatt.dll` 的 `HogpGattAdapter::OnReportValueChanged`；按 PnP `ContainerID`、`HostPid`（DWORD/QWORD）与 6B 蓝牙 MAC（正/反序）确认设备归属，**目标设备报告一律整包清零并上报原始报文**。
 - **输出职责**：Hook 永不向系统发键；所有输出由 App 完成——非直通键执行映射，仅 `Up/Down/Left/Right/Ok` 五键按可配置键码发送 `KeyDown`/`KeyUp` 与连发。
-- **工程实现**：内置 **104 个** Windows 10/11 `hidovergatt.dll` SHA-256 布局表（不下载 PDB）；按 `HostPid` 单 Gadget 同宿主多设备复用；本地回环令牌认证与 `<= 5000 ms` 租约保活；脚本 `rb-wudf-tap-6`。
+- **工程实现**：内置 **104 个** Windows 10/11 `hidovergatt.dll` SHA-256 布局表（不下载 PDB）；按 `HostPid` 单 Gadget 同宿主多设备复用；本地回环令牌认证与 `<= 5000 ms` 租约保活；脚本 `rb-wudf-tap-7`。
 - **代价与边界**：需管理员权限；向系统驱动宿主注入可能被第三方安全软件拦截；`hidovergatt.dll` 未命中内置布局表时仅剩 9B/3B copy 兜底通道，短报告设备会失去按键。详见 [Frida Gadget 驱动宿主 HID 拦截设计](frida-gadget-hid-tap-design.md)。
 
 ---

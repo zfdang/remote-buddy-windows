@@ -1392,4 +1392,61 @@ public class WudfHidTapTests
         Assert.Contains(rawEvents, e => e.Kind == "keyboard_report" && !e.Intercepted && e.ByteCount == 9);
         Assert.Empty(keyboardEvents);
     }
+
+    [Fact]
+    public void WudfHidTapReceiver_StartServer_PreservesTargetsAddedWhileInjectionPending()
+    {
+        ulong addrA = 0x112233445566;
+        ulong addrB = 0xAABBCCDDEEFF;
+        string keyA = WudfHostLocator.ComputeSourceKey(Guid.Parse("d8b5e6f2-2cf6-4f92-b1ab-2e2f0b8b8b3c"));
+        string keyB = WudfHostLocator.ComputeSourceKey(Guid.Parse("a1b2c3d4-e5f6-4789-9012-3456789abcde"));
+        var targetA = new WudfTapTargetConfig(addrA, keyA, false);
+        var targetB = new WudfTapTargetConfig(addrB, keyB, true);
+
+        using var receiver = new WudfHidTapReceiver();
+        Assert.Equal(WudfTapStatus.Idle, receiver.Status);
+        receiver.MarkStartPending();
+        Assert.Equal(WudfTapStatus.Starting, receiver.Status);
+
+        // A second remote sync adds target B while target A's StartAndInject is still queued.
+        receiver.UpdateTargets([targetA, targetB]);
+        Assert.True(receiver.StartServer([targetA]));
+
+        Assert.Equal(WudfTapStatus.Starting, receiver.Status);
+        Assert.Contains(addrA, receiver.ActiveAddresses);
+        Assert.Contains(addrB, receiver.ActiveAddresses);
+        Assert.Equal(targetB, receiver.GetTarget(addrB));
+        Assert.True(receiver.HasTarget(addrA));
+    }
+
+    [Fact]
+    public void WudfGadgetScript_TracksManagedUsagesPerKey_AndSuppressesNonManagedCopyReports()
+    {
+        Assert.Equal("rb-wudf-tap-7", WudfGadgetScript.ScriptBuildId);
+        string script = WudfGadgetScript.BuildScriptSource(45678, "abc123");
+        Assert.Contains("managedKbdHeldUsages: new Set()", script);
+        Assert.Contains("const currentManaged = new Set();", script);
+        Assert.Contains("target.managedKbdHeldUsages = currentManaged;", script);
+        Assert.Contains("if (target.managedKbdHeldUsages.size > 0)", script);
+        Assert.Contains("targets.forEach(t => { t.managedKbdHeldUsages = new Set(); });", script);
+        Assert.DoesNotContain("managedKbdHeld = ", script);
+        Assert.Matches(@"if \(this\.ownedEvent\.non_managed\) \{\s+copyHealth\.non_managed_reports\+\+;\s+return;\s+\}", script);
+        Assert.Contains("copy_health: Object.assign({}, copyHealth", script);
+    }
+
+    [Fact]
+    public void WudfHidTapReceiver_HeartbeatSummary_IncludesCopyNonManagedCount()
+    {
+        using var doc = JsonDocument.Parse("""
+            {
+              "hogp_hook_state": "ready",
+              "target_count": 1,
+              "hogp_diag": { "calls": 10, "non_managed_reports": 3 },
+              "copy_health": { "non_managed_reports": 42 }
+            }
+            """);
+        string summary = WudfHidTapReceiver.FormatHogpHeartbeat(doc.RootElement);
+        Assert.Contains("nonManaged=3", summary);
+        Assert.Contains("copyNonManaged=42", summary);
+    }
 }

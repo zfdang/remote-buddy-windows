@@ -109,6 +109,18 @@ public sealed class WudfHidTapReceiver : IDisposable
         lock (_lock) return _targets.TryGetValue(address, out var target) ? target : null;
     }
 
+    /// <summary>
+    /// Marks a newly created receiver as starting before its injection task is scheduled,
+    /// so a concurrent target sync does not dispose and re-inject the same WUDFHost PID.
+    /// </summary>
+    public void MarkStartPending()
+    {
+        lock (_lock)
+        {
+            if (_status == WudfTapStatus.Idle) SetStatusLocked(WudfTapStatus.Starting, "injecting");
+        }
+    }
+
     public bool StartServer(WudfTapTargetConfig target, string? sessionToken = null) =>
         StartServer([target], sessionToken);
 
@@ -116,9 +128,19 @@ public sealed class WudfHidTapReceiver : IDisposable
     {
         lock (_lock)
         {
+            // UpdateTargets may have added devices while StartAndInject was queued on a
+            // background task. Preserve those newer targets instead of replacing them with
+            // the caller's stale snapshot; caller targets only fill missing addresses.
+            var existing = _targets.Values.ToArray();
             StopLocked();
+            foreach (var target in existing)
+            {
+                _targets[target.BluetoothAddress] = target;
+                _addressesBySourceKey[target.SourceKey] = target.BluetoothAddress;
+            }
             foreach (var target in targets)
             {
+                if (_targets.ContainsKey(target.BluetoothAddress)) continue;
                 _targets[target.BluetoothAddress] = target;
                 _addressesBySourceKey[target.SourceKey] = target.BluetoothAddress;
             }
@@ -976,12 +998,16 @@ public sealed class WudfHidTapReceiver : IDisposable
         HogpReportReceived?.Invoke(address, report);
     }
 
-    private static string FormatHogpHeartbeat(JsonElement root)
+    internal static string FormatHogpHeartbeat(JsonElement root)
     {
         string state = TryGetString(root, "hogp_hook_state", out var s) ? s : "unknown";
         int targetCount = TryGetInt32(root, "target_count", out var tc) ? tc : 0;
+        int copyNonManaged = root.TryGetProperty("copy_health", out var copyHealth) &&
+                             copyHealth.ValueKind == JsonValueKind.Object &&
+                             TryGetInt32(copyHealth, "non_managed_reports", out var cnm) ? cnm : 0;
+        string copySummary = copyNonManaged > 0 ? $", copyNonManaged={copyNonManaged}" : string.Empty;
         if (!root.TryGetProperty("hogp_diag", out var diag) || diag.ValueKind != JsonValueKind.Object)
-            return $"hogpState={state}, targets={targetCount}";
+            return $"hogpState={state}, targets={targetCount}{copySummary}";
 
         int calls = TryGetInt32(diag, "calls", out var c) ? c : 0;
         int matches = TryGetInt32(diag, "mac_matches", out var m) ? m : 0;
@@ -996,6 +1022,7 @@ public sealed class WudfHidTapReceiver : IDisposable
         return $"hogpState={state}, targets={targetCount}, calls={calls}, macMatches={matches}, macMismatches={mismatches}, " +
                $"bufferFailures={bufferFailures}, reports={emitted}" +
                (nonManaged > 0 ? $", nonManaged={nonManaged}" : string.Empty) +
+               copySummary +
                (string.IsNullOrEmpty(firstMac) ? string.Empty : $", firstMac={firstMac}") +
                (string.IsNullOrEmpty(firstRaw) ? string.Empty : $", firstRaw={firstRaw}") +
                (string.IsNullOrEmpty(firstError) ? string.Empty : $", firstError={firstError}");

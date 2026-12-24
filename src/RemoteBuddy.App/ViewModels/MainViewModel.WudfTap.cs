@@ -151,6 +151,9 @@ public partial class MainViewModel
             }
 
             var receiver = new WudfHidTapReceiver();
+            // Mark starting before the injection task is scheduled so a concurrent sync
+            // updates targets on this receiver instead of disposing and re-injecting it.
+            receiver.MarkStartPending();
             receiver.DefinitionResolver = address =>
                 KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address) is { } resolvedDevice
                     ? ResolveEffectiveRemote(resolvedDevice).Definition
@@ -180,18 +183,19 @@ public partial class MainViewModel
                 {
                     lock (_wudfArmedHostPids) _wudfArmedHostPids.Add(pid);
                 }
-                string addresses = string.Join(",", configs.Select(c => $"0x{c.BluetoothAddress:X12}"));
-                AppLogger.Info($"WUDFHost tap start result: hostPid={pid}, addrs={addresses}, kind={result.Kind}, reason={result.Reason}, win32Error={result.Win32Error}, exclusive={configs.Count(c => c.ExclusiveSourceVerified)}, hogpLayout={cachedHogpLayout.HasValue}", "MainViewModel");
+                var activeTargets = receiver.ActiveTargets;
+                string addresses = string.Join(",", activeTargets.Select(c => $"0x{c.BluetoothAddress:X12}"));
+                AppLogger.Info($"WUDFHost tap start result: hostPid={pid}, addrs={addresses}, kind={result.Kind}, reason={result.Reason}, win32Error={result.Win32Error}, exclusive={activeTargets.Count(c => c.ExclusiveSourceVerified)}, hogpLayout={cachedHogpLayout.HasValue}", "MainViewModel");
                 if (!result.Succeeded)
                 {
                     RunOnUi(() =>
                     {
                         var failStatus = result.Kind == WudfInjectResultKind.Skipped ? WudfTapStatus.Unavailable : WudfTapStatus.Failed;
-                        foreach (var config in configs)
+                        foreach (ulong address in receiver.ActiveAddresses)
                         {
                             EnvironmentVm.ReportWudfTapDeviceState(
-                                config.BluetoothAddress,
-                                deviceNames.GetValueOrDefault(config.BluetoothAddress, $"0x{config.BluetoothAddress:X12}"),
+                                address,
+                                deviceNames.GetValueOrDefault(address, $"0x{address:X12}"),
                                 pid,
                                 failStatus,
                                 result.Reason,

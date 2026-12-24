@@ -16,7 +16,7 @@ public static class WudfGadgetScript
     public const int InterceptProtocolVersion = 2;
     public const uint UmdfCopyIoctl = 0x80018483;
     public const int MaxInterceptLeaseMs = 5000;
-    public const string ScriptBuildId = "rb-wudf-tap-6";
+    public const string ScriptBuildId = "rb-wudf-tap-7";
 
     public static string BuildConfigJson(int port, string sessionToken, long reloadNonce = 0)
     {
@@ -133,30 +133,28 @@ public static class WudfGadgetScript
 
         function classifyKeyboardNonManaged(bytes, len, target) {
           if (target.observeOnly || target.managedKeyboardUsages.length === 0) return false;
-          let modifierOffset = -1;
           let keysOffset = -1;
           if (len === EXPECTED_KBD_LENGTH && bytes[0] === 0x01) {
-            modifierOffset = 1;
             keysOffset = 3;
           } else if (len === 8) {
-            modifierOffset = 0;
             keysOffset = 2;
           } else {
             return false;
           }
-          let anyNonZero = bytes[modifierOffset] !== 0;
+          // Track managed usages individually: a release frame can still carry non-managed
+          // keys (e.g. OK held while Menu is released). That frame must stay managed so the
+          // app sees the release instead of leaking it to Windows.
+          const currentManaged = new Set();
           for (let i = keysOffset; i < keysOffset + 6; i++) {
             const u = bytes[i];
-            if (u !== 0) {
-              anyNonZero = true;
-              if (target.managedKeyboardUsages.includes(u)) {
-                target.managedKbdHeld = true;
-                return false;
-              }
-            }
+            if (u !== 0 && target.managedKeyboardUsages.includes(u)) currentManaged.add(u);
           }
-          if (!anyNonZero && target.managedKbdHeld) {
-            target.managedKbdHeld = false;
+          if (currentManaged.size > 0) {
+            target.managedKbdHeldUsages = currentManaged;
+            return false;
+          }
+          if (target.managedKbdHeldUsages.size > 0) {
+            target.managedKbdHeldUsages = new Set();
             return false;
           }
           return true;
@@ -445,7 +443,7 @@ public static class WudfGadgetScript
           copyHandleEpoch++;
           interceptionReady = false;
           sourceHandles.clear();
-          targets.forEach(t => { t.managedKbdHeld = false; });
+          targets.forEach(t => { t.managedKbdHeldUsages = new Set(); });
         }
 
         function copySource(args) {
@@ -790,7 +788,7 @@ public static class WudfGadgetScript
                 macHex: item.mac_hex,
                 observeOnly: item.observe_only === true,
                 hogpActive: false,
-                managedKbdHeld: false,
+                managedKbdHeldUsages: new Set(),
                 nonManagedReportIds,
                 nonManagedHogpLengths,
                 nonManagedHogpExcludedFirstBytes,
