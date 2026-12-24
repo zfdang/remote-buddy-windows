@@ -48,12 +48,12 @@ public static class HidOverGattLayouts
             ["b11116e93c05c0241b9f18f840b92233aec0c575762147f3d33c2543536d3ed6"] = new(0xC570, 24, "10.0.17134.1967"), // 1803 · KB4598245/KB4601354
 
             // ── Windows 10 1809 / LTSC 2019 · 10.0.17763 ─────────────────────────────────────────
-            //     5 verified patches · RVA chain: 0xCD80 → 0xCD40 · MAC offset: 24
-            //     ? 10.0.17763.1 · 82ce390cfa5b… · INFERRED 0xCD80, 24 (EDGE between None..17763.194) · unverified, not in lookup table
+            //     7 verified patches · RVA chain: 0xCD80 → 0xCD40 · MAC offset: 24
+            ["82ce390cfa5b9f8cc8f37fd5d3bec8ab54f00952e1cc69235eb2a7eda341a67b"] = new(0xCD80, 24, "10.0.17763.1"), // 1809
             ["27e8443e8604a87f48301d1920b324876469e6263db01ae71d1d659d52d5a473"] = new(0xCD80, 24, "10.0.17763.194"),
             ["b94ed614f20490bc4d625722d4f7632fb2d173df356aeb411cb10299ceeebeda"] = new(0xCD40, 24, "10.0.17763.1007"), // ◀ layout change: RVA 0xCD80 → 0xCD40; 1809 · KB4532691/KB4534321
             ["dda878748055f423b5c76c7e370bffb20112893ccabd0f6fcdce4e075c35f2da"] = new(0xCD40, 24, "10.0.17763.1697"), // 1809 · KB4598230/KB4598296
-            //     ? 10.0.17763.7309 · 89779c75ebd3… · INFERRED 0xCD40, 24 (SAME between 17763.1697..17763.7560) · unverified, not in lookup table · KB5058392/KB5060531
+            ["89779c75ebd3941ef2989281a9f8c9b7b1a6a9d35115be26accb5ad025d1605d"] = new(0xCD40, 24, "10.0.17763.7309"), // 1809 · KB5058392/KB5060531
             ["0202af88c2720a8cfcbb9cef27390bc83c2d8693910c41a3050c92eda9b0dd89"] = new(0xCD40, 24, "10.0.17763.7560"),
             ["04cefb29306c5ba9ce81f249b1cd520cecf3c56dd9efe586b8748cab69ac3fdb"] = new(0xCD40, 24, "10.0.17763.9119"),
 
@@ -64,12 +64,12 @@ public static class HidOverGattLayouts
             //     ? 10.0.18362.1316 · 74cec06c599c… · INFERRED 0xEB64, 24 (EDGE between 18362.329..None) · unverified, not in lookup table · KB4598229/KB4598298
 
             // ── Windows 10 2004 / 20H2 / 21H1 / 21H2 / 22H2 · 10.0.19041 ─────────────────────────
-            //     5 verified patches · RVA chain: 0xF1B8 → 0xF378 · MAC offset: 24
-            //     ? 10.0.19041.1 · 19dc8cb52c2b… · INFERRED 0xF1B8, 24 (EDGE between None..19041.746) · unverified, not in lookup table
+            //     7 verified patches · RVA chain: 0xF1B8 → 0xF378 · MAC offset: 24
+            ["19dc8cb52c2bdf577bfc9451719f7bfd267671dbf501a56ad58eb903f8426c20"] = new(0xF1B8, 24, "10.0.19041.1"), // 2004, 20H2
             ["bd21283baeaa3d01058bce30323b4f930bbd061b68366773a29376684b27e62b"] = new(0xF1B8, 24, "10.0.19041.746"), // 2004, 20H2, 21H1, 21H2, 22H2 · KB4598242/KB4598291
             ["440a7fec332fa1d4c03070e000c632d1b1a433b13d46434f95606ff8e548848b"] = new(0xF1B8, 24, "10.0.19041.1001"),
-            //     ? 10.0.19041.3570 · e74b913a4603… · INFERRED 0xF1B8, 24 (SAME between 19041.1001..19041.4170) · unverified, not in lookup table · KB5031356
-            //     ? 10.0.19041.3636 · 68347e2a71a5… · INFERRED 0xF1B8, 24 (SAME between 19041.1001..19041.4170) · unverified, not in lookup table · KB5031445/KB5032189
+            //     ? 10.0.19041.3570 · e74b913a4603… · INFERRED 0xF1B8, 24 (SAME between 19041.1001..19041.3636) · unverified, not in lookup table · KB5031356
+            ["68347e2a71a5204066be5dc2533de9b139c32265e5a8ad31323ef1388e754a83"] = new(0xF1B8, 24, "10.0.19041.3636"), // 21H2, 22H2 · KB5031445/KB5032189
             ["aa5b49cc5466384d15268fa41b078da0a8cf6aa916f8b3f235d5c8d67754cd4d"] = new(0xF1B8, 24, "10.0.19041.4170"),
             //     ? 10.0.19041.4355 · 8d8f902eba79… · INFERRED 0xF1B8, 24 (SAME between 19041.4170..19041.5125) · unverified, not in lookup table · KB5036979/KB5037768
             ["38bc43fddd625df4a35c27d66a937188cd1b161cecf0bd17d30d8323f1feae76"] = new(0xF1B8, 24, "10.0.19041.5125"),

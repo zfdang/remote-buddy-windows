@@ -54,6 +54,14 @@ public class WudfHidTapTests
         Assert.Equal(24, hogp22621.AddressOffset);
         Assert.Equal("10.0.22621.1578", hogp22621.BuildVersion);
 
+        // issue #207: SHA-256 68347e2a... is 10.0.19041.3636 (not 10.0.19041.1)
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "68347e2a71a5204066be5dc2533de9b139c32265e5a8ad31323ef1388e754a83",
+            out var hogp19041));
+        Assert.Equal(0xF1B8u, hogp19041.OnReportValueChangedRva);
+        Assert.Equal(24, hogp19041.AddressOffset);
+        Assert.Equal("10.0.19041.3636", hogp19041.BuildVersion);
+
         Assert.False(HidOverGattLayouts.TryResolveBySha256(new string('0', 64), out _));
         Assert.False(HidOverGattLayouts.TryResolveBySha256("", out _));
     }

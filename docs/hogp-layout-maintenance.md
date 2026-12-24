@@ -49,9 +49,7 @@ python3 scripts/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
 1. **拿到真实 DLL 本体**：让用户拖入 `C:\Windows\System32\drivers\umdf\microsoft.bluetooth.profiles.hidovergatt.dll`（不含 `.mui`），  
    或从微软更新包中提取。记录 SHA-256 与文件版本。
 2. **核对版本与哈希**：issue 中的 `File version` 与 `SHA-256` 可能不一致（如 #207 同时写了 `10.0.19041.1` 与  
-   对应 `10.0.19041.3636` 的哈希）。**以 SHA-256 为准**，必要时让报告者在本机运行：  
-   |  |  |  
-   | --- | --- |  
+   对应 `10.0.19041.3636` 的哈希，现已按哈希确认并收录）。**以 SHA-256 为准**，必要时让报告者在本机运行  
    `Get-FileHash $p -Algorithm SHA256` 与 `(Get-Item $p).VersionInfo | Select FileVersion, ProductVersion`。
 3. **解析**：运行 `probe`（或对 Winbindex 中可下载的条目运行 `fetch`）。
 4. **确认 `AddressOffset`**：在 `OnReportValueChanged` 入口附近查看对 `this` 对象的访问，  
@@ -70,15 +68,16 @@ python3 scripts/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
   手工下载时也必须校验，否则会把错误 RVA/偏移写入布局表。
   反过来，撞库实际返回的 DLL 本身可能也是尚未收录的版本（例如 `5207616c...` 撞库返回 `3680e91f...` / `10.0.22621.1578`），
   校验其真实 SHA-256 后可直接 `probe` 并作为新布局收录。
-- **Winbindex 不是全集**：布局表目前有 111 条，与 Winbindex x64 的 69 条重叠 37 条（另有较新的 26100/28000/29591 构建）。  
-  Winbindex 中剩余 32 条有 29 条因 MSDL 键冲突无法从符号服务器直接拿到精确 DLL（包括 issue #207 的 `68347e2a...`），  
-  只能由用户提供 DLL 本体或从 Microsoft Update Catalog 的 MSU/CAB 中提取；其中 25 条已在布局表对应分支位置留下  
+- **Winbindex 不是全集**：布局表目前有 115 条，与 Winbindex x64 的 69 条重叠 41 条（另有较新的 26100/28000/29591 构建）。  
+  Winbindex 中剩余 28 条多数因 MSDL 键冲突无法从符号服务器直接拿到精确 DLL；其中 21 条已在布局表对应分支位置留下  
   `? … INFERRED` 候选注释，方便定位缺口，但**未经真实 DLL 验证前不可作为运行时布局**。
 - **`.mui` 不是 DLL**：附件中只有语言资源文件（约 4KB）时无法分析，必须索取 DLL 本体。
-- **累积更新 MSU/CAB 里多为 PA30 增量**：对 Win10 19041/18362/17763 等多个 KB 的 MSU 逐层解包后，命中的  
-  `microsoft.bluetooth.profiles.hidovergatt.dll` 基本都是 3–7 KB 的 `PA30` 差分块（`DELTA_HEADER_INFO` 只记录  
-  目标大小/时间/MD5，不含基线哈希），不是完整 PE；`ApplyDeltaB` 传入空源或错误基线均会失败，必须有精确基线 DLL  
-  才能合成目标。因此「从 Catalog 直接提取完整 DLL」通常不可行，优先向用户索取 DLL 本体或利用 MSDL 撞库返回的真实 DLL。
+- **累积更新 MSU/CAB 里多为 PA30 增量，但可用同分支真实 DLL 还原**：对 Win10 19041/18362/17763 等多个 KB 的 MSU  
+  逐层解包后，命中的 `microsoft.bluetooth.profiles.hidovergatt.dll` 基本都是 3–7 KB 的 `PA30` 差分块；  
+  `DELTA_HEADER_INFO` 只记录目标大小/时间/MD5，不含基线哈希，传空源必然失败。   
+  但实测 `msdelta.dll!ApplyDeltaB` **不要求精确基线**：拿同分支、尺寸接近的任意真实 DLL 作源，只要输出 MD5 与头中  
+  `TargetHash` 一致，即还原出完整 PE（如 `19dc8cb5…` / 19041.1 与 `68347e2a…` / 19041.3636 就是这样还原的）。  
+  还原后必须校验 SHA-256 与 `probe` 解析 PDB，才能写入布局表；不要直接用未校验的输出。
 - **无公开 PDB 的兜底**：若微软符号服务器上没有对应 PDB，需用 Ghidra/IDA 在  
   `HogpGattAdapter::OnReportValueChanged`（含 `IGattClientCharacteristic`、`IBuffer`、`DateTime` 参数的成员函数）  
   中定位函数入口，并沿入口对 `this` 的 6 字节 MAC 读取确定 `AddressOffset`；记录分析依据后手工加入布局表。
