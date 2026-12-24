@@ -298,7 +298,7 @@ public partial class MappingViewModel : ObservableObject
     private readonly HashSet<RemoteButton> _activeButtons = new();
     private readonly DispatcherTimer _textInputSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private bool _suppressImmediateSave;
-    private Action? _pendingMappingSave;
+    private readonly Dictionary<string, Action> _pendingMappingSaves = new(StringComparer.Ordinal);
     private IReadOnlySet<PresetApplication>? _installedAppsOverride;
     private Func<CustomApplicationProfile, bool>? _isCustomApplicationInstalledOverride;
 
@@ -823,11 +823,11 @@ public partial class MappingViewModel : ObservableObject
         }
     }
 
-    private void OnMappingModified(Action save)
+    private void OnMappingModified(string saveKey, Action save)
     {
         if (_suppressImmediateSave)
         {
-            _pendingMappingSave = save;
+            _pendingMappingSaves[saveKey] = save;
             return;
         }
         save();
@@ -844,7 +844,7 @@ public partial class MappingViewModel : ObservableObject
         {
             _suppressImmediateSave = false;
         }
-        if (_pendingMappingSave != null)
+        if (_pendingMappingSaves.Count > 0)
         {
             _textInputSaveTimer.Stop();
             _textInputSaveTimer.Start();
@@ -852,15 +852,25 @@ public partial class MappingViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Commits a pending text-input edit immediately. Called when leaving the
-    /// editor, switching scope/device, reloading mappings and on shutdown.
+    /// Commits all pending text-input edits immediately. Called when leaving or
+    /// switching the editor, switching scope/device, reloading mappings and on shutdown.
     /// </summary>
     public void FlushPendingSaves()
     {
         _textInputSaveTimer.Stop();
-        var pending = _pendingMappingSave;
-        _pendingMappingSave = null;
-        pending?.Invoke();
+        if (_pendingMappingSaves.Count == 0) return;
+
+        var pending = _pendingMappingSaves.Values.ToArray();
+        _pendingMappingSaves.Clear();
+        foreach (var save in pending)
+        {
+            save();
+        }
+
+        if (_pendingMappingSaves.Count > 0)
+        {
+            _textInputSaveTimer.Start();
+        }
     }
 
 
@@ -883,6 +893,7 @@ public partial class MappingViewModel : ObservableObject
         var match = CurrentMappings.FirstOrDefault(m => m.Button == button);
         if (match != null)
         {
+            if (!ReferenceEquals(SelectedMapping, match)) FlushPendingSaves();
             SelectedMapping = match;
             CanvasStateChanged?.Invoke();
         }
@@ -893,6 +904,7 @@ public partial class MappingViewModel : ObservableObject
 
     private void BeginEdit(RemoteButton button, ButtonTrigger trigger, bool scrollIntoView)
     {
+        FlushPendingSaves();
         if (trigger != ButtonTrigger.SingleClick &&
             (IsSingleClickOnlyButton(button) || IsGestureLockedByDirectPassthrough(button, trigger)))
             trigger = ButtonTrigger.SingleClick;
@@ -1437,9 +1449,12 @@ public partial class MappingViewModel : ObservableObject
                     ?? new ButtonMapping { Button = button };
                 if (profile != null) mapping = profile.Resolve(mapping).Clone();
                 mapping.MigrateLegacyIfNeeded();
-                CurrentMappings.Add(new MappingItemViewModel(mapping, profile == null
-                    ? () => OnMappingModified(() => OnMappingItemModified(owner))
-                    : () => OnMappingModified(() => SaveApplicationMapping(owner, profile, mapping)), owner.Id));
+                string saveKey = profile == null
+                    ? $"global:{owner.Id}"
+                    : $"app:{owner.Id}:{profile.ExecutablePath}:{profile.PackageFamilyName}:{mapping.Button}";
+                CurrentMappings.Add(new MappingItemViewModel(mapping, () => OnMappingModified(saveKey, profile == null
+                    ? () => OnMappingItemModified(owner)
+                    : () => SaveApplicationMapping(owner, profile, mapping)), owner.Id));
             }
             if (profile == null) _drafts[owner.Id] = CurrentMappings.ToList();
         }

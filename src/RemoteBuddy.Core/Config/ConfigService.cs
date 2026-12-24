@@ -291,6 +291,25 @@ public class ConfigService
                 return LoadOutcome.Failed;
             }
 
+            // Inspect the schema version before deserializing the full object. A future
+            // version may introduce enum values or field types this build cannot parse;
+            // deserializing first would misclassify a valid newer config as corrupt and
+            // allow it to be quarantined and overwritten.
+            using (var doc = JsonDocument.Parse(json))
+            {
+                if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    return LoadOutcome.Failed;
+                }
+
+                int? fileVersion = ReadConfigVersion(doc.RootElement);
+                if (fileVersion.HasValue && fileVersion.Value > AppConfig.CurrentVersion)
+                {
+                    config = new AppConfig { Version = fileVersion.Value };
+                    return LoadOutcome.FutureVersion;
+                }
+            }
+
             var parsed = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions);
             if (parsed != null)
             {
@@ -383,6 +402,32 @@ public class ConfigService
 
         config = null;
         return LoadOutcome.Failed;
+    }
+
+    private static int? ReadConfigVersion(JsonElement root)
+    {
+        foreach (var prop in root.EnumerateObject())
+        {
+            if (!string.Equals(prop.Name, nameof(AppConfig.Version), StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (prop.Value.ValueKind == JsonValueKind.Number && prop.Value.TryGetInt32(out int number))
+            {
+                return number;
+            }
+
+            if (prop.Value.ValueKind == JsonValueKind.String &&
+                int.TryParse(prop.Value.GetString(), out int parsed))
+            {
+                return parsed;
+            }
+
+            return null;
+        }
+
+        return null;
     }
 
     public static List<RemoteDevice> DeduplicateDevices(IEnumerable<RemoteDevice> devices, string? preferredSelectedId = null)

@@ -1788,4 +1788,45 @@ public class MappingDeviceTests
             if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }
     }
+
+    [Fact]
+    public void RapidEditsAcrossAppMappings_PersistEveryButton()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-app-rapid-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "g9",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            });
+            config.Current.SelectedDeviceId = "g9";
+            config.Save();
+
+            var vm = new MappingViewModel(config);
+            vm.AddApplicationMapping(@"C:\Apps\chrome.exe");
+
+            vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
+            vm.SelectAction(ButtonAction.TextSnippet);
+            vm.SnippetInput = "first";
+
+            vm.BeginEdit(RemoteButton.Up, ButtonTrigger.SingleClick);
+            vm.SelectAction(ButtonAction.TextSnippet);
+            vm.SnippetInput = "second";
+            vm.FlushPendingSaves();
+
+            var profile = Assert.Single(new ConfigService(path).Current.Devices.Single().ApplicationButtonProfiles);
+            Assert.Equal("first", Assert.Single(profile.Overrides, o => o.Button == RemoteButton.Ok)
+                .GetConfiguredAction(ButtonTrigger.SingleClick).Text);
+            Assert.Equal("second", Assert.Single(profile.Overrides, o => o.Button == RemoteButton.Up)
+                .GetConfiguredAction(ButtonTrigger.SingleClick).Text);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
 }

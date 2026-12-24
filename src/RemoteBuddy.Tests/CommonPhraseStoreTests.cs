@@ -526,4 +526,29 @@ public sealed class CommonPhraseStoreTests : IDisposable
         Assert.Single(vm.FilteredPhrases);
         Assert.Equal(3, vm.FilteredPhrases[0].AssignedBadges.Count);
     }
+
+    [Fact]
+    public void RetryRead_IsolatesSubscriberExceptionAfterSuccessfulReload()
+    {
+        string path = Path.Combine(_tempDir, "retry-read-notify.json");
+        var original = new CommonPhraseStore(path);
+        original.SavePhrase(new CommonPhrase { Label = "恢复", Text = "重新读取成功" }, null);
+
+        CommonPhraseStore store;
+        using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            store = new CommonPhraseStore(path);
+            Assert.True(store.IsReadBlocked);
+        }
+
+        int secondNotifications = 0;
+        store.Changed += () => throw new InvalidOperationException("subscriber failure");
+        store.Changed += () => secondNotifications++;
+
+        Assert.True(store.RetryRead());
+
+        Assert.False(store.IsReadBlocked);
+        Assert.Equal(1, secondNotifications);
+        Assert.Contains(store.Archive.Entries, e => e.Text == "重新读取成功");
+    }
 }

@@ -741,7 +741,7 @@ public class ConfigServiceTests : IDisposable
         service.Update(cfg => cfg.Language = "en-US");
         Assert.False(service.Save());
         Assert.False(service.TrySaveOnboarding(new InputToolConfig(), new RemoteDevice(), true, out _));
-        Assert.Equal("zh-CN", service.Current.Language);
+        Assert.Equal(3, service.Current.Version);
 
         Assert.Equal(futureJson, File.ReadAllText(path));
         Assert.Equal(futureJson, File.ReadAllText(backupPath));
@@ -770,5 +770,73 @@ public class ConfigServiceTests : IDisposable
         Assert.Equal(4, service.Current.Version);
         Assert.Equal(futureJson, File.ReadAllText(backupPath));
         Assert.False(service.Save());
+    }
+
+    [Fact]
+    public void FutureVersionWithUnknownEnumValues_IsDetectedBeforeDeserialization()
+    {
+        string path = Path.Combine(_tempDir, "future-enum-config.json");
+        string backupPath = path + ".bak";
+        const string futureJson = """
+        {
+          "Version": 3,
+          "ColorMode": "FutureThemeMode",
+          "InputTool": { "Tool": "FutureVoiceTool" },
+          "Devices": [
+            {
+              "Id": "DEV_FUTURE",
+              "ModelType": "FutureRemoteModel",
+              "Mappings": [
+                {
+                  "Button": "FutureButton",
+                  "SingleClick": { "Action": "FutureAction" }
+                }
+              ]
+            }
+          ],
+          "FutureOnlyField": "must-survive"
+        }
+        """;
+        File.WriteAllText(path, futureJson);
+        File.WriteAllText(backupPath, futureJson);
+
+        var service = new ConfigService(path);
+
+        Assert.True(service.IsReadOnlyDueToFutureVersion);
+        Assert.True(service.HasSaveFailure);
+        Assert.Equal(3, service.Current.Version);
+        Assert.Equal(futureJson, File.ReadAllText(path));
+        Assert.Equal(futureJson, File.ReadAllText(backupPath));
+        Assert.Empty(Directory.GetFiles(_tempDir, "future-enum-config.json.corrupt.*"));
+        Assert.Empty(Directory.GetFiles(_tempDir, "future-enum-config.json.bak.corrupt.*"));
+
+        service.Update(cfg => cfg.Language = "en-US");
+        Assert.False(service.Save());
+        Assert.Equal(futureJson, File.ReadAllText(path));
+        Assert.Equal(futureJson, File.ReadAllText(backupPath));
+    }
+
+    [Fact]
+    public void FutureVersionBackupWithUnknownEnumValues_IsPreservedWhenMainFileIsCorrupt()
+    {
+        string path = Path.Combine(_tempDir, "future-enum-backup-config.json");
+        string backupPath = path + ".bak";
+        const string futureJson = """
+        {
+          "Version": 4,
+          "ColorMode": "FutureThemeMode",
+          "FutureOnlyField": "backup-must-survive"
+        }
+        """;
+        File.WriteAllText(path, "{ corrupt");
+        File.WriteAllText(backupPath, futureJson);
+
+        var service = new ConfigService(path);
+
+        Assert.True(service.IsReadOnlyDueToFutureVersion);
+        Assert.Equal(4, service.Current.Version);
+        Assert.Equal(futureJson, File.ReadAllText(backupPath));
+        Assert.False(service.Save());
+        Assert.Equal(futureJson, File.ReadAllText(backupPath));
     }
 }

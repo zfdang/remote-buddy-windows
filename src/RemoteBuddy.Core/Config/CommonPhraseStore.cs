@@ -115,14 +115,17 @@ public sealed class CommonPhraseStore
 
     public bool RetryRead()
     {
+        bool recovered;
         lock (_lock)
         {
             if (!IsReadBlocked) return true;
 
             Archive = LoadOrInitialize();
-            Changed?.Invoke();
-            return !IsReadBlocked;
+            recovered = !IsReadBlocked;
         }
+
+        NotifyChanged();
+        return recovered;
     }
 
     public static string ResolveDefaultPathForConfigDirectory(string? configPath)
