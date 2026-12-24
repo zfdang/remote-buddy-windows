@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using RemoteBuddy.App.Services;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Platform.Windows.Input;
