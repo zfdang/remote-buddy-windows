@@ -1710,4 +1710,45 @@ public class WudfHidTapTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task WudfHidTapReceiver_StartingTimeout_FailsInsteadOfHanging()
+    {
+        using var receiver = new WudfHidTapReceiver();
+        receiver.StartingTimeout = TimeSpan.FromMilliseconds(120);
+        var observed = new TaskCompletionSource<(WudfTapStatus, string)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        receiver.StatusChanged += (status, reason) =>
+        {
+            if (status is WudfTapStatus.Failed or WudfTapStatus.Connected)
+                observed.TrySetResult((status, reason));
+        };
+
+        Assert.True(receiver.StartServer(new WudfTapTargetConfig(0x961B5CF862EB, @"BTHLEDevice\test", true)));
+
+        var completed = await Task.WhenAny(observed.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.Same(observed.Task, completed);
+        Assert.Equal((WudfTapStatus.Failed, "gadget_connect_timeout"), await observed.Task);
+    }
+
+    [Fact]
+    public void EnvironmentViewModel_StaleGadgetAndConnectTimeoutGuidance_RecommendsMachineRestart()
+    {
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            AppLocalization.SetLanguage("zh-CN");
+            Assert.Contains("重新启动计算机", EnvironmentViewModel.ResolveWudfReasonGuidance("stale_gadget_loaded"));
+            Assert.Contains("重启", EnvironmentViewModel.ResolveWudfReasonGuidance("gadget_connect_timeout"));
+            Assert.Contains("重启计算机", AppLocalization.Get("Env_Wudf_Restart_Hint"));
+
+            AppLocalization.SetLanguage("en-US");
+            Assert.Contains("Restart your computer", EnvironmentViewModel.ResolveWudfReasonGuidance("stale_gadget_loaded"));
+            Assert.Contains("restart your computer", EnvironmentViewModel.ResolveWudfReasonGuidance("gadget_connect_timeout"));
+            Assert.Contains("restart your computer", AppLocalization.Get("Env_Wudf_Restart_Hint"));
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
 }

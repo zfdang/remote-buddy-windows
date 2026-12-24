@@ -199,11 +199,23 @@ public static class WudfHostInjector
                 return new(WudfInjectResultKind.Failed, "staged_hash_mismatch", ActualHash: stagedHash);
             }
 
-            if (IsModuleLoaded(hostPid, FridaGadgetAssets.DllFileName))
+            string? loadedDllPath = TryGetLoadedModulePath(hostPid, FridaGadgetAssets.DllFileName, out int moduleErr);
+            if (loadedDllPath != null)
             {
+                // Never adopt a Gadget loaded from a different installation directory: its
+                // on_change watcher monitors that older directory, so our config would not be
+                // picked up and it would keep reconnecting to a dead listener port.
+                if (!string.Equals(loadedDllPath, stagedDll, StringComparison.OrdinalIgnoreCase))
+                {
+                    AppLogger.Warn($"WUDFHostInjector: stale Gadget loaded from {loadedDllPath} in WUDFHost PID {hostPid}, expected {stagedDll}; host process must be restarted", "WudfHostInjector");
+                    return new(WudfInjectResultKind.Failed, "stale_gadget_loaded");
+                }
+
                 AppLogger.Info($"WUDFHostInjector: {FridaGadgetAssets.DllFileName} already loaded in WUDFHost PID {hostPid}; config updated for reload", "WudfHostInjector");
                 return new(WudfInjectResultKind.AlreadyLoaded, "already_loaded");
             }
+            if (moduleErr != 0)
+                return new(WudfInjectResultKind.Failed, "module_enumeration_failed", moduleErr);
 
             return InjectLibrary(hostPid, stagedDll);
         }
@@ -400,30 +412,45 @@ public static class WudfHostInjector
     }
 
     [SupportedOSPlatform("windows")]
-    private static bool IsModuleLoaded(int pid, string moduleName)
+    private static bool IsModuleLoaded(int pid, string moduleName) =>
+        TryGetLoadedModulePath(pid, moduleName, out _) != null;
+
+    /// <summary>
+    /// Returns the full path of a loaded module in the target process, or null when the module
+    /// is not present or the snapshot could not be taken (win32Error is set in the latter case).
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static string? TryGetLoadedModulePath(int pid, string moduleName, out int win32Error)
     {
+        win32Error = 0;
         IntPtr snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, (uint)pid);
         if (snap == new IntPtr(-1))
-            return false;
+        {
+            win32Error = Marshal.GetLastWin32Error();
+            return null;
+        }
 
         try
         {
             var entry = new MODULEENTRY32W { dwSize = (uint)Marshal.SizeOf<MODULEENTRY32W>() };
             if (!Module32FirstW(snap, ref entry))
-                return false;
+            {
+                win32Error = Marshal.GetLastWin32Error();
+                return null;
+            }
 
             do
             {
                 if (string.Equals(entry.szModule, moduleName, StringComparison.OrdinalIgnoreCase))
-                    return true;
+                    return Path.GetFullPath(entry.szExePath);
             } while (Module32NextW(snap, ref entry));
+
+            return null;
         }
         finally
         {
             CloseHandle(snap);
         }
-
-        return false;
     }
 
     [SupportedOSPlatform("windows")]

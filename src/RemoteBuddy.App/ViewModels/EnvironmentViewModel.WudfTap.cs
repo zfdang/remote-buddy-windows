@@ -483,6 +483,10 @@ public partial class EnvironmentViewModel
             AppLocalization.Get("Env_Wudf_Hint_DebugPrivilege"),
         "no_matching_host" =>
             AppLocalization.Get("Env_Wudf_Hint_NoMatchingHost"),
+        "stale_gadget_loaded" =>
+            AppLocalization.Get("Env_Wudf_Hint_StaleGadget"),
+        "gadget_connect_timeout" or "loaded_gadget_config_write_failed" or "module_enumeration_failed" =>
+            AppLocalization.Get("Env_Wudf_Hint_ConnectTimeout"),
         _ => string.Empty
     };
 

@@ -47,6 +47,7 @@ public sealed class WudfHidTapReceiver : IDisposable
     public const int DefaultLeaseMs = 4000;
     public const int LeaseRenewIntervalMs = 1500;
     public const long HogpReloadThrottleMs = 20000;
+    public const int DefaultStartingTimeoutMs = 12_000;
 
     public event Action<ulong, RemoteButton, bool, bool>? KeyboardButtonEvent;
     public event Action<ulong, RemoteButton, bool, bool>? ConsumerButtonEvent;
@@ -78,6 +79,8 @@ public sealed class WudfHidTapReceiver : IDisposable
     private CancellationTokenSource? _cts;
     private Task? _acceptTask;
     private Timer? _leaseTimer;
+    private Timer? _startingTimer;
+    private long _startGeneration;
     private string _sessionToken = string.Empty;
     private volatile WudfTapStatus _status = WudfTapStatus.Idle;
     private volatile bool _isAuthenticated;
@@ -98,6 +101,9 @@ public sealed class WudfHidTapReceiver : IDisposable
     public string LastReason => _lastReason;
     public int ListenPort { get; private set; }
     internal string SessionTokenForTest => _sessionToken;
+
+    /// <summary>How long to wait for the Gadget to connect before failing the Starting state.</summary>
+    internal TimeSpan StartingTimeout { get; set; } = TimeSpan.FromMilliseconds(DefaultStartingTimeoutMs);
     public IReadOnlyCollection<ulong> ActiveAddresses { get { lock (_lock) return _targets.Keys.ToArray(); } }
 
     public IReadOnlyList<WudfTapTargetConfig> ActiveTargets { get { lock (_lock) return _targets.Values.ToArray(); } }
@@ -117,7 +123,11 @@ public sealed class WudfHidTapReceiver : IDisposable
     {
         lock (_lock)
         {
-            if (_status == WudfTapStatus.Idle) SetStatusLocked(WudfTapStatus.Starting, "injecting");
+            if (_status == WudfTapStatus.Idle)
+            {
+                SetStatusLocked(WudfTapStatus.Starting, "injecting");
+                ArmStartingTimerLocked();
+            }
         }
     }
 
@@ -159,6 +169,7 @@ public sealed class WudfHidTapReceiver : IDisposable
                 ListenPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
                 _cts = new CancellationTokenSource();
                 SetStatusLocked(WudfTapStatus.Starting, "listening");
+                ArmStartingTimerLocked();
                 _acceptTask = Task.Run(() => AcceptLoopAsync(_listener, _cts.Token));
                 return true;
             }
@@ -313,6 +324,7 @@ public sealed class WudfHidTapReceiver : IDisposable
     {
         _leaseTimer?.Dispose();
         _leaseTimer = null;
+        DisarmStartingTimerLocked();
 
         if (_writer != null && _isAuthenticated)
         {
@@ -348,11 +360,47 @@ public sealed class WudfHidTapReceiver : IDisposable
         lock (_lock) SetStatusLocked(status, reason);
     }
 
+    private void ArmStartingTimerLocked()
+    {
+        DisarmStartingTimerLocked();
+        var timeout = StartingTimeout;
+        if (timeout <= TimeSpan.Zero) return;
+        long generation = ++_startGeneration;
+        _startingTimer = new Timer(_ => OnStartingTimeout(generation), null, timeout, Timeout.InfiniteTimeSpan);
+    }
+
+    private void DisarmStartingTimerLocked()
+    {
+        _startGeneration++;
+        _startingTimer?.Dispose();
+        _startingTimer = null;
+    }
+
+    private void OnStartingTimeout(long generation)
+    {
+        lock (_lock)
+        {
+            if (generation != _startGeneration || _status != WudfTapStatus.Starting || _isAuthenticated)
+                return;
+
+            AppLogger.Warn(
+                $"WUDFHost Gadget did not connect within {(int)StartingTimeout.TotalSeconds}s; failing injection (reason=gadget_connect_timeout)",
+                "WudfHidTapReceiver");
+            try { _cts?.Cancel(); } catch { }
+            try { _client?.Close(); } catch { }
+            try { _listener?.Stop(); } catch { }
+            DisarmStartingTimerLocked();
+            SetStatusLocked(WudfTapStatus.Failed, "gadget_connect_timeout");
+        }
+    }
+
     private void SetStatusLocked(WudfTapStatus status, string reason)
     {
         _lastReason = reason;
         if (_status == status) return;
         _status = status;
+        if (status != WudfTapStatus.Starting)
+            DisarmStartingTimerLocked();
         var handler = StatusChanged;
         if (handler != null)
         {
