@@ -117,7 +117,9 @@ public sealed class ButtonActionCatalogTests
         Assert.Equal("按键直通", ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, passthrough, passthrough, detailed: true));
         Assert.Equal("—", ButtonActionCatalog.FormatActionSummary(RemoteButton.Up, ButtonTrigger.DoubleClick, ConfiguredButtonAction.Disabled, passthrough));
         Assert.Equal("—", ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress, ConfiguredButtonAction.Disabled, passthrough));
-        Assert.Equal("系统管理", ButtonActionCatalog.FormatActionSummary(RemoteButton.Power, ButtonTrigger.SingleClick, ConfiguredButtonAction.Disabled, ConfiguredButtonAction.Disabled, modelType: RemoteModelType.G10SProBT));
+        Assert.Equal("未设置", ButtonActionCatalog.FormatActionSummary(RemoteButton.Power, ButtonTrigger.SingleClick, ConfiguredButtonAction.Disabled, ConfiguredButtonAction.Disabled, modelType: RemoteModelType.G10SProBT));
+        var systemPower = new ConfiguredButtonAction { Action = ButtonAction.SystemPower };
+        Assert.Equal("系统电源（睡眠）", ButtonActionCatalog.FormatActionSummary(RemoteButton.Power, ButtonTrigger.SingleClick, systemPower, systemPower, modelType: RemoteModelType.G10SProBT));
         Assert.Equal("不支持", ButtonActionCatalog.FormatActionSummary(RemoteButton.Back, ButtonTrigger.DoubleClick, ConfiguredButtonAction.Disabled, new ConfiguredButtonAction { Action = ButtonAction.Escape }, modelType: RemoteModelType.G10SProBT));
         Assert.Equal("不支持", ButtonActionCatalog.FormatActionSummary(RemoteButton.Back, ButtonTrigger.LongPress, ConfiguredButtonAction.Disabled, new ConfiguredButtonAction { Action = ButtonAction.Escape }, modelType: RemoteModelType.G10SProBT));
 
