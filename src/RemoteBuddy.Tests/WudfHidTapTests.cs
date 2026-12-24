@@ -25,7 +25,7 @@ public class WudfHidTapTests
     [Fact]
     public void HidOverGattLayouts_ContainsAllVerifiedEntriesWithoutPdbFallback()
     {
-        Assert.True(HidOverGattLayouts.Count >= 135, "Built-in layout table must not lose verified entries.");
+        Assert.True(HidOverGattLayouts.Count >= 138, "Built-in layout table must not lose verified entries.");
         foreach (var (sha, layout) in HidOverGattLayouts.All)
         {
             Assert.Equal(64, sha.Length);
@@ -155,6 +155,28 @@ public class WudfHidTapTests
         Assert.Equal(0x1312Cu, hogp22621LcuLatest.OnReportValueChangedRva);
         Assert.Equal(24, hogp22621LcuLatest.AddressOffset);
         Assert.Equal("10.0.22621.5415", hogp22621LcuLatest.BuildVersion);
+
+        // Delisted UUP builds reconstructed via nearby online builds' PSTREAM (.psf) PA30 deltas
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "cf1a68e877f582b64fcd47a615e43450e79e962395c5b09c595de2f6efefeb4f",
+            out var hogp22000Lcu));
+        Assert.Equal(0x135C4u, hogp22000Lcu.OnReportValueChangedRva);
+        Assert.Equal(24, hogp22000Lcu.AddressOffset);
+        Assert.Equal("10.0.22000.653", hogp22000Lcu.BuildVersion);
+
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "d0130d9960c52cdeb10379102a09d050fb926e676eec675972243ce2ccd622b6",
+            out var hogp22621Lcu5331));
+        Assert.Equal(0x1312Cu, hogp22621Lcu5331.OnReportValueChangedRva);
+        Assert.Equal(24, hogp22621Lcu5331.AddressOffset);
+        Assert.Equal("10.0.22621.5331", hogp22621Lcu5331.BuildVersion);
+
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "5207616c61e263c08cd0a3576c0c911a6605bb22beb6ac922f987aeb096b8596",
+            out var hogp22621Lcu5840));
+        Assert.Equal(0x12FCCu, hogp22621Lcu5840.OnReportValueChangedRva);
+        Assert.Equal(24, hogp22621Lcu5840.AddressOffset);
+        Assert.Equal("10.0.22621.5840", hogp22621Lcu5840.BuildVersion);
 
         Assert.False(HidOverGattLayouts.TryResolveBySha256(new string('0', 64), out _));
         Assert.False(HidOverGattLayouts.TryResolveBySha256("", out _));

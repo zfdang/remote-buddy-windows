@@ -8,8 +8,8 @@
 
 ## 当前状态
 
-- 布局表共 135 条；Winbindex x64 共 69 条，重叠 61 条，缺口 8 条。
-- 其中 5 条在布局表对应分支位置留有 `? … INFERRED` 未验证候选。
+- 布局表共 138 条；Winbindex x64 共 69 条，重叠 64 条，缺口 5 条。
+- 其中 2 条在布局表对应分支位置留有 `? … INFERRED` 未验证候选。
 - 本地真实 PE 源池不入库：按真实 SHA-256 保存所有可获取的完整 DLL（含 MSDL 撞库返回的其他版本）。
 
 ## 缺口分类
@@ -26,9 +26,6 @@
 | C | 15063 | 10.0.15063.2614 | `95f679f4439cbb5104f30b930994df630c38ac56942bcebecd298e66f67baf90` | `f7bb2164fef18b07bf35465db7ab5783` | 177152 | 3 | - |
 | C | 16299 | 10.0.16299.248 | `0f19180e29c13789929d2a5728b6d98d01b45af5dd09e22c2e48dbbc0501d6d9` | `700da4e1f2bd99854f179c2390269eab` | 176128 | 1 | 0xF04C,24 (EDGE) |
 | C | 19041 | 10.0.19041.3570 | `e74b913a4603d8a52ad5e0046839c7937cff2d75cb7c03f8c0c92bd6941f3d03` | `aac468629d103fdd8e77574e3cc86feb` | 194560 | 1 | 0xF1B8,24 (SAME) |
-| D | 22000 | 10.0.22000.653 | `cf1a68e877f582b64fcd47a615e43450e79e962395c5b09c595de2f6efefeb4f` | `0be4b653063f2945266bf9cc6b517a5d` | 221184 | 35 | 0x135C4,24 (EDGE) |
-| D | 22621 | 10.0.22621.5331 | `d0130d9960c52cdeb10379102a09d050fb926e676eec675972243ce2ccd622b6` | `53cb236b02a51253fb2d8fde5556ce48` | 237568 | 2 | 0x12FCC,24 (DIFF) |
-| D | 22621 | 10.0.22621.5840 | `5207616c61e263c08cd0a3576c0c911a6605bb22beb6ac922f987aeb096b8596` | `cf842fbf2dffb50008899c3406f17388` | 212992 | 24 | 0x1312C,24 (DIFF) |
 | A | no-version | (no version) | `e1a9914ca86c214326466a8c5e4634b0f0654d8b96b4aedca39ebeee1e10bb0a` | `-` | 249856 | 2 | - |
 | D | no-version | (no version) | `e8e9af097de4f5665616aeda11d4a91e95836a6742da39a3d4bb6e94d1c811ed` | `ebe7b3da067e6f10e713dc60fc6ea76f` | 221184 | 1 | - |
 
@@ -83,4 +80,9 @@
 - UUP 累积更新的 `.psf`（PSTREAM）含每个 LCU 的 `f\microsoft.bluetooth.profiles.hidovergatt.dll` PA30 差分块
   （1–20 KB，位于 manifest 的 `RAW` 段）；用 HTTP Range 仅取 2.5 MB 头解 manifest.cix.xml 再取差分块，
   例：`amd64_dual_hidbthle.inf_...\f\microsoft.bluetooth.profiles.hidovergatt.dll`；
-  以同分支基线 `ApplyDeltaB` 并校验 `TargetHash` 即可精确还原 Win11 LCU DLL（9 条已验证入表）。
+  以同分支基线 `ApplyDeltaB` 并校验 `TargetHash` 即可精确还原 Win11 LCU DLL（12 条已验证入表）。
+- UUP 清单已下架的 build 仍可通过**邻近在线 build 的 `.psf`** 精确还原：LCU 具有累积性，
+  目标是 `10.0.22000.653` / `22621.5331` / `22621.5840` 的 DLL 分别嵌在 UUP build
+  `22000.675`（KB5013943）、`22621.5335`（KB5058405）、`22621.5909`（KB5065431）的 `.psf` 中，
+  用 `DELTA_HEADER_INFO.TargetHash`（MD5）筛选 RAW 块后 `ApplyDeltaB` + SHA-256 双重校验，3/3 命中。
+  注意此前的 `INFERRED` 猜测中 `22621.5331` 与 `22621.5840` 的 RVA 均猜反，实测分别为 `0x1312C` 与 `0x12FCC`。
