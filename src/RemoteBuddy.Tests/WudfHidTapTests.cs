@@ -25,7 +25,7 @@ public class WudfHidTapTests
     [Fact]
     public void HidOverGattLayouts_ContainsAllVerifiedEntriesWithoutPdbFallback()
     {
-        Assert.Equal(104, HidOverGattLayouts.Count);
+        Assert.True(HidOverGattLayouts.Count >= 104, "Built-in layout table must not lose verified entries.");
         foreach (var (sha, layout) in HidOverGattLayouts.All)
         {
             Assert.Equal(64, sha.Length);
@@ -46,6 +46,13 @@ public class WudfHidTapTests
         Assert.Equal(0x1B6A4u, latest.OnReportValueChangedRva);
         Assert.Equal(8, latest.AddressOffset);
         Assert.Equal("10.0.29704.1000", latest.BuildVersion);
+
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "3680e91f000c18dad12d83189b2e7d30033439595e35f0ff04b7ab69d293911f",
+            out var hogp22621));
+        Assert.Equal(0x12FCCu, hogp22621.OnReportValueChangedRva);
+        Assert.Equal(24, hogp22621.AddressOffset);
+        Assert.Equal("10.0.22621.1578", hogp22621.BuildVersion);
 
         Assert.False(HidOverGattLayouts.TryResolveBySha256(new string('0', 64), out _));
         Assert.False(HidOverGattLayouts.TryResolveBySha256("", out _));
