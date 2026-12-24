@@ -380,29 +380,46 @@ public static class ButtonActionCatalog
             ? action.PassthroughUsage
             : GetDirectPassthroughKeyUsage(button);
 
-    public static string? GetDirectPassthroughBadgeLabel(RemoteButton button, RemoteModelType? modelType = null) =>
-        SupportsDirectPassthrough(button, modelType)
-            ? $"{GetDirectPassthroughKeyLabel(button)} · HID 0x{GetDirectPassthroughKeyUsage(button):X2}"
-            : null;
-
-    public static string GetDirectPassthroughHelpText(RemoteButton? button, RemoteModelType? modelType = null) =>
-        button is { } btn && SupportsDirectPassthrough(btn, modelType)
-            ? AppLocalization.Format("Passthrough_Help_Key", GetDirectPassthroughKeyLabel(btn), $"0x{GetDirectPassthroughKeyUsage(btn):X2}")
-            : AppLocalization.Get("Passthrough_Help_Generic");
-
-    public static string GetDirectPassthroughActiveNote(RemoteButton? button, RemoteModelType? modelType = null) =>
-        button is { } btn && SupportsDirectPassthrough(btn, modelType)
-            ? AppLocalization.Format("Passthrough_Note_Key", GetDirectPassthroughKeyLabel(btn), $"0x{GetDirectPassthroughKeyUsage(btn):X2}")
-            : AppLocalization.Get("Passthrough_Note_Generic");
-
-    public static string GetDirectPassthroughKeyLabel(RemoteButton button) => button switch
+    public static string? GetDirectPassthroughBadgeLabel(
+        RemoteButton button, RemoteModelType? modelType = null, ConfiguredButtonAction? configured = null)
     {
-        RemoteButton.Up => "↑",
-        RemoteButton.Down => "↓",
-        RemoteButton.Left => "←",
-        RemoteButton.Right => "→",
-        RemoteButton.Ok => AppLocalization.Get("Action_Space"),
-        _ => string.Empty
+        if (!SupportsDirectPassthrough(button, modelType)) return null;
+        byte usage = ResolveDirectPassthroughKeyUsage(button, configured);
+        return $"{PassthroughKeyLabel(usage)} · HID 0x{usage:X2}";
+    }
+
+    public static string GetDirectPassthroughHelpText(
+        RemoteButton? button, RemoteModelType? modelType = null, ConfiguredButtonAction? configured = null) =>
+        FormatPassthroughText("Passthrough_Help", button, modelType, configured);
+
+    public static string GetDirectPassthroughActiveNote(
+        RemoteButton? button, RemoteModelType? modelType = null, ConfiguredButtonAction? configured = null) =>
+        FormatPassthroughText("Passthrough_Note", button, modelType, configured);
+
+    private static string FormatPassthroughText(
+        string prefix, RemoteButton? button, RemoteModelType? modelType, ConfiguredButtonAction? configured)
+    {
+        if (button is not { } btn || !SupportsDirectPassthrough(btn, modelType))
+            return AppLocalization.Get(prefix + "_Generic");
+
+        byte usage = ResolveDirectPassthroughKeyUsage(btn, configured);
+        return AppLocalization.Format(prefix + "_Key", PassthroughKeyLabel(usage), $"0x{usage:X2}");
+    }
+
+    public static string PassthroughKeyLabel(byte usage) => usage switch
+    {
+        0x52 => "↑",
+        0x51 => "↓",
+        0x50 => "←",
+        0x4F => "→",
+        0x2C => AppLocalization.Get("Action_Space"),
+        0x28 => "Enter",
+        0x29 => "Esc",
+        0x2A => "Backspace",
+        0x2B => "Tab",
+        0x4B => "PageUp",
+        0x4E => "PageDown",
+        _ => "HID"
     };
 
     public static PresetApplication? GetPresetApplication(ButtonAction action) => action switch

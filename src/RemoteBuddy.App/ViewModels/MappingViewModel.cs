@@ -23,11 +23,13 @@ public sealed class CategoryFilterItemViewModel
     public bool IsSelected { get; init; }
 }
 
-public sealed class ActionOptionViewModel
+public sealed partial class ActionOptionViewModel : ObservableObject
 {
     public ButtonAction Action { get; init; }
     public string DisplayName { get; init; } = string.Empty;
-    public string? ShortcutBadge { get; init; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasShortcutBadge))]
+    private string? _shortcutBadge;
     public bool HasShortcutBadge => !string.IsNullOrEmpty(ShortcutBadge);
     public bool IsSelected { get; init; }
     public bool IsAvailable { get; init; } = true;
@@ -474,9 +476,12 @@ public partial class MappingViewModel : ObservableObject
     public bool ShowCategoryGrid => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked;
     public int ActionGridColumns => SelectedCategory == ButtonActionCategory.DirectPassthrough ? 1 : 3;
     public bool ShowDirectPassthroughHelp => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.DirectPassthrough;
-    public string DirectPassthroughHelpText => ButtonActionCatalog.GetDirectPassthroughHelpText(EditingButton, SelectedDevice?.ModelType);
-    public string DirectPassthroughActiveNote => ButtonActionCatalog.GetDirectPassthroughActiveNote(EditingButton, SelectedDevice?.ModelType);
+    private ConfiguredButtonAction? EditingSingleClick => EditingButton is { } button
+        ? GetConfiguredAction(button, ButtonTrigger.SingleClick) : null;
+    public string DirectPassthroughHelpText => ButtonActionCatalog.GetDirectPassthroughHelpText(EditingButton, SelectedDevice?.ModelType, EditingSingleClick);
+    public string DirectPassthroughActiveNote => ButtonActionCatalog.GetDirectPassthroughActiveNote(EditingButton, SelectedDevice?.ModelType, EditingSingleClick);
     public bool ShowDirectPassthroughKeyEditor => ShowDirectPassthroughHelp &&
+        EditingTrigger == ButtonTrigger.SingleClick && EditingConfiguredAction.Action == ButtonAction.DirectPassthrough &&
         EditingButton is { } btn && ButtonActionCatalog.SupportsDirectPassthrough(btn, SelectedDevice?.ModelType);
 
     public IReadOnlyList<PassthroughKeyOption> PassthroughKeyOptions
@@ -491,21 +496,13 @@ public partial class MappingViewModel : ObservableObject
                 return _passthroughKeyOptionsCache;
 
             string defaultLabel = AppLocalization.Format("Mapping_PassthroughUsageDefault",
-                ButtonActionCatalog.GetDirectPassthroughKeyLabel(button));
+                ButtonActionCatalog.PassthroughKeyLabel(ButtonActionCatalog.GetDirectPassthroughKeyUsage(button)));
+            byte[] usages = [0x2C, 0x28, 0x29, 0x2A, 0x2B, 0x52, 0x51, 0x50, 0x4F, 0x4B, 0x4E];
             _passthroughKeyOptionsCache =
             [
                 new PassthroughKeyOption(0, defaultLabel),
-                new PassthroughKeyOption(0x2C, "Space (0x2C)"),
-                new PassthroughKeyOption(0x28, "Enter (0x28)"),
-                new PassthroughKeyOption(0x29, "Esc (0x29)"),
-                new PassthroughKeyOption(0x2A, "Backspace (0x2A)"),
-                new PassthroughKeyOption(0x2B, "Tab (0x2B)"),
-                new PassthroughKeyOption(0x52, "↑ (0x52)"),
-                new PassthroughKeyOption(0x51, "↓ (0x51)"),
-                new PassthroughKeyOption(0x50, "← (0x50)"),
-                new PassthroughKeyOption(0x4F, "→ (0x4F)"),
-                new PassthroughKeyOption(0x4B, "PageUp (0x4B)"),
-                new PassthroughKeyOption(0x4E, "PageDown (0x4E)")
+                .. usages.Select(usage => new PassthroughKeyOption(usage,
+                    $"{ButtonActionCatalog.PassthroughKeyLabel(usage)} (0x{usage:X2})"))
             ];
             _passthroughKeyOptionsButton = EditingButton;
             _passthroughKeyOptionsLanguage = language;
@@ -518,8 +515,8 @@ public partial class MappingViewModel : ObservableObject
         get => GetEditingGesture()?.Configured.PassthroughUsage ?? 0;
         set
         {
-            if (_updatingPassthroughKeyUsage) return;
-            if (IsDirectPassthroughLockActive || IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+            if (_updatingPassthroughKeyUsage || !ShowDirectPassthroughKeyEditor ||
+                EditingButton is not { } button || GetEditingGesture() is not { } gesture) return;
             var updated = gesture.Configured.Clone();
             if (updated.PassthroughUsage == value) return;
             _updatingPassthroughKeyUsage = true;
@@ -528,8 +525,11 @@ public partial class MappingViewModel : ObservableObject
                 updated.PassthroughUsage = value;
                 updated.Normalize();
                 gesture.SetConfigured(updated);
-                OnPropertyChanged(nameof(ShowDirectPassthroughHelp));
-                OnPropertyChanged(nameof(ShowDirectPassthroughKeyEditor));
+                var option = VisibleActionOptions.FirstOrDefault(o => o.Action == ButtonAction.DirectPassthrough);
+                if (option != null)
+                    option.ShortcutBadge = ButtonActionCatalog.GetDirectPassthroughBadgeLabel(button, SelectedDevice?.ModelType, updated);
+                OnPropertyChanged(nameof(DirectPassthroughHelpText));
+                OnPropertyChanged(nameof(DirectPassthroughActiveNote));
                 OnPropertyChanged(nameof(SelectedPassthroughKeyUsage));
             }
             finally
@@ -1546,7 +1546,7 @@ public partial class MappingViewModel : ObservableObject
             bool available = preset == null || installedApps.Contains(preset.Value);
             string title = ButtonActionCatalog.GetDisplayName(action) + (available ? string.Empty : AppLocalization.Get("Mapping_NotInstalledSuffix"));
             string? badge = action == ButtonAction.DirectPassthrough
-                ? ButtonActionCatalog.GetDirectPassthroughBadgeLabel(btn, modelType)
+                ? ButtonActionCatalog.GetDirectPassthroughBadgeLabel(btn, modelType, EditingSingleClick)
                 : ButtonActionCatalog.GetShortcutBadge(action);
             VisibleActionOptions.Add(new ActionOptionViewModel
             {

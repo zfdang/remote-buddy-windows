@@ -37,6 +37,19 @@ public sealed class ButtonActionCatalogTests
     }
 
     [Fact]
+    public void PassthroughLabelsReflectTheConfiguredKeyAndResetToDefault()
+    {
+        var configured = ConfiguredButtonAction.DirectPassthrough;
+        configured.PassthroughUsage = 0x28;
+        Assert.Equal("Enter · HID 0x28", ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Ok, configured: configured));
+        Assert.Contains("Enter", ButtonActionCatalog.GetDirectPassthroughHelpText(RemoteButton.Ok, configured: configured));
+        Assert.Contains("0x28", ButtonActionCatalog.GetDirectPassthroughActiveNote(RemoteButton.Ok, configured: configured));
+
+        configured.PassthroughUsage = 0;
+        Assert.Equal("空格 · HID 0x2C", ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Ok, configured: configured));
+    }
+
+    [Fact]
     public void DirectPassthrough_IsConfigurableHidKeyEmissionAcrossFiveButtons()
     {
         Assert.Equal("↑ · HID 0x52", ButtonActionCatalog.GetDirectPassthroughBadgeLabel(RemoteButton.Up));

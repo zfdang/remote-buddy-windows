@@ -1706,7 +1706,11 @@ public class MappingDeviceTests
             var vm = new MappingViewModel(config);
             vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
             vm.SelectCategory(ButtonActionCategory.DirectPassthrough);
+            Assert.False(vm.ShowDirectPassthroughKeyEditor);
+            vm.SelectedPassthroughKeyUsage = 0x28;
+            Assert.Equal((byte)0, vm.SelectedPassthroughKeyUsage);
             vm.SelectAction(ButtonAction.DirectPassthrough);
+            Assert.True(vm.ShowDirectPassthroughKeyEditor);
 
             var options = vm.PassthroughKeyOptions;
             int optionNotifications = 0;
@@ -1717,6 +1721,9 @@ public class MappingDeviceTests
 
             vm.SelectedPassthroughKeyUsage = 0x28;
             Assert.Equal((byte)0x28, vm.SelectedPassthroughKeyUsage);
+            Assert.Contains("Enter", vm.DirectPassthroughHelpText);
+            Assert.Contains("0x28", vm.DirectPassthroughActiveNote);
+            Assert.Equal("Enter · HID 0x28", vm.VisibleActionOptions.Single(o => o.Action == ButtonAction.DirectPassthrough).ShortcutBadge);
             Assert.Same(options, vm.PassthroughKeyOptions);
             Assert.Equal(0, optionNotifications);
             Assert.Equal((byte)0x28, new ConfigService(path).Current.Devices.Single()
