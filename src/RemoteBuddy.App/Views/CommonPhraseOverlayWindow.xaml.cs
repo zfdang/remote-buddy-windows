@@ -123,7 +123,7 @@ public partial class CommonPhraseOverlayWindow : Window
                     Width = 44,
                     Height = 44,
                     CornerRadius = new CornerRadius(22),
-                    Background = UiTheme.Brush("#2E323B"),
+                    Background = UiTheme.Brush("#FF2E323B"),
                     BorderBrush = UiTheme.Brush("#38FFFFFF"),
                     BorderThickness = new Thickness(1),
                     Child = new TextBlock
