@@ -12,6 +12,7 @@ WUDFHost 内的 Frida Gadget 在回调入口读取 `adapter + AddressOffset` 处
 与目标遥控器 MAC（正序/反序）比对后清零并上报原始 HID 报告。未命中布局时仅保留 `UMDF_COPY_IOCTL` 兜底。
 
 新增 Windows 构建或收到 issue 报告的未知 DLL 时，按本文流程适配；**推断候选不能直接转为表项，必须拿到真实 DLL 并 probe 验证**。
+当前 Winbindex 缺口清单、PA30 还原状态与后续扩展步骤见 [hogp-layout-gaps.md](hogp-layout-gaps.md)。
 
 <https://winbindex.m417z.com/?file=microsoft.bluetooth.profiles.hidovergatt.dll>
 
@@ -31,6 +32,12 @@ python3 scripts/hogp_layout_tool.py sync [--branch 19041]
 
 # 由 probe 的 JSON 生成可直接粘贴到 HidOverGattLayouts.cs 的条目
 python3 scripts/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
+
+# 批量下载 Winbindex 全部 MSDL URL，保留撞库返回的真实 PE 以扩充源池
+python3 scripts/hogp_msdl_harvest.py [--cache <cache-dir>]
+
+# 用本地真实 PE 源池迭代匹配 PA30 差分块，按 TargetHash 校验并还原完整 DLL（Windows）
+python3 scripts/hogp_pa30_match.py <source-dir> <patch-dir> [<patch-dir> ...]
 ```
 
 `probe` 的实现原理：
