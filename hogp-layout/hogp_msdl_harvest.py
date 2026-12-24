@@ -9,7 +9,7 @@ pool expansion those collision results are still genuine PE DLLs and useful as
 ApplyDeltaB sources, so this script saves each download under its real SHA-256.
 
 Usage:
-    python3 scripts/hogp_msdl_harvest.py [--cache <dir>] [--workers 6]
+    python3 hogp-layout/hogp_msdl_harvest.py [--cache <dir>] [--workers 6]
 
 Run `hogp_pa30_match.py` afterwards against the expanded pool.
 """

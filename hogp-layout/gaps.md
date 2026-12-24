@@ -79,14 +79,14 @@
 
 1. **校验身份**：确认文件是完整 PE DLL（`MZ` + `PE\0\0`，Optional Header 的 `Characteristics` 含 `IMAGE_FILE_DLL = 0x2000`），
    计算真实 SHA-256；不要依赖文件名或 `File version`（issue #207 曾出现版本笔误）。
-2. **解析布局**：`python3 scripts/hogp_layout_tool.py probe <dll> --json`，从微软公开 PDB 解析精确 RVA，
+2. **解析布局**：`python3 hogp-layout/hogp_layout_tool.py probe <dll> --json`，从微软公开 PDB 解析精确 RVA，
    结合反汇编确认 MAC 偏移（8 或 24）。
 3. **入表**：若 SHA-256 命中上表缺口，按「Windows release / 构建分支 → patch」插入 `HidOverGattLayouts.cs` 对应分组，
    移除对应 `? … INFERRED` 行，补充 `WudfHidTapTests.cs` 回归断言，编译并运行 `WudfHidTap` 测试。
 4. **扩充源池并链式还原**：无论新 DLL 是否命中缺口，都按真实 SHA-256 保留到源池，
-   运行 `python3 scripts/hogp_pa30_match.py <源池目录> <PA30目录...>` 迭代匹配；
+   运行 `python3 hogp-layout/hogp_pa30_match.py <源池目录> <PA30目录...>` 迭代匹配；
    新增的 18362 分支真实 DLL 可能直接解开上述两个未解 PA30。
-5. **批量扩充源池**：需要重新扫描全量 Winbindex 时运行 `python3 scripts/hogp_msdl_harvest.py`，
+5. **批量扩充源池**：需要重新扫描全量 Winbindex 时运行 `python3 hogp-layout/hogp_msdl_harvest.py`，
    它会下载全部 MSDL URL 并**保留撞库返回的真实 PE**（`hogp_layout_tool.py fetch` 默认会删除撞库文件）。
 6. **无公开 PDB 的兜底**：按 [hogp-layout-maintenance.md](hogp-layout-maintenance.md) 的反汇编流程人工定位
    `HogpGattAdapter::OnReportValueChanged` 与 `this + AddressOffset` 的 6 字节 MAC 读取，记录依据后再入表。

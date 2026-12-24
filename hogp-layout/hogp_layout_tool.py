@@ -9,15 +9,15 @@ exact RVA of HogpGattAdapter::OnReportValueChanged from Microsoft's public PDB
 6-byte Bluetooth MAC offset inside the adapter object.
 
 Usage:
-    python3 scripts/hogp_layout_tool.py probe <dll> [--pdb <pdb>] [--json]
-    python3 scripts/hogp_layout_tool.py fetch <sha256> [--dir <cache-dir>]
-    python3 scripts/hogp_layout_tool.py sync [--cache <cache-dir>] [--branch 19041]
-    python3 scripts/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
+    python3 hogp-layout/hogp_layout_tool.py probe <dll> [--pdb <pdb>] [--json]
+    python3 hogp-layout/hogp_layout_tool.py fetch <sha256> [--dir <cache-dir>]
+    python3 hogp-layout/hogp_layout_tool.py sync [--cache <cache-dir>] [--branch 19041]
+    python3 hogp-layout/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
 
 Dependencies: Python 3.10+ standard library. `capstone` is optional and only
 used to suggest the MAC address offset; RVA resolution works without it.
 
-See docs/hogp-layout-maintenance.md for the full maintenance procedure.
+See hogp-layout/maintenance.md for the full maintenance procedure.
 """
 
 from __future__ import annotations

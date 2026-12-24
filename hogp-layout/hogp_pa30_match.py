@@ -10,13 +10,13 @@ baseline: any real PE DLL of similar size and layout can serve as the source, an
 output is accepted only when its MD5 matches TargetHash.
 
 Usage:
-    python3 scripts/hogp_pa30_match.py <source-dir> <patch-dir> [<patch-dir> ...]
+    python3 hogp-layout/hogp_pa30_match.py <source-dir> <patch-dir> [<patch-dir> ...]
 
 <source-dir> is the directory of real PE DLLs (default: %TEMP%/hogp-layout-cache).
 Newly reconstructed DLLs are written back into <source-dir> and fed into subsequent
 rounds, so one solved delta can unlock another.
 
-Windows only (uses msdelta.dll). See docs/hogp-layout-gaps.md for the full workflow.
+Windows only (uses msdelta.dll). See hogp-layout/gaps.md for the full workflow.
 """
 
 from __future__ import annotations

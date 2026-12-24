@@ -18,26 +18,26 @@ WUDFHost 内的 Frida Gadget 在回调入口读取 `adapter + AddressOffset` 处
 
 ## 1. 工具
 
-`scripts/hogp_layout_tool.py`（Python 3.10+，仅标准库；`capstone` 可选，用于给出 MAC 偏移提示）：
+`hogp-layout/hogp_layout_tool.py`（Python 3.10+，仅标准库；`capstone` 可选，用于给出 MAC 偏移提示）：
 
 ```bash
 # 查看本地 DLL 的哈希、PDB 符号 RVA、MAC 偏移提示，并与现有布局表比对
-python3 scripts/hogp_layout_tool.py probe <dll-path> [--pdb <pdb-path>] [--json]
+python3 hogp-layout/hogp_layout_tool.py probe <dll-path> [--pdb <pdb-path>] [--json]
 
 # 按 SHA-256 从 Winbindex 索引 + 微软符号服务器下载 DLL，校验哈希后自动 probe
-python3 scripts/hogp_layout_tool.py fetch <sha256> [--dir <cache-dir>]
+python3 hogp-layout/hogp_layout_tool.py fetch <sha256> [--dir <cache-dir>]
 
 # 对比 Winbindex x64 全量索引与内置布局表，列出缺失条目（可按分支过滤）
-python3 scripts/hogp_layout_tool.py sync [--branch 19041]
+python3 hogp-layout/hogp_layout_tool.py sync [--branch 19041]
 
 # 由 probe 的 JSON 生成可直接粘贴到 HidOverGattLayouts.cs 的条目
-python3 scripts/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
+python3 hogp-layout/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
 
 # 批量下载 Winbindex 全部 MSDL URL，保留撞库返回的真实 PE 以扩充源池
-python3 scripts/hogp_msdl_harvest.py [--cache <cache-dir>]
+python3 hogp-layout/hogp_msdl_harvest.py [--cache <cache-dir>]
 
 # 用本地真实 PE 源池迭代匹配 PA30 差分块，按 TargetHash 校验并还原完整 DLL（Windows）
-python3 scripts/hogp_pa30_match.py <source-dir> <patch-dir> [<patch-dir> ...]
+python3 hogp-layout/hogp_pa30_match.py <source-dir> <patch-dir> [<patch-dir> ...]
 ```
 
 `probe` 的实现原理：
