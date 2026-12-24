@@ -510,6 +510,43 @@ public class ConvertersAndViewModelTests
     }
 
     [Fact]
+    public void PermissionsCard_ReflectsFridaInjectionFailure()
+    {
+        using var bluetooth = new DummyBluetoothManager();
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-permissions-wudf-{Guid.NewGuid():N}.json"));
+        using var general = new GeneralViewModel(config, bluetooth, () => { }, _ => { });
+        var environment = new EnvironmentViewModel(() => true);
+        general.ObservePermissionDetails(environment);
+        general.DriverStatus = DriverReadinessStatus.Ready;
+        general.CableOutputStatus = CableOutputReadiness.Active;
+
+        Assert.False(environment.WudfInjectionNeedsAttention);
+        Assert.True(general.PermissionsReady);
+        Assert.Equal("✓", general.PermissionsIcon);
+
+        // no_matching_host: Frida fell back to RawInput/HID, so the Permissions card must not be green.
+        environment.ReportWudfTapDeviceState(0x961B5CF862EB, "G10_REMOTE", null, WudfTapStatus.Unavailable, "no_matching_host");
+        Assert.True(environment.WudfInjectionNeedsAttention);
+        Assert.False(general.PermissionsReady);
+        Assert.Equal("⚠", general.PermissionsIcon);
+        Assert.Equal("#FFAA33", general.PermissionsStatusBrush);
+        Assert.Contains("Frida", general.PermissionsSummary);
+
+        // Connected receiver restores core permission readiness.
+        environment.ReportWudfTapDeviceState(0x961B5CF862EB, "G10_REMOTE", 3804, WudfTapStatus.Connected, "ready");
+        Assert.False(environment.WudfInjectionNeedsAttention);
+        Assert.True(general.PermissionsReady);
+        Assert.Equal("✓", general.PermissionsIcon);
+
+        // Missing DLL is also a permission problem even with no device entries.
+        environment.RemoveWudfTapDeviceState(0x961B5CF862EB);
+        environment.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Missing, null);
+        Assert.True(environment.WudfInjectionNeedsAttention);
+        Assert.False(general.PermissionsReady);
+        Assert.Contains("Frida", general.PermissionsStatusText);
+    }
+
+    [Fact]
     public void EnvironmentViewModel_DriverStatusBadgeText_TranslatesAccurately()
     {
         var vm = new EnvironmentViewModel();

@@ -1465,6 +1465,10 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
         }
 
         if (args.PropertyName is nameof(EnvironmentViewModel.IsAdministrator)
+            or nameof(EnvironmentViewModel.WudfInjectionNeedsAttention)
+            or nameof(EnvironmentViewModel.WudfStatusBadgeText)
+            or nameof(EnvironmentViewModel.HasWudfDevices)
+            or nameof(EnvironmentViewModel.ShowIncompleteInstallSection)
             or nameof(UsbKeyboardDriverViewModel.IsRequired)
             or nameof(UsbKeyboardDriverViewModel.NeedsElevation))
             NotifyPermissionsSummaryChanged();
@@ -1485,12 +1489,15 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
         CableOutputStatus is CableOutputReadiness.Active or CableOutputReadiness.Unknown;
     private bool KeyboardNeedsAttention => _permissionDetails?.UsbKeyboardDriver?.NeedsElevation == true;
     private bool AdminNeedsAttention => _permissionDetails is { IsAdministrator: false };
+    private bool WudfNeedsAttention => _permissionDetails?.WudfInjectionNeedsAttention == true;
 
-    public bool PermissionsReady => AudioPermissionsReady && !AdminNeedsAttention && !KeyboardNeedsAttention;
+    public bool PermissionsReady => AudioPermissionsReady && !AdminNeedsAttention && !KeyboardNeedsAttention && !WudfNeedsAttention;
     public string PermissionsStatusText => PermissionsReady
         ? AppLocalization.Get("General_Perm_Ready")
         : AudioPermissionsReady
-            ? AppLocalization.Get("General_Perm_Pending")
+            ? WudfNeedsAttention
+                ? AppLocalization.Get("General_Perm_WudfInjection")
+                : AppLocalization.Get("General_Perm_Pending")
             : DriverStatus switch
             {
                 DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Disabled => AppLocalization.Get("Env_Badge_OutputDisabled"),
@@ -1514,6 +1521,8 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             List<string> pending = [];
             if (AdminNeedsAttention || KeyboardNeedsAttention)
                 pending.Add(AppLocalization.Get("General_Perm_NeedAdmin"));
+            if (WudfNeedsAttention)
+                pending.Add(AppLocalization.Get("General_Perm_WudfInjectionDetail"));
             return string.Join(AppLocalization.Get("General_Perm_ListSeparator"), pending) + AppLocalization.Get("General_Perm_SentenceEnd");
         }
     }

@@ -142,6 +142,8 @@
   "General_Perm_MissingDriver": "缺少驱动",
   "General_Perm_Summary_Ready": "按键捕获及当前输入工具所需的权限与驱动均已就绪",
   "General_Perm_NeedAdmin": "当前输入工具需要管理员权限",
+  "General_Perm_WudfInjection": "Frida 注入异常",
+  "General_Perm_WudfInjectionDetail": "Frida/WUDF 注入未就绪，按键拦截已回退；请在「权限与驱动」页检查并重启 WUDF 宿主",
   "General_Perm_ListSeparator": "、",
   "General_Perm_SentenceEnd": "。",
   "General_Perm_AudioDisabledOutput": "CABLE Input 已就绪，但录音端 CABLE Output 已被禁用，请在 Windows 声音设置中启用",

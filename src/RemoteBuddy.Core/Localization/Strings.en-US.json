@@ -142,6 +142,8 @@
   "General_Perm_MissingDriver": "Missing Driver",
   "General_Perm_Summary_Ready": "Button capture and all permissions and drivers required for the current voice tool are ready",
   "General_Perm_NeedAdmin": "Administrator privileges required for current voice tool",
+  "General_Perm_WudfInjection": "Frida Injection Issue",
+  "General_Perm_WudfInjectionDetail": "Frida/WUDF injection is not ready and button interception has fallen back. Check the Permissions & Drivers tab and restart the WUDF host",
   "General_Perm_ListSeparator": "; ",
   "General_Perm_SentenceEnd": ".",
   "General_Perm_AudioDisabledOutput": "CABLE Input is ready, but the recording device CABLE Output is disabled. Enable it in Windows Sound Settings.",

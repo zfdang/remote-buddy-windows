@@ -317,6 +317,31 @@ public partial class EnvironmentViewModel
     /// </summary>
     public bool ShowIncompleteInstallSection => _wudfGadgetAssetState is WudfGadgetAssetState.Missing or WudfGadgetAssetState.HashMismatch;
 
+    /// <summary>
+    /// Frida/WUDFHost injection is a core permission. A missing or invalid Gadget DLL,
+    /// missing host binding, or failed receiver must surface as a Permissions problem
+    /// rather than a green "ready" badge.
+    /// </summary>
+    public bool WudfInjectionNeedsAttention
+    {
+        get
+        {
+            if (!IsAdministrator)
+                return true;
+            if (_wudfGadgetAssetState is WudfGadgetAssetState.Missing
+                or WudfGadgetAssetState.HashMismatch
+                or WudfGadgetAssetState.UnsupportedArch)
+                return true;
+            if (WudfDevices.Count == 0)
+                return false;
+            if (WudfDevices.Any(d => d.Status == WudfTapStatus.Connected))
+                return false;
+            if (WudfDevices.All(d => d.Status == WudfTapStatus.Starting))
+                return false;
+            return true;
+        }
+    }
+
     public string IncompleteInstallMessage => AppLocalization.Format(
         "Env_Install_Message",
         FridaGadgetAssets.RelativeDllPath);
@@ -514,5 +539,6 @@ public partial class EnvironmentViewModel
         OnPropertyChanged(nameof(CanRestartWudfHost));
         OnPropertyChanged(nameof(WudfHostRestartStatusText));
         OnPropertyChanged(nameof(HasWudfHostRestartStatus));
+        OnPropertyChanged(nameof(WudfInjectionNeedsAttention));
     }
 }
