@@ -53,21 +53,6 @@ Remote Buddy for Windows turns a Bluetooth TV remote into a system-wide voice-in
 
 ---
 
-## Comparison with Similar Windows Bluetooth Remote Tools
-
-These four open-source projects all bring Bluetooth TV remotes to Windows for shortcuts and voice input. Their main differences are integration focus and onboarding flow:
-
-| Solution | Primary Focus |
-| :--- | :--- |
-| **Remote Buddy (this project)** | Built for everyday dictation and multi-remote setups. Each remote gets independent button mappings, and a guided wizard verifies ordinary buttons, mic audio, and real transcription in your chosen tool. |
-| **[windows-remote-mic-app](https://github.com/ZSTDJan/windows-remote-mic-app)** | Built for Chinese IMEs and desktop automation, supporting Sogou, WeType, Doubao, and Chatterfly alongside mouse emulation and Quicker. |
-| **[MoteDeck](https://github.com/HZDavy/MoteDeck)** | Built for remote button mapping and voice control, with OpenMexia integration for Mijia smart-home devices. |
-| **[10RemoteHub](https://github.com/yizhixiaoheigou/10RemoteHub)** | Cross-platform (macOS / Windows / Android) controller featuring photo-based button learning, WeChat scan/Xiaowei phone control, and four remote classes (2.4G receivers, standard BLE, ETW-assisted BLE, and dedicated USB Bluetooth dongle direct mode). |
-
-Remote Buddy captures remote input via Windows Bluetooth and input APIs and dispatches the voice hotkey for your selected tool (USB/IP virtual keyboard for Doubao and Chatterfly; `SendInput` for other tools) while routing remote audio into VB-CABLE. For a deeper technical comparison of button capture, shortcut injection, and audio routing, see [Comparison of Windows Bluetooth Remote Voice Implementations](docs/remote-voice-implementations-comparison.md) (Chinese).
-
----
-
 ## Quick Start
 
 1. **Download and extract everything**: Download `Remote_Buddy_Windows_*_x64.zip` from the [website downloads page](https://remote.zfdang.com/downloads/index.en.html#platform-windows) or [GitHub Releases](https://github.com/zfdang/remote-buddy-windows/releases/latest) (self-contained single-file portable build on .NET 10 LTS—no separate runtime install needed) and extract **all files** into a permanent folder (e.g., `D:\Tools\RemoteBuddy`). When launch-at-startup is enabled while running as Administrator, Remote Buddy registers a Windows Task Scheduler logon task so it starts elevated without UAC prompts; to prevent non-admin processes under the same account from replacing the executable, placing it in an administrator-controlled folder (such as `C:\Program Files\RemoteBuddy` copied with admin privileges) is recommended.
@@ -173,6 +158,7 @@ Microphone audio → ATVV audio notifications              → Pure C# IMA ADPCM
 | **[CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet)** | `8.4.0` | MIT | MVVM source generators and command infrastructure |
 | **[WPF-UI](https://github.com/lepoco/wpfui)** | `4.0.3` | MIT | Fluent-styled WPF controls and theming |
 | **[NAudio](https://github.com/naudio/NAudio)** (`NAudio.Wasapi` / `NAudio.Core`) | `22.0.0` / `2.2.1` | MIT | WASAPI virtual audio enumeration, auditing, and low-latency streaming |
+| **[Frida Gadget](https://github.com/frida/frida/releases/tag/17.15.3)** | `17.15.3` | wxWindows Library Licence | Downloaded from the official release at build time and SHA-256 verified; shipped as `RemoteBuddyHidTap.dll` to hook HID reports inside `WUDFHost.exe` |
 | **[HIDMaestro](https://github.com/hifihedgehog/HIDMaestro/releases/tag/v2.3.0)** | `2.3.0` | MIT | Automatically downloaded and SHA-256 verified at build time to expose a hardware-level USB/IP virtual keyboard |
 | **[usbip-win2](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1)** | `0.9.8.1` | BSD-2-Clause | Microsoft-signed Windows USB/IP host controller driver paired with HIDMaestro |
 | **[VB-CABLE Virtual Audio Device](https://vb-audio.com/Cable/)** | Pack 46 | Donationware (VB-Audio Software) | WHQL-certified virtual audio driver; **not bundled or redistributed** in this repo or release archives—installed separately by the user under VB-Audio's license |
@@ -185,7 +171,8 @@ This Windows port draws on lessons and designs from:
 
 1. **[remote-buddy (macOS)](https://github.com/zfdang/remote-buddy)**: The original macOS project defining the ATVV state machine, anti-clipping audio buffering, guided onboarding, and product UI;
 2. **[MoteDeck](https://github.com/HZDavy/MoteDeck)**: Inspired exploration of Windows Bluetooth remote system interaction and button remapping;
-3. **[windows-remote-mic-app](https://github.com/BenjmSek/windows-remote-mic-app)**: Valuable reference for Windows BthPort ETW Event 402 capture, HID GATT analysis, and Doubao hotkey injection.
+3. **[windows-remote-mic-app](https://github.com/BenjmSek/windows-remote-mic-app)**: Valuable reference for Windows BthPort ETW Event 402 capture, HID GATT analysis, and Doubao hotkey injection;
+4. **[10RemoteHub](https://github.com/yizhixiaoheigou/10RemoteHub)**: Informed our comparison and trade-offs around zero-injection designs with privileged helper services over `127.0.0.1`, external Bluetooth dongle WinUSB access, and `WinUHid` / VB-CABLE installation handling on Windows.
 
 ---
 

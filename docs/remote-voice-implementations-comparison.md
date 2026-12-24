@@ -2,7 +2,7 @@
 
 本文对目前同类思路的四个 Windows 实现在核心链路上的异同进行系统梳理与对照，作为后续架构演进、兼容性排障与设计取舍参考：
 
-1. **Remote Buddy (`voice-input-buddy-windows`)**：C# / .NET 10 LTS + WPF（本项目）
+1. **Remote Buddy (`remote-buddy-windows`)**：C# / .NET 10 LTS + WPF（本项目）
 2. **`ZSTDJan/windows-remote-mic-app` (WRM)**：Python + Qt/PySide6（偏重深度适配豆包 / 微信输入法的分支）
 3. **`HZDavy/MoteDeck`**：Python + Qt/PySide6（偏向通用按键宏与可配置快捷键的同源分支）
 4. **`yizhixiaoheigou/10RemoteHub`**：Rust + Tauri（跨 macOS / Windows / Android，MIT；零进程注入，拆分系统服务处理特权能力）
@@ -30,7 +30,7 @@
 | **5. 输入法控制策略** | 纯靠豆包公开的「全局唤起语音（持续模式/长按模式）」快捷键，**不 Hook 输入法、不调用私有 COM / 管道**，对输入法版本升级不敏感 | 深度绑定：<br>1. 调未公开 TSF COM 接口 `IAICProxy` 切换前台输入法到豆包 / 微信输入法；<br>2. 连豆包私有命名管道 `\\.\pipe\ObricIme\oime-server`（`rpc.dll`）发 `0x3E9` 停止语音；<br>3. 可在豆包 `CallNextHookEx` 处吞掉末尾快捷键防止漏字；另有 `WeTypeVoiceControl` | **彻底剥离输入法私有耦合**：删除豆包 RPC 与微信输入法专控，只重放用户录制的通用快捷键（使用 `WinUHid` 时自动禁用长按重复，避免状态报告反复触发误判松开） | **不 Hook 输入法**：通过快捷键唤起目标输入法，说话期间临时切换系统默认麦克风到虚拟麦克风（或标准 USB 麦克风）并在结束后恢复 |
 | **6. 语音音频采集与传送至输入法** | WinRT GATT（ATVV）→ 纯 C# IMA ADPCM 解码为 16 kHz / 16-bit / Mono PCM → **`NAudio` 原生 WASAPI Render** → **`VB-CABLE` (`CABLE Input` → `CABLE Output`)** | WinRT GATT（ATVV）→ IMA ADPCM 解码 → **Python `sounddevice` (PortAudio)**（排除 WDM-KS，按 WASAPI > DirectSound > MME 选择）→ **`VB-CABLE` (`CABLE Input` → `CABLE Output`)** | 同 WRM（Python `sounddevice`/PortAudio → `VB-CABLE`；额外兼容 `CABLE In 16ch` 端点名，并支持直接呈现 `DJI Mic 2` 等系统真实录音输入状态） | 多编码解码（`ATV Voice` IMA-ADPCM、`G.722.1`、`HID mSBC` 或免驱 `usb_audio_mic`）→ **WASAPI** → **`VB-CABLE`**（说话期间临时切默认麦克风，结束后恢复） |
 | **7. VB-CABLE 安装与就绪校验** | 应用内双源校验下载（优先固定版本 Pack 46 镜像，回退官网），调官方安装器交互授权；通过 WASAPI 真实打开 16kHz 流检测是就绪、未装还是待重启 | 构建期随包固化 `VBCABLE_Driver_Pack45.zip`（SHA-256 校验），点击按钮以 `runas` 拉起 `VBCABLE_Setup_x64.exe`；用 PortAudio + 独立子进程做探测与环回检查 | 同 WRM（打包固定 `Pack45` ZIP + `runas` 启动官方 `x64` 安装程序 + PortAudio 端点枚举验证） | 安装包内置并 SHA-256 校验 **`VBCABLE_Driver_Pack45.zip`**，通过 `10RemoteHubDriverService.exe --install-vbcable` 安装并保护/快照原有默认播放与录音设备 |
-| **8. 音频通话特殊保护机制** | 无锁 `CircularBuffer`、启动 Pre-roll 缓存、结束先发关麦再排空尾帧最后松键 | 1. **`LoopbackProbe`**：向 `CABLE Input` 播放测试信号并从 `CABLE Output` 录回做互相关（阈值 `0.60`）验证通道真实导通；<br>2. **`MuteGuard`**：按住语音期间每 `50ms` 轮询检查自身播放会话，防微信输入法把虚拟声卡静音 | 同样保留了 **`MuteGuard`（50ms 防静音轮询）** 与独立音频后端线程控制 | 说话期间**临时将系统默认麦克风切到虚拟麦克风（说完恢复）**，并暂时静音其他向虚拟麦克风输出声音的程序、解除输入法静音（持久化状态以便意外退出后下次启动恢复） |
+| **8. 音频通话特殊保护机制** | `BufferedWaveProvider`（500 ms 上限）+ 50 ms `PreRollWaveProvider` 首音预存、结束先发关麦再排空尾帧最后松键、`50 ms MuteGuard` 自动解除本进程会话静音、`VbCableLoopbackProbe` 声学环回自检（相关性阈值 0.75） | 1. **`LoopbackProbe`**：向 `CABLE Input` 播放测试信号并从 `CABLE Output` 录回做互相关（阈值 `0.60`）验证通道真实导通；<br>2. **`MuteGuard`**：按住语音期间每 `50ms` 轮询检查自身播放会话，防微信输入法把虚拟声卡静音 | 同样保留了 **`MuteGuard`（50ms 防静音轮询）** 与独立音频后端线程控制 | 说话期间**临时将系统默认麦克风切到虚拟麦克风（说完恢复）**，并暂时静音其他向虚拟麦克风输出声音的程序、解除输入法静音（持久化状态以便意外退出后下次启动恢复） |
 
 ---
 
@@ -55,9 +55,9 @@
 
 ## 四、可借鉴的演进参考（按优先级）
 
-1. **高性价比、可直接借鉴（无侵入风险）**：
-   - **播放防静音守卫（MuteGuard 思路）**：若后续用户在使用特定输入法时出现“遥控器收到了语音但 VB-CABLE 没声音”，可在语音会话激活期间检查自身 `AudioSessionControl.SimpleAudioVolume.Mute`，被系统或输入法静音时自动恢复。
-   - **声学环回自检（LoopbackProbe 思路）**：向导在已有「驱动就绪检测」基础上，如有需要可增加“播放测试提示音并从 `CABLE Output` 采样匹配相关性”的可选诊断，排查用户误选麦克风或声卡静音问题。
+1. **已落地的借鉴项**：
+   - **播放防静音守卫（MuteGuard）**：`WasapiAudioPlayer` 在播放期间每 50 ms 检查自身在 `CABLE Input` 的 `SimpleAudioVolume.Mute`，被系统或输入法静音时自动恢复（`CheckPlaybackSessionMute`）。
+   - **声学环回自检（LoopbackProbe）**：`VbCableLoopbackProbe` 向 `CABLE Input` 播放测试信号并从 `CABLE Output` 采集，计算互相关（阈值 0.75）验证音频通道真实导通；语音播放开始时自动让出测试通道。
 2. **长期演进参考**：
    - 若后续具备 EV 代码签名与微软 Hardware Dev Center 认证预算，可评估以 KMDF Device-level UpperFilter 替代 `WUDFHost.exe` 注入，进一步降低安全软件冲突（详见 [Windows 原生键盘键拦截方案调研与评估](windows-keyboard-interception-options.md)）。
 

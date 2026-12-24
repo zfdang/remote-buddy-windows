@@ -103,38 +103,4 @@ public static class ZTKAIR57Protocol
 
         return null;
     }
-
-    /// <summary>
-    /// Windows ETW payloads may be 2-byte key codes, 3-byte ([0x02, lo, hi])
-    /// key codes, or Report ID 1 volume reports. Decode only known shapes.
-    /// </summary>
-    public static bool TryDecodeEtwPayload(
-        ReadOnlySpan<byte> report,
-        out RemoteButton button,
-        out bool isDown)
-    {
-        button = RemoteButton.None;
-        isDown = false;
-        if (report.Length is 6 or 7)
-        {
-            var buttons = TryDecodeReport(report);
-            if (buttons is null) return false;
-            if (buttons.Count == 0) return true; // release
-            button = buttons[0];
-            isDown = true;
-            return true;
-        }
-
-        if (report.Length == 2 || (report.Length == 3 && report[0] == 0x02))
-        {
-            ReadOnlySpan<byte> codeBytes = report.Length == 3 ? report[1..] : report;
-            ushort code = (ushort)(codeBytes[0] | (codeBytes[1] << 8));
-            if (code == 0) return true; // universal release
-            if (!Report2Buttons.TryGetValue(code, out button)) return false;
-            isDown = true;
-            return true;
-        }
-
-        return false;
-    }
 }

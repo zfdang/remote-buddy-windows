@@ -169,7 +169,7 @@ public class DiagnosticCopyTests : IDisposable
     [InlineData("device=0xAABBCCDDEEFF (AA:BB:CC:DD:EE:FF)")]
     [InlineData("container=48727992-a52f-49fe-9b53-1ddc6197df2e")]
     [InlineData("Args: [--chromecast-worker random-pipe 100 eyJ0ZXN0IjoxfQ==]")]
-    [InlineData("G9N9N ETW unrecognized notification: addr=0xAABBCCDDEEFF, len=4, hex=DEADBEEF")]
+    [InlineData("G9N9N unrecognized notification: addr=0xAABBCCDDEEFF, len=4, hex=DEADBEEF")]
     public void ExportedLogLine_PreservesOriginalLineVerbatim(string line)
     {
         var snapshot = new WindowsDiagnosticSnapshot(

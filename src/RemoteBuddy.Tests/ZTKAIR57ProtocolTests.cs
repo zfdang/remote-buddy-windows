@@ -25,30 +25,24 @@ public class ZTKAIR57ProtocolTests
     [InlineData(0x0D, RemoteButton.Input)]
     public void DecodesAllTwelveCompactReport2Buttons(byte code, RemoteButton expected)
     {
-        // Report-ID-prefixed [0x02, code, 0x00] as seen in the BLE log.
-        Assert.True(ZTKAIR57Protocol.TryDecodeEtwPayload([0x02, code, 0x00], out var button, out bool isDown));
-        Assert.True(isDown);
-        Assert.Equal(expected, button);
+        // Report-ID-prefixed [0x02, code, 0x00] as delivered in HOGP 3-byte reports.
+        Assert.Equal(new[] { expected }, ZTKAIR57Protocol.TryDecodeReport([0x02, code, 0x00]));
 
         // Bare 2-byte [code, 0x00].
-        Assert.True(ZTKAIR57Protocol.TryDecodeEtwPayload([code, 0x00], out button, out isDown));
-        Assert.True(isDown);
-        Assert.Equal(expected, button);
+        Assert.Equal(new[] { expected }, ZTKAIR57Protocol.TryDecodeReport([code, 0x00]));
     }
 
     [Fact]
     public void ReleasesAndUnassignedCodesAreHandled()
     {
-        // Universal release (both 2-byte and 3-byte forms): decoded as release, not a button.
-        Assert.True(ZTKAIR57Protocol.TryDecodeEtwPayload([0x00, 0x00], out _, out bool isDown));
-        Assert.False(isDown);
-        Assert.True(ZTKAIR57Protocol.TryDecodeEtwPayload([0x02, 0x00, 0x00], out _, out isDown));
-        Assert.False(isDown);
+        // Universal release (both 2-byte and 3-byte forms) decodes to an empty button list.
+        Assert.Empty(ZTKAIR57Protocol.TryDecodeReport([0x00, 0x00])!);
+        Assert.Empty(ZTKAIR57Protocol.TryDecodeReport([0x02, 0x00, 0x00])!);
 
         // Gaps 0x08 / 0x0E and standard consumer usage 0x0042 are rejected.
-        Assert.False(ZTKAIR57Protocol.TryDecodeEtwPayload([0x08, 0x00], out _, out _));
-        Assert.False(ZTKAIR57Protocol.TryDecodeEtwPayload([0x0E, 0x00], out _, out _));
-        Assert.False(ZTKAIR57Protocol.TryDecodeEtwPayload([0x42, 0x00], out _, out _));
+        Assert.Null(ZTKAIR57Protocol.TryDecodeReport([0x08, 0x00]));
+        Assert.Null(ZTKAIR57Protocol.TryDecodeReport([0x0E, 0x00]));
+        Assert.Null(ZTKAIR57Protocol.TryDecodeReport([0x42, 0x00]));
     }
 
     [Theory]
@@ -58,14 +52,13 @@ public class ZTKAIR57ProtocolTests
     {
         // BTLEServer reports the 6-byte payload separately from Report ID 1:
         // "REPORT id=1 bytes=6 hex=01 00 00 00 00 00".
-        byte[] report = [0x01, code, 0x00, 0x00, 0x00, 0x00];
+        byte[] report = [code, 0x00, 0x00, 0x00, 0x00, 0x00];
         var buttons = ZTKAIR57Protocol.TryDecodeReport(report);
-        Assert.NotNull(buttons);
-        Assert.Contains(expected, buttons);
+        Assert.Equal(new[] { expected }, buttons);
 
         // Report-ID-prefixed form (7 bytes) decodes to the same button.
         byte[] withReportId = [0x01, code, 0x00, 0x00, 0x00, 0x00, 0x00];
-        Assert.Contains(expected, ZTKAIR57Protocol.TryDecodeReport(withReportId)!);
+        Assert.Equal(new[] { expected }, ZTKAIR57Protocol.TryDecodeReport(withReportId));
 
         // All-zero payload is a release (empty list), with or without Report ID.
         byte[] release = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
@@ -79,21 +72,6 @@ public class ZTKAIR57ProtocolTests
         // Report 2 key Up is [0x01, 0x00]; its first byte must not be stripped as a Report ID.
         Assert.Equal(new[] { RemoteButton.Up }, ZTKAIR57Protocol.TryDecodeReport([0x01, 0x00]));
         Assert.Null(ZTKAIR57Protocol.TryDecodeReport([0x01, 0x00, 0x00]));
-    }
-
-    [Fact]
-    public void EtwPayloadIncludesVolumeReports()
-    {
-        Assert.True(ZTKAIR57Protocol.TryDecodeEtwPayload([0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00], out var button, out bool isDown));
-        Assert.Equal(RemoteButton.VolumeUp, button);
-        Assert.True(isDown);
-
-        Assert.True(ZTKAIR57Protocol.TryDecodeEtwPayload([0x02, 0x00, 0x00, 0x00, 0x00, 0x00], out button, out isDown));
-        Assert.Equal(RemoteButton.VolumeDown, button);
-        Assert.True(isDown);
-
-        Assert.True(ZTKAIR57Protocol.TryDecodeEtwPayload([0x00, 0x00, 0x00, 0x00, 0x00, 0x00], out _, out isDown));
-        Assert.False(isDown);
     }
 
     [Fact]

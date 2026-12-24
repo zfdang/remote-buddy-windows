@@ -50,7 +50,7 @@
 ### 第 1 层：蓝牙核心传输层（`BthPort.sys` / L2CAP / ATT）
 - **能拿到什么信号**：蓝牙控制器与 `BthPort.sys` 交换的底层 HCI / ACL 包与 ATT 通知。
 - **早期角色**：曾通过 BthPort ETW Event 402 补取被系统吞掉的键（小米 `0xF1`/`0x80`/`0x81`、G9N9N 全量按键），但存在连接句柄归属需探针关联、不同 Windows 版本裁剪载荷、只读无法阻断原生键等限制。
-- **现状**：**生产代码已完全移除 ETW 采集**（`WH_KEYBOARD_LL` 同时移除），仅历史兼容性测试与少量死代码残留。
+- **现状**：**生产代码与单元测试中均已移除 ETW 采集**（`WH_KEYBOARD_LL` 同时移除）；仅配置兼容测试保留旧 `Source: Etw` 取值，用于验证旧配置会被安全忽略。
 
 ---
 
@@ -70,7 +70,7 @@
 - **能拿到什么信号**：
   通过公开 API `BluetoothLEDevice` 直接发现 GATT 服务、读写特征值与订阅通知。
 - **核心优势与边界分化**：
-  - **非系统独占的自定义服务（如 ATVV 语音服务）**：第 3 层是最佳选择——稳定、免提权、天然与目标设备蓝牙地址一对一绑定。Remote Buddy 两款遥控器的语音键控制（`StartSearch`/`AudioStart`/`AudioStop`）与 IMA ADPCM 音频流全部走这一层。
+  - **非系统独占的自定义服务（如 ATVV 语音服务）**：第 3 层是最佳选择——稳定、免提权、天然与目标设备蓝牙地址一对一绑定。Remote Buddy 支持的各型号遥控器语音键控制（`StartSearch`/`AudioStart`/`AudioStop`）与 IMA ADPCM 音频流全部走这一层。
   - **标准 HID over GATT 服务（UUID `0x1812`）**：在 Windows 上通常由系统 HID 驱动独占保护，应用层用 WinRT 枚举/打开 HID Report 特征通常会直接被拒（`AccessDenied`），无法作为通用的普通按键采集来源。
 
 ---

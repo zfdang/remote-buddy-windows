@@ -646,7 +646,7 @@ public class MainViewModelTests
                 UsbKeyboardForTest = new FakeUsbKeyboardSender()
             };
 
-            // Press voice button from active remote (ETW / direct stream)
+            // Press voice button from active remote (WUDF tap)
             vm.HandleDeviceButton(g9n9n.BluetoothAddress, RemoteButton.Voice, true, MainViewModel.InputSource.WudfTap);
 
             Assert.Equal(1, bt.StartVoiceSessionCount);
@@ -3372,7 +3372,7 @@ public class MainViewModelTests
                 GetTickCount64ForTest = () => tick
             };
 
-            // ETW works normally.
+            // Active channel works normally.
             vm.HandleDeviceButton(addr, RemoteButton.Mute, true, MainViewModel.InputSource.Gatt);
             tick += 60;
             vm.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.Gatt);
@@ -3382,7 +3382,7 @@ public class MainViewModelTests
             tick += 200;
             vm.HandleDeviceButton(addr, RemoteButton.Mute, false, MainViewModel.InputSource.HidReader);
 
-            // Subsequent ETW press still succeeds.
+            // Subsequent press from the active channel still succeeds.
             tick += 200;
             vm.HandleDeviceButton(addr, RemoteButton.Mute, true, MainViewModel.InputSource.Gatt);
             tick += 60;
@@ -3440,7 +3440,7 @@ public class MainViewModelTests
             vm.HandleDeviceButton(addr, RemoteButton.Home, false, MainViewModel.InputSource.HidReader);
             Assert.Equal("已按下: 主页键 (Home)", onboarding.LastPressedButtonName);
 
-            // Delayed ETW echo for Back must be suppressed and must not overwrite Home in the wizard.
+            // Delayed GATT echo for Back must be suppressed and must not overwrite Home in the wizard.
             vm.HandleDeviceButton(addr, RemoteButton.Back, true, MainViewModel.InputSource.Gatt);
             vm.HandleDeviceButton(addr, RemoteButton.Back, false, MainViewModel.InputSource.Gatt);
             Assert.Equal("已按下: 主页键 (Home)", onboarding.LastPressedButtonName);

@@ -53,21 +53,6 @@ Remote Buddy（遥控搭子）Windows 版把蓝牙电视遥控器变成 Windows 
 
 ---
 
-## 与同类 Windows 蓝牙遥控器方案比较
-
-这四款开源工具都能把蓝牙电视遥控器用于 Windows 快捷控制和语音输入。主要区别在于集成重点，以及如何从配对走到日常使用。
-
-| 方案 | 主要侧重点 |
-| :--- | :--- |
-| **Remote Buddy（本项目）** | 面向日常听写与多遥控器使用。每只遥控器可独立设置普通键映射，向导会检查按键和收音，并在你选择的输入工具中验证真实转写。 |
-| **[无线麦 Windows 版](https://github.com/ZSTDJan/windows-remote-mic-app)** | 面向中文输入法与桌面自动化，支持搜狗、微信、豆包和 Chatterfly，以及鼠标操作和 Quicker。 |
-| **[MoteDeck](https://github.com/HZDavy/MoteDeck)** | 面向遥控器按键映射与语音控制，可通过 OpenMexia 扩展到米家设备。 |
-| **[10RemoteHub](https://github.com/yizhixiaoheigou/10RemoteHub)** | 跨平台（macOS / Windows / Android）的通用遥控器与微信扫码/「小微」手机控机工具，主打拍照学键，覆盖 2.4G 接收器、标准蓝牙、ETW 补键蓝牙及外接 USB 蓝牙棒直连四类设备。 |
-
-Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，根据所选工具发送语音快捷键。豆包与 Chatterfly 使用已准备的 USB/IP 虚拟键盘，其余工具使用 Windows SendInput。语音经本机 VB-CABLE 虚拟麦克风交给所选工具。按键采集、快捷键触发和音频传递的实现对照见 [同类 Windows 蓝牙遥控器方案技术比较](docs/remote-voice-implementations-comparison.md)。
-
----
-
 ## 快速上手
 
 1. **下载并完整解压**：前往 [官网下载页](https://remote.zfdang.com/downloads/index.html#platform-windows) 或 [GitHub Releases](https://github.com/zfdang/remote-buddy-windows/releases/latest) 下载 `Remote_Buddy_Windows_*_x64.zip`（自包含单文件绿色版，基于 .NET 10 LTS 发布，无需另装运行库），将其**完整解压**到固定目录（例如 `D:\Tools\RemoteBuddy`）。如果启用了管理员权限开机自启，应用会通过 Windows 任务计划程序在登录时免 UAC 以管理员身份启动；为降低同用户下其他进程替换可执行文件的风险，建议将程序放在仅管理员可写的受控目录（例如用管理员权限复制到 `C:\Program Files\RemoteBuddy`）。
@@ -175,6 +160,7 @@ Windows 版已移除按键映射总开关。连接遥控器后，当前映射始
 | **[CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet)** | `8.4.0` | MIT | MVVM 源生成与命令绑定基础设施 |
 | **[WPF-UI](https://github.com/lepoco/wpfui)** | `4.0.3` | MIT | 现代 Fluent 风格 WPF 控件与主题样式 |
 | **[NAudio](https://github.com/naudio/NAudio)**（`NAudio.Wasapi` / `NAudio.Core`） | `22.0.0` / `2.2.1` | MIT | WASAPI 虚拟音频设备枚举、状态审计与低延迟音频推流 |
+| **[Frida Gadget](https://github.com/frida/frida/releases/tag/17.15.3)** | `17.15.3` | wxWindows Library Licence | 构建期从官方 Release 下载 `frida-gadget-17.15.3-windows-x86_64.dll.xz` 并校验 SHA-256，作为 `RemoteBuddyHidTap.dll` 随包分发，用于在 `WUDFHost.exe` 内 Hook HID 报告 |
 | **[HIDMaestro](https://github.com/hifihedgehog/HIDMaestro/releases/tag/v2.3.0)** | `2.3.0` | MIT | 构建期自动下载并校验 SHA-256，用于通过 USB/IP 接口创建发送全局语音快捷键所需的硬件级虚拟键盘 |
 | **[usbip-win2](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1)** | `0.9.8.1` | BSD-2-Clause | 经微软签名的 Windows USB/IP 主机控制器驱动（随 HIDMaestro 配合发送硬件级语音快捷键） |
 | **[VB-CABLE Virtual Audio Device](https://vb-audio.com/Cable/)** | Pack 46 | Donationware（VB-Audio Software） | 微软 WHQL 认证虚拟音频线驱动；**本仓库及安装包不打包或二次分发 VB-CABLE**，由用户按其自身许可独立安装 |
@@ -187,7 +173,8 @@ Windows 版已移除按键映射总开关。连接遥控器后，当前映射始
 
 1. **[remote-buddy (macOS 原生版)](https://github.com/zfdang/remote-buddy)**：Remote Buddy 原创 macOS 项目，定义了完整的 ATVV 协议状态机、防吞字时序、交互向导与产品界面设计；
 2. **[MoteDeck](https://github.com/HZDavy/MoteDeck)**：启发了 Windows 下蓝牙遥控器系统消息交互与按键映射的探索；
-3. **[windows-remote-mic-app](https://github.com/BenjmSek/windows-remote-mic-app)**：为 Windows 下 BthPort ETW Event 402 内核事件捕获、HID GATT 分析及豆包注入机制研究提供了重要参考。
+3. **[windows-remote-mic-app](https://github.com/BenjmSek/windows-remote-mic-app)**：为 Windows 下 BthPort ETW Event 402 内核事件捕获、HID GATT 分析及豆包注入机制研究提供了重要参考；
+4. **[10RemoteHub](https://github.com/yizhixiaoheigou/10RemoteHub)**：启发了零注入 + 特权能力服务化（`127.0.0.1` 通信）、外接蓝牙棒 WinUSB 直连以及 `WinUHid` / VB-CABLE 安装保护等 Windows 侧实现方案的对比与取舍。
 
 ---
 

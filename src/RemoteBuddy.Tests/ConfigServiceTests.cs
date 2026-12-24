@@ -634,6 +634,7 @@ public class ConfigServiceTests : IDisposable
     [Fact]
     public void Load_SkipsObsoleteOrUnknownPreferredButtonChannelSourcesWithoutCorruptingConfig()
     {
+        // "Etw" is a removed capture source; numeric 4 is an obsolete enum slot. Both must be skipped.
         string path = Path.Combine(_tempDir, "config.json");
         File.WriteAllText(path, """
         {

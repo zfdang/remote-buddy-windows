@@ -28,19 +28,26 @@ VB-CABLE 的官方参考手册明确指出：**驱动安装或更新后，需要
 ```mermaid
 stateDiagram-v2
     [*] --> Detecting
-    Detecting --> Ready: 成功初始化 WASAPI 实例
-    Detecting --> NotInstalled: 未发现对应端点
-    
-    NotInstalled --> Installing: 点击安装并确认管理员授权
-    Installing --> AwaitingReboot: 驱动安装完成，但端点未激活
-    AwaitingReboot --> Detecting: 用户重启电脑后恢复向导
-    
+    Detecting --> Ready: WASAPI 以 16 kHz / 16-bit / Mono 打开 CABLE Input 成功
+    Detecting --> NotInstalled: 系统中不存在 CABLE Input 端点
+    Detecting --> Disabled: 端点存在但被禁用
+    Detecting --> RebootRequired: 端点未激活（NotPresent / Unplugged）
+    Detecting --> InitializationFailed: 端点解析或初始化异常
+
+    NotInstalled --> Installing: 用户确认管理员授权，下载校验 Pack 46 并运行官方安装器
+    Installing --> Ready: 安装后重新探测直接就绪
+    Installing --> RebootRequired: 已安装但端点尚未激活
+    Installing --> NotInstalled: 安装器退出后仍未发现端点
+
+    RebootRequired --> Detecting: 用户重启电脑后重新探测
+    Disabled --> Detecting: 启用端点后重新探测
+
     Ready --> Streaming: 语音会话激活
     Streaming --> Ready: 语音会话结束
 ```
 
 ### 2. 真实可用性验证（非单纯匹配设备名称）
-仅仅检查设备管理器或注册表中的名字字符串并不能证明端点真正可用（可能处于“挂起等待重启”状态）。必须通过 **实际调用 WASAPI 初始化接口** 进行验证：
+仅仅检查设备管理器或注册表中的名字字符串并不能证明端点真正可用（可能处于“挂起等待重启”状态）。必须通过 **实际调用 WASAPI 初始化接口** 进行验证（以下为简化示意，实际实现按端点 `ContainerId` 配对并缓存探测结果）：
 
 ```csharp
 using NAudio.CoreAudioApi;
@@ -50,6 +57,7 @@ public enum DriverReadinessStatus
 {
     Ready,
     NotInstalled,
+    Disabled,
     RebootRequired,
     InitializationFailed
 }
@@ -66,10 +74,15 @@ public static class VirtualAudioAuditor
 
         if (cableInput == null)
         {
-            // 进一步检查是否存在 Disabled 或 NotPresent 状态，判断是否正在等待重启
-            var allDevices = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.All);
-            bool pending = allDevices.Any(d => d.FriendlyName.Contains("CABLE Input", StringComparison.OrdinalIgnoreCase));
-            return pending ? DriverReadinessStatus.RebootRequired : DriverReadinessStatus.NotInstalled;
+            // 进一步检查非 Active 端点，区分已禁用、待重启与未安装
+            var allDevices = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.All)
+                .Where(d => d.FriendlyName.Contains("CABLE Input", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            if (allDevices.Any(d => d.State == DeviceState.Disabled))
+                return DriverReadinessStatus.Disabled;
+            if (allDevices.Any(d => d.State is DeviceState.NotPresent or DeviceState.Unplugged))
+                return DriverReadinessStatus.RebootRequired;
+            return DriverReadinessStatus.NotInstalled;
         }
 
         // 核心：尝试以 16kHz 16-bit 单声道真实打开音频客户端，确保音频栈真正就绪
@@ -81,10 +94,10 @@ public static class VirtualAudioAuditor
             testOut.Init(dummyProvider);
             return DriverReadinessStatus.Ready;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            // 若抛出 AUDCLNT_E_DEVICE_INVALIDATED 或特定 HRESULT，说明驱动需要重启
-            return DriverReadinessStatus.RebootRequired;
+            // 端点存在但 WASAPI 初始化失败时标记为初始化异常
+            return DriverReadinessStatus.InitializationFailed;
         }
     }
 }
