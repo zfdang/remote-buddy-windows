@@ -261,6 +261,9 @@ public partial class MainViewModel
     {
         RunOnUi(() =>
         {
+            // A queued report can outlive its device, especially when another remote
+            // keeps the shared host alive. Never recreate held state for a lost peer.
+            if (_disposed || _isNewRemoteProbeActive || !_bluetoothManager.IsDeviceReady(address)) return;
             var device = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address);
             if (device == null) return;
 
@@ -296,7 +299,7 @@ public partial class MainViewModel
         });
     }
 
-    private void OnWudfHogpReleaseAll(ulong address)
+    internal void OnWudfHogpReleaseAll(ulong address)
     {
         RunOnUi(() => ReleaseWudfHogpHeldButtons(address));
     }
@@ -312,8 +315,14 @@ public partial class MainViewModel
             if (!_wudfHogpHeldButtons.Remove(key, out var held) || held.Count == 0)
                 continue;
 
-            foreach (var btn in held.ToArray())
+            foreach (var btn in held)
             {
+                // A forced release is cancellation, not a short tap. Do not commit a
+                // pending click or release a press that belongs to another source.
+                if (_activePressSource.TryGetValue((address, btn), out var owner) && owner != InputSource.WudfTap)
+                    continue;
+                if (_gestures.TryGetValue(address, out var gestures)) gestures.CancelButton(btn);
+                StopDirectPassthrough(address, btn);
                 HandleDeviceButton(address, btn, false, InputSource.WudfTap);
             }
         }
@@ -321,13 +330,8 @@ public partial class MainViewModel
 
     private void DisposeWudfTapReceiver(ulong address)
     {
-        if (!_wudfReceiverHostPids.TryGetValue(address, out int pid))
-        {
-            _wudfUnavailableLogged.Remove(address);
-            return;
-        }
-        _wudfReceiverHostPids.Remove(address);
-        if (_wudfTapReceivers.TryGetValue(pid, out var receiver))
+        if (_wudfReceiverHostPids.Remove(address, out int pid) &&
+            _wudfTapReceivers.TryGetValue(pid, out var receiver))
         {
             if (_wudfReceiverHostPids.Any(pair => pair.Value == pid))
                 receiver.RemoveTarget(address);
@@ -368,6 +372,8 @@ public partial class MainViewModel
         {
             DisposeWudfTapHost(pid);
         }
+        foreach (ulong address in _wudfHogpHeldButtons.Keys.Select(k => k.Address).Distinct().ToArray())
+            ReleaseWudfHogpHeldButtons(address);
         _wudfReceiverHostPids.Clear();
     }
 }

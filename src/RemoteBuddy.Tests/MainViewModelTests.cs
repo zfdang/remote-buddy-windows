@@ -4258,7 +4258,16 @@ public class MainViewModelTests
                 {
                     Id = $"{address:X12}", BluetoothAddress = address, Name = "Chromecast Remote",
                     ModelType = RemoteModelType.GoogleG9N9N,
-                    Mappings = [new ButtonMapping { Button = RemoteButton.Ok, SingleClick = ConfiguredButtonAction.DirectPassthrough }]
+                    Mappings =
+                    [
+                        new ButtonMapping { Button = RemoteButton.Ok, SingleClick = ConfiguredButtonAction.DirectPassthrough },
+                        new ButtonMapping
+                        {
+                            Button = RemoteButton.Up,
+                            SingleClick = new() { Action = address == First ? ButtonAction.Copy : ButtonAction.Paste },
+                            LongPress = new() { Action = ButtonAction.PlayPause }
+                        }
+                    ]
                 });
                 Bluetooth.ReadyAddresses.Add(address);
             }
@@ -4294,6 +4303,44 @@ public class MainViewModelTests
         pair.Vm.OnWudfHogpReport(releaseFirstOwner ? TwoHogpRemotes.Second : TwoHogpRemotes.First, [0]);
         Assert.Equal([(ushort)0x20], pair.Releases);
         Assert.Empty(pair.Actions);
+    }
+
+    [Fact]
+    public void Hogp_ForcedReleaseCancelsOnlyTheAffectedRemoteWithoutFiringATap()
+    {
+        using var pair = new TwoHogpRemotes();
+        var clock = new ControlledClock();
+        pair.Vm.ScheduleButtonGestureForTest = clock.Schedule;
+        byte[] up = [3, 0, 0, 0, 0, 0, 0, 0];
+        pair.Vm.OnWudfHogpReport(TwoHogpRemotes.First, up);
+        pair.Vm.OnWudfHogpReport(TwoHogpRemotes.Second, up);
+        pair.Vm.OnWudfHogpReleaseAll(TwoHogpRemotes.First);
+        pair.Vm.OnWudfHogpReleaseAll(TwoHogpRemotes.First);
+        Assert.Empty(pair.Actions);
+        pair.Vm.OnWudfHogpReport(TwoHogpRemotes.Second, new byte[8]);
+        clock.AdvanceTo(1000);
+        Assert.Equal([ButtonAction.Paste], pair.Actions);
+    }
+
+    [Fact]
+    public void Hogp_DisconnectAndLateReportDoNotAffectPeerOrNextSession()
+    {
+        using var pair = new TwoHogpRemotes();
+        const ulong a = TwoHogpRemotes.First, b = TwoHogpRemotes.Second;
+        pair.Vm.OnWudfHogpReport(a, [7]);
+        pair.Vm.OnWudfHogpReport(b, [7]);
+        pair.Bluetooth.ReadyAddresses.Remove(a);
+        pair.Bluetooth.RaiseConnectionStatusChanged(false, "Chromecast Remote", a);
+        pair.Vm.OnWudfHogpReport(a, [7]);
+        Assert.Empty(pair.Releases);
+        pair.Vm.OnWudfHogpReport(b, [0]);
+        Assert.Equal([(ushort)0x20], pair.Releases);
+
+        pair.Bluetooth.ReadyAddresses.Add(a);
+        pair.Bluetooth.RaiseConnectionStatusChanged(true, "Chromecast Remote", a);
+        pair.Vm.OnWudfHogpReport(a, [7]);
+        pair.Vm.OnWudfHogpReport(a, [0]);
+        Assert.Equal([(ushort)0x20, (ushort)0x20], pair.Releases);
     }
 
     public static IEnumerable<object[]> WudfHogpHardwareVariantReports()
