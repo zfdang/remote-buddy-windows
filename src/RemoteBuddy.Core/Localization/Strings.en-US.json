@@ -768,6 +768,7 @@
   "CommonPhrases_OrderSaveFailed": "Could not save phrase order. Check file location and write permissions.",
   "CommonPhrases_Imported": "Common phrases backup imported.",
   "CommonPhrases_ImportInvalid": "Import failed. Check the JSON file format; existing phrases were not modified.",
+  "CommonPhrases_ImportConflict": "Common phrases changed while importing. The import was cancelled; please confirm again.",
   "CommonPhrases_ImportTooLarge": "Import failed. Backup file exceeds the maximum allowed size.",
   "CommonPhrases_ImportReadFailed": "Could not read the common phrases backup file.",
   "CommonPhrases_Exported": "Common phrases backup exported.",

@@ -347,7 +347,9 @@ public partial class CommonPhrasesViewModel : ObservableObject
         }
     }
 
-    public async Task ImportFileAsync(string path)
+    public Task ImportFileAsync(string path) => ImportFileAsync(path, _store.Revision);
+
+    internal async Task ImportFileAsync(string path, long revisionAtConfirmation)
     {
         try
         {
@@ -365,6 +367,8 @@ public partial class CommonPhrasesViewModel : ObservableObject
 
             if (json == null)
                 SetStatus(AppLocalization.Get("CommonPhrases_ImportTooLarge"), isError: true);
+            else if (_store.Revision != revisionAtConfirmation)
+                SetStatus(AppLocalization.Get("CommonPhrases_ImportConflict"), isError: true);
             else
                 TryImportJson(json);
         }

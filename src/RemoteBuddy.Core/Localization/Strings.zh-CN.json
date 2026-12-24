@@ -768,6 +768,7 @@
   "CommonPhrases_OrderSaveFailed": "无法保存常用语顺序，请检查文件位置和写入权限后重试。",
   "CommonPhrases_Imported": "已导入常用语备份。",
   "CommonPhrases_ImportInvalid": "无法导入。请检查 JSON 文件格式；原有数据未被修改。",
+  "CommonPhrases_ImportConflict": "导入期间常用语已发生修改，导入已取消。请重新确认后再试。",
   "CommonPhrases_ImportTooLarge": "无法导入。常用语备份超过可导入的大小。",
   "CommonPhrases_ImportReadFailed": "无法读取常用语备份文件。",
   "CommonPhrases_Exported": "已导出常用语备份。",

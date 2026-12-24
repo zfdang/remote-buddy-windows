@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Text.Json;
+using System.Threading;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Remotes;
@@ -91,6 +92,10 @@ public sealed class CommonPhraseStore
     public bool IsReadBlocked { get; private set; }
     public bool HasDamagedArchive => _preserveArchiveOnWrite || DamagedArchiveBackupPath != null;
     public string? DamagedArchiveBackupPath { get; private set; }
+    private long _revision;
+
+    public long Revision => Interlocked.Read(ref _revision);
+
     public event Action? Changed;
 
     public CommonPhraseStore(string? customPath = null)
@@ -168,6 +173,7 @@ public sealed class CommonPhraseStore
     public string SavePhrase(CommonPhrase phrase, string? replacingId)
     {
         ArgumentNullException.ThrowIfNull(phrase);
+        string id;
         lock (_lock)
         {
             var candidate = CloneArchive(Archive);
@@ -213,8 +219,10 @@ public sealed class CommonPhraseStore
             }
 
             PersistLocked(candidate);
-            return saved.Id;
+            id = saved.Id;
         }
+        NotifyChanged();
+        return id;
     }
 
     public void Assign(RemoteButton button, string phraseId)
@@ -226,20 +234,20 @@ public sealed class CommonPhraseStore
             candidate.Bindings[key] = phraseId;
             PersistLocked(candidate);
         }
+        NotifyChanged();
     }
 
     public void Unassign(RemoteButton button)
     {
+        bool persisted;
         lock (_lock)
         {
             string? key = ToKey(button);
             if (key == null) return;
             var candidate = CloneArchive(Archive);
-            if (candidate.Bindings.Remove(key))
-            {
-                PersistLocked(candidate);
-            }
+            persisted = candidate.Bindings.Remove(key) && PersistLocked(candidate);
         }
+        if (persisted) NotifyChanged();
     }
 
     public void Delete(string phraseId)
@@ -257,10 +265,12 @@ public sealed class CommonPhraseStore
             }
             PersistLocked(candidate);
         }
+        NotifyChanged();
     }
 
     public void Move(string phraseId, int offset)
     {
+        bool persisted = false;
         lock (_lock)
         {
             var candidate = CloneArchive(Archive);
@@ -271,8 +281,9 @@ public sealed class CommonPhraseStore
             var item = candidate.Entries[index];
             candidate.Entries.RemoveAt(index);
             candidate.Entries.Insert(target, item);
-            PersistLocked(candidate);
+            persisted = PersistLocked(candidate);
         }
+        if (persisted) NotifyChanged();
     }
 
     public string ExportJson()
@@ -330,6 +341,7 @@ public sealed class CommonPhraseStore
 
             PersistLocked(candidate);
         }
+        NotifyChanged();
     }
 
     public static void ValidateArchive(CommonPhraseArchive archive)
@@ -452,7 +464,7 @@ public sealed class CommonPhraseStore
         }
     }
 
-    private void PersistLocked(CommonPhraseArchive candidate)
+    private bool PersistLocked(CommonPhraseArchive candidate)
     {
         if (IsReadBlocked) throw new IOException("Reload the existing common phrase archive before writing it.");
 
@@ -490,7 +502,25 @@ public sealed class CommonPhraseStore
         }
 
         Archive = candidate;
-        Changed?.Invoke();
+        Interlocked.Increment(ref _revision);
+        return true;
+    }
+
+    private void NotifyChanged()
+    {
+        var handlers = Changed;
+        if (handlers == null) return;
+        foreach (Delegate handler in handlers.GetInvocationList())
+        {
+            try
+            {
+                ((Action)handler)();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Common phrase store change notification failed.", ex, "CommonPhraseStore");
+            }
+        }
     }
 
     private static CommonPhraseArchive CreateDefaultArchive() => new()

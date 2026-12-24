@@ -3,6 +3,7 @@
 
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RemoteBuddy.App.Services;
@@ -212,6 +213,9 @@ public partial class MappingGestureViewModel : ObservableObject
 
 public partial class MappingItemViewModel : ObservableObject
 {
+    private readonly Action? _onModified;
+    private bool _suppressModified;
+
     public ButtonMapping Source { get; }
     public string OwnerDeviceId { get; }
     public RemoteButton Button => Source.Button;
@@ -229,17 +233,20 @@ public partial class MappingItemViewModel : ObservableObject
     {
         Source = source;
         OwnerDeviceId = ownerDeviceId;
-        void WrapModified()
-        {
-            OnPropertyChanged(nameof(SingleClickSummary));
-            OnPropertyChanged(nameof(DoubleClickSummary));
-            OnPropertyChanged(nameof(LongPressSummary));
-            LongPress?.NotifyRepeatDependencyChanged();
-            onModified?.Invoke();
-        }
+        _onModified = onModified;
         SingleClick = new MappingGestureViewModel(source, ButtonTrigger.SingleClick, WrapModified);
         DoubleClick = new MappingGestureViewModel(source, ButtonTrigger.DoubleClick, WrapModified);
         LongPress = new MappingGestureViewModel(source, ButtonTrigger.LongPress, WrapModified);
+    }
+
+    private void WrapModified()
+    {
+        if (_suppressModified) return;
+        OnPropertyChanged(nameof(SingleClickSummary));
+        OnPropertyChanged(nameof(DoubleClickSummary));
+        OnPropertyChanged(nameof(LongPressSummary));
+        LongPress?.NotifyRepeatDependencyChanged();
+        _onModified?.Invoke();
     }
 
     public MappingGestureViewModel GetGesture(ButtonTrigger trigger) => trigger switch
@@ -252,9 +259,18 @@ public partial class MappingItemViewModel : ObservableObject
 
     public void Clear()
     {
-        SingleClick.Clear();
-        DoubleClick.Clear();
-        LongPress.Clear();
+        _suppressModified = true;
+        try
+        {
+            SingleClick.Clear();
+            DoubleClick.Clear();
+            LongPress.Clear();
+        }
+        finally
+        {
+            _suppressModified = false;
+        }
+        WrapModified();
     }
 
     internal void RefreshLocalization()
@@ -280,6 +296,9 @@ public partial class MappingViewModel : ObservableObject
     private readonly Func<bool> _isAdministrator;
     private readonly Dictionary<string, List<MappingItemViewModel>> _drafts = new();
     private readonly HashSet<RemoteButton> _activeButtons = new();
+    private readonly DispatcherTimer _textInputSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
+    private bool _suppressImmediateSave;
+    private Action? _pendingMappingSave;
     private IReadOnlySet<PresetApplication>? _installedAppsOverride;
     private Func<CustomApplicationProfile, bool>? _isCustomApplicationInstalledOverride;
 
@@ -661,6 +680,7 @@ public partial class MappingViewModel : ObservableObject
         _openWizard = openWizard;
         _navigate = navigate;
         _isAdministrator = isAdministrator ?? RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.IsAdministrator;
+        _textInputSaveTimer.Tick += (_, _) => FlushPendingSaves();
         SyncDevicesCollection();
         _selectedDevice = Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
         // Application enumeration is deferred until the mapping page is first
@@ -724,6 +744,7 @@ public partial class MappingViewModel : ObservableObject
 
     partial void OnSelectedDeviceChanged(RemoteDevice? value)
     {
+        FlushPendingSaves();
         EditingButton = null;
         EditingTrigger = null;
         RefreshApplicationScopes();
@@ -760,7 +781,7 @@ public partial class MappingViewModel : ObservableObject
             {
                 next.DeliveryMode = ShortcutDeliveryMode.Standard;
             }
-            gesture.SetConfigured(next);
+            EditGestureFromTextInput(() => gesture.SetConfigured(next));
             NotifyEditorProperties();
         }
     }
@@ -773,7 +794,7 @@ public partial class MappingViewModel : ObservableObject
         {
             var next = gesture.Configured.Clone();
             next.Url = CustomActionUrlPolicy.NormalizedInput(value);
-            gesture.SetConfigured(next);
+            EditGestureFromTextInput(() => gesture.SetConfigured(next));
         }
         OnPropertyChanged(nameof(HasUrlInput));
         OnPropertyChanged(nameof(IsUrlValid));
@@ -787,7 +808,7 @@ public partial class MappingViewModel : ObservableObject
         {
             var next = gesture.Configured.Clone();
             next.Text = string.IsNullOrEmpty(value) ? null : value;
-            gesture.SetConfigured(next);
+            EditGestureFromTextInput(() => gesture.SetConfigured(next));
         }
     }
 
@@ -798,8 +819,48 @@ public partial class MappingViewModel : ObservableObject
         {
             var next = gesture.Configured.Clone();
             next.Arguments = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-            gesture.SetConfigured(next);
+            EditGestureFromTextInput(() => gesture.SetConfigured(next));
         }
+    }
+
+    private void OnMappingModified(Action save)
+    {
+        if (_suppressImmediateSave)
+        {
+            _pendingMappingSave = save;
+            return;
+        }
+        save();
+    }
+
+    private void EditGestureFromTextInput(Action edit)
+    {
+        _suppressImmediateSave = true;
+        try
+        {
+            edit();
+        }
+        finally
+        {
+            _suppressImmediateSave = false;
+        }
+        if (_pendingMappingSave != null)
+        {
+            _textInputSaveTimer.Stop();
+            _textInputSaveTimer.Start();
+        }
+    }
+
+    /// <summary>
+    /// Commits a pending text-input edit immediately. Called when leaving the
+    /// editor, switching scope/device, reloading mappings and on shutdown.
+    /// </summary>
+    public void FlushPendingSaves()
+    {
+        _textInputSaveTimer.Stop();
+        var pending = _pendingMappingSave;
+        _pendingMappingSave = null;
+        pending?.Invoke();
     }
 
 
@@ -877,6 +938,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void CloseEditor()
     {
+        FlushPendingSaves();
         EditingButton = null;
         EditingTrigger = null;
         ShortcutValidationError = string.Empty;
@@ -1318,6 +1380,7 @@ public partial class MappingViewModel : ObservableObject
 
     public void LoadMappings()
     {
+        FlushPendingSaves();
         SyncDevicesCollection();
         CurrentMappings.Clear();
 
@@ -1375,8 +1438,8 @@ public partial class MappingViewModel : ObservableObject
                 if (profile != null) mapping = profile.Resolve(mapping).Clone();
                 mapping.MigrateLegacyIfNeeded();
                 CurrentMappings.Add(new MappingItemViewModel(mapping, profile == null
-                    ? () => OnMappingItemModified(owner)
-                    : () => SaveApplicationMapping(owner, profile, mapping), owner.Id));
+                    ? () => OnMappingModified(() => OnMappingItemModified(owner))
+                    : () => OnMappingModified(() => SaveApplicationMapping(owner, profile, mapping)), owner.Id));
             }
             if (profile == null) _drafts[owner.Id] = CurrentMappings.ToList();
         }

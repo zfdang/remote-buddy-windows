@@ -2657,6 +2657,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _activeOnboardingVm = null;
         }
         GeneralVm.Dispose();
+        MappingVm.FlushPendingSaves();
         MappingVm.UsbKeyboardRequirementChanged -= OnMappingsChanged;
         DevicesVm.DevicesChanged -= OnDevicesChanged;
         DevicesVm.Dispose();
