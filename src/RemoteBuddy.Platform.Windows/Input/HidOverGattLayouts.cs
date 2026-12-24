@@ -29,11 +29,16 @@ public static class HidOverGattLayouts
             ["8a18571ddfa447bd590354ccdf7800b815a098806359ab195d395158f9d07cc5"] = new(0x12FCC, 24, null),
             ["de2b7ff2a61d50473cfe1e00ec012e99bda9361d563249ef93dce59f576e9936"] = new(0x1580C, 8, null),
             ["372c3628e3366c18152199eb8fb554d27bb4f02d1356b1f514f711328df4a8d6"] = new(0x157FC, 8, null),
+            ["48f16ce75fe0d57322ddef6b8f3c1ca89f15e65ca7ba60828e85bd4bdebe3665"] = new(0xF04C, 24, "10.0.16299.1004"),
+            ["d484bf2d9e2860ac1056f3a47ee3d775c6620d5db30f306275f7e25085066dc1"] = new(0xF04C, 24, "10.0.16299.251"),
+            ["f3e36e28b022bf3d71de60815aff0c64b5c61b81859013ec283b7dc0100c24a7"] = new(0xC570, 24, "10.0.17134.1"),
+            ["b11116e93c05c0241b9f18f840b92233aec0c575762147f3d33c2543536d3ed6"] = new(0xC570, 24, "10.0.17134.1967"),
             ["27e8443e8604a87f48301d1920b324876469e6263db01ae71d1d659d52d5a473"] = new(0xCD80, 24, "10.0.17763.194"),
             ["b94ed614f20490bc4d625722d4f7632fb2d173df356aeb411cb10299ceeebeda"] = new(0xCD40, 24, "10.0.17763.1007"),
             ["dda878748055f423b5c76c7e370bffb20112893ccabd0f6fcdce4e075c35f2da"] = new(0xCD40, 24, "10.0.17763.1697"),
             ["0202af88c2720a8cfcbb9cef27390bc83c2d8693910c41a3050c92eda9b0dd89"] = new(0xCD40, 24, "10.0.17763.7560"),
             ["04cefb29306c5ba9ce81f249b1cd520cecf3c56dd9efe586b8748cab69ac3fdb"] = new(0xCD40, 24, "10.0.17763.9119"),
+            ["26fb22876f5306ee96d0319671b6b55d722ac863bedb06a39ef5ab2dea39a698"] = new(0xEB64, 24, "10.0.18362.329"),
             ["bd21283baeaa3d01058bce30323b4f930bbd061b68366773a29376684b27e62b"] = new(0xF1B8, 24, "10.0.19041.746"),
             ["440a7fec332fa1d4c03070e000c632d1b1a433b13d46434f95606ff8e548848b"] = new(0xF1B8, 24, "10.0.19041.1001"),
             ["aa5b49cc5466384d15268fa41b078da0a8cf6aa916f8b3f235d5c8d67754cd4d"] = new(0xF1B8, 24, "10.0.19041.4170"),
@@ -130,6 +135,7 @@ public static class HidOverGattLayouts
             ["192c791dd42668c204e23fd39aec91f9f4e51f3487e92b1c5e02bd66eb2921f4"] = new(0x17134, 24, "10.0.29613.1000"),
             ["d424771cb89988f572ab12216d049214409e6909627fc25118adacac18d7b862"] = new(0x17134, 24, "10.0.29617.1000"),
             ["f46dffc77f31f267e8cfd9e73621fe4629c6be5115ab8385de23d60070bb448a"] = new(0x1B6A4, 8, "10.0.29704.1000"),
+            ["404a1b1181c64c02b9b5ca69bbeb09a48d247378c5a249b6c72985273fca0f9e"] = new(0x18F74, 8, null),
         };
 
     public static int Count => KnownLayouts.Count;
