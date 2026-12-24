@@ -59,8 +59,8 @@ Remote Buddy for Windows 是面向 Windows 10/11 的纯软件版硬件语音桥�
   * 具备超时看门狗，防止蓝牙通道静默断开。
 
 ### 2. Audio Pipeline & Ring Buffer
-* **职责**：接收遥控器上报的语音分包，解码为标准音频，送入输出缓冲区。
-* **低延迟保证**：采用线程安全的无锁环形缓冲区（`CircularBuffer`），容量控制在 100~200ms。
+* **职责**：接收遥控器上报的语音分包，解码为标准音频，送入 `WasapiAudioPlayer` 输出缓冲区；播放期间每 50 ms 检查并解除本进程在 `CABLE Input` 上的会话静音（MuteGuard），意外停止时最多自动恢复 2 次。
+* **低延迟保证**：NAudio `BufferedWaveProvider`（缓冲上限 500 ms，等待快捷键时 750 ms，溢出丢弃旧数据）叠加 `PreRollWaveProvider`（首音预存 1600 字节 = 50 ms），经 WASAPI 共享事件驱动模式输出；`DrainAsync` 最多排空 450 ms 再等待 45 ms 收尾。
 * **格式规范**：统一解码为 `16,000 Hz, 16-bit Signed Integer, Mono (单声道)`。
 * **状态同步**：响应 ATVV `0x0A (AUDIO_SYNC)` 控制包，动态校准 Predictor 与 StepIndex。
 

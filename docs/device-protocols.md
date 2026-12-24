@@ -6,7 +6,7 @@
 
 ## 一、Windows 适配与设备识别
 
-RC003（VID `2717`、PID `32B8`，本机显示为 `MI RC`）与 G9N9N（VID `18D1`、PID `9450`，名称 `Chromecast Remote`）已在 Windows 11 上验证语音与普通键。RC001 和 GY3LE 的 Windows 实机验收待补。普通键与语音的验收范围见 [Windows 遥控器输入实现](windows-remote-input.md)。
+RC003（VID `2717`、PID `32B8`，本机显示为 `MI RC`）与 G9N9N（VID `18D1`、PID `9450`，名称 `Chromecast Remote`）已在 Windows 11 上验证语音与普通键；G10S Pro BT 已在 Windows 11 验证添加向导与普通键。RC001、GY3LE、ZTKA-IR57、T1-Remote 的 Windows 真机验收待补。普通键与语音的验收范围见 [Windows 遥控器输入实现](windows-remote-input.md)。
 
 ---
 
