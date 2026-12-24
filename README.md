@@ -173,7 +173,8 @@ Windows 版已移除按键映射总开关。连接遥控器后，当前映射始
 
 1. **[remote-buddy (macOS 原生版)](https://github.com/zfdang/remote-buddy)**：Remote Buddy 原创 macOS 项目，定义了完整的 ATVV 协议状态机、防吞字时序、交互向导与产品界面设计；
 2. **[MoteDeck](https://github.com/HZDavy/MoteDeck)**：启发了 Windows 下蓝牙遥控器系统消息交互与按键映射的探索；
-3. **[windows-remote-mic-app](https://github.com/BenjmSek/windows-remote-mic-app)**：为 Windows 下 BthPort ETW Event 402 内核事件捕获、HID GATT 分析及豆包注入机制研究提供了重要参考。
+3. **[windows-remote-mic-app](https://github.com/BenjmSek/windows-remote-mic-app)**：为 Windows 下 BthPort ETW Event 402 内核事件捕获、HID GATT 分析及豆包注入机制研究提供了重要参考；
+4. **[10RemoteHub](https://github.com/yizhixiaoheigou/10RemoteHub)**：启发了零注入 + 特权能力服务化（`127.0.0.1` 通信）、外接蓝牙棒 WinUSB 直连以及 `WinUHid` / VB-CABLE 安装保护等 Windows 侧实现方案的对比与取舍。
 
 ---
 

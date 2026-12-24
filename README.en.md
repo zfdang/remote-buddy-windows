@@ -171,7 +171,8 @@ This Windows port draws on lessons and designs from:
 
 1. **[remote-buddy (macOS)](https://github.com/zfdang/remote-buddy)**: The original macOS project defining the ATVV state machine, anti-clipping audio buffering, guided onboarding, and product UI;
 2. **[MoteDeck](https://github.com/HZDavy/MoteDeck)**: Inspired exploration of Windows Bluetooth remote system interaction and button remapping;
-3. **[windows-remote-mic-app](https://github.com/BenjmSek/windows-remote-mic-app)**: Valuable reference for Windows BthPort ETW Event 402 capture, HID GATT analysis, and Doubao hotkey injection.
+3. **[windows-remote-mic-app](https://github.com/BenjmSek/windows-remote-mic-app)**: Valuable reference for Windows BthPort ETW Event 402 capture, HID GATT analysis, and Doubao hotkey injection;
+4. **[10RemoteHub](https://github.com/yizhixiaoheigou/10RemoteHub)**: Informed our comparison and trade-offs around zero-injection designs with privileged helper services over `127.0.0.1`, external Bluetooth dongle WinUSB access, and `WinUHid` / VB-CABLE installation handling on Windows.
 
 ---
 
