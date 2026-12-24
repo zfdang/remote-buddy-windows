@@ -51,6 +51,7 @@ public static class WudfHostInjector
     private const uint TOKEN_QUERY = 0x0008;
     private const uint SE_PRIVILEGE_ENABLED = 0x00000002;
     private const int ERROR_NOT_ALL_ASSIGNED = 1300;
+    private const int ERROR_INVALID_PARAMETER = 87;
     private const uint TH32CS_SNAPMODULE = 0x00000008;
     private const uint TH32CS_SNAPMODULE32 = 0x00000010;
 
@@ -267,7 +268,7 @@ public static class WudfHostInjector
         string dllPath = Path.Combine(runtimeDir, FridaGadgetAssets.DllFileName);
         if (!File.Exists(dllPath) || !FridaGadgetAssets.VerifyDllHash(dllPath, out _))
         {
-            string tmp = dllPath + $".{Environment.ProcessId}.tmp";
+            string tmp = $"{dllPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
             try
             {
                 File.Copy(bundledDll, tmp, overwrite: true);
@@ -301,7 +302,9 @@ public static class WudfHostInjector
                 string name = Path.GetFileName(dir);
                 if (!int.TryParse(name.AsSpan(4), out int oldPid) || oldPid <= 0 || oldPid == activePid)
                     continue;
-                if (IsWudfHostProcess(oldPid, out _, out _))
+                // Only remove directories for confirmed non-existent PIDs (ERROR_INVALID_PARAMETER);
+                // skip deletion on transient errors or ERROR_ACCESS_DENIED.
+                if (IsWudfHostProcess(oldPid, out _, out int pidErr) || pidErr != ERROR_INVALID_PARAMETER)
                     continue;
                 try { Directory.Delete(dir, recursive: true); } catch { }
             }
@@ -326,7 +329,7 @@ public static class WudfHostInjector
             catch { }
         }
 
-        string tmp = targetPath + $".{Environment.ProcessId}.tmp";
+        string tmp = $"{targetPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
         try
         {
             File.WriteAllBytes(tmp, encoded);

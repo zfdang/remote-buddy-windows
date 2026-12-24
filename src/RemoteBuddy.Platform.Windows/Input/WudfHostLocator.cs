@@ -121,6 +121,9 @@ public static partial class WudfHostLocator
             bool containerMatches = containerId is { } cid && cid != Guid.Empty && node.ContainerId == cid;
             if (!macMatches && !containerMatches)
                 continue;
+            if (bluetoothAddress != 0 && containerId is { } reqCid && reqCid != Guid.Empty &&
+                node.ContainerId is { } nodeCid && nodeCid != Guid.Empty && nodeCid != reqCid)
+                continue;
 
             Guid resolvedContainer = node.ContainerId ?? containerId ?? Guid.Empty;
             string sourceKey = resolvedContainer != Guid.Empty ? ComputeSourceKey(resolvedContainer) : string.Empty;

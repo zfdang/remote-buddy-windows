@@ -70,9 +70,11 @@ public static class WudfGadgetScript
         let host = "127.0.0.1";
         let port = 0;
         let authToken = "";
+        const MAX_PENDING_WRITES = 256;
         let output = null;
         let input = null;
         let writeChain = Promise.resolve();
+        let pendingWrites = 0;
         let reconnectTimer = null;
         let socketConnection = null;
         let connecting = false;
@@ -103,7 +105,7 @@ public static class WudfGadgetScript
         let hogpInstallKey = "";
         let lastHogpEnableMs = 0;
         let lastTargetHogpMatchMs = 0;
-        let hogpStallReported = false;
+        let lastHogpStallReportMs = 0;
         let lastTargetCopyMs = 0;
 
         function asciiBytes(text) {
@@ -112,12 +114,52 @@ public static class WudfGadgetScript
           return result;
         }
 
-        function hex(pointer, length) {
-          if (pointer.isNull() || length <= 0) return "";
-          const bytes = new Uint8Array(pointer.readByteArray(length));
+        function bytesToHex(bytes) {
           let out = "";
           for (let i = 0; i < bytes.length; i++) out += bytes[i].toString(16).padStart(2, "0");
           return out;
+        }
+
+        function hex(pointer, length) {
+          if (pointer.isNull() || length <= 0) return "";
+          return bytesToHex(new Uint8Array(pointer.readByteArray(length)));
+        }
+
+        function shouldPreserveReportId(bytes, len) {
+          return (len === EXPECTED_KBD_LENGTH && bytes[0] === 0x01) ||
+            ((len === EXPECTED_CONSUMER_LENGTH || len === 5) && bytes[0] === 0x02) ||
+            (len === 2 && bytes[0] === 0x03);
+        }
+
+        function classifyKeyboardNonManaged(bytes, len, target) {
+          if (target.observeOnly || target.managedKeyboardUsages.length === 0) return false;
+          let modifierOffset = -1;
+          let keysOffset = -1;
+          if (len === EXPECTED_KBD_LENGTH && bytes[0] === 0x01) {
+            modifierOffset = 1;
+            keysOffset = 3;
+          } else if (len === 8) {
+            modifierOffset = 0;
+            keysOffset = 2;
+          } else {
+            return false;
+          }
+          let anyNonZero = bytes[modifierOffset] !== 0;
+          for (let i = keysOffset; i < keysOffset + 6; i++) {
+            const u = bytes[i];
+            if (u !== 0) {
+              anyNonZero = true;
+              if (target.managedKeyboardUsages.includes(u)) {
+                target.managedKbdHeld = true;
+                return false;
+              }
+            }
+          }
+          if (!anyNonZero && target.managedKbdHeld) {
+            target.managedKbdHeld = false;
+            return false;
+          }
+          return true;
         }
 
         function textFromBytes(data) {
@@ -332,25 +374,30 @@ public static class WudfGadgetScript
         function deviceIoControlEntry(module) {
           try {
             const base = module.base;
-            if (base.readU16() !== 0x5A4D) return null;
+            if (!insideModule(module, base, 0x40) || base.readU16() !== 0x5A4D) return null;
             const peOffset = base.add(0x3C).readU32();
+            if (peOffset < 0x40 || peOffset > module.size - 0x98) return null;
             const nt = base.add(peOffset);
-            if (nt.readU32() !== 0x00004550) return null;
+            if (!insideModule(module, nt, 0x98) || nt.readU32() !== 0x00004550) return null;
+            if (nt.add(0x18).readU16() !== 0x20B || nt.add(0x84).readU32() <= 1) return null;
             const importRva = nt.add(0x90).readU32();
-            if (!importRva) return null;
+            if (!importRva || !insideModule(module, base.add(importRva), 20)) return null;
             let desc = base.add(importRva);
-            while (desc.add(16).readU32() !== 0) {
+            while (insideModule(module, desc, 20) && desc.add(16).readU32() !== 0) {
               const nameRva = desc.add(12).readU32();
+              if (!nameRva || !insideModule(module, base.add(nameRva), 1)) break;
               const dllName = base.add(nameRva).readCString().toLowerCase();
               if (dllName === "kernel32.dll" || dllName === "kernelbase.dll" || dllName.startsWith("api-ms-win-core-io-")) {
                 let oft = desc.readU32() || desc.add(16).readU32();
                 let ft = desc.add(16).readU32();
                 let slot = 0;
-                while (true) {
+                while (insideModule(module, base.add(oft).add(slot * 8), 8) && insideModule(module, base.add(ft).add(slot * 8), 8)) {
                   const orig = base.add(oft).add(slot * 8).readU64();
                   if (orig.equals(0)) break;
                   if (orig.and(uint64("0x8000000000000000")).equals(0)) {
-                    const fnName = base.add(orig.and(0x7fffffff).toNumber() + 2).readCString();
+                    const nameAddr = base.add(orig.and(0x7fffffff).toNumber() + 2);
+                    if (!insideModule(module, nameAddr, 1)) break;
+                    const fnName = nameAddr.readCString();
                     if (fnName === "DeviceIoControl") {
                       const target = base.add(ft).add(slot * 8).readPointer();
                       for (const ownerName of ["kernel32.dll", "kernelbase.dll"]) {
@@ -398,6 +445,7 @@ public static class WudfGadgetScript
           copyHandleEpoch++;
           interceptionReady = false;
           sourceHandles.clear();
+          targets.forEach(t => { t.managedKbdHeld = false; });
         }
 
         function copySource(args) {
@@ -431,6 +479,8 @@ public static class WudfGadgetScript
           socketConnection = null;
           output = null;
           input = null;
+          writeChain = Promise.resolve();
+          pendingWrites = 0;
           interceptLeaseDeadline = 0;
           resetCopyOwnership();
           if (conn !== null) conn.close().catch(() => {});
@@ -443,10 +493,21 @@ public static class WudfGadgetScript
             scheduleReconnect();
             return;
           }
+          if (pendingWrites >= MAX_PENDING_WRITES) {
+            markDisconnected(currentOutput);
+            return;
+          }
           const line = JSON.stringify(payload) + "\n";
+          pendingWrites++;
           writeChain = writeChain
-            .then(() => currentOutput.writeAll(asciiBytes(line)))
-            .catch(() => markDisconnected(currentOutput));
+            .then(() => {
+              if (output !== currentOutput) return;
+              return currentOutput.writeAll(asciiBytes(line));
+            })
+            .catch(() => markDisconnected(currentOutput))
+            .finally(() => {
+              if (output === currentOutput && pendingWrites > 0) pendingWrites--;
+            });
         }
 
         function ack(action, accepted, state, detail) {
@@ -507,9 +568,18 @@ public static class WudfGadgetScript
           const iidBytes = new Uint8Array([0xef, 0x0f, 0x5a, 0x90, 0x53, 0xbc, 0xdf, 0x11, 0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda]);
           const iid = Memory.alloc(16);
           iid.writeByteArray(iidBytes);
+          const hogpScratch = Memory.alloc(32);
+          const vmethodCache = new Map();
 
           function vmethod(obj, slot, ret, argTypes) {
-            return new NativeFunction(obj.readPointer().add(slot * Process.pointerSize).readPointer(), ret, argTypes);
+            const vtable = obj.readPointer();
+            const cacheKey = `${vtable}:${slot}`;
+            let fn = vmethodCache.get(cacheKey);
+            if (fn === undefined) {
+              fn = new NativeFunction(vtable.add(slot * Process.pointerSize).readPointer(), ret, argTypes);
+              if (vmethodCache.size < 64) vmethodCache.set(cacheKey, fn);
+            }
+            return fn;
           }
 
           function processHogpBuffer(buf, target) {
@@ -519,7 +589,7 @@ public static class WudfGadgetScript
                 if (hogpDiag.first_error === "") hogpDiag.first_error = "null_buffer";
                 return null;
               }
-              const lenOut = Memory.alloc(4);
+              const lenOut = hogpScratch;
               const lenHr = vmethod(buf, 7, "int", ["pointer", "pointer"])(buf, lenOut);
               if (lenHr !== 0) {
                 if (hogpDiag.first_error === "") hogpDiag.first_error = "get_length_hr=0x" + (lenHr >>> 0).toString(16);
@@ -530,32 +600,42 @@ public static class WudfGadgetScript
                 if (hogpDiag.first_error === "") hogpDiag.first_error = "invalid_len=" + len;
                 return null;
               }
-              const accessOut = Memory.alloc(Process.pointerSize);
+              const accessOut = hogpScratch.add(8);
               const qiHr = vmethod(buf, 0, "int", ["pointer", "pointer", "pointer"])(buf, iid, accessOut);
               if (qiHr !== 0) {
                 if (hogpDiag.first_error === "") hogpDiag.first_error = "qi_byte_access_hr=0x" + (qiHr >>> 0).toString(16);
                 return null;
               }
               access = accessOut.readPointer();
-              const dataOut = Memory.alloc(Process.pointerSize);
+              if (access.isNull()) {
+                if (hogpDiag.first_error === "") hogpDiag.first_error = "null_byte_access";
+                return null;
+              }
+              const dataOut = hogpScratch.add(16);
               const byteHr = vmethod(access, 3, "int", ["pointer", "pointer"])(access, dataOut);
               if (byteHr !== 0) {
                 if (hogpDiag.first_error === "") hogpDiag.first_error = "get_buffer_hr=0x" + (byteHr >>> 0).toString(16);
                 return null;
               }
               const dataPtr = dataOut.readPointer();
+              if (dataPtr.isNull()) {
+                if (hogpDiag.first_error === "") hogpDiag.first_error = "null_buffer_data";
+                return null;
+              }
               const bytes = new Uint8Array(dataPtr.readByteArray(len));
               // Managed HID input from a configured target remote is zeroed in WUDFHost and
               // replayed by the app through its default/configured mappings. Report classes
               // declared as non-managed by the device definition pass through untouched.
               // Probe capture uses observeOnly=true to inspect reports without swallowing input.
-              const nonManaged = !target.observeOnly &&
-                target.nonManagedHogpLengths.includes(len) &&
-                !target.nonManagedHogpExcludedFirstBytes.includes(bytes[0]);
+              const nonManaged = !target.observeOnly && (
+                (target.nonManagedHogpLengths.includes(len) &&
+                  !target.nonManagedHogpExcludedFirstBytes.includes(bytes[0])) ||
+                classifyKeyboardNonManaged(bytes, len, target)
+              );
               const intercepted = !target.observeOnly && !nonManaged;
               if (intercepted) {
                 const zeroed = new Uint8Array(len);
-                if (len >= 3 && (bytes[0] === 0x01 || bytes[0] === 0x02)) zeroed[0] = bytes[0];
+                if (shouldPreserveReportId(bytes, len)) zeroed[0] = bytes[0];
                 dataPtr.writeByteArray(zeroed);
               }
 
@@ -583,7 +663,7 @@ public static class WudfGadgetScript
                 hogpDiag.mac_matches++;
                 if (!target.observeOnly) target.hogpActive = true;
                 lastTargetHogpMatchMs = Date.now();
-                hogpStallReported = false;
+                lastHogpStallReportMs = 0;
                 const processed = processHogpBuffer(args[2], target);
                 if (processed === null) {
                   hogpDiag.buffer_failures++;
@@ -594,8 +674,7 @@ public static class WudfGadgetScript
                   hogpDiag.non_managed_reports++;
                   return;
                 }
-                let hexStr = "";
-                for (let i = 0; i < bytes.length; i++) hexStr += bytes[i].toString(16).padStart(2, "0");
+                const hexStr = bytesToHex(bytes);
                 hogpDiag.reports_emitted++;
                 if (hogpDiag.first_raw === "") hogpDiag.first_raw = hexStr;
                 emit({ kind: "hogp_report", raw: hexStr, len: bytes.length, intercepted, non_managed: nonManaged, source_key: sourceKey, mac });
@@ -633,8 +712,9 @@ public static class WudfGadgetScript
             hogpTargetMacs.clear();
             exclusiveFallbackKey = null;
             lastHogpEnableMs = 0;
+            lastTargetHogpMatchMs = 0;
             lastTargetCopyMs = 0;
-            hogpStallReported = false;
+            lastHogpStallReportMs = 0;
             ack(action, true, "disabled", "");
             return;
           }
@@ -702,14 +782,19 @@ public static class WudfGadgetScript
               const nonManagedHogpExcludedFirstBytes = Array.isArray(item.non_managed_hogp_excluded_first_bytes)
                 ? item.non_managed_hogp_excluded_first_bytes.filter(v => Number.isInteger(v) && v >= 0 && v <= 255)
                 : [];
+              const managedKeyboardUsages = Array.isArray(item.managed_keyboard_usages)
+                ? item.managed_keyboard_usages.filter(v => Number.isInteger(v) && v >= 1 && v <= 255)
+                : [];
               nextTargets.set(item.selected_key, {
                 key: item.selected_key,
                 macHex: item.mac_hex,
                 observeOnly: item.observe_only === true,
                 hogpActive: false,
+                managedKbdHeld: false,
                 nonManagedReportIds,
                 nonManagedHogpLengths,
-                nonManagedHogpExcludedFirstBytes
+                nonManagedHogpExcludedFirstBytes,
+                managedKeyboardUsages
               });
               macMap.set(item.mac_hex, item.selected_key);
             }
@@ -721,11 +806,12 @@ public static class WudfGadgetScript
               catch (_err) { hogpHookState = "hook_exception"; }
             } else {
               hogpTargetMacs.clear();
+              hogpHookState = "disabled";
             }
             lastHogpEnableMs = Date.now();
             lastTargetHogpMatchMs = Date.now();
             lastTargetCopyMs = 0;
-            hogpStallReported = false;
+            lastHogpStallReportMs = 0;
           }
           interceptLeaseDeadline = Date.now() + leaseMs;
           ack(action, true, "enabled", hogpHookState);
@@ -733,22 +819,23 @@ public static class WudfGadgetScript
 
         // Unified with processHogpBuffer: managed HID reports from a bound target are zeroed in
         // place and emitted to the app; non-managed report classes pass through untouched.
-        function processKeyboardCopy(ptrOut, sourceKey, observeOnly) {
+        function processKeyboardCopy(ptrOut, target) {
           const original = new Uint8Array(ptrOut.readByteArray(EXPECTED_KBD_LENGTH));
           if (original[0] !== 0x01) return null;
-          const rawHex = Array.from(original).map(b => b.toString(16).padStart(2, "0")).join("");
-          const intercepted = !observeOnly;
+          const nonManaged = classifyKeyboardNonManaged(original, EXPECTED_KBD_LENGTH, target);
+          const intercepted = !target.observeOnly && !nonManaged;
           if (intercepted) {
             ptrOut.add(1).writeByteArray(new Uint8Array(EXPECTED_KBD_LENGTH - 1));
           }
-          return { kind: "keyboard_report", raw: rawHex, original: Array.from(original), intercepted, source_key: sourceKey };
+          const rawHex = bytesToHex(original);
+          return { kind: "keyboard_report", raw: rawHex, original: Array.from(original), intercepted, non_managed: nonManaged, source_key: target.key };
         }
 
         function processConsumerCopy(ptrOut, sourceKey, observeOnly) {
           const original = new Uint8Array(ptrOut.readByteArray(EXPECTED_CONSUMER_LENGTH));
           if (original[0] !== 0x02) return null;
           const usage = original[1] | (original[2] << 8);
-          const rawHex = Array.from(original).map(b => b.toString(16).padStart(2, "0")).join("");
+          const rawHex = bytesToHex(original);
           const intercepted = !observeOnly;
           if (intercepted) {
             ptrOut.add(1).writeByteArray([0, 0]);
@@ -761,14 +848,17 @@ public static class WudfGadgetScript
         // declared as non-managed (e.g. G10S Report 4 air mouse) are left untouched.
         function processRawCopy(ptrOut, len, target) {
           const original = new Uint8Array(ptrOut.readByteArray(len));
-          const nonManaged = !target.observeOnly && target.nonManagedReportIds.includes(original[0]);
+          const nonManaged = !target.observeOnly && (
+            target.nonManagedReportIds.includes(original[0]) ||
+            classifyKeyboardNonManaged(original, len, target)
+          );
           const intercepted = !target.observeOnly && !nonManaged;
           if (intercepted) {
             const zeroed = new Uint8Array(len);
-            if (len >= 3 && (original[0] === 0x01 || original[0] === 0x02)) zeroed[0] = original[0];
+            if (shouldPreserveReportId(original, len)) zeroed[0] = original[0];
             ptrOut.writeByteArray(zeroed);
           }
-          const rawHex = Array.from(original).map(b => b.toString(16).padStart(2, "0")).join("");
+          const rawHex = bytesToHex(original);
           return { kind: "raw_copy_report", raw: rawHex, original: Array.from(original), len, intercepted, non_managed: nonManaged, source_key: target.key };
         }
 
@@ -795,12 +885,18 @@ public static class WudfGadgetScript
               onEnter(args) {
                 this.sourceFrame = null;
                 if (!interceptionActive() || targets.size === 0) return;
+                if (args[1].toUInt32() !== UMDF_COPY_IOCTL) return;
                 const inLen = args[3].toUInt32();
                 const outLen = args[5].toUInt32();
-                const frame = { handle: args[0], metadata: args[2], inputLength: inLen, buffer: args[4], outputLength: outLen, key: null };
-                if (args[1].toUInt32() === UMDF_COPY_IOCTL && inLen === 8 && outLen >= 1 && outLen <= MAX_COPY_REPORT_LENGTH) {
-                  frame.key = resolveCopyDevice(this.context, this.returnAddress, args[0]);
-                }
+                if (inLen !== 8 || outLen < 1 || outLen > MAX_COPY_REPORT_LENGTH) return;
+                const frame = {
+                  handle: args[0],
+                  metadata: args[2],
+                  inputLength: inLen,
+                  buffer: args[4],
+                  outputLength: outLen,
+                  key: resolveCopyDevice(this.context, this.returnAddress, args[0])
+                };
                 const tid = Process.getCurrentThreadId();
                 const stack = sourceFrames.get(tid) || [];
                 stack.push(frame);
@@ -870,7 +966,7 @@ public static class WudfGadgetScript
               this.boundKey = bound.key;
               try {
                 this.ownedEvent = outLen === EXPECTED_KBD_LENGTH
-                  ? processKeyboardCopy(args[8], bound.key, target.observeOnly)
+                  ? processKeyboardCopy(args[8], target)
                   : outLen === EXPECTED_CONSUMER_LENGTH
                     ? processConsumerCopy(args[8], bound.key, target.observeOnly)
                     : processRawCopy(args[8], outLen, target);
@@ -1018,10 +1114,14 @@ public static class WudfGadgetScript
             const managedCopyAfterHogp = hogpDiag.mac_matches > 0
               ? (lastTargetCopyMs > lastTargetHogpMatchMs + 2000 && nowMs - lastTargetHogpMatchMs > HOGP_STALL_DETECT_MS)
               : (hogpDiag.calls === 0 && lastTargetCopyMs > lastHogpEnableMs + 2000);
-            if (hogpHookState === "ready" && targets.size > 0 && !hogpStallReported &&
+            if (hogpHookState === "ready" && targets.size > 0 &&
+                (lastHogpStallReportMs === 0 || nowMs - lastHogpStallReportMs >= HOGP_STALL_DETECT_MS) &&
                 lastHogpEnableMs > 0 && nowMs - lastHogpEnableMs > HOGP_STALL_DETECT_MS &&
                 managedCopyAfterHogp) {
-              hogpStallReported = true;
+              lastHogpStallReportMs = nowMs;
+              // Re-enable raw_copy_report emission while waiting for script reload so input
+              // degrades cleanly to UMDF_COPY_IOCTL instead of dropping silently.
+              targets.forEach(t => { t.hogpActive = false; });
               // Ask the app to stage a fresh script so Gadget reloads and reattaches cleanly.
               // In-place detach/reattach permanently kills HOGP callbacks on this host.
               emit({

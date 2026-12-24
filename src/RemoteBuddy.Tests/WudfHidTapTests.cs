@@ -192,6 +192,21 @@ public class WudfHidTapTests
     }
 
     [Fact]
+    public void WudfHostLocator_RejectsConflictingContainerId()
+    {
+        ulong mac = 0x112233445566;
+        Guid cidA = Guid.Parse("10000000-0000-0000-0000-000000000001");
+        Guid cidB = Guid.Parse("10000000-0000-0000-0000-000000000002");
+        var nodes = new WudfRegistryHidNode[]
+        {
+            new("{00001812-0000-1000-8000-00805f9b34fb}_112233445566", "a", cidA, 1000),
+        };
+
+        Assert.False(WudfHostLocator.TryFindHost(nodes, mac, cidB, out _, out string reason));
+        Assert.Equal("device_not_found", reason);
+    }
+
+    [Fact]
     public void WudfGadgetScript_GeneratesValidConfigAndResolvedTemplate()
     {
         string configJson = WudfGadgetScript.BuildConfigJson(45678, "abc123");
@@ -929,7 +944,9 @@ public class WudfHidTapTests
         Assert.Contains("lastTargetCopyMs = Date.now();", script);
         Assert.Contains("lastTargetCopyMs > lastTargetHogpMatchMs + 2000 && nowMs - lastTargetHogpMatchMs > HOGP_STALL_DETECT_MS", script);
         Assert.Contains("hogpDiag.calls === 0 && lastTargetCopyMs > lastHogpEnableMs + 2000", script);
-        Assert.DoesNotContain("if (hogpDiag.calls > 0) hogpStallReported = false;", script);
+        Assert.Contains("let lastHogpStallReportMs = 0;", script);
+        Assert.Contains("t.hogpActive = false;", script);
+        Assert.DoesNotContain("hogpStallReported", script);
         Assert.DoesNotContain("copyHealth.layout_matches + copyHealth.ioctl_calls", script);
         Assert.DoesNotContain("lastTargetCopyActivity", script);
         Assert.Contains("kind: \"hogp_hook_stalled\"", script);
@@ -1011,15 +1028,22 @@ public class WudfHidTapTests
     {
         string script = WudfGadgetScript.BuildScriptSource(45678, "abc123");
         Assert.Contains("const MAX_COPY_REPORT_LENGTH = 64;", script);
+        Assert.Contains("const MAX_PENDING_WRITES = 256;", script);
+        Assert.Contains("function bytesToHex(bytes)", script);
+        Assert.Contains("function shouldPreserveReportId(bytes, len)", script);
+        Assert.Contains("function classifyKeyboardNonManaged(bytes, len, target)", script);
+        Assert.Contains("managed_keyboard_usages", script);
+        Assert.Contains("hogpScratch", script);
+        Assert.Contains("vmethodCache", script);
         Assert.Contains("function processRawCopy(ptrOut, len, target)", script);
         Assert.Contains("kind: \"raw_copy_report\"", script);
         Assert.Contains("original: Array.from(original)", script);
-        Assert.Contains("if (len >= 3 && (original[0] === 0x01 || original[0] === 0x02)) zeroed[0] = original[0];", script);
+        Assert.Contains("if (shouldPreserveReportId(original, len)) zeroed[0] = original[0];", script);
         Assert.Contains("ptrOut.writeByteArray(zeroed);", script);
         Assert.Contains("processRawCopy(args[8], outLen, target)", script);
-        Assert.Contains("const nonManaged = !target.observeOnly && target.nonManagedReportIds.includes(original[0]);", script);
+        Assert.Contains("const nonManaged = !target.observeOnly && (", script);
         Assert.Contains("target.nonManagedHogpLengths.includes(len) &&", script);
-        Assert.Contains("!target.nonManagedHogpExcludedFirstBytes.includes(bytes[0]);", script);
+        Assert.Contains("!target.nonManagedHogpExcludedFirstBytes.includes(bytes[0]))", script);
         Assert.Contains("non_managed: nonManaged", script);
         Assert.Contains("hogpDiag.non_managed_reports++;", script);
         Assert.Contains("copyHealth.non_managed_reports++;", script);
@@ -1146,16 +1170,23 @@ public class WudfHidTapTests
     public void G10SProBTAndT1Remote_BuiltInNonManagedAirMouse_IsNotIntercepted()
     {
         var g10sSpec = new G10SProBTDefinition().HookNonManaged;
+        Assert.Equal([4], g10sSpec.CopyReportIds);
+        Assert.Equal([5], g10sSpec.HogpReportLengths);
+        // 5-byte Consumer Control reports must stay managed (voice search etc.).
+        Assert.Equal([2], g10sSpec.HogpExcludedFirstBytes);
+        Assert.Null(g10sSpec.ManagedKeyboardUsages);
+        Assert.False(g10sSpec.IsEmpty);
+        Assert.Equal("4|5|2", g10sSpec.Signature);
+
+        // T1 keeps air mouse (Report 4 / HOGP 5B + Vendor 0x5A) and rear QWERTY/OK/arrows non-managed,
+        // intercepting only its front managed keyboard usages (Menu 0x65 and VoiceHold 0xAA).
         var t1Spec = new T1RemoteDefinition().HookNonManaged;
-        foreach (var spec in new[] { g10sSpec, t1Spec })
-        {
-            Assert.Equal([4], spec.CopyReportIds);
-            Assert.Equal([5], spec.HogpReportLengths);
-            // 5-byte Consumer Control reports must stay managed (voice search etc.).
-            Assert.Equal([2], spec.HogpExcludedFirstBytes);
-            Assert.False(spec.IsEmpty);
-            Assert.Equal("4|5|2", spec.Signature);
-        }
+        Assert.Equal([4, T1RemoteProtocol.VendorReportId], t1Spec.CopyReportIds);
+        Assert.Equal([5], t1Spec.HogpReportLengths);
+        Assert.Equal([2], t1Spec.HogpExcludedFirstBytes);
+        Assert.Equal([(byte)0x65, (byte)T1RemoteProtocol.VoiceHoldUsage], t1Spec.ManagedKeyboardUsages);
+        Assert.False(t1Spec.IsEmpty);
+        Assert.Equal("4,90|5|2|101,170", t1Spec.Signature);
 
         // Both protocols ignore their non-managed air-mouse reports.
         Assert.False(G10SProBTProtocol.TryParseReport([0x04, 0x00, 0x00, 0x00, 0x00, 0x00], out _, out _));
@@ -1240,5 +1271,62 @@ public class WudfHidTapTests
             Assert.Contains(rawEvents, e => e.Kind == "raw_copy_report" && !e.Intercepted && e.ByteCount == 6);
         }
         Assert.Empty(hogpReports);
+    }
+
+    [Fact]
+    public async Task WudfHidTapReceiver_SerializesManagedKeyboardUsages_AndDropsOversizedHogp()
+    {
+        ulong mac = 0x112233445566;
+        string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("d8b5e6f2-2cf6-4f92-b1ab-2e2f0b8b8b3c"));
+        var t1Spec = new T1RemoteDefinition().HookNonManaged;
+        var target = new WudfTapTargetConfig(mac, sourceKey, true, NonManaged: t1Spec);
+        using var receiver = new WudfHidTapReceiver();
+        var hogpReports = new List<byte[]>();
+        var validHogpTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        receiver.HogpReportReceived += (_, data) => { lock (hogpReports) hogpReports.Add(data); validHogpTcs.TrySetResult(); };
+
+        Assert.True(receiver.StartServer(target));
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+        using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "ready",
+            token = receiver.SessionTokenForTest,
+            pid = 3804,
+            hook_installed = true,
+            hogp_hook_state = "ready",
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+
+        string? enableLine = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(enableLine);
+        using (var doc = JsonDocument.Parse(enableLine!))
+        {
+            var t = Assert.Single(doc.RootElement.GetProperty("targets").EnumerateArray());
+            Assert.Equal([0x65, 0xAA], t.GetProperty("managed_keyboard_usages").EnumerateArray().Select(v => v.GetInt32()).ToArray());
+        }
+
+        // Oversized (>64B) HOGP report must be silently dropped, while a normal report after it still arrives.
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "hogp_report",
+            raw = new string('a', 130),
+            len = 65,
+            intercepted = true,
+            source_key = sourceKey
+        }));
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "hogp_report",
+            raw = "02e900",
+            len = 3,
+            intercepted = true,
+            source_key = sourceKey
+        }));
+        await validHogpTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var only = Assert.Single(hogpReports);
+        Assert.Equal([0x02, 0xE9, 0x00], only);
     }
 }

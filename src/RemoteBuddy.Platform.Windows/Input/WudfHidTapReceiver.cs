@@ -362,6 +362,7 @@ public sealed class WudfHidTapReceiver : IDisposable
                         client.Close();
                         return;
                     }
+                    _writer?.Dispose();
                     _client?.Close();
                     _client = client;
                     _writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
@@ -480,14 +481,22 @@ public sealed class WudfHidTapReceiver : IDisposable
                         HandleControlAck(root, client);
                         break;
                     case "heartbeat":
-                        if (TryGetString(root, "hogp_hook_state", out string? hs) && !string.IsNullOrEmpty(hs))
-                        {
-                            lock (_lock) _hogpHookState = hs;
-                        }
                         string heartbeatSummary = FormatHogpHeartbeat(root);
-                        if (!string.Equals(heartbeatSummary, _lastHogpHeartbeatSummary, StringComparison.Ordinal))
+                        bool shouldLogHeartbeat;
+                        lock (_lock)
                         {
-                            _lastHogpHeartbeatSummary = heartbeatSummary;
+                            if (TryGetString(root, "hogp_hook_state", out string? hs) && !string.IsNullOrEmpty(hs))
+                            {
+                                _hogpHookState = hs;
+                            }
+                            shouldLogHeartbeat = !string.Equals(heartbeatSummary, _lastHogpHeartbeatSummary, StringComparison.Ordinal);
+                            if (shouldLogHeartbeat)
+                            {
+                                _lastHogpHeartbeatSummary = heartbeatSummary;
+                            }
+                        }
+                        if (shouldLogHeartbeat)
+                        {
                             AppLogger.Info($"WUDFHost Gadget heartbeat: {heartbeatSummary}", "WudfHidTapReceiver");
                         }
                         break;
@@ -643,7 +652,9 @@ public sealed class WudfHidTapReceiver : IDisposable
                 non_managed_report_ids = t.NonManaged is null ? [] : t.NonManaged.CopyReportIds.Select(v => (int)v).ToArray(),
                 non_managed_hogp_lengths = t.NonManaged?.HogpReportLengths.ToArray() ?? [],
                 non_managed_hogp_excluded_first_bytes = t.NonManaged?.HogpExcludedFirstBytes is null
-                    ? [] : t.NonManaged.HogpExcludedFirstBytes.Select(v => (int)v).ToArray()
+                    ? [] : t.NonManaged.HogpExcludedFirstBytes.Select(v => (int)v).ToArray(),
+                managed_keyboard_usages = t.NonManaged?.ManagedKeyboardUsages is null
+                    ? [] : t.NonManaged.ManagedKeyboardUsages.Select(v => (int)v).ToArray()
             }).ToArray()
         });
     }
@@ -730,7 +741,7 @@ public sealed class WudfHidTapReceiver : IDisposable
         DispatchReleases(releases);
         foreach (ulong address in addresses) HogpReleaseAllRequested?.Invoke(address);
 
-        if (writer != null)
+        if (writer != null && targets.Length > 0)
         {
             SendEnable(writer, targets);
         }
@@ -924,7 +935,7 @@ public sealed class WudfHidTapReceiver : IDisposable
         if (report.Length > 64) return;
 
         ulong address = ResolveAddress(TryGetString(root, "source_key", out string? sk) ? sk : null);
-        if (address == 0) return;
+        if (address == 0 || !HasTarget(address)) return;
 
         bool intercepted = TryGetBoolean(root, "intercepted", out bool ic) && ic;
         bool nonManaged = TryGetBoolean(root, "non_managed", out bool pt) && pt;
@@ -941,9 +952,10 @@ public sealed class WudfHidTapReceiver : IDisposable
         byte[] report;
         try { report = Convert.FromHexString(rawHex); }
         catch (FormatException) { return; }
+        if (report.Length > 64) return;
 
         ulong address = ResolveAddress(TryGetString(root, "source_key", out string? sk) ? sk : null);
-        if (address == 0) return;
+        if (address == 0 || !HasTarget(address)) return;
 
         bool intercepted = TryGetBoolean(root, "intercepted", out bool ic) && ic;
         bool nonManaged = TryGetBoolean(root, "non_managed", out bool pt) && pt;

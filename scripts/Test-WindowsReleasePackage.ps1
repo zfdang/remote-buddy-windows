@@ -37,6 +37,13 @@ foreach ($notice in $requiredNotices) {
     }
 }
 
+$expectedGadgetSha256 = '6FCA4007B2284C765A6C15C967A741F536B5865BF83867326A54029A3B752748'
+$gadgetPath = Join-Path $ExtractTo 'native/RemoteBuddyHidTap.dll'
+$actualGadgetSha256 = (Get-FileHash -LiteralPath $gadgetPath -Algorithm SHA256).Hash.ToUpperInvariant()
+if ($actualGadgetSha256 -ne $expectedGadgetSha256) {
+    throw "RemoteBuddyHidTap.dll SHA-256 mismatch: expected $expectedGadgetSha256, got $actualGadgetSha256"
+}
+
 $process = Start-Process -FilePath $exe -ArgumentList '--release-smoke-test' -WorkingDirectory $ExtractTo -WindowStyle Hidden -PassThru
 try {
     if (!$process.WaitForExit(30000)) {

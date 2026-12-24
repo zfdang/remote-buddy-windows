@@ -458,8 +458,9 @@ public static class NativeInputSender
         }
     }
 
-    // Replays the Windows power-button default (sleep) for remotes whose System Control report
-    // was zeroed by the WUDFHost hook. force=false lets applications close cleanly first.
+    // Requests system sleep (S3/Modern Standby) via SetSuspendState for remotes whose
+    // System Control report was zeroed by the WUDFHost hook. Note: SetSuspendState does
+    // not query Windows' configured power-button policy; force=false lets apps respond cleanly.
     public static bool TryRequestSystemPower()
     {
         try

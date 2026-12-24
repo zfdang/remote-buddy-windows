@@ -75,13 +75,15 @@ public sealed class T1RemoteDefinition : RemoteDefinitionBase
     public override RemoteCommonPhraseLayout CommonPhraseLayout => SharedLayout;
     public override IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys => NativePolicies;
 
-    // T1's air mouse (Report 4 / HOGP 5-byte movement stream) is non-managed in this app,
-    // so the WUDFHost Hook leaves its reports untouched for native Windows mouse handling.
-    // 5-byte Consumer Control reports keep managed interception via HogpExcludedFirstBytes.
+    // T1 only intercepts its front 7 buttons (Power, Back, Home, Mute, Vol+, Vol-, Menu=0x65)
+    // plus VoiceHold (0xAA). Air mouse (Report 4 / HOGP 5B + Vendor 0x5A) and all other keyboard
+    // usages (OK 0x28, arrows 0x4F-0x52, and the entire rear QWERTY keyboard) stay non-managed
+    // in the WUDFHost Hook so Windows keeps native handling.
     public override HidHookNonManagedSpec HookNonManaged { get; } = new(
-        CopyReportIds: [T1RemoteProtocol.MouseReportId],
+        CopyReportIds: [T1RemoteProtocol.MouseReportId, T1RemoteProtocol.VendorReportId],
         HogpReportLengths: [5],
-        HogpExcludedFirstBytes: [T1RemoteProtocol.ConsumerReportId]);
+        HogpExcludedFirstBytes: [T1RemoteProtocol.ConsumerReportId],
+        ManagedKeyboardUsages: [0x65, (byte)T1RemoteProtocol.VoiceHoldUsage]);
 
     public override string GetDisplayName() => AppLocalization.Get("Device_Model_T1");
 
