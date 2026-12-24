@@ -302,10 +302,10 @@ public class ConfigService
                     return LoadOutcome.Failed;
                 }
 
-                int? fileVersion = ReadConfigVersion(doc.RootElement);
-                if (fileVersion.HasValue && fileVersion.Value > AppConfig.CurrentVersion)
+                int? futureVersion = ReadFutureConfigVersion(doc.RootElement);
+                if (futureVersion.HasValue)
                 {
-                    config = new AppConfig { Version = fileVersion.Value };
+                    config = new AppConfig { Version = futureVersion.Value };
                     return LoadOutcome.FutureVersion;
                 }
             }
@@ -404,8 +404,15 @@ public class ConfigService
         return LoadOutcome.Failed;
     }
 
-    private static int? ReadConfigVersion(JsonElement root)
+    /// <summary>
+    /// Returns the highest future version declared by any Version property in the
+    /// root object. Ambiguous/duplicate keys can resolve differently in JsonDocument
+    /// and JsonSerializer, so any future version marker must short-circuit
+    /// deserialization rather than risk quarantining a valid newer config.
+    /// </summary>
+    private static int? ReadFutureConfigVersion(JsonElement root)
     {
+        int? futureVersion = null;
         foreach (var prop in root.EnumerateObject())
         {
             if (!string.Equals(prop.Name, nameof(AppConfig.Version), StringComparison.OrdinalIgnoreCase))
@@ -413,21 +420,38 @@ public class ConfigService
                 continue;
             }
 
-            if (prop.Value.ValueKind == JsonValueKind.Number && prop.Value.TryGetInt32(out int number))
+            if (TryParseVersionNumber(prop.Value, out int version) &&
+                version > AppConfig.CurrentVersion &&
+                (!futureVersion.HasValue || version > futureVersion.Value))
             {
-                return number;
+                futureVersion = version;
             }
-
-            if (prop.Value.ValueKind == JsonValueKind.String &&
-                int.TryParse(prop.Value.GetString(), out int parsed))
-            {
-                return parsed;
-            }
-
-            return null;
         }
 
-        return null;
+        return futureVersion;
+    }
+
+    private static bool TryParseVersionNumber(JsonElement value, out int version)
+    {
+        version = 0;
+        if (value.ValueKind == JsonValueKind.Number)
+        {
+            if (value.TryGetInt32(out version)) return true;
+            if (value.TryGetDouble(out double floating) && floating > AppConfig.CurrentVersion)
+            {
+                version = (int)Math.Ceiling(floating);
+                return true;
+            }
+            return false;
+        }
+
+        if (value.ValueKind == JsonValueKind.String &&
+            int.TryParse(value.GetString(), out version))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     public static List<RemoteDevice> DeduplicateDevices(IEnumerable<RemoteDevice> devices, string? preferredSelectedId = null)
