@@ -11,7 +11,7 @@ public class CommonPhraseInserterTests
     private sealed class FakeClipboardAccess : IClipboardAccess
     {
         public ClipboardSnapshot? CurrentSnapshot { get; set; }
-        public bool FailSnapshot { get; set; }
+        public bool FailWrite { get; set; }
         public uint Sequence { get; private set; } = 1;
         public List<string> WrittenTexts { get; } = [];
         public int RestoreCalls { get; private set; }
@@ -38,7 +38,7 @@ public class CommonPhraseInserterTests
         public bool TryWriteTextWithSnapshot(string text, ClipboardPasteLease? previousLease, out ClipboardPasteLease? lease)
         {
             lease = null;
-            if (FailSnapshot) return false;
+            if (FailWrite) return false;
 
             var snapshot = previousLease?.Sequence == Sequence ? previousLease.OriginalSnapshot : CurrentSnapshot;
             SetText(text);
@@ -258,7 +258,7 @@ public class CommonPhraseInserterTests
     }
 
     [Fact]
-    public void InsertText_PreservesMultiFormatClipboardSnapshot_AndAbortsWhenSnapshotFails()
+    public void InsertText_PreservesMultiFormatClipboardSnapshot_AndReportsWriteFailure()
     {
         var original = new ClipboardSnapshot(
         [
@@ -280,9 +280,39 @@ public class CommonPhraseInserterTests
         pendingRestore!();
         Assert.Same(original, clipboard.CurrentSnapshot);
 
-        clipboard.FailSnapshot = true;
+        clipboard.FailWrite = true;
         Assert.False(inserter.InsertText("blocked"));
         Assert.Same(original, clipboard.CurrentSnapshot);
+    }
+
+    [Theory]
+    [InlineData(2u, "snapshot_unsupported_format format=2")]
+    [InlineData(15u, "snapshot_unreadable_or_too_large format=15")]
+    public void Win32ClipboardAccess_ReportsUnavailableSnapshotWithoutClipboardContents(uint format, string expected)
+    {
+        var reasons = new List<string>();
+        Assert.False(Win32ClipboardAccess.TryCaptureSnapshotFromFormats(
+            [format], _ => null, out _, reasons.Add));
+        Assert.Contains(expected, reasons);
+        Assert.Contains("snapshot_no_copyable_formats", reasons);
+    }
+
+    [Fact]
+    public void Win32ClipboardAccess_SnapshotsAvailableFormatsWhenOthersCannotBeRead()
+    {
+        var skipped = new List<string>();
+        Assert.True(Win32ClipboardAccess.TryCaptureSnapshotFromFormats(
+            [2, 13, 15, 16, 8],
+            format => format switch
+            {
+                15 => null,
+                16 => throw new InvalidOperationException(),
+                _ => [(byte)format, 1]
+            },
+            out var snapshot, skipped.Add));
+        Assert.Equal([13u, 8u], snapshot!.Entries.Select(entry => entry.Format));
+        Assert.Contains("snapshot_unreadable_or_too_large format=15", skipped);
+        Assert.Contains("snapshot_format_exception format=16 type=InvalidOperationException", skipped);
     }
 
     [Fact]
@@ -300,13 +330,13 @@ public class CommonPhraseInserterTests
         Assert.NotNull(dibSnapshot);
         Assert.Equal([8u, 17u], dibSnapshot!.Entries.Select(e => e.Format));
 
-        // Raw CF_BITMAP without CF_DIB/CF_DIBV5 is rejected so clipboard data is never lost
+        // A raw CF_BITMAP without a DIB cannot be backed up.
         Assert.False(Win32ClipboardAccess.TryCaptureSnapshotFromFormats(
             [2],
             _ => [1, 2, 3],
             out _));
 
-        // Delayed rendering (null handle) or non-HGLOBAL format aborts snapshot
+        // No copyable formats are available in these cases.
         Assert.False(Win32ClipboardAccess.TryCaptureSnapshotFromFormats(
             [15],
             _ => null,
