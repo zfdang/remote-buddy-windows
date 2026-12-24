@@ -43,7 +43,9 @@ Frida 有两种常见部署方式：
 
 ## 4. 先厘清两件事：「注入进程」与「Hook 函数」
 
-这是理解本项目架构最关键的一点（也是图中红框标出的关系）：
+这是理解本项目架构最关键的一点（见下图）：
+
+![WUDFHost.exe 进程地址空间与 Hook 关系示意图](screenshots/frida-internals-process-address-space.png)
 
 - **注入的最小单位是进程，不是 DLL。** DLL 只是被映射进某个进程地址空间的模块镜像，它没有独立的地址空间、线程或句柄表，因此无法「把 DLL 注入到另一个 DLL」。Windows 上把模块加载进目标进程的标准做法是：在目标进程中分配内存、写入 DLL 路径、创建一个以 `LoadLibraryW` 为入口的远程线程。
 - **Hook 的目标才是函数（进而落到某个 DLL 模块）。** 一旦 `RemoteBuddyHidTap.dll` 被加载进 `WUDFHost.exe`，它就与 Windows 已经加载的 `microsoft.bluetooth.profiles.hidovergatt.dll` 处在**同一个进程地址空间**中，Frida 才能直接定位并改写后者的函数入口。
