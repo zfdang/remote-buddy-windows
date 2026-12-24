@@ -30,8 +30,6 @@
   "Startup_AlreadyRunning_Title": "Remote Buddy",
   "Startup_AlreadyRunning_Message": "已有程序在运行，请退出之后再运行。",
   "Startup_AlreadyRunning_Prompt": "Remote Buddy 已在运行。是否直接显示当前主窗口？\n\n（如需切换为其他版本或权限运行，请选择“否”并先退出正在运行的实例。）",
-  "Startup_AdminRequired_Title": "需要管理员权限",
-  "Startup_AdminRequired_Message": "Remote Buddy 当前以普通用户权限运行，无法正常运行。\n\n请以管理员身份运行本程序。是否立即以管理员身份重新启动？",
   "Banner_SaveFailed": "设置保存失败。更改目前只在本次运行中生效。",
   "Banner_RetrySave": "重试保存",
   "Warning_UsbKeyboardAdmin": "当前以普通用户权限运行，无法保证程序功能正常。请以管理员身份重启 Remote Buddy 以获得完整功能并自动加载虚拟键盘驱动。",
