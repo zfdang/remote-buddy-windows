@@ -133,10 +133,11 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         // their native key equivalents; no button relies on native HID passthrough.
         // Menu intercepts UsageApplication (0x65) in WUDFHost and opens Common Phrases on single click;
         // its long press toggles hardware backlight in firmware, so long press stays Disabled.
-        // Power belongs to COL03 HID System Control (0x81 SystemPowerDown): Windows handles it in the
-        // kernel power manager before any user-mode hook can see it, so it stays Disabled.
+        // Power (COL03 HID System Control 0x81 SystemPowerDown) is zeroed by the WUDFHost hook,
+        // so the kernel power manager never sees it; the app replays it as SystemPower (sleep) and
+        // keeps the button fully configurable. Air mouse (Report 4) stays Disabled in the protocol.
         // Back shares a physical key with Home (long press emits Home in firmware), so Back stays single-click.
-        AddDefaultMapping(list, RemoteButton.Power, ButtonAction.Disabled, longPressOverride: ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Power, ButtonAction.SystemPower, longPressOverride: ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.PlayPause, ButtonAction.PlayPause);
         AddDefaultMapping(list, RemoteButton.Up, ButtonAction.ArrowUp);
         AddDefaultMapping(list, RemoteButton.Left, ButtonAction.ArrowLeft);

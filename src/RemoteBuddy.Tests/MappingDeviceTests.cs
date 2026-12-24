@@ -299,6 +299,44 @@ public class MappingDeviceTests
     }
 
     [Fact]
+    public void MappingViewModel_G10SProBTPower_DefaultsToSystemPowerAndCanBeRemapped()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"vib-g10s-power-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var device = new RemoteDevice { Id = "g10s", Name = "G10_REMOTE", ModelType = RemoteModelType.G10SProBT };
+            device.Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.G10SProBT);
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+
+            var vm = new MappingViewModel(config);
+            Assert.Equal(ButtonAction.SystemPower,
+                vm.GetConfiguredAction(RemoteButton.Power, ButtonTrigger.SingleClick).Action);
+
+            vm.BeginEdit(RemoteButton.Power, ButtonTrigger.SingleClick);
+            Assert.False(vm.IsNativeKeyboardLocked);
+            Assert.True(vm.ShowCategoryGrid);
+            Assert.True(vm.CanEditGesture(RemoteButton.Power, ButtonTrigger.DoubleClick));
+            Assert.Contains(ButtonAction.SystemPower,
+                ButtonActionCatalog.GetPickerActions(new HashSet<PresetApplication>(), ButtonAction.SystemPower));
+
+            vm.SelectAction(ButtonAction.CloseWindow);
+            Assert.Equal(ButtonAction.CloseWindow,
+                vm.GetConfiguredAction(RemoteButton.Power, ButtonTrigger.SingleClick).Action);
+
+            var reloaded = new ConfigService(path).Current.Devices.Single();
+            Assert.Equal(ButtonAction.CloseWindow,
+                reloaded.Mappings.Single(m => m.Button == RemoteButton.Power).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
     public void MappingViewModel_T1CurrentMappings_IncludeMenuWithoutOkOrArrows_AndMenuCanRemapAndPersist()
     {
         string path = Path.Combine(Path.GetTempPath(), $"vib-t1-remap-{Guid.NewGuid():N}.json");

@@ -101,6 +101,13 @@ public static class NativeInputSender
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool LockWorkStation();
 
+    [DllImport("powrprof.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetSuspendState(
+        [MarshalAs(UnmanagedType.Bool)] bool hibernate,
+        [MarshalAs(UnmanagedType.Bool)] bool force,
+        [MarshalAs(UnmanagedType.Bool)] bool disableWakeEvent);
+
     [DllImport("user32.dll")]
     private static extern nint GetForegroundWindow();
 
@@ -444,6 +451,20 @@ public static class NativeInputSender
         try
         {
             return LockWorkStation();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // Replays the Windows power-button default (sleep) for remotes whose System Control report
+    // was zeroed by the WUDFHost hook. force=false lets applications close cleanly first.
+    public static bool TryRequestSystemPower()
+    {
+        try
+        {
+            return SetSuspendState(hibernate: false, force: false, disableWakeEvent: false);
         }
         catch
         {

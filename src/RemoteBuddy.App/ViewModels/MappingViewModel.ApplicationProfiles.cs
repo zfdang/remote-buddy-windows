@@ -127,8 +127,7 @@ public partial class MappingViewModel
 
     internal bool DiffersFromDefaultMapping(RemoteButton button, ButtonTrigger trigger)
     {
-        if (SelectedDevice is not { } device || ActiveApplicationProfile is not { } profile ||
-            RemoteDevice.IsSystemOwnedPowerButton(device.ModelType, button)) return false;
+        if (SelectedDevice is not { } device || ActiveApplicationProfile is not { } profile) return false;
 
         var inherited = device.Mappings?.FirstOrDefault(mapping => mapping.Button == button)
             ?? new ButtonMapping { Button = button };

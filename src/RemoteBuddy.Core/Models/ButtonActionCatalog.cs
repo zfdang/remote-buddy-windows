@@ -77,6 +77,7 @@ public enum ButtonAction
     VolumeUp = 65,
     VolumeDown = 66,
     VolumeMute = 67,
+    SystemPower = 68,
 
     // Common phrases
     OpenCommonPhrases = 80,
@@ -357,8 +358,7 @@ public static class ButtonActionCatalog
         button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right;
 
     public static bool SupportsDirectPassthrough(RemoteButton button, RemoteModelType? modelType = null) =>
-        button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or RemoteButton.Ok &&
-        !(modelType is { } mt && RemoteDevice.IsSystemOwnedPowerButton(mt, button));
+        button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or RemoteButton.Ok;
 
     /// <summary>
     /// Default HID Keyboard usage (Usage Page 0x07) emitted to Windows for a direct-passthrough button.
@@ -451,7 +451,8 @@ public static class ButtonActionCatalog
                 ButtonAction.DesktopRight or ButtonAction.LockScreen or ButtonAction.Screenshot or
                 ButtonAction.FocusInput or ButtonAction.ContextMenu or ButtonAction.ToggleVoice or
                 ButtonAction.PlayPause or ButtonAction.PreviousTrack or ButtonAction.NextTrack or
-                ButtonAction.VolumeUp or ButtonAction.VolumeDown or ButtonAction.VolumeMute => ButtonActionCategory.SystemAndMedia,
+                ButtonAction.VolumeUp or ButtonAction.VolumeDown or ButtonAction.VolumeMute or
+                ButtonAction.SystemPower => ButtonActionCategory.SystemAndMedia,
             ButtonAction.OpenCommonPhrases or ButtonAction.TextSnippet => ButtonActionCategory.CommonPhrases,
             ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut or ButtonAction.OpenUrl or ButtonAction.RepeatSingleClick => ButtonActionCategory.Custom,
             _ => ButtonActionCategory.BasicKeys
@@ -520,6 +521,7 @@ public static class ButtonActionCatalog
         ButtonAction.VolumeUp => AppLocalization.Get("Action_VolumeUp"),
         ButtonAction.VolumeDown => AppLocalization.Get("Action_VolumeDown"),
         ButtonAction.VolumeMute => AppLocalization.Get("Action_VolumeMute"),
+        ButtonAction.SystemPower => AppLocalization.Get("Action_SystemPower"),
         ButtonAction.OpenCommonPhrases => AppLocalization.Get("Action_OpenCommonPhrases"),
         ButtonAction.TextSnippet => AppLocalization.Get("Action_TextSnippet"),
         ButtonAction.OpenRemoteBuddy => AppLocalization.Get("Action_OpenRemoteBuddy"),
@@ -718,11 +720,6 @@ public static class ButtonActionCatalog
         bool detailed = false,
         RemoteModelType? modelType = null)
     {
-        if (modelType is { } mt && RemoteDevice.IsSystemOwnedPowerButton(mt, button))
-        {
-            return AppLocalization.Get("Action_SystemManaged");
-        }
-
         if (modelType is { } singleOnlyModel && trigger != ButtonTrigger.SingleClick &&
             RemoteDevice.IsSingleClickOnlyButton(singleOnlyModel, button))
         {

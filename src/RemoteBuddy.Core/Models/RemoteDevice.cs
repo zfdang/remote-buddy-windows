@@ -705,12 +705,6 @@ public partial class RemoteDevice : ObservableObject
         return true;
     }
 
-    // G10S Pro BT Power is a COL03 HID System Control report (0x81 SystemPowerDown)
-    // handled directly by the Windows kernel power manager. User-mode hooks and
-    // Raw Input never receive it, so the app cannot remap this button.
-    public static bool IsSystemOwnedPowerButton(RemoteModelType type, RemoteButton button) =>
-        type == RemoteModelType.G10SProBT && button == RemoteButton.Power;
-
     // G10S Pro BT Back/Home share one physical key: short press emits Back,
     // ~3s long press emits Home in firmware. Menu long press toggles backlight in
     // hardware. None of these buttons can carry app-level DoubleClick/LongPress gestures.

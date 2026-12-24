@@ -2170,6 +2170,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 LogDispatch("lock screen", NativeInputSender.TryLockWorkStation());
                 break;
 
+            case ButtonAction.SystemPower:
+                LogDispatch("system power", NativeInputSender.TryRequestSystemPower());
+                break;
+
             case ButtonAction.MinimizeWindow:
                 LogDispatch("minimize window", NativeInputSender.TryMinimizeForegroundWindow());
                 break;

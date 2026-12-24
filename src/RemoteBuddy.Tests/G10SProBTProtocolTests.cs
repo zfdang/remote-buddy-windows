@@ -235,14 +235,14 @@ public class G10SProBTProtocolTests
         Assert.Equal(ButtonAction.OpenCommonPhrases, menuMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.Disabled, menuMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
-        // Power belongs to COL03 HID System Control and is handled by the Windows
-        // kernel power manager (sleep/shutdown) before the app can see it, so no
-        // mapping can work and the default must stay Disabled.
+        // Power (COL03 System Control) is zeroed by the WUDFHost hook, so the app
+        // owns it and replays SystemPower (sleep) by default; it stays fully configurable.
+        // Air mouse (Report 4) remains ignored by the protocol and Disabled by design.
         var powerMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Power);
-        Assert.Equal(ButtonAction.Disabled, powerMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.SystemPower, powerMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.Disabled, powerMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
-        Assert.True(RemoteDevice.IsSystemOwnedPowerButton(RemoteModelType.G10SProBT, RemoteButton.Power));
-        Assert.False(RemoteDevice.IsSystemOwnedPowerButton(RemoteModelType.T1Remote, RemoteButton.Power));
+        Assert.False(RemoteDevice.IsSingleClickOnlyButton(RemoteModelType.G10SProBT, RemoteButton.Power));
+        Assert.Equal(ButtonActionCategory.SystemAndMedia, ButtonActionCatalog.GetCategory(ButtonAction.SystemPower));
 
         // Back shares a physical key with Home (long press emits Home in firmware), so Back has no default long press.
         var backMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Back);

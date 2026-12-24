@@ -392,20 +392,16 @@ public partial class MappingViewModel : ObservableObject
         trigger != ButtonTrigger.SingleClick &&
         GetConfiguredAction(button, ButtonTrigger.SingleClick).Action == ButtonAction.DirectPassthrough;
     public bool CanEditGesture(RemoteButton button, ButtonTrigger trigger) =>
-        !(SelectedDevice != null && RemoteDevice.IsSystemOwnedPowerButton(SelectedDevice.ModelType, button)) &&
         (!IsSingleClickOnlyButton(button) || trigger == ButtonTrigger.SingleClick) &&
         !IsGestureLockedByDirectPassthrough(button, trigger);
     public bool IsEditingSingleClickOnly => EditingButton is { } btn && IsSingleClickOnlyButton(btn);
     public bool ShowSecondaryTriggerTabs =>
-        EditingButton is { } btn && !IsSingleClickOnlyButton(btn) && !IsSystemPowerLocked;
+        EditingButton is { } btn && !IsSingleClickOnlyButton(btn);
     public bool CanSelectDoubleClick =>
         EditingButton is { } btn && CanEditGesture(btn, ButtonTrigger.DoubleClick);
     public bool CanSelectLongPress =>
         EditingButton is { } btn && CanEditGesture(btn, ButtonTrigger.LongPress);
-    public bool IsSystemPowerLocked =>
-        SelectedDevice != null && EditingButton is { } powerBtn &&
-        RemoteDevice.IsSystemOwnedPowerButton(SelectedDevice.ModelType, powerBtn);
-    public bool IsNativeKeyboardLocked => IsSystemPowerLocked;
+    public bool IsNativeKeyboardLocked => false;
     public bool CanRestoreEditingDefault =>
         !IsNativeKeyboardLocked && !IsDirectPassthroughLockActive && EditingButton is { } button && EditingTrigger is { } trigger &&
         (!IsSingleClickOnlyButton(button) || trigger == ButtonTrigger.SingleClick) &&
@@ -1186,7 +1182,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void ClearSelectedMapping()
     {
-        if (SelectedMapping != null && !(SelectedDevice != null && RemoteDevice.IsSystemOwnedPowerButton(SelectedDevice.ModelType, SelectedMapping.Button)))
+        if (SelectedMapping != null)
         {
             SelectedMapping.Clear();
             SaveMappings();
@@ -1596,7 +1592,6 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowSecondaryTriggerTabs));
         OnPropertyChanged(nameof(CanSelectDoubleClick));
         OnPropertyChanged(nameof(CanSelectLongPress));
-        OnPropertyChanged(nameof(IsSystemPowerLocked));
         OnPropertyChanged(nameof(CanClearEditingAction));
         OnPropertyChanged(nameof(ClearEditingActionLabel));
         OnPropertyChanged(nameof(ClearEditingActionToolTip));
