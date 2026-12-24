@@ -19,13 +19,29 @@ public class ConfigService
         Converters = { new JsonStringEnumConverter() }
     };
 
+    private enum LoadOutcome
+    {
+        Failed,
+        Loaded,
+        Upgraded,
+        FutureVersion
+    }
+
     private readonly object _lock = new();
     private readonly string _configFilePath;
     private readonly string _backupFilePath;
     private bool _hasSaveFailure;
+    private bool _isReadOnlyDueToFutureVersion;
     private AppConfig _current = new();
 
     public string ConfigFilePath => _configFilePath;
+
+    /// <summary>
+    /// True when the on-disk configuration was written by a newer app version.
+    /// In this state the configuration is loaded read-only so unknown fields are
+    /// never silently discarded by an older build.
+    /// </summary>
+    public bool IsReadOnlyDueToFutureVersion => Volatile.Read(ref _isReadOnlyDueToFutureVersion);
 
     public AppConfig Current
     {
@@ -160,16 +176,26 @@ public class ConfigService
     {
         saveFailureChanged = false;
         bool hasMain = File.Exists(_configFilePath);
-        if (hasMain && TryLoadFile(_configFilePath, out var config, out bool upgraded))
+        if (hasMain)
         {
-            if (upgraded)
+            var outcome = TryLoadFile(_configFilePath, out var config, out bool upgraded);
+            if (outcome == LoadOutcome.FutureVersion)
             {
-                PreserveLegacyV1Backup(_configFilePath);
+                EnterFutureVersionReadOnly(config!, _configFilePath);
+                saveFailureChanged = true;
+                return Current;
             }
-            Current = config;
-            if (upgraded) SaveLocked(out saveFailureChanged);
-            AppLogger.Info($"Configuration loaded from {_configFilePath}. Devices: {Current.Devices.Count}, Selected: {Current.SelectedDeviceId ?? "none"}", "ConfigService");
-            return Current;
+            if (outcome != LoadOutcome.Failed)
+            {
+                if (upgraded)
+                {
+                    PreserveLegacyV1Backup(_configFilePath);
+                }
+                Current = config!;
+                if (upgraded) SaveLocked(out saveFailureChanged);
+                AppLogger.Info($"Configuration loaded from {_configFilePath}. Devices: {Current.Devices.Count}, Selected: {Current.SelectedDeviceId ?? "none"}", "ConfigService");
+                return Current;
+            }
         }
 
         // If main file exists but failed to load, quarantine it immediately
@@ -191,14 +217,21 @@ public class ConfigService
         // Fallback to backup if main file was corrupt or missing
         if (File.Exists(_backupFilePath))
         {
-            if (TryLoadFile(_backupFilePath, out var backupConfig, out bool backupUpgraded))
+            var backupOutcome = TryLoadFile(_backupFilePath, out var backupConfig, out bool backupUpgraded);
+            if (backupOutcome == LoadOutcome.FutureVersion)
+            {
+                EnterFutureVersionReadOnly(backupConfig!, _backupFilePath);
+                saveFailureChanged = true;
+                return Current;
+            }
+            if (backupOutcome != LoadOutcome.Failed)
             {
                 if (backupUpgraded)
                 {
                     PreserveLegacyV1Backup(_backupFilePath);
                 }
                 AppLogger.Warn($"Configuration restored from backup {_backupFilePath}", "ConfigService");
-                Current = backupConfig;
+                Current = backupConfig!;
                 SaveLocked(out saveFailureChanged);
                 return Current;
             }
@@ -235,21 +268,38 @@ public class ConfigService
         }
     }
 
-    private static bool TryLoadFile(string path, out AppConfig config, out bool upgraded)
+    private void EnterFutureVersionReadOnly(AppConfig config, string path)
+    {
+        Current = config;
+        Volatile.Write(ref _isReadOnlyDueToFutureVersion, true);
+        Volatile.Write(ref _hasSaveFailure, true);
+        AppLogger.Warn(
+            $"Configuration at {path} uses version {config.Version}, newer than supported version {AppConfig.CurrentVersion}. " +
+            "Loaded read-only; the file will not be overwritten.",
+            "ConfigService");
+    }
+
+    private static LoadOutcome TryLoadFile(string path, out AppConfig? config, out bool upgraded)
     {
         upgraded = false;
+        config = null;
         try
         {
             string json = File.ReadAllText(path);
             if (string.IsNullOrWhiteSpace(json))
             {
-                config = null!;
-                return false;
+                return LoadOutcome.Failed;
             }
 
             var parsed = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions);
             if (parsed != null)
             {
+                if (parsed.Version > AppConfig.CurrentVersion)
+                {
+                    config = parsed;
+                    return LoadOutcome.FutureVersion;
+                }
+
                 parsed.Language = AppLocalization.NormalizeLanguageCode(parsed.Language);
                 if (!Enum.IsDefined(parsed.ColorMode)) parsed.ColorMode = ColorMode.System;
                 parsed.InputTool ??= new();
@@ -323,7 +373,7 @@ public class ConfigService
                     }
                 }
                 config = parsed;
-                return true;
+                return upgraded ? LoadOutcome.Upgraded : LoadOutcome.Loaded;
             }
         }
         catch (Exception ex)
@@ -331,8 +381,8 @@ public class ConfigService
             AppLogger.Error($"Failed to parse config file at {path}", ex, "ConfigService");
         }
 
-        config = null!;
-        return false;
+        config = null;
+        return LoadOutcome.Failed;
     }
 
     public static List<RemoteDevice> DeduplicateDevices(IEnumerable<RemoteDevice> devices, string? preferredSelectedId = null)
@@ -406,6 +456,7 @@ public class ConfigService
     public RemoteDevice UpsertDevice(RemoteDevice device, bool select = true, bool save = true)
     {
         ArgumentNullException.ThrowIfNull(device);
+        if (IsReadOnlyDueToFutureVersion) return device;
         RemoteDevice canonical;
         bool saveFailureChanged = false;
         lock (_lock)
@@ -488,6 +539,7 @@ public class ConfigService
         {
             return false;
         }
+        if (IsReadOnlyDueToFutureVersion) return false;
 
         bool saveFailureChanged = false;
         lock (_lock)
@@ -528,6 +580,7 @@ public class ConfigService
         bool saved;
         bool saveFailureChanged;
         savedDevice = null;
+        if (IsReadOnlyDueToFutureVersion) return false;
         lock (_lock)
         {
             var draft = CreateSnapshot(Current);
@@ -579,9 +632,11 @@ public class ConfigService
     public void Update(Action<AppConfig> mutator, bool save = true)
     {
         ArgumentNullException.ThrowIfNull(mutator);
+        if (IsReadOnlyDueToFutureVersion) return;
         bool saveFailureChanged = false;
         lock (_lock)
         {
+            if (IsReadOnlyDueToFutureVersion) return;
             mutator(Current);
             if (save)
             {
@@ -593,6 +648,7 @@ public class ConfigService
 
     public bool Save()
     {
+        if (IsReadOnlyDueToFutureVersion) return false;
         bool succeeded;
         bool saveFailureChanged;
         lock (_lock)
@@ -614,6 +670,12 @@ public class ConfigService
 
     private bool TryWriteSnapshotLocked(AppConfig? snapshot = null)
     {
+        if (IsReadOnlyDueToFutureVersion)
+        {
+            AppLogger.Warn("Refusing to save a configuration written by a newer app version.", "ConfigService");
+            return false;
+        }
+
         string tempFile = _configFilePath + $".{Guid.NewGuid():N}.tmp";
         bool cleanupNeeded = true;
         try

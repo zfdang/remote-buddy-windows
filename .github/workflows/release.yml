@@ -267,21 +267,39 @@ jobs:
             echo "::warning::GitHub immutable releases are disabled for $RELEASE_TAG. Enable release immutability in repository settings for future releases."
           fi
 
+  sync-website:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.TOKEN_TO_CALL_REMOTE_BUDDY }}
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+    steps:
       - name: Trigger website rebuild after publication
         shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.TOKEN_TO_CALL_REMOTE_BUDDY }}
         run: |
           if [[ -z "$GH_TOKEN" ]]; then
-            echo "::warning::TOKEN_TO_CALL_REMOTE_BUDDY is unset; the website rebuild was not triggered."
+            echo "::warning::TOKEN_TO_CALL_REMOTE_BUDDY is unset; the website rebuild was not triggered for $RELEASE_TAG."
+            {
+              echo "### Website sync: skipped"
+              echo "Windows Release $RELEASE_TAG was published, but the website rebuild was not triggered (TOKEN_TO_CALL_REMOTE_BUDDY is unset)."
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           for delay in 0 3 10; do
             sleep "$delay"
             if gh api --method POST repos/zfdang/remote-buddy/actions/workflows/static.yml/dispatches -f ref=main; then
               echo "Triggered zfdang/remote-buddy static.yml (workflow_dispatch) for $RELEASE_TAG."
+              {
+                echo "### Website sync: triggered"
+                echo "Triggered zfdang/remote-buddy static.yml for $RELEASE_TAG."
+              } >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
           done
           echo "::error::The Windows release $RELEASE_TAG was published, but triggering zfdang/remote-buddy static.yml failed."
+          {
+            echo "### Website sync: failed"
+            echo "Windows Release $RELEASE_TAG was published, but triggering zfdang/remote-buddy static.yml failed."
+          } >> "$GITHUB_STEP_SUMMARY"
           exit 1

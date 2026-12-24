@@ -153,6 +153,11 @@
         <!-- Main Content Area -->
         <DockPanel Grid.Column="1" Margin="26,26,8,26">
             <Border DockPanel.Dock="Top" Style="{StaticResource WarningBannerStyle}"
+                    Visibility="{Binding HasFutureVersionConfig, Converter={StaticResource BoolToVisibilityConverter}}">
+                <TextBlock Text="{resources:Loc Banner_FutureConfigReadOnly}" Foreground="{DynamicResource Palette_FFD480}" FontSize="13"
+                           VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </Border>
+            <Border DockPanel.Dock="Top" Style="{StaticResource WarningBannerStyle}"
                     Visibility="{Binding HasSettingsSaveFailure, Converter={StaticResource BoolToVisibilityConverter}}">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Content="{resources:Loc Banner_RetrySave}" Padding="10,4" VerticalAlignment="Center"

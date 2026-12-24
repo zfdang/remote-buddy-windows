@@ -188,7 +188,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private string _warningBannerActionText = string.Empty;
 
     public bool HasWarningBanner => !string.IsNullOrEmpty(WarningBannerMessage);
-    public bool HasSettingsSaveFailure => _configService.HasSaveFailure;
+    public bool HasSettingsSaveFailure => _configService.HasSaveFailure && !_configService.IsReadOnlyDueToFutureVersion;
+    public bool HasFutureVersionConfig => _configService.IsReadOnlyDueToFutureVersion;
 
     private enum WarningKind { None, Audio, UsbKeyboard, AdminRequired }
     private WarningKind _activeWarningKind;
@@ -475,7 +476,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void OnSettingsSaveFailureChanged() => RunOnUi(() => OnPropertyChanged(nameof(HasSettingsSaveFailure)));
+    private void OnSettingsSaveFailureChanged() => RunOnUi(() =>
+    {
+        OnPropertyChanged(nameof(HasSettingsSaveFailure));
+        OnPropertyChanged(nameof(HasFutureVersionConfig));
+    });
 
     [RelayCommand]
     private void RetrySettingsSave() => _configService.Save();

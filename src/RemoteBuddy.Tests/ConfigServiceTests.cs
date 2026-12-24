@@ -716,4 +716,59 @@ public class ConfigServiceTests : IDisposable
         Assert.True(File.Exists(legacyBackupPath));
         Assert.Contains("Ctrl+Alt+B", File.ReadAllText(legacyBackupPath));
     }
+
+    [Fact]
+    public void FutureVersionConfig_IsLoadedReadOnlyAndNeverOverwritesMainOrBackup()
+    {
+        string path = Path.Combine(_tempDir, "future-config.json");
+        string backupPath = path + ".bak";
+        const string futureJson = """
+        {
+          "Version": 3,
+          "Language": "zh-CN",
+          "FutureOnlyField": "must-survive",
+          "Devices": []
+        }
+        """;
+        File.WriteAllText(path, futureJson);
+        File.WriteAllText(backupPath, futureJson);
+
+        var service = new ConfigService(path);
+        Assert.True(service.IsReadOnlyDueToFutureVersion);
+        Assert.True(service.HasSaveFailure);
+        Assert.Equal(3, service.Current.Version);
+
+        service.Update(cfg => cfg.Language = "en-US");
+        Assert.False(service.Save());
+        Assert.False(service.TrySaveOnboarding(new InputToolConfig(), new RemoteDevice(), true, out _));
+        Assert.Equal("zh-CN", service.Current.Language);
+
+        Assert.Equal(futureJson, File.ReadAllText(path));
+        Assert.Equal(futureJson, File.ReadAllText(backupPath));
+
+        var reloaded = new ConfigService(path);
+        Assert.True(reloaded.IsReadOnlyDueToFutureVersion);
+        Assert.Equal(futureJson, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void FutureVersionBackup_IsPreservedWhenMainFileIsCorrupt()
+    {
+        string path = Path.Combine(_tempDir, "future-backup-config.json");
+        string backupPath = path + ".bak";
+        const string futureJson = """
+        {
+          "Version": 4,
+          "FutureOnlyField": "backup-must-survive"
+        }
+        """;
+        File.WriteAllText(path, "{ corrupt");
+        File.WriteAllText(backupPath, futureJson);
+
+        var service = new ConfigService(path);
+        Assert.True(service.IsReadOnlyDueToFutureVersion);
+        Assert.Equal(4, service.Current.Version);
+        Assert.Equal(futureJson, File.ReadAllText(backupPath));
+        Assert.False(service.Save());
+    }
 }
