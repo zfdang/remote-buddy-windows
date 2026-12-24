@@ -45,33 +45,7 @@ Frida 有两种常见部署方式：
 
 这是理解本项目架构最关键的一点（见下图）：
 
-```mermaid
-flowchart LR
-    APP["Remote Buddy App"]
-
-    subgraph HOST["WUDFHost.exe 进程地址空间"]
-        direction LR
-        subgraph DRIVER["hidovergatt.dll（Windows 加载的 UMDF 驱动）"]
-            TARGET["OnReportValueChanged<br/>函数入口被 Hook"]
-        end
-        subgraph GADGET["RemoteBuddyHidTap.dll（Frida Gadget）"]
-            HOOK["Interceptor.attach<br/>HOGP + IOCTL 双路径"]
-        end
-        HOOK -->|Hook| TARGET
-    end
-
-    NOTE["磁盘上的系统 DLL 不被修改；宿主退出即失效"]
-
-    APP -->|注入整个进程| HOST
-    HOST -.- NOTE
-
-    classDef driver fill:#dbeafe,stroke:#2563eb,color:#1e3a8a;
-    classDef gadget fill:#ffedd5,stroke:#ea580c,color:#7c2d12;
-    classDef note fill:#f3f4f6,stroke:#9ca3af,color:#374151;
-    class TARGET driver;
-    class HOOK gadget;
-    class NOTE note;
-```
+![WUDFHost.exe 进程地址空间与 Hook 关系示意图](screenshots/frida-internals-process-address-space.png)
 
 - **注入的最小单位是进程，不是 DLL。** DLL 只是被映射进某个进程地址空间的模块镜像，它没有独立的地址空间、线程或句柄表，因此无法「把 DLL 注入到另一个 DLL」。Windows 上把模块加载进目标进程的标准做法是：在目标进程中分配内存、写入 DLL 路径、创建一个以 `LoadLibraryW` 为入口的远程线程。
 - **Hook 的目标才是函数（进而落到某个 DLL 模块）。** 一旦 `RemoteBuddyHidTap.dll` 被加载进 `WUDFHost.exe`，它就与 Windows 已经加载的 `microsoft.bluetooth.profiles.hidovergatt.dll` 处在**同一个进程地址空间**中，Frida 才能直接定位并改写后者的函数入口。
