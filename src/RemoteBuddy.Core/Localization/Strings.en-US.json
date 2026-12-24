@@ -180,7 +180,6 @@
   "Env_Install_Message": "Some required files are missing: {0}. The previous updater may not have updated all files. Download the complete release package from our website, extract it, and manually overwrite your installation once.",
   "Env_Install_Download": "Download from Website",
   "Env_Wudf_Title": "Frida Injection Button Interception",
-  "Env_Wudf_Intro": "Shows bundled Frida Gadget verification, system hidovergatt.dll layout table match status, and per-remote Frida injection diagnostics.",
   "Env_Wudf_FridaDocLink": "How Frida Works",
   "Env_Wudf_FridaDocName": "Open the Frida internals documentation",
   "Env_Wudf_DevicesTitle": "Connected Remote Injection Status",

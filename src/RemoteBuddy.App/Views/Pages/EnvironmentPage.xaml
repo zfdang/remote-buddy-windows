@@ -103,9 +103,6 @@
                                 DockPanel.Dock="Right" Margin="0,0,12,0"/>
                     </DockPanel>
 
-                    <TextBlock Text="{resources:Loc Env_Wudf_Intro}"
-                               Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,10"/>
-
                     <TextBlock Text="{Binding WudfGadgetSummaryText}"
                                Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,4"/>
                     <TextBlock Text="{Binding WudfHidOverGattSummaryText}"
