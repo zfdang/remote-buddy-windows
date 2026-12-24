@@ -94,7 +94,7 @@ Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，根据�
 | :--- | :--- | :--- |
 | **Google Chromecast 遥控器（G9N9N）** | `WUDFHost.exe` 驱动宿主 Hook 按 MAC 清零 HOGP 报告并上报原始报文，App 按型号解码 | ATVV（默认智能切换免提，默认在语音会话开始后 5 分钟自动停止，可在「通用」调整）。Windows 11 已验证语音与全部普通键 |
 | **小米蓝牙遥控器 2 Pro（RC003）** | `WUDFHost.exe` Hook 按设备统一接管方向键、确认、主页、返回、音量加减及语音 F5（不影响 PC 物理键盘） | ATVV（按住说话，受固件约 60 秒上限约束）。Windows 11 已验证语音与全部普通按键 |
-| **G10S Pro BT（G10_REMOTE）** | `WUDFHost.exe` Hook 通过 HOGP / `UMDF_COPY_IOCTL` 清零 9B 键盘与 3B Consumer 报告；系统电源键与飞鼠仍由系统处理 | ATVV（点按免提）。Windows 11 已验证添加向导与全部普通按键 |
+| **G10S Pro BT（G10_REMOTE）** | 电源键默认让电脑睡眠，可重新映射。飞鼠由 Windows 处理，开启后确定键作为鼠标左键。 | ATVV（点按免提）。Windows 11 已验证添加向导与全部普通按键 |
 | **小米蓝牙遥控器 2（RC001）** | 具备小米设备处理路径，具体键位报告待独立验证 | ATVV。Windows 真机验收待补 |
 | **Google TV Streamer 遥控器（GY3LE）** | 代码包含型号解码与 Hook 采集路径，覆盖范围待独立验证 | ATVV 兼容。Windows 真机验收待补 |
 | **T1 飞鼠键盘语音遥控器（T1-Remote）** | 具备 `T1RemoteProtocol` 报告解码与 Hook 采集路径，飞鼠仍由系统处理 | ATVV（点按免提）。Windows 真机验收待补 |
