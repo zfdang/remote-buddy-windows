@@ -646,7 +646,7 @@ public class MainViewModelTests
                 UsbKeyboardForTest = new FakeUsbKeyboardSender()
             };
 
-            // Press voice button from active remote (GATT / direct stream)
+            // Press voice button from active remote (WUDF tap)
             vm.HandleDeviceButton(g9n9n.BluetoothAddress, RemoteButton.Voice, true, MainViewModel.InputSource.WudfTap);
 
             Assert.Equal(1, bt.StartVoiceSessionCount);

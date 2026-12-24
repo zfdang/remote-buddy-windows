@@ -52,14 +52,13 @@ public class ZTKAIR57ProtocolTests
     {
         // BTLEServer reports the 6-byte payload separately from Report ID 1:
         // "REPORT id=1 bytes=6 hex=01 00 00 00 00 00".
-        byte[] report = [0x01, code, 0x00, 0x00, 0x00, 0x00];
+        byte[] report = [code, 0x00, 0x00, 0x00, 0x00, 0x00];
         var buttons = ZTKAIR57Protocol.TryDecodeReport(report);
-        Assert.NotNull(buttons);
-        Assert.Contains(expected, buttons);
+        Assert.Equal(new[] { expected }, buttons);
 
         // Report-ID-prefixed form (7 bytes) decodes to the same button.
         byte[] withReportId = [0x01, code, 0x00, 0x00, 0x00, 0x00, 0x00];
-        Assert.Contains(expected, ZTKAIR57Protocol.TryDecodeReport(withReportId)!);
+        Assert.Equal(new[] { expected }, ZTKAIR57Protocol.TryDecodeReport(withReportId));
 
         // All-zero payload is a release (empty list), with or without Report ID.
         byte[] release = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00];

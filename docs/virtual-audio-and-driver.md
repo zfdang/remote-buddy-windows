@@ -74,10 +74,15 @@ public static class VirtualAudioAuditor
 
         if (cableInput == null)
         {
-            // 进一步检查是否存在 Disabled 或 NotPresent 状态，判断是否正在等待重启
-            var allDevices = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.All);
-            bool pending = allDevices.Any(d => d.FriendlyName.Contains("CABLE Input", StringComparison.OrdinalIgnoreCase));
-            return pending ? DriverReadinessStatus.RebootRequired : DriverReadinessStatus.NotInstalled;
+            // 进一步检查非 Active 端点，区分已禁用、待重启与未安装
+            var allDevices = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.All)
+                .Where(d => d.FriendlyName.Contains("CABLE Input", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            if (allDevices.Any(d => d.State == DeviceState.Disabled))
+                return DriverReadinessStatus.Disabled;
+            if (allDevices.Any(d => d.State is DeviceState.NotPresent or DeviceState.Unplugged))
+                return DriverReadinessStatus.RebootRequired;
+            return DriverReadinessStatus.NotInstalled;
         }
 
         // 核心：尝试以 16kHz 16-bit 单声道真实打开音频客户端，确保音频栈真正就绪
@@ -89,10 +94,10 @@ public static class VirtualAudioAuditor
             testOut.Init(dummyProvider);
             return DriverReadinessStatus.Ready;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            // 若抛出 AUDCLNT_E_DEVICE_INVALIDATED 或特定 HRESULT，说明驱动需要重启
-            return DriverReadinessStatus.RebootRequired;
+            // 端点存在但 WASAPI 初始化失败时标记为初始化异常
+            return DriverReadinessStatus.InitializationFailed;
         }
     }
 }

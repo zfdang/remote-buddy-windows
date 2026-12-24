@@ -89,7 +89,7 @@ Remote Buddy for Windows 是面向 Windows 10/11 的纯软件版硬件语音桥�
   * BLE 扫描发现、连接协商与 GATT 特征订阅状态；
   * ATVV 协议握手、会话状态流转（`Opening` -> `Streaming` -> `Draining` -> `Idle`）；
   * `WUDFHost.exe` 宿主定位（`HostPid` / `ContainerID` / MAC）、Gadget 注入与租约状态、HOGP / `UMDF_COPY_IOCTL` 原始报文与拦截标志、遥控器按键与映射动作分发；
-  * 虚拟声卡驱动审计（VB-CABLE Ready / NotInstalled / RebootRequired）。
+  * 虚拟声卡驱动审计（VB-CABLE Ready / NotInstalled / Disabled / RebootRequired / InitializationFailed）。
 * **严格隐私保护规范**：
   * **绝不**记录任何麦克风语音流、音频波形与原始音频文件；
   * **绝不**记录用户语音转写的文本内容或剪贴板隐私；
