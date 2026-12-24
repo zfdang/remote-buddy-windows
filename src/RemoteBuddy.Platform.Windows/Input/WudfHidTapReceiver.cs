@@ -27,7 +27,8 @@ public sealed record WudfTapTargetConfig(
     string SourceKey,
     bool ExclusiveSourceVerified,
     HidOverGattLayout? HogpLayout = null,
-    bool ObserveOnly = false);
+    bool ObserveOnly = false,
+    HidHookNonManagedSpec? NonManaged = null);
 
 public sealed record WudfTapRawEvent(
     ulong BluetoothAddress,
@@ -222,7 +223,8 @@ public sealed class WudfHidTapReceiver : IDisposable
                                  !string.Equals(existing.SourceKey, t.SourceKey, StringComparison.OrdinalIgnoreCase) ||
                                  existing.ExclusiveSourceVerified != t.ExclusiveSourceVerified ||
                                  existing.HogpLayout != t.HogpLayout ||
-                                 existing.ObserveOnly != t.ObserveOnly);
+                                 existing.ObserveOnly != t.ObserveOnly ||
+                                 existing.NonManaged?.Signature != t.NonManaged?.Signature);
             _targets.Clear();
             _addressesBySourceKey.Clear();
             foreach (var t in targets)
@@ -640,7 +642,10 @@ public sealed class WudfHidTapReceiver : IDisposable
                 selected_key = t.SourceKey,
                 mac_hex = Convert.ToHexString(WudfHostLocator.ToReversedMacBytes(t.BluetoothAddress)).ToLowerInvariant(),
                 exclusive_source_verified = t.ExclusiveSourceVerified,
-                observe_only = t.ObserveOnly
+                observe_only = t.ObserveOnly,
+                // Serialize as int[] instead of byte[]: System.Text.Json encodes byte[] as Base64.
+                non_managed_report_ids = t.NonManaged is null ? [] : t.NonManaged.CopyReportIds.Select(v => (int)v).ToArray(),
+                non_managed_hogp_lengths = t.NonManaged?.HogpReportLengths.ToArray() ?? []
             }).ToArray()
         });
     }
@@ -924,7 +929,9 @@ public sealed class WudfHidTapReceiver : IDisposable
         if (address == 0) return;
 
         bool intercepted = TryGetBoolean(root, "intercepted", out bool ic) && ic;
+        bool nonManaged = TryGetBoolean(root, "non_managed", out bool pt) && pt;
         RawEventReceived?.Invoke(new WudfTapRawEvent(address, "raw_copy_report", rawHex, report.Length, intercepted));
+        if (nonManaged) return;
         HogpReportReceived?.Invoke(address, report);
     }
 
@@ -941,8 +948,10 @@ public sealed class WudfHidTapReceiver : IDisposable
         if (address == 0) return;
 
         bool intercepted = TryGetBoolean(root, "intercepted", out bool ic) && ic;
-        AppLogger.Info($"WUDFHost HOGP report: len={report.Length}, intercepted={intercepted}, raw={rawHex}, addr=0x{address:X12}", "WudfHidTapReceiver");
+        bool nonManaged = TryGetBoolean(root, "non_managed", out bool pt) && pt;
+        AppLogger.Info($"WUDFHost HOGP report: len={report.Length}, intercepted={intercepted}, nonManaged={nonManaged}, raw={rawHex}, addr=0x{address:X12}", "WudfHidTapReceiver");
         RawEventReceived?.Invoke(new WudfTapRawEvent(address, "hogp_report", rawHex, report.Length, intercepted));
+        if (nonManaged) return;
         HogpReportReceived?.Invoke(address, report);
     }
 

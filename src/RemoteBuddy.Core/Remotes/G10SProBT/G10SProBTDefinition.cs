@@ -96,6 +96,11 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
     public override RemoteMappingCanvasSpec MappingCanvas => CanvasSpec;
     public override RemoteCommonPhraseLayout CommonPhraseLayout => SharedLayout;
     public override IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys => NativePolicies;
+    // COL04 Air Mouse is non-managed (no RemoteButton, Report 4 ignored by the protocol),
+    // so the WUDFHost Hook leaves its reports untouched for native Windows handling.
+    public override HidHookNonManagedSpec HookNonManaged { get; } = new(
+        CopyReportIds: [G10SProBTProtocol.MouseReportId],
+        HogpReportLengths: [5]);
 
     public override string GetDisplayName() => AppLocalization.Get("Device_Model_G10S");
 
@@ -135,7 +140,8 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         // its long press toggles hardware backlight in firmware, so long press stays Disabled.
         // Power (COL03 HID System Control 0x81 SystemPowerDown) is zeroed by the WUDFHost hook,
         // so the kernel power manager never sees it; the app replays it as SystemPower (sleep) and
-        // keeps the button fully configurable. Air mouse (Report 4) stays Disabled in the protocol.
+        // keeps the button fully configurable. Air mouse (COL04 / Report 4) is non-managed
+        // and left untouched by the hook so Windows keeps native mouse behavior.
         // Back shares a physical key with Home (long press emits Home in firmware), so Back stays single-click.
         AddDefaultMapping(list, RemoteButton.Power, ButtonAction.SystemPower, longPressOverride: ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.PlayPause, ButtonAction.PlayPause);

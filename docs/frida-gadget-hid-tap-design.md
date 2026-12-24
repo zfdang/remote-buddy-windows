@@ -2,7 +2,12 @@
 
 > **状态**：当前 Windows 生产输入架构（需管理员权限）。已取代早期的 Raw Input + 直接 HID + BthPort ETW 组合路线；生产代码中不再使用 `WH_KEYBOARD_LL` 与 BthPort ETW 采集。
 
-Remote Buddy 以 **Frida Gadget 注入 `WUDFHost.exe`** 的方式，在 Windows 蓝牙 HID 驱动宿主内部按物理遥控器精确接管 HID 报告：对已配置的遥控器**一律就地清零并上报原始报告给 App**，由 App 统一执行按键映射或五键直通。电脑自带和外接的物理键盘完全不受影响。
+Remote Buddy 以 **Frida Gadget 注入 `WUDFHost.exe`** 的方式，在 Windows 蓝牙 HID 驱动宿主内部按物理遥控器精确接管 HID 报告。输入分为 **non-managed（非托管）** 与 **managed（托管）** 两类，判定内置在设备定义中：
+
+- **non-managed**（当前只有 G10S Pro BT 的 COL04 飞鼠）：Hook 不拦截、不清零，原始报告直接交给 Windows 原生处理；
+- **managed**：报告在宿主内就地清零并上报原始报告给 App，由 App 统一执行 **passthrough（按键直通）** 或其他 **按键映射**。
+
+电脑自带和外接的物理键盘完全不受影响。
 
 ---
 
@@ -36,11 +41,11 @@ Remote Buddy 以 **Frida Gadget 注入 `WUDFHost.exe`** 的方式，在 Windows 
 
 - 内置 `Frida Gadget 17.15.3`（Windows x64，`native/RemoteBuddyHidTap.dll`），随发布包分发，固定 SHA-256 校验；
 - 通过本地回环 TCP 建立控制通道，使用会话令牌认证，命令行参数含 `selected_key`；
-- `intercept_control / enable` 携带目标列表 `targets[]`（`selected_key`、`mac_hex`、`exclusive_source_verified`、`keyboard_usages`、`consumer_usages`）与 `hogp_layout`；
+- `intercept_control / enable` 携带目标列表 `targets[]`（`selected_key`、`mac_hex`、`exclusive_source_verified`、`observe_only`、`non_managed_report_ids`、`non_managed_hogp_lengths`）与 `hogp_layout`；
 - 租约 `<= 5000 ms` 定期续期，应用退出、断开或租约过期时释放 Hook 与按住状态，恢复系统原生输入；
 - 目标列表变化通过 `update_usages` / `remove_target` 热更新，无需重新注入。
 
-脚本构建标识 `ScriptBuildId = rb-wudf-tap-3`，协议版本 `InterceptProtocolVersion = 2`。
+脚本构建标识 `ScriptBuildId = rb-wudf-tap-4`，协议版本 `InterceptProtocolVersion = 2`。
 
 ---
 
@@ -52,7 +57,7 @@ Remote Buddy 以 **Frida Gadget 注入 `WUDFHost.exe`** 的方式，在 Windows 
 
 - `HidOverGattLayouts.cs` 内置 **104 个** Windows 10/11 构建版本的 `(SHA-256 → OnReportValueChanged RVA, this + AddressOffset)` 映射，**不联网下载 PDB**；
 - 在回调入口读取 `adapter + hogpAddressOffset` 的 6 字节蓝牙 MAC，与 `hogpTargetMacs` 比对。**同时存正序与反序 MAC**，兼容不同固件/驱动的字节序；
-- `processHogpBuffer(args[2])` 通过 WinRT `IBuffer` 虚表读出原始 `len` 字节（1–64 B），**整包就地清零**（`len >= 3` 且 `reportId` 为 `0x01`/`0x02` 时保留 Report ID），并发出 `hogp_report`（`raw`、`len`、`intercepted=true`、`source_key`、`mac`）；
+- `processHogpBuffer(args[2], target)` 通过 WinRT `IBuffer` 虚表读出原始 `len` 字节（1–64 B）。未列入 `non_managed_hogp_lengths` 的报告**整包就地清零**（`len >= 3` 且 `reportId` 为 `0x01`/`0x02` 时保留 Report ID），发出 `hogp_report`（`raw`、`len`、`intercepted=true`、`non_managed=false`、`source_key`、`mac`）；non-managed 报告保持原样（`intercepted=false, non_managed=true`），App 不解码；
 - 心跳 `hogp_diag` 记录 `calls / mac_matches / mac_mismatches / buffer_failures / reports_emitted / first_mac / first_raw / first_error`。`macMismatches` 高通常来自同宿主其他蓝牙 HOGP 设备，属噪声。
 
 这条路径与遥控器型号无关，覆盖 G9N9N / GY3LE / ZTKA-IR57 的 1B/2B/3B/8B 报告、小米 RC003 的 8B 键盘报告、G10S Pro BT、T1 的各 HID 报告。原始报告交给 `MainViewModel.OnWudfHogpReport` → `definition.DecodeHidReport(report)` 按型号解码。
@@ -63,7 +68,7 @@ Hook `WUDFHost.exe` 的 `DeviceIoControl` / `NtDeviceIoControlFile`，关注 `UM
 
 - **9 字节键盘报告** `[0x01, mod, reserved, k1..k6]` 与 **3 字节 Consumer 报告** `[0x02, lo, hi]`；
 - `bind_copy_handle` 绑定后即视为 `interceptionReady=true`，不再要求 neutral 报告握手；
-- `processKeyboardCopy` / `processConsumerCopy` 与 HOGP 路径统一策略：**目标设备报告一律全清零并上报原始报告**（`keyboard_report` / `consumer_report`，`intercepted=true`），不再按 usage 白名单选择性抑制；
+- `processKeyboardCopy` / `processConsumerCopy` / `processRawCopy` 与 HOGP 路径统一策略：**managed 的目标设备报告全清零并上报原始报告**（`keyboard_report` / `consumer_report` / `raw_copy_report`，`intercepted=true`），不再按 usage 白名单选择性抑制；命中 `non_managed_report_ids` 的报告（如 G10S Report 4 飞鼠）保持原样，`non_managed=true`；
 - `WudfHidTapReceiver.HandleKeyboardReport` 将解码出的所有键盘 usage 派发给 App，由 App 决定执行映射还是直通。
 
 > **已知限制**：这条兜底路径只处理 9B/3B 报告。G9N9N 的 8B 索引 / 1B 短包、ZTKA-IR57 的 7B/3B、T1 的 5B/2B/1B 等非 9B/3B 报告依赖 HOGP 路径；因此 `Matched built-in hidovergatt.dll layout` 与 `hogpState=ready` 是这些型号正常工作的前提。
@@ -72,7 +77,14 @@ Hook `WUDFHost.exe` 的 `DeviceIoControl` / `NtDeviceIoControlFile`，关注 `UM
 
 ## 5. 拦截语义与直通（与 macOS 对齐）
 
-**Hook 永远不向系统发送任何按键**：目标遥控器所有 HID 报告在驱动宿主内清零，原始报告只上报 Remote Buddy App。输出全部由 App 负责：
+**Hook 永远不向系统发送任何按键**，输出全部由 App 负责。non-managed 规则内置在设备定义中（`IRemoteDefinition.HookNonManaged`），不可在按键映射中修改；managed 按键也不能改为 non-managed：
+
+| 类别 | Hook 行为 | App 行为 |
+| :--- | :--- | :--- |
+| **non-managed**（内置，当前仅 G10S Pro BT COL04 飞鼠） | **不拦截、不清零**，原始报告直接交给 Windows 原生处理 | 仅记录诊断，不解码、不发键 |
+| **managed** | 在驱动宿主内整包清零，清零前的原始报告只上报 Remote Buddy App；系统收不到有效输入 | 按 **passthrough（按键直通）** 或 **其他映射** 主动输出 |
+
+对 managed 按键，App 的输出规则如下：
 
 | 按键类别 | App 行为 |
 | :--- | :--- |

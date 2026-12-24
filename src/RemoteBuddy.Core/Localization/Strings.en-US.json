@@ -260,7 +260,7 @@
   "Devices_Guide_G10S_Title": "💡 Hardware Notes (G10S Pro BT)",
   "Devices_Guide_G10S_1": "• Hands-free tap: press the voice button once to start speaking and press again to stop. Configure auto-stop timeout in General.",
   "Devices_Guide_G10S_2": "• Works automatically with hold-to-talk voice tools: the app holds the shortcut while recording so you don’t have to hold the remote button.",
-  "Devices_Guide_G10S_3": "• Native passthrough & shared keys: arrows, OK, Page Up/Down, and Delete work natively; tap Back or hold for Home on the same key; tap Menu for Common Phrases or hold to toggle backlight; with Air Mouse on, OK acts as left click. Power is handled by Windows directly (sleep/shutdown) and cannot be remapped.",
+  "Devices_Guide_G10S_3": "• Managed keys & Air Mouse: arrows, OK, Page Up/Down, and Delete are intercepted and customizable; tap Back or hold for Home on the same key; tap Menu for Common Phrases or hold to toggle backlight; Air Mouse is non-managed and keeps native Windows mouse behavior (with Air Mouse on, OK acts as left click). Power defaults to System Power (Sleep) and can be remapped freely.",
   "Devices_Guide_Xiaomi_Title": "💡 Hardware Notes (Xiaomi Remote)",
   "Devices_Guide_Xiaomi_1": "• Hold to talk only: hold the voice button while speaking and release to stop (firmware stops audio on release).",
   "Devices_Details_Title": "Device Details",

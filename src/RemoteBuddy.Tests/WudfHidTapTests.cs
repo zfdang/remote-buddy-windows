@@ -12,6 +12,7 @@ using RemoteBuddy.Core.Remotes;
 using RemoteBuddy.Core.Remotes.G10SProBT;
 using RemoteBuddy.Core.Remotes.GoogleG9N9N;
 using RemoteBuddy.Core.Remotes.Xiaomi;
+using RemoteBuddy.Core.Protocols;
 using RemoteBuddy.Platform.Windows.Input;
 using Xunit;
 
@@ -253,7 +254,8 @@ public class WudfHidTapTests
         ulong mac = 0x112233AABBCC;
         string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("11111111-2222-3333-4444-555555555555"));
         var layout = new HidOverGattLayout(0x12FCC, 24, "10.0.22621.1409");
-        var target = new WudfTapTargetConfig(mac, sourceKey, true, layout);
+        var target = new WudfTapTargetConfig(mac, sourceKey, true, layout,
+            NonManaged: new HidHookNonManagedSpec([4], [5]));
 
         using var receiver = new WudfHidTapReceiver();
         var kbdEvents = new List<(ulong Addr, RemoteButton Btn, bool Down, bool Intercepted)>();
@@ -334,6 +336,8 @@ public class WudfHidTapTests
                 Assert.Equal(sourceKey, enabledTarget.GetProperty("selected_key").GetString());
                 Assert.Equal("ccbbaa332211", enabledTarget.GetProperty("mac_hex").GetString());
                 Assert.False(enabledTarget.GetProperty("observe_only").GetBoolean());
+                Assert.Equal([4], enabledTarget.GetProperty("non_managed_report_ids").EnumerateArray().Select(v => v.GetInt32()).ToArray());
+                Assert.Equal([5], enabledTarget.GetProperty("non_managed_hogp_lengths").EnumerateArray().Select(v => v.GetInt32()).ToArray());
                 Assert.Equal(0x12FCC, root.GetProperty("hogp_layout").GetProperty("rva").GetInt32());
                 Assert.Equal(24, root.GetProperty("hogp_layout").GetProperty("address_offset").GetInt32());
             }
@@ -1002,12 +1006,16 @@ public class WudfHidTapTests
     {
         string script = WudfGadgetScript.BuildScriptSource(45678, "abc123");
         Assert.Contains("const MAX_COPY_REPORT_LENGTH = 64;", script);
-        Assert.Contains("function processRawCopy(ptrOut, len, sourceKey, observeOnly)", script);
+        Assert.Contains("function processRawCopy(ptrOut, len, target)", script);
         Assert.Contains("kind: \"raw_copy_report\"", script);
         Assert.Contains("original: Array.from(original)", script);
         Assert.Contains("if (len >= 3 && (original[0] === 0x01 || original[0] === 0x02)) zeroed[0] = original[0];", script);
         Assert.Contains("ptrOut.writeByteArray(zeroed);", script);
-        Assert.Contains("processRawCopy(args[8], outLen, bound.key, target.observeOnly)", script);
+        Assert.Contains("processRawCopy(args[8], outLen, target)", script);
+        Assert.Contains("const nonManaged = !target.observeOnly && target.nonManagedReportIds.includes(original[0]);", script);
+        Assert.Contains("const nonManaged = !target.observeOnly && target.nonManagedHogpLengths.includes(len);", script);
+        Assert.Contains("non_managed: nonManaged", script);
+        Assert.Contains("if (this.ownedEvent.non_managed) copyHealth.non_managed_reports++;", script);
     }
 
     [Fact]
@@ -1122,5 +1130,90 @@ public class WudfHidTapTests
         Assert.NotNull(disableLine);
         using var disableDoc = JsonDocument.Parse(disableLine!);
         Assert.Equal("disable", disableDoc.RootElement.GetProperty("action").GetString());
+    }
+
+    [Fact]
+    public void G10SProBTDefinition_BuiltInNonManagedAirMouse_IsNotIntercepted()
+    {
+        var spec = new G10SProBTDefinition().HookNonManaged;
+        Assert.Equal([G10SProBTProtocol.MouseReportId], spec.CopyReportIds);
+        Assert.Equal([5], spec.HogpReportLengths);
+        Assert.False(spec.IsEmpty);
+        Assert.Equal("4|5", spec.Signature);
+
+        // Built-in non-managed report class has no RemoteButton in the protocol decoder.
+        Assert.False(G10SProBTProtocol.TryParseReport([0x04, 0x00, 0x00, 0x00, 0x00, 0x00], out _, out _));
+        Assert.False(G10SProBTProtocol.TryParseReport([0x00, 0x00, 0xFE, 0x00, 0x00], out _, out _));
+
+        // Built-in managed buttons cannot be switched to non-managed in the mapping picker.
+        Assert.DoesNotContain(ButtonAction.Disabled,
+            ButtonActionCatalog.GetPickerActions(new HashSet<PresetApplication>(), ButtonAction.ReturnKey, RemoteButton.Ok,
+                ButtonTrigger.SingleClick, RemoteModelType.G10SProBT));
+    }
+
+    [Fact]
+    public async Task WudfHidTapReceiver_NonManagedReports_AreLoggedButNotDecoded()
+    {
+        ulong mac = 0x961B5CF862EB;
+        string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("d8b5e6f2-2cf6-4f92-b1ab-2e2f0b8b8b3c"));
+        var target = new WudfTapTargetConfig(mac, sourceKey, true,
+            NonManaged: new HidHookNonManagedSpec([G10SProBTProtocol.MouseReportId], [5]));
+        using var receiver = new WudfHidTapReceiver();
+        var rawEvents = new List<WudfTapRawEvent>();
+        var hogpReports = new List<byte[]>();
+        var rawTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        receiver.RawEventReceived += raw => { lock (rawEvents) rawEvents.Add(raw); rawTcs.TrySetResult(); };
+        receiver.HogpReportReceived += (_, data) => { lock (hogpReports) hogpReports.Add(data); };
+
+        Assert.True(receiver.StartServer(target));
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+        using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "ready",
+            token = receiver.SessionTokenForTest,
+            pid = 3804,
+            hook_installed = true,
+            hogp_hook_state = "ready",
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+        Assert.NotNull(await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+
+        // G10S air mouse: HOGP 5B movement stream and copy Report 4, both non-managed (untouched).
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "hogp_report",
+            raw = "0000fe0000",
+            len = 5,
+            intercepted = false,
+            non_managed = true,
+            source_key = sourceKey
+        }));
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "raw_copy_report",
+            raw = "040000000000",
+            len = 6,
+            intercepted = false,
+            non_managed = true,
+            source_key = sourceKey
+        }));
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "heartbeat",
+            pid = 3804,
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+        await rawTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(100);
+
+        lock (rawEvents)
+        {
+            Assert.Contains(rawEvents, e => e.Kind == "hogp_report" && !e.Intercepted && e.ByteCount == 5);
+            Assert.Contains(rawEvents, e => e.Kind == "raw_copy_report" && !e.Intercepted && e.ByteCount == 6);
+        }
+        Assert.Empty(hogpReports);
     }
 }

@@ -26,6 +26,12 @@ public interface IRemoteDefinition
     RemoteCommonPhraseLayout CommonPhraseLayout { get; }
 
     /// <summary>
+    /// Report classes that are non-managed by this definition; the WUDFHost Hook leaves their
+    /// reports untouched for native Windows handling instead of zeroing them.
+    /// </summary>
+    HidHookNonManagedSpec HookNonManaged { get; }
+
+    /// <summary>
     /// Native Windows key or consumer behavior emitted per physical button.
     /// </summary>
     IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys { get; }
@@ -77,6 +83,7 @@ public abstract class RemoteDefinitionBase : IRemoteDefinition
     public abstract RemoteMappingCanvasSpec MappingCanvas { get; }
     public abstract RemoteCommonPhraseLayout CommonPhraseLayout { get; }
     public virtual IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys => EmptyNativeKeys;
+    public virtual HidHookNonManagedSpec HookNonManaged => HidHookNonManagedSpec.Empty;
 
     public abstract string GetDisplayName();
 

@@ -98,11 +98,13 @@ public partial class MainViewModel
             }
 
             bool exclusive = WudfHostLocator.IsHostExclusiveForDevice(hostTarget.HostPid, hostTarget.ContainerId);
+            var (_, definition) = ResolveEffectiveRemote(device);
             var config = new WudfTapTargetConfig(
                 address,
                 hostTarget.SourceKey,
                 exclusive,
-                cachedHogpLayout);
+                cachedHogpLayout,
+                NonManaged: definition.HookNonManaged);
 
             if (!hostGroups.TryGetValue(hostTarget.HostPid, out var group))
             {
