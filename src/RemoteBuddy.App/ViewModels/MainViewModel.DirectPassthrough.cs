@@ -16,9 +16,44 @@ public partial class MainViewModel
 
     private sealed class DirectPassthroughHold(byte usage, ushort virtualKey)
     {
+        private readonly object _sync = new();
+        private Timer? _repeatTimer;
+        private bool _stopped;
+
         public byte Usage { get; } = usage;
         public ushort VirtualKey { get; } = virtualKey;
-        public Timer? RepeatTimer { get; set; }
+
+        public void StartRepeat(Func<ushort, bool, bool> sendKey, int initialDelayMs, int intervalMs)
+        {
+            lock (_sync)
+            {
+                if (_stopped) return;
+                _repeatTimer = new Timer(_ => TrySendRepeat(sendKey), null, initialDelayMs, intervalMs);
+            }
+        }
+
+        private void TrySendRepeat(Func<ushort, bool, bool> sendKey)
+        {
+            lock (_sync)
+            {
+                if (_stopped) return;
+                sendKey(VirtualKey, false);
+            }
+        }
+
+        public void Stop(Func<ushort, bool, bool> sendKey)
+        {
+            Timer? timer;
+            lock (_sync)
+            {
+                if (_stopped) return;
+                _stopped = true;
+                timer = _repeatTimer;
+                _repeatTimer = null;
+                sendKey(VirtualKey, true);
+            }
+            timer?.Dispose();
+        }
     }
 
     /// <summary>
@@ -53,18 +88,24 @@ public partial class MainViewModel
         var hold = new DirectPassthroughHold(keyboardUsage, vk);
         _directPassthroughHeld[(address, button)] = hold;
         SendDirectPassthroughKeyForTest(vk, false);
-        hold.RepeatTimer = new Timer(_ => SendDirectPassthroughKeyForTest(vk, false),
-            null, DirectPassthroughInitialRepeatMs, DirectPassthroughRepeatIntervalMs);
+        hold.StartRepeat(SendDirectPassthroughKeyForTest, DirectPassthroughInitialRepeatMs, DirectPassthroughRepeatIntervalMs);
         AppLogger.Info($"Direct passthrough key down: addr=0x{address:X12}, button={button}, hidUsage=0x{keyboardUsage:X2}, vk=0x{vk:X2}", "MainViewModel");
     }
 
     private bool StopDirectPassthrough(ulong address, RemoteButton button)
     {
         if (!_directPassthroughHeld.Remove((address, button), out var hold)) return false;
-        hold.RepeatTimer?.Dispose();
-        SendDirectPassthroughKeyForTest(hold.VirtualKey, true);
+        hold.Stop(SendDirectPassthroughKeyForTest);
         AppLogger.Info($"Direct passthrough key up: addr=0x{address:X12}, button={button}, hidUsage=0x{hold.Usage:X2}, vk=0x{hold.VirtualKey:X2}", "MainViewModel");
         return true;
+    }
+
+    private void StopDirectPassthroughForDevice(ulong address)
+    {
+        foreach (var key in _directPassthroughHeld.Keys.Where(k => k.Address == address).ToArray())
+        {
+            StopDirectPassthrough(key.Address, key.Button);
+        }
     }
 
     private void StopAllDirectPassthrough()

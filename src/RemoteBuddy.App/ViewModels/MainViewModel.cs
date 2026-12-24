@@ -184,7 +184,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public bool HasWarningBanner => !string.IsNullOrEmpty(WarningBannerMessage);
     public bool HasSettingsSaveFailure => _configService.HasSaveFailure;
 
-    private enum WarningKind { None, Audio, UsbKeyboard }
+    private enum WarningKind { None, Audio, UsbKeyboard, AdminRequired }
     private WarningKind _activeWarningKind;
     private string? _activeWarningAudioReason;
     private string? _activeWarningUsbMessageKey;
@@ -260,7 +260,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         ResetGestures();
         UpdateUsbKeyboardRequirement();
-        SyncWudfTapUsagesForReadyDevices();
     }
 
     private void UpdateUsbKeyboardRequirement()
@@ -277,16 +276,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal void ShowVoiceShortcutStartupNotice()
     {
-        bool voiceUsesUsbIp = _configService.Current.InputTool.UsesUsbIpShortcut;
-        bool customShortcutUsesUsbIp = _configService.Current.UsesUsbIpCustomShortcut();
-        if ((!voiceUsesUsbIp && !customShortcutUsesUsbIp) || IsAdministratorForTest() || HasWarningBanner)
+        if (IsAdministratorForTest() || HasWarningBanner)
             return;
 
-        _activeWarningKind = WarningKind.UsbKeyboard;
-        _activeWarningUsbMessageKey = voiceUsesUsbIp
-            ? "Warning_UsbKeyboardAdmin"
-            : "Warning_UsbKeyboardAdmin_CustomShortcut";
-        _activeWarningUsbRecoveryKey = "Warning_Action_RestartAdmin";
+        bool voiceUsesUsbIp = _configService.Current.InputTool.UsesUsbIpShortcut;
+        bool customShortcutUsesUsbIp = _configService.Current.UsesUsbIpCustomShortcut();
+        if (voiceUsesUsbIp || customShortcutUsesUsbIp)
+        {
+            _activeWarningKind = WarningKind.UsbKeyboard;
+            _activeWarningUsbMessageKey = voiceUsesUsbIp
+                ? "Warning_UsbKeyboardAdmin"
+                : "Warning_UsbKeyboardAdmin_CustomShortcut";
+            _activeWarningUsbRecoveryKey = "Warning_Action_RestartAdmin";
+        }
+        else
+        {
+            _activeWarningKind = WarningKind.AdminRequired;
+        }
+
         ApplyActiveWarningLocalization();
     }
 
@@ -448,6 +455,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     : AppLocalization.Format("Warning_AudioOutput_Failed", _activeWarningAudioReason);
                 WarningBannerActionText = AppLocalization.Get("Warning_Action_ViewDriver");
                 break;
+            case WarningKind.AdminRequired:
+                WarningBannerMessage = AppLocalization.Get("Warning_AdminRequired");
+                WarningBannerActionText = AppLocalization.Get("Warning_Action_RestartAdmin");
+                break;
         }
     }
 
@@ -505,6 +516,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 break;
             case WarningKind.Audio:
                 Navigate("Permissions");
+                break;
+            case WarningKind.AdminRequired:
+                RestartAsAdministrator();
                 break;
         }
     }
@@ -1297,7 +1311,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (!isDown)
         {
-            if (TryHandleDirectPassthrough(address, button, false, sourceDevice))
+            if (source is InputSource.WudfTap or InputSource.Direct &&
+                TryHandleDirectPassthrough(address, button, false, sourceDevice))
             {
                 LogButtonRoute("direct passthrough release");
                 return;
@@ -1312,7 +1327,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (wasDown) return;
 
         LogMappingResolution(sourceDevice, button, source, foreground, mapping, usesApplicationOverride);
-        if (TryHandleDirectPassthrough(address, button, true, sourceDevice))
+        if (source is InputSource.WudfTap or InputSource.Direct &&
+            TryHandleDirectPassthrough(address, button, true, sourceDevice))
         {
             if (_gestures.TryGetValue(address, out var pendingGestures)) pendingGestures.CancelButton(button);
             LogButtonRoute("direct passthrough");

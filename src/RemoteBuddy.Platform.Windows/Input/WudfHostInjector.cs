@@ -442,8 +442,10 @@ public static class WudfHostInjector
                 win32Error = Marshal.GetLastWin32Error();
                 return false;
             }
-            imageName = Path.GetFileName(sb.ToString());
-            return string.Equals(imageName, "wudfhost.exe", StringComparison.OrdinalIgnoreCase);
+            string actualPath = Path.GetFullPath(sb.ToString());
+            string expectedPath = Path.GetFullPath(Path.Combine(Environment.SystemDirectory, "WUDFHost.exe"));
+            imageName = actualPath;
+            return string.Equals(actualPath, expectedPath, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {
@@ -533,7 +535,10 @@ public static class WudfHostInjector
                 return new(WudfInjectResultKind.Failed, "remote_wait_failed", Marshal.GetLastWin32Error());
 
             threadCompleted = true;
-            if (!GetExitCodeThread(thread, out uint exitCode) || exitCode == 0)
+            // GetExitCodeThread returns a 32-bit DWORD, which truncates the 64-bit HMODULE on x64;
+            // if the low 32 bits happen to be 0, confirm via module snapshot before declaring failure.
+            if (!GetExitCodeThread(thread, out uint exitCode) ||
+                (exitCode == 0 && !IsModuleLoaded(pid, FridaGadgetAssets.DllFileName)))
                 return new(WudfInjectResultKind.Failed, "remote_load_returned_null", (int)exitCode);
 
             AppLogger.Info($"WUDFHostInjector: successfully injected {FridaGadgetAssets.DllFileName} into WUDFHost PID {pid}", "WudfHostInjector");

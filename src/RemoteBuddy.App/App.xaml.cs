@@ -135,6 +135,23 @@ public partial class App : Application
             AppLogger.Info("Elevated launch replaced an existing Remote Buddy instance in this Windows session.", "App");
         }
 
+        if (!isAdministrator)
+        {
+            AppLogger.Warn("Remote Buddy launched without administrator privileges; prompting user to restart as administrator.", "App");
+            AppLocalization.SetLanguage(ConfigService.ReadLanguageSetting());
+            var elevatePrompt = MessageBox.Show(
+                AppLocalization.Get("Startup_AdminRequired_Message"),
+                AppLocalization.Get("Startup_AdminRequired_Title"),
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (elevatePrompt == MessageBoxResult.Yes &&
+                BluetoothAdapterHelper.RestartAppAsAdministrator(OriginalLaunchArgs))
+            {
+                Shutdown(0);
+                return;
+            }
+        }
+
         // Global unhandled exception handlers for diagnostic logging
         AppDomain.CurrentDomain.UnhandledException += (s, args) =>
         {

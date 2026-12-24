@@ -162,6 +162,22 @@ public class ConfigService
         bool hasMain = File.Exists(_configFilePath);
         if (hasMain && TryLoadFile(_configFilePath, out var config, out bool upgraded))
         {
+            if (upgraded)
+            {
+                string legacyBackupPath = _configFilePath + ".v1.bak";
+                if (!File.Exists(legacyBackupPath))
+                {
+                    try
+                    {
+                        File.Copy(_configFilePath, legacyBackupPath, overwrite: false);
+                        AppLogger.Info($"Preserved pre-upgrade v1 configuration backup at {legacyBackupPath}", "ConfigService");
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLogger.Warn($"Could not create pre-upgrade v1 configuration backup: {ex.Message}", "ConfigService");
+                    }
+                }
+            }
             Current = config;
             if (upgraded) SaveLocked(out saveFailureChanged);
             AppLogger.Info($"Configuration loaded from {_configFilePath}. Devices: {Current.Devices.Count}, Selected: {Current.SelectedDeviceId ?? "none"}", "ConfigService");

@@ -92,100 +92,12 @@ public class WudfHidTapTests
     }
 
     [Fact]
-    public void HidKeyboardUsageMap_ComputesUnifiedPerDeviceSuppressionSets()
+    public void DirectPassthrough_OnlyFiveButtonsSupported()
     {
-        var g10s = new G10SProBTDefinition();
-        var defaultMap = g10s.CreateDefaultMappings().ToDictionary(m => m.Button);
-        byte[] defaultKbd = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g10s, defaultMap);
-        Assert.Contains((byte)0x65, defaultKbd); // Menu defaults to OpenCommonPhrases -> suppressed
-        Assert.Contains((byte)0x52, defaultKbd); // Up defaults to explicit ArrowUp -> suppressed
-
-        // Unified per-device key ownership: remapping G10S Up suppresses UsageUp (0x52) on that remote.
-        defaultMap[RemoteButton.Up].SingleClick = new ConfiguredButtonAction { Action = ButtonAction.VolumeUp };
-        byte[] g10sUpdated = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g10s, defaultMap);
-        Assert.Contains((byte)0x65, g10sUpdated);
-        Assert.Contains((byte)0x52, g10sUpdated);
-
-        // Xiaomi RC003 suppresses UsageF5 (0x3E) for its voice key plus all explicit default mappings.
-        var xiaomi = new XiaomiRC003Remote();
-        var xiaomiMap = xiaomi.CreateDefaultMappings().ToDictionary(m => m.Button);
-        byte[] xiaomiKbd = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(xiaomi, xiaomiMap);
-        Assert.Contains(HidKeyboardUsageMap.UsageF5, xiaomiKbd);
-        Assert.Contains((byte)0x52, xiaomiKbd); // Up defaults to ArrowUp
-        Assert.Contains((byte)0x28, xiaomiKbd); // Ok defaults to ReturnKey
-
-        // Remapping a key to DirectPassthrough or Disabled stops suppressing it; per-app overrides re-enable suppression.
-        var g9n9n = new GoogleG9N9NRemote();
-        var g9Map = g9n9n.CreateDefaultMappings().ToDictionary(m => m.Button);
-        g9Map[RemoteButton.Up].SingleClick = ConfiguredButtonAction.DirectPassthrough;
-        g9Map[RemoteButton.Up].DoubleClick = ConfiguredButtonAction.DirectPassthrough;
-        g9Map[RemoteButton.Up].LongPress = ConfiguredButtonAction.DirectPassthrough;
-        Assert.DoesNotContain((byte)0x52, HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g9n9n, g9Map));
-
-        var appOverride = new ApplicationButtonProfile
-        {
-            ExecutablePath = @"C:\Apps\Test.exe",
-            Overrides = [new ButtonMapping { Button = RemoteButton.Up, SingleClick = new ConfiguredButtonAction { Action = ButtonAction.VolumeUp } }]
-        };
-        Assert.Contains((byte)0x52, HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g9n9n, g9Map, [appOverride]));
-
-        // DirectPassthrough single-click with stale DoubleClick/LongPress must NOT suppress the key.
-        var passthroughWithStaleSecondary = new ApplicationButtonProfile
-        {
-            ExecutablePath = @"C:\Apps\Stale.exe",
-            Overrides = [new ButtonMapping
-            {
-                Button = RemoteButton.Up,
-                SingleClick = ConfiguredButtonAction.DirectPassthrough,
-                DoubleClick = new ConfiguredButtonAction { Action = ButtonAction.VolumeUp },
-                LongPress = new ConfiguredButtonAction { Action = ButtonAction.VolumeDown }
-            }]
-        };
-        Assert.DoesNotContain((byte)0x52, HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(g9n9n, g9Map, [passthroughWithStaleSecondary]));
-
-        ushort[] consumers = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(g10s, defaultMap);
-        Assert.Contains((ushort)0x0223, consumers); // Home
-        Assert.Contains((ushort)0x0224, consumers); // Back
-        Assert.Contains((ushort)0x00E9, consumers); // VolumeUp
-
-        // G9N9N / GY3LE consumer usages (for 8-byte indexed HOGP suppression) follow mapped vs DirectPassthrough.
-        g9Map[RemoteButton.Up].SingleClick = new ConfiguredButtonAction { Action = ButtonAction.VolumeUp };
-        g9Map[RemoteButton.YouTube].SingleClick = new ConfiguredButtonAction { Action = ButtonAction.OpenCommonPhrases };
-        g9Map[RemoteButton.Input].SingleClick = new ConfiguredButtonAction { Action = ButtonAction.OpenCommonPhrases };
-        g9Map[RemoteButton.Netflix].SingleClick = ConfiguredButtonAction.DirectPassthrough;
-        ushort[] g9Consumers = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(g9n9n, g9Map);
-        Assert.Contains((ushort)0x0042, g9Consumers); // Up
-        Assert.Contains((ushort)0x0077, g9Consumers); // YouTube
-        Assert.Contains((ushort)0x0089, g9Consumers); // Input
-        Assert.Contains((ushort)0x0189, g9Consumers); // Input alternate
-        Assert.Contains((ushort)0x0221, g9Consumers); // Voice (always suppressed)
-        Assert.DoesNotContain((ushort)0x0078, g9Consumers); // Netflix is DirectPassthrough
-    }
-
-    [Fact]
-    public void DirectPassthrough_OnlyFiveButtons_AndProtocolKeyboardUsagesAreSuppressed()
-    {
-        var xiaomi = new XiaomiRC003Remote();
-        var map = xiaomi.CreateDefaultMappings().ToDictionary(m => m.Button);
-        byte[] suppressed = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(xiaomi, map);
-        Assert.Contains((byte)0xF1, suppressed); // Back
-        Assert.Contains((byte)0x80, suppressed); // VolumeUp
-        Assert.Contains((byte)0x81, suppressed); // VolumeDown
-        Assert.Contains((byte)0x3E, suppressed); // Voice F5 always suppressed
-
         foreach (var button in new[] { RemoteButton.Up, RemoteButton.Down, RemoteButton.Left, RemoteButton.Right, RemoteButton.Ok })
         {
             Assert.True(ButtonActionCatalog.SupportsDirectPassthrough(button, RemoteModelType.XiaomiRC003));
-            map[button].SingleClick = new ConfiguredButtonAction
-            {
-                Action = ButtonAction.DirectPassthrough,
-                PassthroughUsage = button == RemoteButton.Ok ? (byte)0x2C : (byte)0
-            };
-            map[button].DoubleClick = ConfiguredButtonAction.DirectPassthrough;
-            map[button].LongPress = ConfiguredButtonAction.DirectPassthrough;
         }
-        Assert.DoesNotContain((byte)0x28, HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(xiaomi, map));
-        Assert.Contains((byte)0xF1, HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(xiaomi, map));
 
         Assert.False(ButtonActionCatalog.SupportsDirectPassthrough(RemoteButton.Back, RemoteModelType.XiaomiRC003));
         Assert.DoesNotContain(ButtonAction.DirectPassthrough, ButtonActionCatalog.GetPickerActions(
@@ -301,8 +213,11 @@ public class WudfHidTapTests
         Assert.Contains("0x80018483", script);
         Assert.Contains("const INTERCEPT_PROTOCOL = 2;", script);
         Assert.DoesNotContain("HOGP_INDEXED_USAGES", script);
-        Assert.Contains("const intercepted = true;", script);
+        Assert.Contains("const intercepted = !observeOnly;", script);
         Assert.Contains("dataPtr.writeByteArray(zeroed);", script);
+        Assert.Contains("let disabledByHost = false;", script);
+        Assert.Contains("key: candidate.source_key,", script);
+        Assert.Contains("lastHogpCopyActivity", script);
         Assert.Contains("processKeyboardCopy", script);
         Assert.Contains("processConsumerCopy", script);
         Assert.Contains("ptrOut.add(1).writeByteArray(new Uint8Array(EXPECTED_KBD_LENGTH - 1));", script);
@@ -338,7 +253,7 @@ public class WudfHidTapTests
         ulong mac = 0x112233AABBCC;
         string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("11111111-2222-3333-4444-555555555555"));
         var layout = new HidOverGattLayout(0x12FCC, 24, "10.0.22621.1409");
-        var target = new WudfTapTargetConfig(mac, sourceKey, true, [0x65, 0x52], [0x00E9], layout);
+        var target = new WudfTapTargetConfig(mac, sourceKey, true, layout);
 
         using var receiver = new WudfHidTapReceiver();
         var kbdEvents = new List<(ulong Addr, RemoteButton Btn, bool Down, bool Intercepted)>();
@@ -418,6 +333,7 @@ public class WudfHidTapTests
                 var enabledTarget = Assert.Single(root.GetProperty("targets").EnumerateArray());
                 Assert.Equal(sourceKey, enabledTarget.GetProperty("selected_key").GetString());
                 Assert.Equal("ccbbaa332211", enabledTarget.GetProperty("mac_hex").GetString());
+                Assert.False(enabledTarget.GetProperty("observe_only").GetBoolean());
                 Assert.Equal(0x12FCC, root.GetProperty("hogp_layout").GetProperty("rva").GetInt32());
                 Assert.Equal(24, root.GetProperty("hogp_layout").GetProperty("address_offset").GetInt32());
             }
@@ -460,17 +376,6 @@ public class WudfHidTapTests
             await writer.WriteLineAsync("{\"kind\":123}");
             await writer.WriteLineAsync("{\"kind\":\"copy_candidate\",\"handle\":\"0x1234\",\"epoch\":\"bad\"}");
 
-            // Live usage update must be pushed to the connected Gadget.
-            receiver.UpdateTarget(target with { SuppressedKeyboardUsages = [0x65], SuppressedConsumerUsages = [0x00E9, 0x0223] });
-            string? updateLine = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.NotNull(updateLine);
-            using (var updateDoc = JsonDocument.Parse(updateLine!))
-            {
-                Assert.Equal("update_usages", updateDoc.RootElement.GetProperty("action").GetString());
-                var updatedTarget = Assert.Single(updateDoc.RootElement.GetProperty("targets").EnumerateArray());
-                Assert.Equal(sourceKey, updatedTarget.GetProperty("selected_key").GetString());
-            }
-
             // HOGP 8-byte indexed report still succeeds after malformed lines and preserves intercepted flag.
             await writer.WriteLineAsync(JsonSerializer.Serialize(new
             {
@@ -508,7 +413,7 @@ public class WudfHidTapTests
         string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("11111111-2222-3333-4444-555555555555"));
         // Suppression set intentionally omits arrow/return usages: the Hook zeroes all reports and
         // the receiver must still dispatch them so the app can apply default mappings or passthrough.
-        var target = new WudfTapTargetConfig(mac, sourceKey, true, [0x65], [0x00E9]);
+        var target = new WudfTapTargetConfig(mac, sourceKey, true);
 
         using var receiver = new WudfHidTapReceiver();
         var downTcs = new TaskCompletionSource<RemoteButton>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -581,7 +486,7 @@ public class WudfHidTapTests
     {
         ulong mac = 0x112233AABBCC;
         string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("11111111-2222-3333-4444-555555555555"));
-        var target = new WudfTapTargetConfig(mac, sourceKey, true, [0x65], [0x00E9]);
+        var target = new WudfTapTargetConfig(mac, sourceKey, true);
 
         using var receiver = new WudfHidTapReceiver();
         var downTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -664,7 +569,7 @@ public class WudfHidTapTests
     {
         ulong mac = 0x112233AABBCC;
         string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("11111111-2222-3333-4444-555555555555"));
-        var target = new WudfTapTargetConfig(mac, sourceKey, true, [0x65], [0x00E9]);
+        var target = new WudfTapTargetConfig(mac, sourceKey, true);
 
         int disarmedPid = 0;
         using var receiver = new WudfHidTapReceiver();
@@ -687,8 +592,8 @@ public class WudfHidTapTests
         string keyA = WudfHostLocator.ComputeSourceKey(Guid.Parse("11111111-2222-3333-4444-555555555555"));
         string keyB = WudfHostLocator.ComputeSourceKey(Guid.Parse("22222222-3333-4444-5555-666666666666"));
         var layout = new HidOverGattLayout(0x18DAC, 8, "10.0.26100.9818");
-        var targetA = new WudfTapTargetConfig(addrA, keyA, false, [0x3E], [], layout);
-        var targetB = new WudfTapTargetConfig(addrB, keyB, false, [0x65], [0x00E9], layout);
+        var targetA = new WudfTapTargetConfig(addrA, keyA, false, layout);
+        var targetB = new WudfTapTargetConfig(addrB, keyB, false, layout);
 
         using var receiver = new WudfHidTapReceiver();
         var kbdEvents = new List<(ulong Addr, RemoteButton Btn, bool Down)>();
@@ -936,7 +841,7 @@ public class WudfHidTapTests
     {
         ulong mac = 0xC05D39C2CC72;
         string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("abc08819-8161-53bd-9f78-4bd79cfb5009"));
-        var target = new WudfTapTargetConfig(mac, sourceKey, false, [usage], [], null);
+        var target = new WudfTapTargetConfig(mac, sourceKey, false);
         using var receiver = new WudfHidTapReceiver
         {
             DefinitionResolver = _ => RemoteCatalog.Get(RemoteModelType.XiaomiRC003)
@@ -1023,7 +928,7 @@ public class WudfHidTapTests
         ulong mac = 0x4754514CA28D;
         string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("214c9c6c-f98c-589b-8b1d-586954933a37"));
         var layout = new HidOverGattLayout(0x18DAC, 8, "10.0.26100.9818");
-        var target = new WudfTapTargetConfig(mac, sourceKey, false, [], [], layout);
+        var target = new WudfTapTargetConfig(mac, sourceKey, false, layout);
         using var receiver = new WudfHidTapReceiver();
         var reports = new List<byte[]>();
         var reportTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1089,11 +994,12 @@ public class WudfHidTapTests
     {
         string script = WudfGadgetScript.BuildScriptSource(45678, "abc123");
         Assert.Contains("const MAX_COPY_REPORT_LENGTH = 64;", script);
-        Assert.Contains("function processRawCopy(ptrOut, len, sourceKey)", script);
+        Assert.Contains("function processRawCopy(ptrOut, len, sourceKey, observeOnly)", script);
         Assert.Contains("kind: \"raw_copy_report\"", script);
+        Assert.Contains("original: Array.from(original)", script);
         Assert.Contains("if (len >= 3 && (original[0] === 0x01 || original[0] === 0x02)) zeroed[0] = original[0];", script);
         Assert.Contains("ptrOut.writeByteArray(zeroed);", script);
-        Assert.Contains("processRawCopy(args[8], outLen, bound.key)", script);
+        Assert.Contains("processRawCopy(args[8], outLen, bound.key, target.observeOnly)", script);
     }
 
     [Fact]
@@ -1101,7 +1007,7 @@ public class WudfHidTapTests
     {
         ulong mac = 0x4754514CA28D;
         string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("214c9c6c-f98c-589b-8b1d-586954933a37"));
-        var target = new WudfTapTargetConfig(mac, sourceKey, false, [], [], null);
+        var target = new WudfTapTargetConfig(mac, sourceKey, false);
         using var receiver = new WudfHidTapReceiver();
         var reports = new List<byte[]>();
         var reportTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1144,5 +1050,69 @@ public class WudfHidTapTests
         Assert.Contains(RemoteButton.Up, decoded.Buttons);
         Assert.Equal(0, keyboardEvents);
         Assert.Equal(0, consumerEvents);
+    }
+
+    [Fact]
+    public async Task WudfHidTapReceiver_UpdateTargetsEmpty_SendsDisableAndReleasesVendorPrivateKeys()
+    {
+        ulong mac = 0xC05D39C2CC72;
+        string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("abc08819-8161-53bd-9f78-4bd79cfb5009"));
+        var target = new WudfTapTargetConfig(mac, sourceKey, false, ObserveOnly: true);
+        using var receiver = new WudfHidTapReceiver
+        {
+            DefinitionResolver = _ => RemoteCatalog.Get(RemoteModelType.XiaomiRC003)
+        };
+        var downTcs = new TaskCompletionSource<RemoteButton>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var upTcs = new TaskCompletionSource<RemoteButton>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hogpReleaseTcs = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
+        receiver.KeyboardButtonEvent += (_, btn, isDown, _) =>
+        {
+            if (isDown) downTcs.TrySetResult(btn);
+            else upTcs.TrySetResult(btn);
+        };
+        receiver.HogpReleaseAllRequested += a => hogpReleaseTcs.TrySetResult(a);
+
+        Assert.True(receiver.StartServer(target));
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+        using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "ready",
+            token = receiver.SessionTokenForTest,
+            pid = 4200,
+            hook_installed = true,
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+
+        string? enableLine = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(enableLine);
+        using (var enableDoc = JsonDocument.Parse(enableLine!))
+        {
+            var enabledTarget = Assert.Single(enableDoc.RootElement.GetProperty("targets").EnumerateArray());
+            Assert.True(enabledTarget.GetProperty("observe_only").GetBoolean());
+        }
+
+        // Hold Xiaomi vendor-private Back usage (0xF1).
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "keyboard_report",
+            raw = "010000f10000000000",
+            intercepted = false,
+            source_key = sourceKey
+        }));
+        Assert.Equal(RemoteButton.Back, await downTcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+
+        // Clearing targets must synthesize release for 0xF1 (Back), release HOGP state, and send disable.
+        receiver.UpdateTargets([]);
+        Assert.Equal(RemoteButton.Back, await upTcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(mac, await hogpReleaseTcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+
+        string? disableLine = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(disableLine);
+        using var disableDoc = JsonDocument.Parse(disableLine!);
+        Assert.Equal("disable", disableDoc.RootElement.GetProperty("action").GetString());
     }
 }

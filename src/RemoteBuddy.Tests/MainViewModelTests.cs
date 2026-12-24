@@ -1007,6 +1007,12 @@ public class MainViewModelTests
             // Back is not one of the five passthrough buttons: its DirectPassthrough config has no effect.
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Back, true);
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Back, false);
+            // Native fallback channels (RawInput / HidReader) must NOT emit synthetic direct passthrough keys
+            // because Windows already received the native HID keystroke.
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, true, InputSource.RawInput);
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, false, InputSource.RawInput);
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, true, InputSource.HidReader);
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, false, InputSource.HidReader);
 
             Assert.Equal([((ushort)0x20, false), ((ushort)0x20, true)], directKeys); // VK_SPACE
             Assert.Empty(executedActions);
@@ -2154,13 +2160,14 @@ public class MainViewModelTests
     }
 
     [Theory]
-    [InlineData(TargetInputTool.DoubaoInput, false, true)]
-    [InlineData(TargetInputTool.DoubaoInput, true, false)]
-    [InlineData(TargetInputTool.WeChatInput, false, false)]
-    [InlineData(TargetInputTool.Chatterfly, false, true)]
-    [InlineData(TargetInputTool.Chatterfly, true, false)]
-    public void Startup_ShowsPermissionNoticeOnlyForUsbIpToolsAtStandardPrivilege(
-        TargetInputTool tool, bool administrator, bool expectNotice)
+    [InlineData(TargetInputTool.DoubaoInput, false, true, true)]
+    [InlineData(TargetInputTool.DoubaoInput, true, false, false)]
+    [InlineData(TargetInputTool.WeChatInput, false, true, false)]
+    [InlineData(TargetInputTool.WeChatInput, true, false, false)]
+    [InlineData(TargetInputTool.Chatterfly, false, true, true)]
+    [InlineData(TargetInputTool.Chatterfly, true, false, false)]
+    public void Startup_ShowsPermissionNoticeAtStandardPrivilege(
+        TargetInputTool tool, bool administrator, bool expectNotice, bool expectUsbIpNotice)
     {
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-voice-startup-{Guid.NewGuid():N}.json"));
         config.Current.InputTool.Tool = tool;
@@ -2180,8 +2187,15 @@ public class MainViewModelTests
         Assert.False(restarted);
         if (expectNotice)
         {
-            Assert.Contains("普通用户权限", vm.WarningBannerMessage);
-            Assert.Equal("以管理员身份重启", vm.WarningBannerActionText);
+            if (expectUsbIpNotice)
+            {
+                Assert.Contains("普通用户权限", vm.WarningBannerMessage);
+            }
+            else
+            {
+                Assert.Equal(AppLocalization.Get("Warning_AdminRequired"), vm.WarningBannerMessage);
+            }
+            Assert.Equal(AppLocalization.Get("Warning_Action_RestartAdmin"), vm.WarningBannerActionText);
             vm.ExecuteWarningBannerActionCommand.Execute(null);
             Assert.True(restarted);
         }

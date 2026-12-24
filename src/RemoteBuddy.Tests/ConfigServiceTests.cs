@@ -428,6 +428,16 @@ public class ConfigServiceTests : IDisposable
         Assert.DoesNotContain("ClickAction", savedJson);
         Assert.DoesNotContain("Ctrl+Alt+P", savedJson);
         Assert.Contains("SingleClick", savedJson);
+
+        string backupPath = path + ".v1.bak";
+        Assert.True(File.Exists(backupPath));
+        string backupJson = File.ReadAllText(backupPath);
+        Assert.Contains("ClickAction", backupJson);
+        Assert.Contains("Ctrl+Alt+P", backupJson);
+
+        // Subsequent reloads must not overwrite the original v1 backup.
+        _ = new ConfigService(path);
+        Assert.Equal(backupJson, File.ReadAllText(backupPath));
     }
 
     [Fact]

@@ -80,10 +80,6 @@ public partial class MainViewModel
         foreach (var device in ready)
         {
             ulong address = device.BluetoothAddress;
-            var (_, definition) = ResolveEffectiveRemote(device);
-            var mappings = device.Mappings?.ToDictionary(m => m.Button);
-            byte[] kbdUsages = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(definition, mappings, device.ApplicationButtonProfiles);
-            ushort[] consumerUsages = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(definition, mappings, device.ApplicationButtonProfiles);
 
             if (!WudfHostLocator.TryFindHost(address, device.ContainerId, out var hostTarget, out string locateReason))
             {
@@ -106,8 +102,6 @@ public partial class MainViewModel
                 address,
                 hostTarget.SourceKey,
                 exclusive,
-                kbdUsages,
-                consumerUsages,
                 cachedHogpLayout);
 
             if (!hostGroups.TryGetValue(hostTarget.HostPid, out var group))
@@ -288,37 +282,6 @@ public partial class MainViewModel
         }
     }
 
-    private void SyncWudfTapUsagesForReadyDevices()
-    {
-        if (_wudfTapReceivers.Count == 0) return;
-
-        var ready = KnownRemotes()
-            .DistinctBy(d => d.BluetoothAddress)
-            .Where(d => _bluetoothManager.IsDeviceReady(d.BluetoothAddress))
-            .ToArray();
-        foreach (var (pid, receiver) in _wudfTapReceivers)
-        {
-            var updated = new List<WudfTapTargetConfig>();
-            foreach (var target in receiver.ActiveTargets)
-            {
-                var device = ready.FirstOrDefault(d => d.BluetoothAddress == target.BluetoothAddress);
-                if (device == null)
-                {
-                    updated.Add(target);
-                    continue;
-                }
-                var (_, definition) = ResolveEffectiveRemote(device);
-                var mappings = device.Mappings?.ToDictionary(m => m.Button);
-                updated.Add(target with
-                {
-                    SuppressedKeyboardUsages = HidKeyboardUsageMap.ComputeSuppressedKeyboardUsages(definition, mappings, device.ApplicationButtonProfiles),
-                    SuppressedConsumerUsages = HidKeyboardUsageMap.ComputeSuppressedConsumerUsages(definition, mappings, device.ApplicationButtonProfiles)
-                });
-            }
-            if (updated.Count > 0) receiver.UpdateTargets(updated);
-        }
-    }
-
     private void DisposeWudfTapReceiver(ulong address)
     {
         if (!_wudfReceiverHostPids.TryGetValue(address, out int pid))
@@ -335,6 +298,7 @@ public partial class MainViewModel
                 DisposeWudfTapHost(pid);
         }
         ReleaseWudfHogpHeldButtons(address);
+        StopDirectPassthroughForDevice(address);
         _wudfUnavailableLogged.Remove(address);
         ClearObservedButtonSources(address, InputSource.WudfTap);
     }
@@ -348,11 +312,14 @@ public partial class MainViewModel
             receiver.HogpReportReceived -= OnWudfHogpReport;
             receiver.HogpReleaseAllRequested -= OnWudfHogpReleaseAll;
             receiver.Dispose();
+            if (IsWudfTapSupportedHost())
+                WudfHostInjector.TryDisarmRuntimeConfig(pid);
         }
         foreach (ulong address in _wudfReceiverHostPids.Where(pair => pair.Value == pid).Select(pair => pair.Key).ToArray())
         {
             _wudfReceiverHostPids.Remove(address);
             ReleaseWudfHogpHeldButtons(address);
+            StopDirectPassthroughForDevice(address);
             _wudfUnavailableLogged.Remove(address);
             ClearObservedButtonSources(address, InputSource.WudfTap);
         }

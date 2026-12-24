@@ -731,9 +731,8 @@ public sealed class WindowsNewRemoteProbeBackend : INewRemoteProbeBackend
             BluetoothAddress: address != 0 ? address : 1,
             SourceKey: hostTarget.SourceKey,
             ExclusiveSourceVerified: exclusive,
-            SuppressedKeyboardUsages: [],
-            SuppressedConsumerUsages: [],
-            HogpLayout: hogpMatched ? resolvedLayout : null);
+            HogpLayout: hogpMatched ? resolvedLayout : null,
+            ObserveOnly: true);
 
         var receiver = new WudfHidTapReceiver();
         lock (_wudfLock)

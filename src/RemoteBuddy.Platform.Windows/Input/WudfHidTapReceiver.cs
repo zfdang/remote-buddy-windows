@@ -26,9 +26,8 @@ public sealed record WudfTapTargetConfig(
     ulong BluetoothAddress,
     string SourceKey,
     bool ExclusiveSourceVerified,
-    byte[] SuppressedKeyboardUsages,
-    ushort[] SuppressedConsumerUsages,
-    HidOverGattLayout? HogpLayout = null);
+    HidOverGattLayout? HogpLayout = null,
+    bool ObserveOnly = false);
 
 public sealed record WudfTapRawEvent(
     ulong BluetoothAddress,
@@ -109,22 +108,6 @@ public sealed class WudfHidTapReceiver : IDisposable
         lock (_lock) return _targets.TryGetValue(address, out var target) ? target : null;
     }
 
-    public IReadOnlyCollection<byte> ActiveSuppressedKeyboardUsages
-    {
-        get
-        {
-            lock (_lock) return IsActive ? _targets.Values.SelectMany(t => t.SuppressedKeyboardUsages).Distinct().ToArray() : [];
-        }
-    }
-
-    public IReadOnlyCollection<ushort> ActiveSuppressedConsumerUsages
-    {
-        get
-        {
-            lock (_lock) return IsActive ? _targets.Values.SelectMany(t => t.SuppressedConsumerUsages).Distinct().ToArray() : [];
-        }
-    }
-
     public bool StartServer(WudfTapTargetConfig target, string? sessionToken = null) =>
         StartServer([target], sessionToken);
 
@@ -196,54 +179,50 @@ public sealed class WudfHidTapReceiver : IDisposable
         return result;
     }
 
-    public void UpdateTarget(WudfTapTargetConfig target)
-    {
-        WudfTapTargetConfig[] snapshot;
-        lock (_lock)
-        {
-            if (!_targets.ContainsKey(target.BluetoothAddress)) return;
-            _targets[target.BluetoothAddress] = target;
-            _addressesBySourceKey[target.SourceKey] = target.BluetoothAddress;
-            snapshot = [.. _targets.Values];
-        }
-        if (_isAuthenticated && _writer != null)
-            SendUpdateUsages(_writer, snapshot);
-    }
-
     public void RemoveTarget(ulong address)
     {
         WudfTapTargetConfig[] snapshot;
+        StreamWriter? writer;
         List<(ulong Address, RemoteButton Button, bool IsDown, bool IsKeyboard)> releases;
         lock (_lock)
         {
             if (!_targets.Remove(address)) return;
             foreach (var pair in _addressesBySourceKey.Where(p => p.Value == address).ToArray())
                 _addressesBySourceKey.Remove(pair.Key);
-            releases = ReleaseHeldStateLocked(_activeKeyboardUsages, _activeConsumerUsage, address);
+            releases = ReleaseHeldStateLocked(address);
             snapshot = [.. _targets.Values];
+            writer = _isAuthenticated ? _writer : null;
         }
         DispatchReleases(releases);
         HogpReleaseAllRequested?.Invoke(address);
-        if (_isAuthenticated && _writer != null)
-            SendEnable(_writer, snapshot);
+        if (writer != null)
+        {
+            if (snapshot.Length == 0) SendDisable(writer);
+            else SendEnable(writer, snapshot);
+        }
     }
 
     /// <summary>
-    /// Replaces the complete target set for this host PID. Full <c>enable</c> is sent when
-    /// membership or layout changes; otherwise only per-target suppression sets are updated.
+    /// Replaces the complete target set for this host PID. Sends <c>enable</c> when membership,
+    /// layout, or observe-only mode changes, or <c>disable</c> when no targets remain.
     /// </summary>
     public void UpdateTargets(IReadOnlyList<WudfTapTargetConfig> targets)
     {
         StreamWriter? writer;
         bool membershipChanged;
         WudfTapTargetConfig[] snapshot;
+        ulong[] removedAddresses;
+        var releases = new List<(ulong Address, RemoteButton Button, bool IsDown, bool IsKeyboard)>();
         lock (_lock)
         {
+            var newAddresses = targets.Select(t => t.BluetoothAddress).ToHashSet();
+            removedAddresses = _targets.Keys.Where(a => !newAddresses.Contains(a)).ToArray();
             membershipChanged = targets.Count != _targets.Count ||
                 targets.Any(t => !_targets.TryGetValue(t.BluetoothAddress, out var existing) ||
                                  !string.Equals(existing.SourceKey, t.SourceKey, StringComparison.OrdinalIgnoreCase) ||
                                  existing.ExclusiveSourceVerified != t.ExclusiveSourceVerified ||
-                                 existing.HogpLayout != t.HogpLayout);
+                                 existing.HogpLayout != t.HogpLayout ||
+                                 existing.ObserveOnly != t.ObserveOnly);
             _targets.Clear();
             _addressesBySourceKey.Clear();
             foreach (var t in targets)
@@ -251,34 +230,37 @@ public sealed class WudfHidTapReceiver : IDisposable
                 _targets[t.BluetoothAddress] = t;
                 _addressesBySourceKey[t.SourceKey] = t.BluetoothAddress;
             }
-            foreach (ulong address in _activeKeyboardUsages.Keys.Where(a => !_targets.ContainsKey(a)).ToArray())
-                _activeKeyboardUsages.Remove(address);
-            foreach (ulong address in _activeConsumerUsage.Keys.Where(a => !_targets.ContainsKey(a)).ToArray())
-                _activeConsumerUsage.Remove(address);
+            foreach (ulong removedAddr in removedAddresses)
+                releases.AddRange(ReleaseHeldStateLocked(removedAddr));
             snapshot = [.. _targets.Values];
             writer = _isAuthenticated ? _writer : null;
         }
 
-        if (writer == null) return;
-        if (membershipChanged) SendEnable(writer, snapshot);
-        else SendUpdateUsages(writer, snapshot);
+        DispatchReleases(releases);
+        foreach (ulong removedAddr in removedAddresses)
+            HogpReleaseAllRequested?.Invoke(removedAddr);
+
+        if (writer == null || !membershipChanged) return;
+        if (snapshot.Length == 0) SendDisable(writer);
+        else SendEnable(writer, snapshot);
     }
 
-    private static List<(ulong Address, RemoteButton Button, bool IsDown, bool IsKeyboard)> ReleaseHeldStateLocked(
-        Dictionary<ulong, HashSet<byte>> activeKeyboardUsages,
-        Dictionary<ulong, ushort> activeConsumerUsage,
-        ulong address)
+    private List<(ulong Address, RemoteButton Button, bool IsDown, bool IsKeyboard)> ReleaseHeldStateLocked(ulong address)
     {
         var releases = new List<(ulong, RemoteButton, bool, bool)>();
-        if (activeKeyboardUsages.Remove(address, out var usages))
+        if (_activeKeyboardUsages.Remove(address, out var usages) && usages.Count > 0)
         {
+            IRemoteDefinition? definition = null;
+            try { definition = DefinitionResolver?.Invoke(address); }
+            catch (Exception ex) { AppLogger.Warn($"WudfHidTapReceiver definition resolver failed for 0x{address:X12}: {ex.Message}", "WudfHidTapReceiver"); }
+
             foreach (byte usage in usages)
             {
-                var btn = HidKeyboardUsageMap.MapKeyboardUsage(usage);
+                var btn = MapKeyboardButton(definition, address, usage);
                 if (btn != RemoteButton.None) releases.Add((address, btn, false, true));
             }
         }
-        if (activeConsumerUsage.Remove(address, out ushort consumer) && consumer != 0)
+        if (_activeConsumerUsage.Remove(address, out ushort consumer) && consumer != 0)
         {
             var btn = HidKeyboardUsageMap.MapConsumerUsage(consumer);
             if (btn != RemoteButton.None) releases.Add((address, btn, false, false));
@@ -310,12 +292,7 @@ public sealed class WudfHidTapReceiver : IDisposable
 
         if (_writer != null && _isAuthenticated)
         {
-            SendJsonSafe(_writer, new
-            {
-                kind = "intercept_control",
-                action = "disable",
-                protocol = WudfGadgetScript.InterceptProtocolVersion
-            });
+            SendDisable(_writer);
         }
 
         try { _cts?.Cancel(); } catch { }
@@ -433,7 +410,7 @@ public sealed class WudfHidTapReceiver : IDisposable
                     _hookInstalled = false;
                     addresses.AddRange(_targets.Keys);
                     foreach (ulong address in _activeKeyboardUsages.Keys.Concat(_activeConsumerUsage.Keys).Distinct().ToArray())
-                        releases.AddRange(ReleaseHeldStateLocked(_activeKeyboardUsages, _activeConsumerUsage, address));
+                        releases.AddRange(ReleaseHeldStateLocked(address));
                     if (!ct.IsCancellationRequested)
                     {
                         SetStatusLocked(WudfTapStatus.Disconnected, "client_disconnected");
@@ -658,26 +635,18 @@ public sealed class WudfHidTapReceiver : IDisposable
                 selected_key = t.SourceKey,
                 mac_hex = Convert.ToHexString(WudfHostLocator.ToReversedMacBytes(t.BluetoothAddress)).ToLowerInvariant(),
                 exclusive_source_verified = t.ExclusiveSourceVerified,
-                keyboard_usages = t.SuppressedKeyboardUsages,
-                consumer_usages = t.SuppressedConsumerUsages
+                observe_only = t.ObserveOnly
             }).ToArray()
         });
     }
 
-    private static void SendUpdateUsages(StreamWriter writer, IReadOnlyList<WudfTapTargetConfig> targets)
+    private static void SendDisable(StreamWriter writer)
     {
-        if (targets.Count == 0) return;
         SendJsonSafe(writer, new
         {
             kind = "intercept_control",
-            action = "update_usages",
-            protocol = WudfGadgetScript.InterceptProtocolVersion,
-            targets = targets.Select(t => new
-            {
-                selected_key = t.SourceKey,
-                keyboard_usages = t.SuppressedKeyboardUsages,
-                consumer_usages = t.SuppressedConsumerUsages
-            }).ToArray()
+            action = "disable",
+            protocol = WudfGadgetScript.InterceptProtocolVersion
         });
     }
 
@@ -746,7 +715,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             writer = _isAuthenticated ? _writer : null;
             targets = [.. _targets.Values];
             foreach (ulong address in _activeKeyboardUsages.Keys.Concat(_activeConsumerUsage.Keys).Distinct().ToArray())
-                releases.AddRange(ReleaseHeldStateLocked(_activeKeyboardUsages, _activeConsumerUsage, address));
+                releases.AddRange(ReleaseHeldStateLocked(address));
             SetStatusLocked(WudfTapStatus.Disconnected, $"intercept_expired:{expReason}");
         }
 
