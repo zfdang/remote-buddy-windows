@@ -2,29 +2,29 @@
 
 本文说明 Remote Buddy Windows 版在 **Chromecast with Google TV Voice Remote（G9N9N，VID `18D1` / PID `9450`）** 及全系列支持遥控器上的批次兼容方案、各固件/硬件变体的按键报文编码，以及遇到未兼容变种时如何收集诊断日志。
 
-> **关于真机验收范围的说明**：软件层面的构建与单元测试通过**不等于**对应批次已完成真机验收。下文明确区分「已在 Windows 11 真机逐键验证」与「协议已实现并通过单元测试、待对应批次真机验证」的范围。
+> **关于当前架构与验收范围的说明**：现行 Windows 版本所有目标遥控器的普通键统一由 `WUDFHost.exe` 内 Frida Gadget Hook 按 MAC 清零并上报原始报告，App 按型号解码（详见 [Frida Gadget 驱动宿主 HID 拦截设计](frida-gadget-hid-tap-design.md)）。下文表格中的 BthPort ETW / 句柄抓包描述来自**历史版本真机与用户 Probe 留档**，仅用于说明各批次报文编码，不代表当前采集路径。软件层面的构建与单元测试通过**不等于**对应批次已完成当前 Hook 的真机验收。
 
 ---
 
 ## 一、Remote Buddy Windows 版支持的所有遥控器类型
 
-| 遥控器系列 / 批次 | 硬件标识 | 语音链路 | 普通按键采集路径 | 当前 Windows 验证状态 |
+| 遥控器系列 / 批次 | 硬件标识 | 语音链路 | 历史抓包所见报文编码（现行由 Hook 统一清零上报） | 当前 Windows 验证状态 |
 | --- | --- | --- | --- | --- |
-| **小米语音遥控器 (`RC003`)** | VID `2717` / PID `32B8`（名称常含 `MI RC`） | BLE GATT ATVV（`AB5E0001`） | Raw Input + BthPort ETW 补取返回与音量加减（含 `0x0064` 八字节报告） | **已在 Windows 11 真机验证**（方向、确认、主页、菜单、返回、音量加减、电源与语音） |
-| **小米遥控器 (`RC001` 等同系)** | VID `2717` | BLE GATT ATVV（`AB5E0001`） | Raw Input + Xiaomi HID/ETW 解析 | 协议共享实现，**Windows 真机验收待补** |
-| **G9N9N — 8 字节索引批次 (`0x0110`)** | `18D1:9450`（ATT 句柄 `0x0029`） | BLE GATT ATVV（`0x08 -> MIC_OPEN -> 0x04`） | BthPort ETW 解析 8 字节索引 `[code, 0..0]`（命中 `0x0029` 后自动锁定） | **已在 Windows 11 真机验证** |
-| **G9N9N — 规范 Report 1 两字节/三字节批次 (`0x0110 / FW 26.2`)** | `18D1:9450`，`HID 0x0110` / 固件 `26.2` | 同上 ATVV 语音链路 | BthPort ETW 解析 2 字节索引 `[code, slot2]` 与含 ID 3 字节 `[0x01, code, slot2]`（均解码首键 `code`） | 协议实现并通过单元测试，**对应批次 Windows 真机验收待补** |
-| **G9N9N — 1 字节短包批次 (`A0 / FW 26.6` `26.6-GLOBAL`, `0x0110`)** | `18D1:9450`，`DIS 2A24=A0`，固件 `26.6` / 软件 `26.6-GLOBAL`，硬件 `PVT/MP`，`HID 0x0110`（见 [remote-buddy#492](https://github.com/zfdang/remote-buddy/issues/492)） | ATVV v1.0（16 kHz / 160B 帧）；macOS `ci=12 (15ms)` 下按住与 `0C 00` 开麦均卡在 ~30.05 ms（~32–33 帧/秒，丢约 1/3 帧），人声断续失真（独立 CoreBluetooth 客户端可复现）；Windows 端尚未实测 | Report ID `1` 声明 3B、实发 1B 短包（macOS 经 `BTLEServer` 日志实测 12 键）；Windows 走 BthPort ETW 1 字节索引解析 | **Windows 真机验收待补**；macOS 已收 Probe 与对照实测（[#492](https://github.com/zfdang/remote-buddy/issues/492)），语音掉帧严重，**不推荐新购** |
-| **G9N9N — 1 字节短包批次 (`A0 / FW 26.7` 含 `26.7-JP`、`26.7-GLOBAL`, `0x0110 / FW 26.0`)** | `18D1:9450`，硬件 `PVT/MP`，如句柄 `0x0046` | ATVV 语音链路（`ATT MTU 247`）；`26.7-GLOBAL` 实测**拒绝主机主动 `MIC_OPEN`（回 `0C 0F FF`）**，不支持智能切换免提 | BthPort ETW 直接解析 1 字节索引 `[code]` 与 `[0x00]` 松开（以及 2 字节 `[c1, c2]`，解码首键 `c1`） | `26.7-GLOBAL` 已收 Probe（[#169](https://github.com/zfdang/remote-buddy-windows/issues/169)）：**不支持主动开麦、兼容性差，不推荐新购**；仅按住说话可用 |
-| **G9N9N — 韩国产 `A3 / FW 26.0` 直发 `AudioStart` 批次 (`0x0110`)** | `18D1:9450`，`DIS 2A24=A3`，固件 `26.0`，硬件 `CR PVT/MP`，`HID 0x0110`（见 [#118](https://github.com/zfdang/remote-buddy-windows/issues/118)） | BLE GATT ATVV v1.0（`frame_size=240` / 16 kHz，**不发 `0x08` 直接发送 `0x04 03 02 <sid> -> 0x00 02`**；主机 `0x0C 00 -> 0x04 00 02 00` 正常） | BthPort ETW 在 `attr=0x0046` 实测 1 字节载荷（如主页 `0A` / 松开 `00`），按 1 字节索引解析 | 智能切换双路径已适配并通过单元测试，**全键与智能切换真机验收待补** |
-| **G9N9N — `HID 0x011B` Report 2 批次** | `18D1:9450`，`HID 0x011B`（DIS `HID_MOUSE`，固件 `0.0.1`，见 [#344](https://github.com/zfdang/remote-buddy/issues/344)） | 同上 ATVV 语音链路 | BthPort ETW 解析 2 字节/3 字节小端 Consumer Usage（及含 ID `0x02` 3 字节） | **已在 Windows 11 真机验证**（按键映射 + 语音链路，报文见下文） |
-| **G9N9N 外观 — `ZTKA-IR57` 非标准批次 (`18D1:9451 / HID 0x0105 / FW V3.4.2.1`)** | `18D1:9451`，`HID 0x0105`，`DIS 2A24=ZTKA-IR57`，固件 `V3.4.2.1` / 软件 `V1.04` / 硬件 `PVT`，广播名 `Google TV Remote`（与 `GY3LE` 共用 `18D1:9451`，按 `2A24` 区分；见 [remote-buddy#374](https://github.com/zfdang/remote-buddy/issues/374)） | BLE GATT ATVV（8 kHz IMA-ADPCM / 134B 帧，升采样至 16 kHz），支持按住说话与点按免提 | BthPort ETW 解析 Report ID `2` 紧凑 2 字节码 `01`–`0D`，音量走 Report ID `1`（6 字节） | 协议实现并通过单元测试，**Windows 真机验收待补**；macOS 端 [#374](https://github.com/zfdang/remote-buddy/issues/374) 用户已实测可用，因采样率仅 8 kHz 且属罕见非标准批次，**不推荐新购** |
-| **Google `GY3LE`** | `18D1:9451`（`2A24` 非 `ZTKA-IR57` 或读取失败时归入 `GY3LE`）及同系候选名称识别 | BLE GATT ATVV | 按 G9N9N 同系列规则解析 | **Windows 真机验收待补** |
-| **T1-Remote** | VID `620A` / PID `0407` | BLE GATT ATVV（16 kHz / 8 kHz 等） | Raw Input / 直接 HID / ETW | **Windows 真机验收待补** |
+| **小米语音遥控器 (`RC003`)** | VID `2717` / PID `32B8`（名称常含 `MI RC`） | BLE GATT ATVV（`AB5E0001`） | 8 字节键盘报告，`0xF1` 返回、`0x80`/`0x81` 音量（历史句柄 `0x0064`） | **Hook 已在 Windows 11 真机验证**（方向、确认、主页、菜单、返回、音量加减、电源与语音） |
+| **小米遥控器 (`RC001` 等同系)** | VID `2717` | BLE GATT ATVV（`AB5E0001`） | 与 RC003 共享键盘码表 | 协议共享实现，**Windows 真机验收待补** |
+| **G9N9N — 8 字节索引批次 (`0x0110`)** | `18D1:9450`（历史句柄 `0x0029`） | BLE GATT ATVV（`0x08 -> MIC_OPEN -> 0x04`） | 8 字节索引 `[code, 0..0]` | **Hook 已在 Windows 11 真机验证** |
+| **G9N9N — 规范 Report 1 两字节/三字节批次 (`0x0110 / FW 26.2`)** | `18D1:9450`，`HID 0x0110` / 固件 `26.2` | 同上 ATVV 语音链路 | 2 字节索引 `[code, slot2]` 与含 ID 3 字节 `[0x01, code, slot2]`（均解码首键 `code`） | 协议实现并通过单元测试，**对应批次 Windows 真机验收待补** |
+| **G9N9N — 1 字节短包批次 (`A0 / FW 26.6` `26.6-GLOBAL`, `0x0110`)** | `18D1:9450`，`DIS 2A24=A0`，固件 `26.6` / 软件 `26.6-GLOBAL`，硬件 `PVT/MP`，`HID 0x0110`（见 [remote-buddy#492](https://github.com/zfdang/remote-buddy/issues/492)） | ATVV v1.0（16 kHz / 160B 帧）；macOS `ci=12 (15ms)` 下按住与 `0C 00` 开麦均卡在 ~30.05 ms（~32–33 帧/秒，丢约 1/3 帧），人声断续失真（独立 CoreBluetooth 客户端可复现）；Windows 端尚未实测 | Report ID `1` 声明 3B、实发 1B 短包（macOS 经 `BTLEServer` 日志实测 12 键）；1 字节索引 `[code]` | **Windows 真机验收待补**；macOS 已收 Probe 与对照实测（[#492](https://github.com/zfdang/remote-buddy/issues/492)），语音掉帧严重，**不推荐新购** |
+| **G9N9N — 1 字节短包批次 (`A0 / FW 26.7` 含 `26.7-JP`、`26.7-GLOBAL`, `0x0110 / FW 26.0`)** | `18D1:9450`，硬件 `PVT/MP`，如历史句柄 `0x0046` | ATVV 语音链路（`ATT MTU 247`）；`26.7-GLOBAL` 实测**拒绝主机主动 `MIC_OPEN`（回 `0C 0F FF`）**，不支持智能切换免提 | 1 字节索引 `[code]` 与 `[0x00]` 松开（以及 2 字节 `[c1, c2]`，解码首键 `c1`） | `26.7-GLOBAL` 已收 Probe（[#169](https://github.com/zfdang/remote-buddy-windows/issues/169)）：**不支持主动开麦、兼容性差，不推荐新购**；仅按住说话可用 |
+| **G9N9N — 韩国产 `A3 / FW 26.0` 直发 `AudioStart` 批次 (`0x0110`)** | `18D1:9450`，`DIS 2A24=A3`，固件 `26.0`，硬件 `CR PVT/MP`，`HID 0x0110`（见 [#118](https://github.com/zfdang/remote-buddy-windows/issues/118)） | BLE GATT ATVV v1.0（`frame_size=240` / 16 kHz，**不发 `0x08` 直接发送 `0x04 03 02 <sid> -> 0x00 02`**；主机 `0x0C 00 -> 0x04 00 02 00` 正常） | 历史 `attr=0x0046` 实测 1 字节载荷（如主页 `0A` / 松开 `00`），按 1 字节索引解析 | 智能切换双路径已适配并通过单元测试，**全键与智能切换真机验收待补** |
+| **G9N9N — `HID 0x011B` Report 2 批次** | `18D1:9450`，`HID 0x011B`（DIS `HID_MOUSE`，固件 `0.0.1`，见 [#344](https://github.com/zfdang/remote-buddy/issues/344)） | 同上 ATVV 语音链路 | 2 字节/3 字节小端 Consumer Usage（及含 ID `0x02` 3 字节） | 历史版本 **Windows 11 真机验证**（按键映射 + 语音链路，报文见下文）；当前 Hook 验收待补 |
+| **G9N9N 外观 — `ZTKA-IR57` 非标准批次 (`18D1:9451 / HID 0x0105 / FW V3.4.2.1`)** | `18D1:9451`，`HID 0x0105`，`DIS 2A24=ZTKA-IR57`，固件 `V3.4.2.1` / 软件 `V1.04` / 硬件 `PVT`，广播名 `Google TV Remote`（与 `GY3LE` 共用 `18D1:9451`，按 `2A24` 区分；见 [remote-buddy#374](https://github.com/zfdang/remote-buddy/issues/374)） | BLE GATT ATVV（8 kHz IMA-ADPCM / 134B 帧，升采样至 16 kHz），支持按住说话与点按免提 | Report ID `2` 紧凑 2 字节码 `01`–`0D`，音量走 Report ID `1`（6 字节） | `ZTKAIR57Protocol.TryDecodeReport` 与 HOGP 分派单测覆盖，**Windows 真机验收待补**；macOS 端 [#374](https://github.com/zfdang/remote-buddy/issues/374) 用户已实测可用，因采样率仅 8 kHz 且属罕见非标准批次，**不推荐新购** |
+| **Google `GY3LE`** | `18D1:9451`（`2A24` 非 `ZTKA-IR57` 或读取失败时归入 `GY3LE`）及同系候选名称识别 | BLE GATT ATVV | 按 G9N9N 同系列规则解析，`0x0089`/`0x0189`/`0x0079`/`0x022A` 归 `Custom` | 协议单测覆盖，**Windows 真机验收待补** |
+| **T1-Remote** | VID `620A` / PID `0407` | BLE GATT ATVV（16 kHz / 8 kHz 等） | 9B 键盘、3/5B Consumer、2B System、4/5B Mouse/Vendor | `T1RemoteProtocol` 单测覆盖，**Windows 真机验收待补** |
 
 ---
 
-## 二、短报告 G9N9N 批次为何需要底层蓝牙恢复（Windows ETW / macOS BTLEServer 日志）？
+## 二、短报告 G9N9N 批次的报文差异与历史恢复方案
 
 市面上的 G9N9N 兼容款尽管同为 `18D1:9450`、DIS 型号常见 `A0` / `A3`，甚至 HID Version 同为 `0x0110`，仍存在三种主要 HID 报告实现差异：
 
@@ -36,7 +36,7 @@
 
 在 macOS 上，`BTLEServer`（或系统 HID 驱动）会对所有报告严格校验“实际字节数是否等于描述符声明长度”，长度不符会在送达应用层的 `IOHID` 之前被静默丢弃；因此 macOS 版 Remote Buddy 针对这类短报告批次，也提供可选的 **`BTLEServer` 蓝牙日志恢复（`.mobileconfig`，默认关闭）** 从系统蓝牙日志内存中恢复短报文以支持各类 G9N9N 型号。
 
-在 Windows 上，Remote Buddy 通过 **BthPort ETW（Event 402）** 读取蓝牙栈提供的 **HCI ACL / L2CAP / ATT（`0x1B` Notification / `0x1D` Indication）帧**。只要 Windows 提供载荷且应用能确认连接归属，就可以尝试解码实际报文，即使字节数与 HID 描述符不同。Windows 可能省略载荷，连接探测也可能匹配失败。
+在 Windows 上，**早期版本**通过 BthPort ETW（Event 402）读取 HCI ACL / L2CAP / ATT 帧以恢复这类短报告；该路径受系统载荷裁剪与连接归属限制，现已移除。**当前版本**由 `WUDFHost.exe` 内 Frida Gadget Hook `HogpGattAdapter::OnReportValueChanged` 直接读取 WinRT `IBuffer` 中的完整 HID 报告（1–64 B），按 6B 蓝牙 MAC（正/反序）归属后整包清零并原样上报 App，再由 `G9N9NProtocol.TryParseReport` / `ZTKAIR57Protocol.TryDecodeReport` 解码。
 
 > 注意：ATVV 语音按键与 16 kHz 4-bit IMA-ADPCM 音频流走独立的 BLE GATT 服务（`AB5E0001`），与上述 HID 报告格式无关（ATVV `codec = 0x02` 表示 16 kHz 采样率下的 IMA-ADPCM 压缩流，解码还原后为 16 kHz / 16-bit 单声道 PCM，而非空口直传未压缩 PCM）。各批次语音启动存在两条路径：`0x08 (StartSearch) -> MIC_OPEN (0x0C) -> 0x04 (AudioStart)`，以及跳过 `0x08` 直接发送 `0x04 (AudioStart)`（如 `A3 / 26.0`、部分 `0x011B`）。智能切换按能力位统一适配所有支持智能切换的 Google ATVV 遥控器（`G9N9N`、`GY3LE`、`ZTKA-IR57`；不影响 `T1-Remote`、小米 `RC003` 与纯「按住说话」模式），同时兼容上述两条路径，默认按**实际音频流时长（`AudioStart` 至 `AudioStop` 的流持续时间，而非物理按键总按住时长；若 `0x08 -> MIC_OPEN -> 0x04` 握手存在明显 BLE 往返延迟，实际音频流不足 `0.7s` 的短暂按住也会进入免提）**判定短按免提（`< 0.7s`）或长按松手即停（`>= 0.7s`）；仅 `HID 0x011B` 额外保留前文所述的 `1.0–1.5s` 零音频延迟短按兼容窗口作为单独例外。
 
@@ -165,9 +165,11 @@ DoubaoInput（`RAlt`）与 WeChatInput（`Ctrl+F5`）两种工具均发射成功
 
 ---
 
-## 四、如何保证原有 `0x0029` 已验证型号零回归？
+## 四、历史 ETW 时代的句柄防回归设计（归档参考）
 
-放开其他 GATT 句柄以兼容多批次时，最大的风险是把 ATVV 控制包、电池电量通知（如 `0x0A` 误判成 Home 键 `Win+Tab`）或鼠标包误当作按键。系统通过四层防护消除回归风险：
+> 当前 Hook 架构不再按 GATT 句柄过滤：目标遥控器在 `HogpGattAdapter::OnReportValueChanged` 的输入由驱动宿主按 MAC 精确归属，ATVV 语音走独立 GATT 服务、不经过该 HID 回调，因此不存在 ATVV 控制包撞码按键的问题。以下四层为旧 ETW 方案的防回归机制，保留供历史抓包对照。
+
+放开其他 GATT 句柄以兼容多批次时，旧方案最大的风险是把 ATVV 控制包、电池电量通知或鼠标包误当作按键：
 
 1. **动态 GATT 布局发现与 HID 句柄范围限制（[WinRtBluetoothManager](../src/RemoteBuddy.Platform.Windows/Bluetooth/WinRtBluetoothManager.cs)）**
    - 连接 G9N9N 后，向系统缓存读取一次完整的 GATT 服务列表，定位 HID Service（`0x1812`）的起止句柄范围 `[HidHandleStart, HidHandleEnd]`。
@@ -185,7 +187,7 @@ DoubaoInput（`RAlt`）与 WeChatInput（`Ctrl+F5`）两种工具均发射成功
 
 ## 五、新变种诊断日志与问题排查 / 反馈方式
 
-遇到“语音能用但普通按键无反应”时，先看日志能否把 ETW 通知关联到遥控器，再根据实际收到的按键报文判断编码。相同的型号、固件和 HID 版本也可能使用不同的按键编码。
+遇到“语音能用但普通按键无反应”时，先确认日志中 `Matched built-in hidovergatt.dll layout`、`hogpState=ready`、`WUDFHost HOGP report ... intercepted=True`，再根据 `raw=` 原始报文判断编码是否已被 `G9N9NProtocol` / `ZTKAIR57Protocol` 识别。相同的型号、固件和 HID 版本也可能使用不同的按键编码。可用「新遥控器探测」导出完整 `hogp_report` 报告。
 
 ### 1. 日志文件位置
 
@@ -213,21 +215,20 @@ DoubaoInput（`RAlt`）与 WeChatInput（`Ctrl+F5`）两种工具均发射成功
    ```
    记录本机看到的完整 GATT 服务句柄划分、`0x1812` HID 区间以及排除清单。
 
-3. **报告格式与逐键报文 (`ChromecastEtwReceiver`)**
+3. **当前 Hook 逐包报告与按键分派（`WudfHidTapReceiver` / `MainViewModel`）**
+   ```text
+   WUDFHost HOGP report: len=8, intercepted=True, raw=0300000000000000, addr=0x...
+   Ordinary button decoded: source=WudfTap, button=Up, addr=0x...
+   ```
+   每条 HOGP / `keyboard_report` / `consumer_report` 都保留完整 `raw=` 十六进制、长度、`intercepted` 与设备地址；心跳 `Gadget heartbeat` 记录 `hogpState=ready, macMatches, reportsEmitted, bufferFailures`。
+
+4. **历史版本 ETW 日志样例（旧架构归档）**
    ```text
    G9N9N ETW report format observed: addr=0x..., attr=0x0046, format=ConsumerUsage2Byte, len=2, sample=4200, button=Up, down=True
    ETW button 0x...: Up Down protocol=GoogleG9N9N acl=0x0801 attr=0x0046 opcode=0x1B len=2 format=ConsumerUsage2Byte report=4200
-   ```
-   每个已识别的按下或松开事件都带实际报文。若 Windows 省略了载荷，日志记为 `report=redacted`。若 ETW 还未绑定，`ETW unassigned notification` 只记录候选通知的句柄和长度，设备归属仍待确认。
-
-4. **未识别或区间外的按键通知 (`ChromecastEtwReceiver`)**
-   ```text
    G9N9N ETW unrecognized notification [UnknownPayload]: addr=0x..., attr=0x0048, opcode=0x1B, len=4, hex=02420000 (hidRange=0x0025..0x0050)
    ```
-   * `[UnknownPayload]`：在 HID 句柄范围内收到了暂未识别的载荷长度或键值，`hex=` 即为遥控器发出的原始十六进制字节。超过 **16 字节** 的载荷会出于音频隐私保护记录为 `hex=<omitted>`，绝不会将音频波形写入日志。
-   * `[OutsideHidRange]`：非排除句柄但在已计算 HID 区间之外收到了通知（例如某些改写了服务排布的兼容固件）。
-   * `[UnlistedAttribute]`：系统未能返回 HID 范围时，回退名单（`0x0029`/`0x0046`）之外收到的通知。
-   * **防刷屏机制**：相同 `(reason, attr, len, hex)` 每次连接只记录 1 次，且每条蓝牙连接最多记录 **32 条** 未识别条目，超过后记录封顶提示并停止追加。
+   上述 `ETW button` / `[UnknownPayload]` / `report=redacted` 为旧版采集日志格式，供解读历史 Issue 抓包使用；当前版本不再输出这些行。历史版本对超过 16 字节的载荷记录为 `hex=<omitted>`，且每条连接最多记录 32 条未识别条目以防刷屏。
 
 ### 3. 遇到不兼容型号时如何反馈？
 
@@ -236,13 +237,10 @@ DoubaoInput（`RAlt`）与 WeChatInput（`Ctrl+F5`）两种工具均发射成功
 1. 先配对并连接问题 G9N9N 遥控器，等待 **5 秒**（让 `G9N9N GATT layout` 与 `Bluetooth remote hardware` 写入日志）。
 2. 打开向导按键测试页（或主界面），对着无反应的按键依次各短按一下（建议按：**上、下、左、右、OK、返回、主页、静音、音量＋、音量－、YouTube、Netflix、电源、输入源**）。
 3. 打开 `%APPDATA%\RemoteBuddy\logs\app.log`（如为隐私考虑可掩码蓝牙 MAC 地址后 6 位），提取包含以下前缀的日志行并在 GitHub Issue 提交：
-   - `Bluetooth remote hardware`
-   - `G9N9N GATT layout`
-   - `ETW bound`
-   - `ETW GATT probe`、`ETW unassigned notification`
-   - `ETW button`、`HidDeviceReader event`、`Mapped keyboard shortcut`、`Mapped media command`
-   - `G9N9N ETW report format observed`
-   - `G9N9N ETW unrecognized notification`
-   - `Windows omitted a verified button code`
+   - `Bluetooth remote hardware`、`G9N9N GATT layout`
+   - `Matched built-in hidovergatt.dll layout`、`WUDFHost Gadget enable ack`、`WUDFHost tap start result`
+   - `Gadget heartbeat`（含 `hogpState`、`macMatches`、`reportsEmitted`、`bufferFailures`）
+   - `WUDFHost HOGP report`、`WUDFHost keyboard event`、`WUDFHost consumer event`
+   - `Ordinary button decoded`、`Mapped keyboard shortcut`、`Mapped media command`
 
-拿到归属明确的报文后，可用 `attr=`、`len=`、`report=` 或 `hex=` 对照实际按键顺序，判断是否命中已有解码格式。若只有未绑定或截断的记录，需要先排查 Windows 的采集和绑定阶段。
+拿到 `raw=` 原始报文后，按实际按键顺序对照 `G9N9NProtocol.TryParseReport` / `ZTKAIR57Protocol.TryDecodeReport` 判断是否命中已有解码格式；若日志中 `hogpState` 非 ready 或 `bufferFailures` 持续增长，先排查 `hidovergatt.dll` 布局是否命中与管理员权限状态。

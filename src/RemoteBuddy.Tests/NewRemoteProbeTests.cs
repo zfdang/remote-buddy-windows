@@ -1,14 +1,12 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-using System.Buffers.Binary;
 using RemoteBuddy.App.Converters;
 using RemoteBuddy.App.Resources;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.App.Views;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Protocols;
-using RemoteBuddy.Platform.Windows.Bluetooth;
 using RemoteBuddy.Platform.Windows.Input;
 using Xunit;
 
@@ -19,20 +17,22 @@ public class NewRemoteProbeTests
     private sealed class FakeNewRemoteProbeBackend : INewRemoteProbeBackend
     {
         public bool IsAdministrator { get; set; } = true;
-        public bool IsBthPortRegistryConfigured { get; set; } = true;
         public bool BluetoothAvailable { get; set; } = true;
         public List<NewRemoteProbeBleCandidate> BleCandidates { get; } = [];
         public List<NewRemoteProbeHidCandidate> HidCandidates { get; } = [];
         public NewRemoteProbeBleResult? NextBleResult { get; set; }
-        public NewRemoteProbeEtwStartResult? NextEtwStartResult { get; set; }
+        public NewRemoteProbeWudfHookSummary? NextWudfHookSummary { get; set; }
         public int StartHidCaptureCalls { get; private set; }
-        public int StopEtwCalls { get; private set; }
+        public int StartWudfHookCalls { get; private set; }
+        public int StopWudfHookCalls { get; private set; }
         public int StopHidCalls { get; private set; }
         public int StopAllCalls { get; private set; }
         public int StopVoiceCalls { get; private set; }
         public bool LastStopVoiceMicClose { get; private set; }
         public byte LastStopVoiceSessionId { get; private set; }
 
+        public Action<NewRemoteProbeWudfHookEvent>? WudfHookEventEmitter { get; private set; }
+        public Action<NewRemoteProbeWudfHookSummary>? WudfHookSummaryUpdater { get; private set; }
         public Action<string, byte[]>? VoiceAudioEmitter { get; private set; }
         public Action<NewRemoteProbeVoicePacketEvent>? VoiceControlEmitter { get; private set; }
         public Action<byte[]>? VoiceFrameEmitter { get; private set; }
@@ -71,19 +71,33 @@ public class NewRemoteProbeTests
         public void ProcessRawInput(nint lParam) { }
         public void StopHidCapture(nint windowHandle) => StopHidCalls++;
 
-        public Task<NewRemoteProbeEtwStartResult> StartEtwCaptureAsync(
+        public Task<NewRemoteProbeWudfHookSummary> StartWudfHookCaptureAsync(
             NewRemoteProbeBleCandidate? bleCandidate,
-            ushort? excludedAudioAttributeHandle,
-            Action<NewRemoteProbeEtwEvent> onEtwEvent,
-            Action<string> log,
-            CancellationToken ct = default)
+            NewRemoteProbeHidCandidate? hidCandidate,
+            Action<NewRemoteProbeWudfHookEvent> onHookEvent,
+            Action<NewRemoteProbeWudfHookSummary> onSummaryUpdated,
+            Action<string> log)
         {
-            return Task.FromResult(NextEtwStartResult ?? new NewRemoteProbeEtwStartResult(true, 0x0040, null));
+            StartWudfHookCalls++;
+            WudfHookEventEmitter = onHookEvent;
+            WudfHookSummaryUpdater = onSummaryUpdated;
+            log("Fake WUDF hook started");
+            return Task.FromResult(NextWudfHookSummary ?? new NewRemoteProbeWudfHookSummary
+            {
+                Attempted = true,
+                Connected = true,
+                HostPid = 4321,
+                SourceKey = "112233445566",
+                ExclusiveSourceVerified = true,
+                GadgetVersion = "17.15.3",
+                HidOverGattSha256 = "abcdef1234567890",
+                HidOverGattLayoutMatched = true,
+                HidOverGattBuildVersion = "10.0.26100.1",
+                Status = "connected"
+            });
         }
 
-        public void StopEtwCapture() => StopEtwCalls++;
-        public bool TryConfigureBthPortRegistry() => true;
-        public Task<(bool Success, string Message)> RestartBluetoothAdapterAsync() => Task.FromResult((true, "OK"));
+        public void StopWudfHookCapture() => StopWudfHookCalls++;
         public bool RestartAsAdministrator() => false;
         public void OpenBluetoothSettings() { }
 
@@ -309,18 +323,31 @@ public class NewRemoteProbeTests
     }
 
     [Fact]
-    public void EtwEventAllZeroReleaseDoesNotMarkButtonCaptured()
+    public void WudfHookEventAllZeroReleaseDoesNotMarkButtonCaptured()
     {
-        var zeroRelease = new NewRemoteProbeEtwEvent(100, 0x0029, 0x1B, 8, 8, "00 00 00 00 00 00 00 00", IsRedacted: false);
-        Assert.True(zeroRelease.IsAllZeroRelease);
-        Assert.False(zeroRelease.ShouldMarkButtonCaptured);
+        var zeroHogpRelease = new NewRemoteProbeWudfHookEvent(100, "hogp_report", 8, "00 00 00 00 00 00 00 00");
+        Assert.True(zeroHogpRelease.IsAllZeroRelease);
+        Assert.False(zeroHogpRelease.ShouldMarkButtonCaptured);
 
-        var keyDown = new NewRemoteProbeEtwEvent(110, 0x0029, 0x1B, 8, 8, "0A 00 00 00 00 00 00 00", IsRedacted: false);
-        Assert.False(keyDown.IsAllZeroRelease);
-        Assert.True(keyDown.ShouldMarkButtonCaptured);
+        var hogpPress = new NewRemoteProbeWudfHookEvent(110, "hogp_report", 8, "0A 00 00 00 00 00 00 00");
+        Assert.False(hogpPress.IsAllZeroRelease);
+        Assert.True(hogpPress.ShouldMarkButtonCaptured);
 
-        var redacted = new NewRemoteProbeEtwEvent(120, 0x0029, 0x1B, null, 8, null, IsRedacted: true);
-        Assert.False(redacted.ShouldMarkButtonCaptured);
+        var zeroKbRelease = new NewRemoteProbeWudfHookEvent(120, "keyboard_report", 8, "00 00 00 00 00 00 00 00");
+        Assert.True(zeroKbRelease.IsAllZeroRelease);
+        Assert.False(zeroKbRelease.ShouldMarkButtonCaptured);
+
+        var kbPress = new NewRemoteProbeWudfHookEvent(130, "keyboard_report", 8, "00 00 3E 00 00 00 00 00");
+        Assert.False(kbPress.IsAllZeroRelease);
+        Assert.True(kbPress.ShouldMarkButtonCaptured);
+
+        var zeroConsumerRelease = new NewRemoteProbeWudfHookEvent(140, "consumer_report", 3, "02 00 00");
+        Assert.True(zeroConsumerRelease.IsAllZeroRelease);
+        Assert.False(zeroConsumerRelease.ShouldMarkButtonCaptured);
+
+        var consumerPress = new NewRemoteProbeWudfHookEvent(150, "consumer_report", 3, "02 23 02");
+        Assert.False(consumerPress.IsAllZeroRelease);
+        Assert.True(consumerPress.ShouldMarkButtonCaptured);
     }
 
     [Fact]
@@ -405,82 +432,6 @@ public class NewRemoteProbeTests
     }
 
     [Fact]
-    public void NewRemoteProbeEtwCapture_BindsMarkerCapturesRawAndRedactedAndExcludesAudio()
-    {
-        var marker = Guid.Parse("11223344-5566-7788-99AA-BBCCDDEEFF00");
-        var capture = new NewRemoteProbeEtwCapture();
-        capture.Configure(marker, excludedAttributes: [0x0055]);
-
-        var events = new List<NewRemoteProbeEtwCapture.ProbeRawEtwPacket>();
-        ushort? boundHandle = null;
-        capture.EventObserved += evt => events.Add(evt);
-        capture.HandleBound += h => boundHandle = h;
-
-        byte[] requestAtt =
-        [
-            0x06, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x28,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-        ];
-        marker.TryWriteBytes(requestAtt.AsSpan(7), bigEndian: true, out _);
-        requestAtt.AsSpan(7).Reverse();
-
-        // Outgoing ATT probe on handle 0x0041
-        capture.ProcessPacket(4, BuildAclPacket(0x0041, requestAtt));
-        Assert.Null(boundHandle);
-
-        // Foreign handle notification must be ignored
-        capture.ProcessPacket(3, BuildAclPacket(0x0099, [0x1B, 0x29, 0x00, 0xAA]));
-        Assert.Empty(events);
-
-        // Matching ATT Error Response (Attribute Not Found for opcode 0x06) binds handle 0x0041
-        capture.ProcessPacket(3, BuildAclPacket(0x0041, [0x01, 0x06, 0x01, 0x00, 0x0A]));
-        Assert.Equal((ushort)0x0041, boundHandle);
-
-        // Excluded ATVV audio attribute handle 0x0055 must be skipped
-        capture.ProcessPacket(3, BuildAclPacket(0x0041, [0x1B, 0x55, 0x00, 0xDE, 0xAD, 0xBE, 0xEF]));
-        Assert.Empty(events);
-
-        // Raw button notification on handle 0x0029
-        capture.ProcessPacket(3, BuildAclPacket(0x0041, [0x1B, 0x29, 0x00, 0x0C, 0x00]));
-        Assert.Single(events);
-        Assert.Equal((ushort)0x0029, events[0].AttributeHandle);
-        Assert.Equal("0C 00", events[0].RawHex);
-        Assert.False(events[0].IsRedacted);
-
-        // Truncated/redacted ATT notification (declared 5 bytes ATT = 2B payload, captured 3 bytes)
-        capture.ProcessPacket(3, BuildTruncatedAclPacket(0x0041, l2capLength: 5, [0x1B, 0x46, 0x00]));
-        Assert.Equal(2, events.Count);
-        Assert.True(events[1].IsRedacted);
-        Assert.Equal(2, events[1].ExpectedByteCount);
-
-        // Large payload (> 16 bytes) must omit raw hex to protect potential audio bytes
-        byte[] largePayloadAtt = new byte[3 + 20];
-        largePayloadAtt[0] = 0x1B;
-        largePayloadAtt[1] = 0x77;
-        largePayloadAtt[2] = 0x00;
-        Array.Fill(largePayloadAtt, (byte)0xAA, 3, 20);
-        capture.ProcessPacket(3, BuildAclPacket(0x0041, largePayloadAtt));
-        Assert.Equal(3, events.Count);
-        Assert.False(events[2].IsRedacted);
-        Assert.Equal(20, events[2].ByteCount);
-        Assert.Equal("<omitted>", events[2].RawHex);
-        Assert.False(new NewRemoteProbeEtwEvent(130, 0x0077, 0x1B, 20, 20, "<omitted>", IsRedacted: false).ShouldMarkButtonCaptured);
-
-        // HCI Disconnect Complete unbinds handle 0x0041
-        capture.ProcessPacket(2, [0x05, 0x04, 0x00, 0x41, 0x00, 0x13]);
-        capture.ProcessPacket(3, BuildAclPacket(0x0041, [0x1B, 0x29, 0x00, 0x01]));
-        Assert.Equal(3, events.Count);
-    }
-
-    [Fact]
-    public void BuildExcludedAudioAttributes_IncludesDeclarationAndValueHandles()
-    {
-        Assert.Empty(WindowsNewRemoteProbeBackend.BuildExcludedAudioAttributes(null));
-        Assert.Equal([0x003B, 0x003C], WindowsNewRemoteProbeBackend.BuildExcludedAudioAttributes(0x003B));
-        Assert.Equal([0xFFFF], WindowsNewRemoteProbeBackend.BuildExcludedAudioAttributes(0xFFFF));
-    }
-
-    [Fact]
     public void CandidateMatcherPrefersAddressThenContainerThenExactThenPartialThenSingleFallback()
     {
         var cid = Guid.NewGuid();
@@ -516,6 +467,22 @@ public class NewRemoteProbeTests
         tap.AudioStreamStats.RecordPacket("AB5E0003", [0x88, 0x88, 0x04, 0x05, 0x06], 130);
         tap.EvaluateResult();
 
+        var hookSummary = new NewRemoteProbeWudfHookSummary
+        {
+            Attempted = true,
+            Connected = true,
+            HostPid = 4321,
+            SourceKey = "112233445566",
+            ExclusiveSourceVerified = true,
+            GadgetVersion = "17.15.3",
+            HidOverGattSha256 = "abcdef1234567890",
+            HidOverGattLayoutMatched = true,
+            HidOverGattBuildVersion = "10.0.26100.1",
+            Status = "connected"
+        };
+        hookSummary.ReportKindCounts["hogp_report"] = 2;
+        hookSummary.HogpReportLengthCounts[8] = 2;
+
         var report = new NewRemoteProbeReport
         {
             GeneratedAt = DateTimeOffset.FromUnixTimeSeconds(1_764_926_400),
@@ -546,12 +513,13 @@ public class NewRemoteProbeTests
                 ParsedFrameSize = 160,
                 ParsedSampleRateHz = 16000
             },
-            EtwCaptureEnabled = true,
-            BthPortRegistryConfigured = true,
-            EtwBoundAclHandle = 0x0040,
+            WudfHook = hookSummary,
             ButtonRecords =
             [
-                new NewRemoteProbeButtonRecord(NewRemoteProbeButtonSlot.Ok, NewRemoteProbeButtonStatus.Captured),
+                new NewRemoteProbeButtonRecord(
+                    NewRemoteProbeButtonSlot.Ok,
+                    NewRemoteProbeButtonStatus.Captured,
+                    wudfHookEvents: [new NewRemoteProbeWudfHookEvent(42, "hogp_report", 8, "0A 00 00 00 00 00 00 00")]),
                 new NewRemoteProbeButtonRecord(NewRemoteProbeButtonSlot.Menu, NewRemoteProbeButtonStatus.NotPresent),
                 new NewRemoteProbeButtonRecord("c1", "YouTube", NewRemoteProbeButtonStatus.Captured)
             ],
@@ -568,6 +536,9 @@ public class NewRemoteProbeTests
         string logText = report.RenderLogText();
         Assert.Contains("probe_schema=2", logText);
         Assert.Contains("platform=windows", logText);
+        Assert.Contains("[WUDF_HOOK]", logText);
+        Assert.Contains("host_pid=4321", logText);
+        Assert.Contains("WUDF_HOOK +42ms kind=hogp_report bytes=8 intercepted=false hex=0A 00 00 00 00 00 00 00", logText);
         Assert.Contains("status=not_present", logText);
         Assert.DoesNotContain("status=skipped", logText);
         Assert.Contains("result_basis=tap_stream_lt_900ms_device_sent_audio_stop", logText);
@@ -578,7 +549,7 @@ public class NewRemoteProbeTests
     }
 
     [Fact]
-    public async Task ProbeViewModel_DrivesWorkflowGatesCaptureAndStopsEtwBeforeVoice()
+    public async Task ProbeViewModel_DrivesWorkflowRecordsWudfHookEventsAndStopsOnReview()
     {
         var backend = new FakeNewRemoteProbeBackend();
         var ble = new NewRemoteProbeBleCandidate("ble-1", 0x112233445566, "Test Remote", true, null, []);
@@ -608,30 +579,27 @@ public class NewRemoteProbeTests
         await vm.NextStepAsync();
         Assert.Equal(NewRemoteProbeStep.CaptureStandardButtons, vm.CurrentStep);
         Assert.False(vm.CanProceed);
+        Assert.Equal(1, backend.StartWudfHookCalls);
+        Assert.True(vm.WudfHookSummary.Connected);
+        Assert.False(string.IsNullOrWhiteSpace(vm.WudfHookStatusDisplay));
 
-        // Simulate capturing OK via HID, marking next as NoResponse, and remaining 10 as NotPresent
+        // Simulate capturing OK via HID + WudfHook, verify ClearActiveButton clears both
         vm.HandleHidSample(new NewRemoteProbeHidEventSample(10, "direct_hid", "report", 1, 2, "0C 00"));
+        vm.HandleWudfHookEvent(new NewRemoteProbeWudfHookEvent(25, "hogp_report", 8, "01 00 00 00 00 00 00 00"));
         Assert.Equal(NewRemoteProbeButtonStatus.Captured, vm.StandardButtonItems[0].Status);
+        Assert.Single(vm.StandardButtonItems[0].Record.WudfHookEvents);
 
-        vm.SelectButton(vm.StandardButtonItems[1]);
-        vm.MarkActiveButtonNoResponse();
-        Assert.Equal(NewRemoteProbeButtonStatus.NoEvent, vm.StandardButtonItems[1].Status);
-        Assert.True(vm.IsEtwRecoveryExpanded);
-        Assert.True(vm.ShouldSuggestEtwRecovery);
-
-        // Enable ETW and verify ClearActiveButton clears HID + WinKey + ETW events
-        vm.EtwCaptureEnabled = true;
-        await Task.Delay(30);
-        vm.SelectButton(vm.StandardButtonItems[0]);
-        vm.HandleEtwEvent(new NewRemoteProbeEtwEvent(25, 0x0029, 0x1B, 2, 2, "01 00", false));
-        Assert.Single(vm.StandardButtonItems[0].Record.EtwEvents);
         vm.ClearActiveButton();
         Assert.Equal(NewRemoteProbeButtonStatus.Pending, vm.StandardButtonItems[0].Status);
         Assert.Empty(vm.StandardButtonItems[0].Record.HidEvents);
-        Assert.Empty(vm.StandardButtonItems[0].Record.EtwEvents);
+        Assert.Empty(vm.StandardButtonItems[0].Record.WudfHookEvents);
 
-        // Resolve all 12 standard buttons
-        foreach (var item in vm.StandardButtonItems)
+        // Capture OK via WudfHook alone
+        vm.HandleWudfHookEvent(new NewRemoteProbeWudfHookEvent(30, "keyboard_report", 8, "00 00 28 00 00 00 00 00"));
+        Assert.Equal(NewRemoteProbeButtonStatus.Captured, vm.StandardButtonItems[0].Status);
+
+        // Resolve remaining standard buttons
+        foreach (var item in vm.StandardButtonItems.Skip(1))
         {
             vm.SelectButton(item);
             vm.MarkActiveButtonNotPresent();
@@ -645,29 +613,35 @@ public class NewRemoteProbeTests
         // Unsaved freeform draft blocks NextStep until saved or cancelled
         vm.BeginFreeformCapture();
         vm.FreeformButtonLabel = "Star";
+        vm.HandleWudfHookEvent(new NewRemoteProbeWudfHookEvent(50, "consumer_report", 3, "02 23 02"));
         Assert.False(vm.CanProceed);
         vm.CommitFreeformButton();
         Assert.True(vm.CanProceed);
         Assert.Single(vm.CustomButtonItems);
+        Assert.Equal(NewRemoteProbeButtonStatus.Captured, vm.CustomButtonItems[0].Status);
+        Assert.Single(vm.CustomButtonItems[0].Record.WudfHookEvents);
 
-        // Entering Step 5 stops ETW capture
+        // Step 5 keeps WudfHook active so voice button hook packets are also captured
         await vm.NextStepAsync();
         Assert.Equal(NewRemoteProbeStep.CaptureVoice, vm.CurrentStep);
-        Assert.True(backend.StopEtwCalls >= 1);
 
         // Run HostInitiatedMicOpen voice test and stop
         await vm.StartVoiceTestAsync(NewRemoteProbeVoiceTestMode.HostInitiatedMicOpen);
+        vm.HandleWudfHookEvent(new NewRemoteProbeWudfHookEvent(75, "keyboard_report", 8, "00 00 3E 00 00 00 00 00"));
         backend.VoiceFrameEmitter?.Invoke([0x04, 0x00, 0x02, 0x15]);
         backend.VoiceAudioEmitter?.Invoke("AB5E0003", [0x12, 0x34, 0x56, 0x78, 0x9A]);
         await vm.StopVoiceTestAsync();
         Assert.True(backend.LastStopVoiceMicClose);
         Assert.Equal((byte)0x15, backend.LastStopVoiceSessionId);
         Assert.Equal(NewRemoteProbeVoiceModeResult.Supported, vm.HostInitiatedVoiceAttempt.Result);
+        Assert.Single(vm.HostInitiatedVoiceAttempt.WudfHookEvents);
 
         await vm.NextStepAsync();
         Assert.Equal(NewRemoteProbeStep.ReviewAndExport, vm.CurrentStep);
+        Assert.True(backend.StopWudfHookCalls >= 1);
         Assert.Contains("probe_schema=2", vm.RenderedReportText);
-        Assert.Contains("etw_capture_enabled=true", vm.RenderedReportText);
+        Assert.Contains("[WUDF_HOOK]", vm.RenderedReportText);
+        Assert.Contains("WUDF_HOOK +30ms kind=keyboard_report", vm.RenderedReportText);
 
         vm.CopyLog();
         Assert.Equal(vm.RenderedReportText, copiedText);
@@ -677,11 +651,17 @@ public class NewRemoteProbeTests
     }
 
     [Fact]
-    public async Task ProbeViewModel_PreservesEtwFailureMessage_GatesFreeformKeyIntercept_AndRestartsHidOnBackNavigation()
+    public async Task ProbeViewModel_HandlesWudfHookFailure_GatesFreeformKeyIntercept_AndRestartsCaptureOnBackNavigation()
     {
         var backend = new FakeNewRemoteProbeBackend
         {
-            NextEtwStartResult = new NewRemoteProbeEtwStartResult(false, null, "需要管理员权限才能启动 BthPort ETW 捕获。")
+            NextWudfHookSummary = new NewRemoteProbeWudfHookSummary
+            {
+                Attempted = true,
+                Connected = false,
+                Status = "failed",
+                Reason = "administrator_required"
+            }
         };
         var ble = new NewRemoteProbeBleCandidate("ble-1", 0x112233445566, "Test Remote", true, null, []);
         var hid = new NewRemoteProbeHidCandidate("hid-1", "Test Remote", 0x18D1, 0x9451, 0x0110, 0x112233445566, null, "Bluetooth Low Energy", []);
@@ -693,13 +673,10 @@ public class NewRemoteProbeTests
         await vm.NextStepAsync(); // ProbeBluetooth
         await vm.NextStepAsync(); // CaptureStandardButtons
         Assert.Equal(1, backend.StartHidCaptureCalls);
+        Assert.Equal(1, backend.StartWudfHookCalls);
         Assert.True(vm.ShouldInterceptWindowKeys);
-
-        // ETW failure should uncheck toggle while preserving the error text
-        vm.EtwCaptureEnabled = true;
-        await Task.Delay(40);
-        Assert.False(vm.EtwCaptureEnabled);
-        Assert.Equal("需要管理员权限才能启动 BthPort ETW 捕获。", vm.EtwStatusText);
+        Assert.False(vm.WudfHookSummary.Connected);
+        Assert.Equal("administrator_required", vm.WudfHookSummary.Reason);
 
         foreach (var item in vm.StandardButtonItems)
         {
@@ -715,12 +692,15 @@ public class NewRemoteProbeTests
         Assert.False(vm.ShouldInterceptWindowKeys);
 
         await vm.NextStepAsync(); // CaptureVoice
-        await vm.NextStepAsync(); // ReviewAndExport (stops HID capture)
+        await vm.NextStepAsync(); // ReviewAndExport (stops HID and WudfHook capture)
         Assert.True(backend.StopHidCalls >= 1);
+        Assert.True(backend.StopWudfHookCalls >= 1);
 
         int callsBeforeBack = backend.StartHidCaptureCalls;
-        await vm.PreviousStepAsync(); // Back to CaptureVoice -> restarts HID capture
+        int wudfCallsBeforeBack = backend.StartWudfHookCalls;
+        await vm.PreviousStepAsync(); // Back to CaptureVoice -> restarts HID & WudfHook capture
         Assert.Equal(callsBeforeBack + 1, backend.StartHidCaptureCalls);
+        Assert.Equal(wudfCallsBeforeBack + 1, backend.StartWudfHookCalls);
     }
 
     [Fact]
@@ -775,30 +755,5 @@ public class NewRemoteProbeTests
         {
             Assert.Equal(expectedAddress, HidDeviceReader.TryExtractBluetoothAddressFromHidPath(path));
         }
-    }
-
-    private static byte[] BuildAclPacket(ushort handle, byte[] attPayload)
-    {
-        ushort l2capLen = (ushort)attPayload.Length;
-        ushort aclLen = (ushort)(l2capLen + 4);
-        byte[] packet = new byte[8 + attPayload.Length];
-        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(0, 2), handle);
-        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(2, 2), aclLen);
-        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(4, 2), l2capLen);
-        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(6, 2), 0x0004);
-        attPayload.CopyTo(packet.AsSpan(8));
-        return packet;
-    }
-
-    private static byte[] BuildTruncatedAclPacket(ushort handle, ushort l2capLength, byte[] capturedAttHeader)
-    {
-        ushort aclLen = (ushort)(l2capLength + 4);
-        byte[] packet = new byte[8 + capturedAttHeader.Length];
-        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(0, 2), handle);
-        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(2, 2), aclLen);
-        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(4, 2), l2capLength);
-        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(6, 2), 0x0004);
-        capturedAttHeader.CopyTo(packet.AsSpan(8));
-        return packet;
     }
 }

@@ -19,20 +19,19 @@ public sealed class T1RemoteDefinition : RemoteDefinitionBase
 
     private static readonly RemoteCapabilities SharedCapabilities = new(
         SupportsSmartToggleVoiceMode: false,
-        HasNativeKeyboardNavigation: true,
         SuppressesAcSearchKey: true,
         DropsMultiKeyReleaseFrames: false,
         UsesPreparsedConsumerHid: false,
-        UsesGoogleEtwCapture: false,
         RequiresPnpVersionReadBeforeVoice: false,
         SupportsAtvvMicExtendKeepalive: true,
         SuppressesBrowserHomeKey: true);
 
     private static readonly RemoteCommonPhraseLayout SharedLayout = new(
-        SupportsBaseButtons: false,
+        SupportsBaseButtons: true,
         ExtraButtonRows:
         [
-            [RemoteButton.Mute, RemoteButton.Home]
+            [RemoteButton.Mute, RemoteButton.Home],
+            [null, RemoteButton.Menu]
         ]);
 
     private static readonly RemoteMappingCanvasSpec CanvasSpec = new(
@@ -58,24 +57,33 @@ public sealed class T1RemoteDefinition : RemoteDefinitionBase
     public override IReadOnlyList<ushort> VendorIds { get; } = [T1RemoteProtocol.VendorId];
     public override IReadOnlyList<ushort> ProductIds { get; } = [T1RemoteProtocol.ProductId];
     public override IReadOnlyList<string> HidPathKeywords { get; } = ["T1-REMOTE"];
-    public override RemoteEtwStrategy EtwStrategy => RemoteEtwStrategy.T1Remote;
     protected override string UsageGuideTitleKey => "Devices_Guide_T1_Title";
     protected override IReadOnlyList<string> UsageGuideStepKeys => GuideSteps;
     private static readonly Dictionary<RemoteButton, NativeKeyPolicy> NativePolicies =
         new Dictionary<RemoteButton, NativeKeyPolicy>
         {
-            [RemoteButton.Voice] = NativeKeyPolicy.OnPress(NativeKeyBehavior.BrowserSearch),
-            [RemoteButton.Home] = NativeKeyPolicy.OnPress(NativeKeyBehavior.BrowserHome),
-            [RemoteButton.Back] = NativeKeyPolicy.Mapped(NativeKeyBehavior.BrowserBack),
-            [RemoteButton.Mute] = NativeKeyPolicy.Mapped(NativeKeyBehavior.Mute),
-            [RemoteButton.VolumeUp] = NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeUp),
-            [RemoteButton.VolumeDown] = NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeDown),
+            [RemoteButton.Voice] = NativeKeyPolicy.For(NativeKeyBehavior.BrowserSearch),
+            [RemoteButton.Home] = NativeKeyPolicy.For(NativeKeyBehavior.BrowserHome),
+            [RemoteButton.Back] = NativeKeyPolicy.For(NativeKeyBehavior.BrowserBack),
+            [RemoteButton.Mute] = NativeKeyPolicy.For(NativeKeyBehavior.Mute),
+            [RemoteButton.VolumeUp] = NativeKeyPolicy.For(NativeKeyBehavior.VolumeUp),
+            [RemoteButton.VolumeDown] = NativeKeyPolicy.For(NativeKeyBehavior.VolumeDown),
         };
 
     public override RemoteCapabilities Capabilities => SharedCapabilities;
     public override RemoteMappingCanvasSpec MappingCanvas => CanvasSpec;
     public override RemoteCommonPhraseLayout CommonPhraseLayout => SharedLayout;
     public override IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys => NativePolicies;
+
+    // T1 only intercepts its front 7 buttons (Power, Back, Home, Mute, Vol+, Vol-, Menu=0x65)
+    // plus VoiceHold (0xAA). Air mouse (Report 4 / HOGP 5B + Vendor 0x5A) and all other keyboard
+    // usages (OK 0x28, arrows 0x4F-0x52, and the entire rear QWERTY keyboard) stay non-managed
+    // in the WUDFHost Hook so Windows keeps native handling.
+    public override HidHookNonManagedSpec HookNonManaged { get; } = new(
+        CopyReportIds: [T1RemoteProtocol.MouseReportId, T1RemoteProtocol.VendorReportId],
+        HogpReportLengths: [5],
+        HogpExcludedFirstBytes: [T1RemoteProtocol.ConsumerReportId],
+        ManagedKeyboardUsages: [0x65, (byte)T1RemoteProtocol.VoiceHoldUsage]);
 
     public override string GetDisplayName() => AppLocalization.Get("Device_Model_T1");
 
@@ -123,10 +131,11 @@ public sealed class T1RemoteDefinition : RemoteDefinitionBase
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();
-        // T1 front-panel 6 customizable buttons (Menu/OK/arrows and rear keyboard stay native).
+        // OK, arrows and the rear keyboard are outside the seven configurable buttons.
         AddDefaultMapping(list, RemoteButton.Power, ButtonAction.DeleteBackward);
         AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, ButtonAction.DeleteLine);
         AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView);
+        AddDefaultMapping(list, RemoteButton.Menu, ButtonAction.ContextMenu);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.VolumeDown, ButtonAction.VolumeDown);
         AddDefaultMapping(list, RemoteButton.Mute, ButtonAction.VolumeMute);

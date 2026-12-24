@@ -375,7 +375,7 @@ public class ConfigServiceTests : IDisposable
     }
 
     [Fact]
-    public void Load_MigratesLegacyV1ButtonMappings_ToConfiguredButtonActions()
+    public void Load_UpgradesLegacyV1Config_DiscardingOldButtonMappings()
     {
         string path = Path.Combine(_tempDir, "legacy-config.json");
         File.WriteAllText(path, """
@@ -413,20 +413,31 @@ public class ConfigServiceTests : IDisposable
         var service = new ConfigService(path);
         var dev = Assert.Single(service.Current.Devices);
         var home = dev.Mappings.Single(m => m.Button == RemoteButton.Home);
+        Assert.Equal(2, service.Current.Version);
         Assert.Equal(ButtonAction.TaskView, home.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
-        Assert.Equal(ButtonAction.TextSnippet, home.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
-        Assert.Equal("你好", home.GetConfiguredAction(ButtonTrigger.DoubleClick).Text);
-        Assert.Equal(ButtonAction.PlayPause, home.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.Disabled, home.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+        Assert.Equal(ButtonAction.Disabled, home.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
         var power = dev.Mappings.Single(m => m.Button == RemoteButton.Power);
-        Assert.Equal(ButtonAction.CustomShortcut, power.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
-        Assert.Equal("Ctrl+Alt+P", power.GetConfiguredAction(ButtonTrigger.SingleClick).Shortcut);
+        Assert.Equal(ButtonAction.DeleteBackward, power.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.NotEqual(ButtonAction.CustomShortcut, power.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.RepeatSingleClick, power.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
         service.Save();
         string savedJson = File.ReadAllText(path);
         Assert.DoesNotContain("ClickAction", savedJson);
+        Assert.DoesNotContain("Ctrl+Alt+P", savedJson);
         Assert.Contains("SingleClick", savedJson);
+
+        string backupPath = path + ".v1.bak";
+        Assert.True(File.Exists(backupPath));
+        string backupJson = File.ReadAllText(backupPath);
+        Assert.Contains("ClickAction", backupJson);
+        Assert.Contains("Ctrl+Alt+P", backupJson);
+
+        // Subsequent reloads must not overwrite the original v1 backup.
+        _ = new ConfigService(path);
+        Assert.Equal(backupJson, File.ReadAllText(backupPath));
     }
 
     [Fact]
@@ -547,7 +558,7 @@ public class ConfigServiceTests : IDisposable
         string dirtyPath = Path.Combine(_tempDir, "usbip-dirty.json");
         File.WriteAllText(dirtyPath, """
         {
-          "Version": 1,
+          "Version": 2,
           "Devices": [
             {
               "Id": "g9",
@@ -618,5 +629,90 @@ public class ConfigServiceTests : IDisposable
         string savedJson = File.ReadAllText(path);
         Assert.DoesNotContain("FocusStrategy", savedJson);
         Assert.DoesNotContain("FocusShortcut", savedJson);
+    }
+
+    [Fact]
+    public void Load_SkipsObsoleteOrUnknownPreferredButtonChannelSourcesWithoutCorruptingConfig()
+    {
+        string path = Path.Combine(_tempDir, "config.json");
+        File.WriteAllText(path, """
+        {
+          "Version": 2,
+          "HasCompletedOnboarding": true,
+          "SelectedDeviceId": "DEV_G9",
+          "Devices": [
+            {
+              "Id": "DEV_G9",
+              "BluetoothAddress": 78427466788812,
+              "Name": "Chromecast Remote",
+              "ModelType": "GoogleG9N9N",
+              "Mappings": [
+                {
+                  "Button": "Home",
+                  "SingleClick": { "Action": "TaskView" }
+                }
+              ],
+              "PreferredButtonChannels": {
+                "Home": { "Source": "Etw", "Model": "GoogleG9N9N" },
+                "Back": { "Source": 4, "Model": "GoogleG9N9N" },
+                "Mute": { "Source": "RawInput", "Model": "GoogleG9N9N", "Firmware": "26.5" },
+                "UnknownButton": { "Source": "RawInput", "Model": "GoogleG9N9N" }
+              }
+            }
+          ]
+        }
+        """);
+
+        var service = new ConfigService(path);
+
+        Assert.True(service.Current.HasCompletedOnboarding);
+        Assert.Equal("DEV_G9", service.Current.SelectedDeviceId);
+        Assert.Empty(Directory.GetFiles(_tempDir, "config.json.corrupt.*"));
+
+        var device = Assert.Single(service.Current.Devices);
+        Assert.Equal(ButtonAction.TaskView,
+            device.Mappings.Single(m => m.Button == RemoteButton.Home).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Single(device.PreferredButtonChannels);
+        Assert.Equal(OrdinaryButtonCaptureSource.RawInput, device.PreferredButtonChannels[RemoteButton.Mute].Source);
+        Assert.Equal("26.5", device.PreferredButtonChannels[RemoteButton.Mute].Firmware);
+        Assert.False(device.PreferredButtonChannels.ContainsKey(RemoteButton.Home));
+        Assert.False(device.PreferredButtonChannels.ContainsKey(RemoteButton.Back));
+    }
+
+    [Fact]
+    public void Load_UpgradesLegacyV1Backup_PreservingV1BackupFile()
+    {
+        string path = Path.Combine(_tempDir, "corrupt-main-config.json");
+        string bakPath = path + ".bak";
+        File.WriteAllText(path, "{ broken json");
+        File.WriteAllText(bakPath, """
+        {
+          "Version": 1,
+          "SelectedDeviceId": "DEV_BAK",
+          "Devices": [
+            {
+              "Id": "DEV_BAK",
+              "BluetoothAddress": 123456,
+              "Name": "Backup Remote",
+              "ModelType": "GoogleG9N9N",
+              "Mappings": [
+                {
+                  "Button": "Power",
+                  "ClickAction": "KeyboardShortcut",
+                  "ClickShortcut": "Ctrl+Alt+B"
+                }
+              ]
+            }
+          ]
+        }
+        """);
+
+        var service = new ConfigService(path);
+        Assert.Equal(2, service.Current.Version);
+        Assert.Single(service.Current.Devices);
+
+        string legacyBackupPath = path + ".v1.bak";
+        Assert.True(File.Exists(legacyBackupPath));
+        Assert.Contains("Ctrl+Alt+B", File.ReadAllText(legacyBackupPath));
     }
 }

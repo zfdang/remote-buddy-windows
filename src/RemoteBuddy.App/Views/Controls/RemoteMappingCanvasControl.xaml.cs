@@ -325,11 +325,16 @@ public partial class RemoteMappingCanvasControl : UserControl
         }.Where(t => !singleClickOnly || t.Trigger == ButtonTrigger.SingleClick);
 
         string notSetText = AppLocalization.Get("Action_NotSet");
+        string systemManagedText = AppLocalization.Get("Action_SystemManaged");
+        string unsupportedText = AppLocalization.Get("Action_Unsupported");
         foreach (var (trigger, title, col) in orderedTriggers)
         {
+            bool canEdit = _vm?.CanEditGesture(button, trigger) ?? true;
             bool isEditingThis = _vm?.EditingButton == button && _vm?.EditingTrigger == trigger;
             string summary = _vm?.GetActionSummary(button, trigger) ?? notSetText;
             string detailed = _vm?.GetActionSummary(button, trigger, detailed: true) ?? summary;
+            bool isMutedSummary = summary == notSetText || summary == "—" ||
+                summary == systemManagedText || summary == unsupportedText;
 
             var chipBtn = new Button
             {
@@ -337,7 +342,9 @@ public partial class RemoteMappingCanvasControl : UserControl
                 Background = isEditingThis ? ChipSelectedBg : changed.Contains(trigger) ? AppOverrideBackground : ChipDefaultBg,
                 BorderBrush = isEditingThis ? ChipSelectedBorder : Brushes.Transparent,
                 BorderThickness = new Thickness(isEditingThis ? 1 : 0),
-                Cursor = Cursors.Hand,
+                IsEnabled = canEdit,
+                Opacity = canEdit ? 1.0 : 0.45,
+                Cursor = canEdit ? Cursors.Hand : Cursors.Arrow,
                 ToolTip = $"{MappingItemViewModel.GetButtonDisplayName(button)} · {title}\n{detailed}" +
                     (changed.Contains(trigger) ? "\n" + AppLocalization.Get("Canvas_DiffersFromDefault") : string.Empty)
             };
@@ -360,8 +367,8 @@ public partial class RemoteMappingCanvasControl : UserControl
             {
                 Text = summary,
                 FontSize = 11,
-                FontWeight = summary != notSetText ? FontWeights.SemiBold : FontWeights.Normal,
-                Foreground = changed.Contains(trigger) ? AppOverrideBorder : summary == notSetText ? SecondaryText : PrimaryText,
+                FontWeight = !isMutedSummary ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = changed.Contains(trigger) ? AppOverrideBorder : isMutedSummary ? SecondaryText : PrimaryText,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 MaxWidth = Math.Max(40, (width - 36) / 3.0),
                 HorizontalAlignment = HorizontalAlignment.Center

@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using RemoteBuddy.App.Services;
+using RemoteBuddy.Platform.Windows.Input;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
@@ -389,6 +390,88 @@ public class AppSelfUpdaterTests
             string workerLog = Path.Combine(jobDir, AppSelfUpdater.WorkerLogFileName);
             if (File.Exists(workerLog))
                 Assert.Contains("Update completed successfully.", File.ReadAllText(workerLog));
+        }
+        finally
+        {
+            if (Directory.Exists(jobDir)) Directory.Delete(jobDir, recursive: true);
+            if (Directory.Exists(profileDir)) Directory.Delete(profileDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ApplyUpdateReplacesGadgetDllBesideExecutable()
+    {
+        // Locate the pinned Frida Gadget DLL produced by the Windows build (needed so
+        // FridaGadgetAssets.VerifyDllHash succeeds against the production SHA-256).
+        string? gadgetDll = FridaGadgetAssets.FindBundledDllPath(AppContext.BaseDirectory);
+        if (gadgetDll == null || !File.Exists(gadgetDll))
+        {
+            gadgetDll = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory, "..", "..", "..", "..",
+                "RemoteBuddy.Platform.Windows", "obj", "frida-gadget",
+                FridaGadgetAssets.Version, FridaGadgetAssets.DllFileName));
+        }
+        Assert.True(File.Exists(gadgetDll), $"Built Frida Gadget DLL not found at {gadgetDll}");
+        byte[] gadgetBytes = File.ReadAllBytes(gadgetDll);
+
+        string updaterTempRoot = Path.Combine(Path.GetTempPath(), "RemoteBuddy-Updates");
+        string tag = "v26-12-23." + Random.Shared.Next(500, 999);
+        string jobDir = Path.Combine(updaterTempRoot, $"test-{Guid.NewGuid():N}");
+        string profileDir = CreateTempDirectory();
+        string installDir = Path.Combine(profileDir, "install");
+        Directory.CreateDirectory(jobDir);
+        Directory.CreateDirectory(installDir);
+
+        byte[] validIdentityExe = File.ReadAllBytes(typeof(AppSelfUpdater).Assembly.Location);
+        string targetExe = Path.Combine(installDir, UpdatePackageApplier.ExeFileName);
+        File.WriteAllBytes(targetExe, validIdentityExe);
+        string targetDll = Path.Combine(installDir, FridaGadgetAssets.DllFileName);
+        File.WriteAllText(targetDll, "old-gadget-dll");
+
+        string zipPath = Path.Combine(jobDir, $"Remote_Buddy_Windows_{tag}_x64.zip");
+        using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            var exeEntry = archive.CreateEntry(UpdatePackageApplier.ExeFileName, CompressionLevel.NoCompression);
+            using (var stream = exeEntry.Open()) stream.Write(validIdentityExe);
+            var dllEntry = archive.CreateEntry(FridaGadgetAssets.RelativeDllPath, CompressionLevel.NoCompression);
+            using (var stream = dllEntry.Open()) stream.Write(gadgetBytes);
+        }
+        string sha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zipPath))).ToLowerInvariant();
+        string resultDir = Path.Combine(profileDir, "RemoteBuddy");
+        Directory.CreateDirectory(resultDir);
+        string resultPath = Path.Combine(resultDir, AppSelfUpdater.ResultFileName);
+        string jobPath = Path.Combine(jobDir, AppSelfUpdater.JobFileName);
+        var job = new AppSelfUpdater.UpdateJob
+        {
+            Tag = tag,
+            ZipPath = zipPath,
+            Sha256 = sha,
+            InstallDirectory = installDir,
+            ExeFileName = UpdatePackageApplier.ExeFileName,
+            LaunchArgs = [],
+            OldPid = int.MaxValue,
+            TempDirectory = jobDir,
+            ResultPath = resultPath
+        };
+        File.WriteAllText(jobPath, System.Text.Json.JsonSerializer.Serialize(job));
+
+        try
+        {
+            AppSelfUpdater.ApplyUpdate(jobPath, (exe, _, _) =>
+            {
+                var probe = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c exit 0")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                return System.Diagnostics.Process.Start(probe);
+            });
+
+            Assert.Contains("\"Success\":true", File.ReadAllText(resultPath));
+            Assert.True(FridaGadgetAssets.VerifyDllHash(targetDll, out _));
+            Assert.Equal(gadgetBytes.Length, new FileInfo(targetDll).Length);
+            Assert.False(File.Exists(targetDll + UpdatePackageApplier.BackupSuffix));
+            Assert.False(File.Exists(targetExe + UpdatePackageApplier.BackupSuffix));
         }
         finally
         {

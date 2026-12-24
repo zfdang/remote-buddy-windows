@@ -49,10 +49,6 @@
                         <ProgressBar Style="{StaticResource MicLevelProgressBarStyle}"
                                      AutomationProperties.Name="{resources:Loc Sidebar_MicLevel}"
                                      Value="{Binding CurrentAudioLevel, Mode=OneWay}" Minimum="0" Maximum="1"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0" VerticalAlignment="Center">
-                            <Ellipse Width="7" Height="7" Margin="0,0,7,0" Fill="{Binding EtwIndicatorColor}"/>
-                            <TextBlock Text="{Binding EtwIndicatorText}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" TextTrimming="CharacterEllipsis" MaxWidth="155"/>
-                        </StackPanel>
                     </StackPanel>
                 </Border>
 

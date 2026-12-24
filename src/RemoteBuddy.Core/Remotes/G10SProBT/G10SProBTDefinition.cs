@@ -19,11 +19,9 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
 
     private static readonly RemoteCapabilities SharedCapabilities = new(
         SupportsSmartToggleVoiceMode: false,
-        HasNativeKeyboardNavigation: true,
         SuppressesAcSearchKey: true,
         DropsMultiKeyReleaseFrames: false,
         UsesPreparsedConsumerHid: false,
-        UsesGoogleEtwCapture: false,
         RequiresPnpVersionReadBeforeVoice: false,
         SupportsAtvvMicExtendKeepalive: true,
         SuppressesBrowserHomeKey: true,
@@ -35,14 +33,13 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
     // on the G10S Pro BT remote, and omit Home because it is only emitted via long press
     // on the shared Back/Home physical key (short press emits Back, which cancels the overlay).
     private static readonly RemoteCommonPhraseLayout SharedLayout = new(
-        SupportsBaseButtons: false,
+        SupportsBaseButtons: true,
         ExtraButtonRows:
         [
-            [RemoteButton.PlayPause, null],
             [null, RemoteButton.Menu],
-            [null, RemoteButton.VolumeUp],
-            [null, RemoteButton.VolumeDown],
-            [null, RemoteButton.Mute]
+            [RemoteButton.PageUp, RemoteButton.VolumeUp],
+            [RemoteButton.PageDown, RemoteButton.VolumeDown],
+            [RemoteButton.Delete, RemoteButton.Mute]
         ]);
 
     private static readonly RemoteMappingCanvasSpec CanvasSpec = new(
@@ -73,14 +70,14 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
     private static readonly Dictionary<RemoteButton, NativeKeyPolicy> NativePolicies =
         new Dictionary<RemoteButton, NativeKeyPolicy>
         {
-            [RemoteButton.Voice] = NativeKeyPolicy.OnPress(NativeKeyBehavior.BrowserSearch),
-            [RemoteButton.Home] = NativeKeyPolicy.OnPress(NativeKeyBehavior.BrowserHome),
-            [RemoteButton.Back] = NativeKeyPolicy.Mapped(NativeKeyBehavior.BrowserBack),
-            [RemoteButton.Mute] = NativeKeyPolicy.Mapped(NativeKeyBehavior.Mute),
-            [RemoteButton.VolumeUp] = NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeUp),
-            [RemoteButton.VolumeDown] = NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeDown),
-            [RemoteButton.PlayPause] = NativeKeyPolicy.Mapped(NativeKeyBehavior.MediaPlayPause),
-            [RemoteButton.Menu] = NativeKeyPolicy.SuppressDirect(NativeKeyBehavior.Apps),
+            [RemoteButton.Voice] = NativeKeyPolicy.For(NativeKeyBehavior.BrowserSearch),
+            [RemoteButton.Home] = NativeKeyPolicy.For(NativeKeyBehavior.BrowserHome),
+            [RemoteButton.Back] = NativeKeyPolicy.For(NativeKeyBehavior.BrowserBack),
+            [RemoteButton.Mute] = NativeKeyPolicy.For(NativeKeyBehavior.Mute),
+            [RemoteButton.VolumeUp] = NativeKeyPolicy.For(NativeKeyBehavior.VolumeUp),
+            [RemoteButton.VolumeDown] = NativeKeyPolicy.For(NativeKeyBehavior.VolumeDown),
+            [RemoteButton.PlayPause] = NativeKeyPolicy.For(NativeKeyBehavior.MediaPlayPause),
+            [RemoteButton.Menu] = NativeKeyPolicy.For(NativeKeyBehavior.Apps),
         };
 
     public override RemoteModelType ModelType => RemoteModelType.G10SProBT;
@@ -92,7 +89,6 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
     // Bluetooth name or HID path keywords.
     public override IReadOnlyList<ushort> ProductIds { get; } = [];
     public override IReadOnlyList<string> HidPathKeywords { get; } = ["G10_REMOTE", "G10-REMOTE", "G10S"];
-    public override RemoteEtwStrategy EtwStrategy => RemoteEtwStrategy.G10SProBT;
     protected override string UsageGuideTitleKey => "Devices_Guide_G10S_Title";
     protected override IReadOnlyList<string> UsageGuideStepKeys => GuideSteps;
 
@@ -100,6 +96,12 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
     public override RemoteMappingCanvasSpec MappingCanvas => CanvasSpec;
     public override RemoteCommonPhraseLayout CommonPhraseLayout => SharedLayout;
     public override IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys => NativePolicies;
+    // COL04 Air Mouse is non-managed (no RemoteButton, Report 4 ignored by the protocol),
+    // so the WUDFHost Hook leaves its reports untouched for native Windows handling.
+    public override HidHookNonManagedSpec HookNonManaged { get; } = new(
+        CopyReportIds: [G10SProBTProtocol.MouseReportId],
+        HogpReportLengths: [5],
+        HogpExcludedFirstBytes: [G10SProBTProtocol.ConsumerReportId]);
 
     public override string GetDisplayName() => AppLocalization.Get("Device_Model_G10S");
 
@@ -133,27 +135,30 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();
-        // HID Keyboard keys (Up/Down/Left/Right/Ok/PageUp/PageDown/Delete) keep native Windows
-        // keyboard input so Raw Input does not double-fire synthetic actions alongside OS keystrokes.
-        // Menu suppresses VK_APPS (0x5D) directly in RemoteVoiceKeyGuard and opens Common Phrases on single click.
-        // Power belongs to COL03 HID System Control (0x81 SystemPowerDown): Windows handles it in the
-        // kernel power manager before any user-mode hook or Raw Input can see it, so it cannot be remapped.
+        // All HID buttons are intercepted by the Frida hook and replayed by the app with
+        // their native key equivalents; no button relies on native HID passthrough.
+        // Menu intercepts UsageApplication (0x65) in WUDFHost and opens Common Phrases on single click;
+        // its long press toggles hardware backlight in firmware, so long press stays Disabled.
+        // Power (COL03 HID System Control 0x81 SystemPowerDown) is zeroed by the WUDFHost hook,
+        // so the kernel power manager never sees it; the app leaves it Disabled by default and
+        // keeps the button fully configurable. Air mouse (COL04 / Report 4) is non-managed
+        // and left untouched by the hook so Windows keeps native mouse behavior.
         // Back shares a physical key with Home (long press emits Home in firmware), so Back stays single-click.
         AddDefaultMapping(list, RemoteButton.Power, ButtonAction.Disabled, longPressOverride: ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.PlayPause, ButtonAction.PlayPause);
-        AddDefaultMapping(list, RemoteButton.Up, ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.Left, ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.Right, ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.Down, ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape);
-        AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView);
-        AddDefaultMapping(list, RemoteButton.Menu, ButtonAction.OpenCommonPhrases, longPressOverride: ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.PageUp, ButtonAction.Disabled);
-        AddDefaultMapping(list, RemoteButton.PageDown, ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Up, ButtonAction.ArrowUp);
+        AddDefaultMapping(list, RemoteButton.Left, ButtonAction.ArrowLeft);
+        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.ReturnKey, longPressOverride: ButtonAction.CommandReturn);
+        AddDefaultMapping(list, RemoteButton.Right, ButtonAction.ArrowRight);
+        AddDefaultMapping(list, RemoteButton.Down, ButtonAction.ArrowDown);
+        AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, longPressOverride: ButtonAction.Disabled, doubleClickOverride: ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView, longPressOverride: ButtonAction.Disabled, doubleClickOverride: ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Menu, ButtonAction.OpenCommonPhrases, longPressOverride: ButtonAction.Disabled, doubleClickOverride: ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.PageUp, ButtonAction.PageUp);
+        AddDefaultMapping(list, RemoteButton.PageDown, ButtonAction.PageDown);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.VolumeDown, ButtonAction.VolumeDown);
-        AddDefaultMapping(list, RemoteButton.Delete, ButtonAction.Disabled);
+        AddDefaultMapping(list, RemoteButton.Delete, ButtonAction.DeleteBackward, longPressOverride: ButtonAction.RepeatSingleClick);
         AddDefaultMapping(list, RemoteButton.Mute, ButtonAction.VolumeMute);
         return list;
     }

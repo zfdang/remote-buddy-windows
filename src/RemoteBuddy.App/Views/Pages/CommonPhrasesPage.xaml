@@ -160,10 +160,6 @@
                             </Border>
                         </Viewbox>
 
-                        <TextBlock Text="{resources:Loc CommonPhrases_NativeNotice}"
-                                   FontSize="12" Foreground="{DynamicResource Palette_A9D7FF}" TextWrapping="Wrap" Margin="0,0,0,10"
-                                   Visibility="{Binding ShowBasePadButtons, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
-
                         <!-- Model Extra Buttons (aligned to physical 2-column remote layout) -->
                         <ItemsControl ItemsSource="{Binding ExtraButtonRows}" Margin="0,0,0,10">
                             <ItemsControl.ItemTemplate>

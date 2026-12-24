@@ -1,93 +1,105 @@
-# Frida / Frida Gadget 驱动层 HID 采集方案调研与备选设计（暂不采用）
+# Frida Gadget 驱动宿主 HID 拦截设计（当前生产架构）
 
-> **状态**：潜在备选架构记录（**当前版本不采用**）。  
-> 当前生产版本继续坚持**无进程注入**的公开系统接口路线（RawInput + Direct HID + BthPort ETW Event 402）。只有当未来 Windows 驱动/系统机制导致 ETW 彻底无法获取按键载荷时，再评估是否将本文所述方案作为可选高级采集后端引入。
+> **状态**：当前 Windows 生产输入架构（需管理员权限）。已取代早期的 Raw Input + 直接 HID + BthPort ETW 组合路线；生产代码中不再使用 `WH_KEYBOARD_LL` 与 BthPort ETW 采集。
+> Frida 注入、Gadget 配置与 `Interceptor` Hook 的底层原理见 [Frida 工作原理与本项目实践](frida-internals.md)。
 
----
+Remote Buddy 以 **Frida Gadget 注入 `WUDFHost.exe`** 的方式，在 Windows 蓝牙 HID 驱动宿主内部按物理遥控器精确接管 HID 报告。输入分为 **non-managed（非托管）** 与 **managed（托管）** 两类，判定内置在设备定义中：
 
-## 1. 背景与参考来源
+- **non-managed**（G10S Pro BT 与 T1 Remote 的 COL04 飞鼠；T1 还包含 Vendor `0x5A` 与 `managed_keyboard_usages` 白名单之外的键盘 usage，如 OK、方向键与背面 QWERTY）：Hook 不拦截、不清零，原始报告直接交给 Windows 原生处理；
+- **managed**：报告在宿主内就地清零并上报原始报告给 App，由 App 统一执行 **passthrough（按键直通）** 或其他 **按键映射**。
 
-在调研 `HZDavy/MoteDeck` 与 `ZSTDJan/windows-remote-mic-app` 两个同源开源项目时，观察到它们在 Windows 端为了应对“Windows 吞掉部分 HID Usage（如返回键、部分功能键）”以及“BthPort ETW 脱敏抹空字节 / 丢失探测包”的问题，演化出了一套基于 **Frida / Frida Gadget 注入 Windows UMDF 驱动宿主进程 `WUDFHost.exe`** 的直接采集方案：
-
-- 在 Chromecast（`G9N9N`）路径中，其注释明确说明已不再使用 BthPort ETW（*"The legacy BTHPORT trace is never a readiness gate or an input source here."*），转而在 `WUDFHost.exe` 内 Hook `microsoft.bluetooth.profiles.hidovergatt.dll` 的私有报告回调。
-- 在小米（`RC003`）路径中，则配合 RawInput 使用 Frida Gadget Hook `DeviceIoControl` / `NtDeviceIoControlFile` 读取底层 UMDF HID 报告并按需屏蔽原生按键上抛。
+电脑自带和外接的物理键盘完全不受影响。
 
 ---
 
-## 2. 两条参考实现路径与设备绑定原理
+## 1. 为什么需要驱动宿主层拦截
 
-### 2.1 Google Chromecast (`G9N9N`)：Hook `HogpGattAdapter::OnReportValueChanged` + PnP MAC 绑定
+| 层级 | 能否区分物理遥控器 | 能否阻止系统原生按键 | 结论 |
+| :--- | :---: | :---: | :--- |
+| `WH_KEYBOARD_LL` / `WM_KEYDOWN` | 否（`KBDLLHOOKSTRUCT` 无设备句柄） | 能，但误伤物理键盘 | 已移除 |
+| Win32 Raw Input / 直接 HID | 能（VKey 与 `hDevice` 有来源） | 否（只读监听流） | Hook 生效时忽略 |
+| BthPort ETW Event 402 | 需探针关联，载荷受系统版本影响 | 否（只读旁路） | 已移除 |
+| **UMDF 驱动宿主 `WUDFHost.exe` Hook** | **能（PnP `ContainerID` + 蓝牙 MAC）** | **能（报告上抛前就地清零）** | **当前采用** |
 
-主要对应参考实现中的 `chromecast_hid_worker.py` 与 `chromecast_hid_tap_windows.py`：
-
-1. **通过 Windows PnP 注册表确定宿主进程与蓝牙 MAC**
-   - 枚举 `HKLM\SYSTEM\CurrentControlSet\Enum\BTHLEDevice` 下服务 GUID `{00001812-0000-1000-8000-00805f9b34fb}` 且包含目标硬件标识（如 `dev_vid&0118d1_pid&9450_rev&0110` / `rev&011b`）的节点。
-   - 核对实例下的 `ContainerID` 与用户所选物理遥控器匹配，仅当唯一命中时读取：
-     - `Device Parameters\WUDFDiagnosticInfo\HostPid`：托管该 HID over GATT 实例的 **`WUDFHost.exe` PID**；
-     - 节点键名末尾的 12 位 hex：**遥控器蓝牙 MAC 地址**。
-2. **解析私有驱动符号与对象布局**
-   - 目标模块为 `%SystemRoot%\System32\drivers\umdf\microsoft.bluetooth.profiles.hidovergatt.dll`，目标符号为 `Microsoft::Bluetooth::Profiles::HidOverGatt::HogpGattAdapter::OnReportValueChanged`。
-   - 先按精确文件 SHA-256 查内置映射表（记录不同 Windows Build 下该函数的 `RVA` 以及 `this` 指针中蓝牙地址的字段偏移，例如 `24` 或 `8` 字节）；
-   - 未命中已知哈希时，从 PE Debug 目录读取 RSDS/PDB 签名，尝试从 `msdl.microsoft.com` 下载公开 PDB，通过 `dbghelp` 解析该回调 RVA，并将验证后的符号缓存至本地。
-3. **注入 `WUDFHost.exe` 与运行时按 MAC 归属**
-   - 优先通过 Frida Attach 目标 `HostPid`；若遇 `ProcessNotRespondingError`，`windows-remote-mic-app` 还实现了回退到注入 **Frida Gadget DLL** 并建立本地控制连接的方式。
-   - Hook 脚本在 `OnReportValueChanged(this, ...)` 入口直接读取 `this + address_offset` 处的 6 字节蓝牙 MAC 地址（`addressMatches`），与目标遥控器 MAC 比对。
-   - 验证通过后，通过 `args[2]`（WinRT `IBuffer` 接口）直接读出 8 字节索引报告（或 2 字节 Consumer Usage 并归一化），经消息通道发回主进程解码，**全程不依赖 BthPort ETW 与出站/入站 GATT 探针**。
+相关调研与横向对比见 [Windows 原生键盘键拦截方案调研与评估](windows-keyboard-interception-options.md) 和 [Windows 蓝牙遥控器信号处理分层架构总结](windows-ble-input-layers.md)。
 
 ---
 
-### 2.2 小米 (`RC003`)：Frida Gadget Hook `DeviceIoControl` / `NtDeviceIoControlFile` + `ContainerID` 绑定
+## 2. 宿主定位与设备归属
 
-主要对应参考实现中的 `frida_hid_tap_runtime.py` 与 `raw_input_windows.py`：
+实现见 `WudfHostLocator.cs`：
 
-1. **采集职责划分**
-   - 标准键盘键（方向键、确认、主页等）直接走带设备路径过滤的 Win32 **Raw Input**。
-   - Windows 键盘驱动吞掉的键（如返回键 Usage `0x00F1` 等），通过注入到 `WUDFHost.exe` 的 **Frida Gadget**（例如内嵌配置 + 脚本的 DLL，并通过本地回环端口与主进程通信）截获底层报告。
-2. **拦截点与报文中转**
-   - Hook `WUDFHost.exe` 对 `DeviceIoControl` 的调用以及底层 `ntdll!NtDeviceIoControlFile`，关注特定 UMDF HID 复制控制码 `UMDF_COPY_IOCTL = 0x80018483`（8 字节输入元数据 + 9 字节输出键盘报告）。
-   - 截获原始 9 字节报告传回主进程后，脚本可就地将缓冲区中的 HID usage 清零，从而阻止 Windows 将同一份按键再翻译成多余的系统原生按键事件。
-3. **基于 `ContainerID` 的严格设备绑定（多设备防串扰）**
-   - 在 `DeviceIoControl` 入口处，利用 `RtlLookupFunctionEntry` 校验调用方返回地址落在 `WUDFHost.exe` 代码段内，并反汇编分析非易失寄存器加载模式以定位实时 UMDF 设备栈对象；
-   - 通过验证虚表 `QueryInterface` 匹配特定接口 IID（`7a2dfa5b66f7d34a959ed8fe0f0e83e1`）获取其注册表句柄，再调用 `NtQueryKey` 与 `RegQueryValueExW("ContainerID")` 算得设备摘要，精确比对用户当前选中的遥控器（`selectedSourceKey`）来绑定 `handle`；
-   - 若无法从调用栈解析实例句柄，则枚举 `HKLM\SYSTEM\CurrentControlSet\Enum` 检查该 `WUDFHost.exe` 进程是否**独占**只挂载了一只 RC003 设备；不满足唯一性时 fail-closed 拒绝绑定，避免误拦其他键盘设备。
+1. 枚举 `HKLM\SYSTEM\CurrentControlSet\Enum\BTHLEDevice` 下 HID 服务节点，按 `ContainerID` 与已配对蓝牙 MAC 匹配目标遥控器。
+2. 读取 `Device Parameters\WUDFDiagnosticInfo\HostPid` 得到承载该 HID 实例的 `WUDFHost.exe` PID。**同时兼容 `REG_DWORD` 与 Windows 11 24H2 的 `REG_QWORD`**。
+3. 读取节点键名末尾 12 位蓝牙 MAC，计算 `SourceKey` 作为跨通道设备归属标识。
+4. `IsHostExclusiveForDevice` 检查宿主是否独占该设备，用于 `UMDF_COPY_IOCTL` 路径的绑定置信度判定。
 
 ---
 
-## 3. 技术优势与工程代价对照
+## 3. 单 Gadget 同宿主多设备复用
 
-| 维度 | 当前路线（RawInput + Direct HID + BthPort ETW） | 备选路线（Frida / Frida Gadget Hook `WUDFHost.exe`） |
+一个 `WUDFHost.exe` PID 只能加载一个 Frida Gadget，因此 `MainViewModel` 按 `HostPid` 分组复用同一个 `WudfHidTapReceiver`（`MainViewModel.WudfTap.cs`）：
+
+- 内置 `Frida Gadget 17.15.3`（Windows x64，`RemoteBuddyHidTap.dll`（与 `RemoteBuddy.App.exe` 同目录）），随发布包分发，固定 SHA-256 校验；
+- 通过本地回环 TCP 建立控制通道，使用会话令牌认证，命令行参数含 `selected_key`；
+- `intercept_control / enable` 携带目标列表 `targets[]`（`selected_key`、`mac_hex`、`exclusive_source_verified`、`observe_only`、`non_managed_report_ids`、`non_managed_hogp_lengths`、`non_managed_hogp_excluded_first_bytes`、`managed_keyboard_usages`）与 `hogp_layout`；
+- 租约 `<= 5000 ms` 定期续期，应用退出、断开或租约过期时释放拦截状态与按住状态，恢复系统原生输入（`disable` 清空目标但不就地 detach HOGP 拦截器，避免回调永久失效）；
+- 目标列表变化通过重新发送 `enable` / `disable` 热更新，无需重新注入。
+
+脚本构建标识 `ScriptBuildId = rb-wudf-tap-7`，协议版本 `InterceptProtocolVersion = 2`。
+
+---
+
+## 4. 两条拦截路径
+
+### 4.1 HOGP 回调路径（主力）
+
+目标模块 `%SystemRoot%\System32\drivers\umdf\microsoft.bluetooth.profiles.hidovergatt.dll`，Hook `HogpGattAdapter::OnReportValueChanged`：
+
+- `HidOverGattLayouts.cs` 内置 **104 个** Windows 10/11 构建版本的 `(SHA-256 → OnReportValueChanged RVA, this + AddressOffset)` 映射，**不联网下载 PDB**；
+- 在回调入口读取 `adapter + hogpAddressOffset` 的 6 字节蓝牙 MAC，与 `hogpTargetMacs` 比对。**同时存正序与反序 MAC**，兼容不同固件/驱动的字节序；
+- `processHogpBuffer(args[2], target)` 通过 WinRT `IBuffer` 虚表读出原始 `len` 字节（1–64 B）。命中 `non_managed_hogp_lengths` 且首字节不在 `non_managed_hogp_excluded_first_bytes`（如 5B Consumer Control 的 `0x02`），或 `classifyKeyboardNonManaged` 判定 8/9B 键盘报告不含 `managed_keyboard_usages` 中的 usage 时，保持原样并仅累加 `non_managed_reports`（不经 TCP 上报，避免高频飞鼠刷爆通道与日志）；其余报告**整包就地清零**（按 `shouldPreserveReportId` 保留带 ID 帧的 Report ID），发出 `hogp_report`（`raw`、`len`、`intercepted=true`、`non_managed=false`、`source_key`、`mac`）；
+- 心跳 `hogp_diag` 记录 `calls / mac_matches / mac_mismatches / buffer_failures / reports_emitted / non_managed_reports / first_mac / first_raw / first_error`。`macMismatches` 高通常来自同宿主其他蓝牙 HOGP 设备，属噪声。
+
+这条路径与遥控器型号无关，覆盖 G9N9N / GY3LE / ZTKA-IR57 的 1B/2B/3B/8B 报告、小米 RC003 的 8B 键盘报告、G10S Pro BT、T1 的各 HID 报告。原始报告交给 `MainViewModel.OnWudfHogpReport` → `definition.DecodeHidReport(report)` 按型号解码。
+
+### 4.2 `UMDF_COPY_IOCTL` 路径（兜底）
+
+Hook `WUDFHost.exe` 的 `DeviceIoControl` / `NtDeviceIoControlFile`，关注 `UMDF_COPY_IOCTL = 0x80018483`：
+
+- **9 字节键盘报告** `[0x01, mod, reserved, k1..k6]`、**3 字节 Consumer 报告** `[0x02, lo, hi]`，以及 **1–64 字节通用报告**（`raw_copy_report`）；
+- `bind_copy_handle` 绑定后即视为 `interceptionReady=true`，不再要求 neutral 报告握手；
+- `processKeyboardCopy` / `processConsumerCopy` / `processRawCopy` 与 HOGP 路径统一策略：**managed 的目标设备报告全清零并上报原始报告**（`keyboard_report` / `consumer_report` / `raw_copy_report`，`intercepted=true`），不再按 usage 白名单选择性抑制；命中 `non_managed_report_ids`（G10S / T1 Report 4 飞鼠、T1 Vendor `0x5A`）或 `classifyKeyboardNonManaged`（T1 非托管键盘 usage）的报告**不拦截、不清零且不逐帧上报**，仅累加 `copyHealth.non_managed_reports` 并在心跳中输出为 `copyNonManaged`；接收器对旧版脚本可能上报的 `non_managed=true` 帧仍仅记录诊断、不解码、不派发；
+- 当 HOGP 路径已对该目标生效（`target.hogpActive=true` 且非 `observeOnly`）时，抑制 `raw_copy_report` 上报（仍更新看门狗时间戳），防止清零后的二次读取被误判为按键释放；当 `hidovergatt.dll` 未命中内置偏移表时，`raw_copy_report` 作为兜底路径直接交给协议解码器；
+- `WudfHidTapReceiver.HandleKeyboardReport` 对 `non_managed=true` 仅记录诊断、不解码不派发；对 managed 报告将解码出的所有键盘 usage 派发给 App，由 App 决定执行映射还是直通。
+
+---
+
+## 5. 拦截语义与直通（与 macOS 对齐）
+
+**Hook 永远不向系统发送任何按键**，输出全部由 App 负责。non-managed 规则内置在设备定义中（`IRemoteDefinition.HookNonManaged`），不可在按键映射中修改；managed 按键也不能改为 non-managed：
+
+| 类别 | Hook 行为 | App 行为 |
 | :--- | :--- | :--- |
-| **系统侵入性** | **零注入**，仅使用公开 Win32 / WinRT / ETW API | **高侵入**，向系统级 UMDF 驱动宿主进程注入原生代码与 Hook |
-| **系统版本脆弱性** | 不依赖微软私有 DLL 的 RVA 或结构体内存偏移 | 强依赖未公开 C++ 类布局、偏移量与私有 IOCTL；Windows 更新后需更新哈希表或联网下载 PDB |
-| **安全软件兼容性** | 仅提权 ETW 会话时需 UAC，很少触发杀软误报 | 注入系统进程 + 下载/加载 Gadget DLL 极易被 Defender、EDR 或第三方安全软件拦截 |
-| **解决极端问题的能力** | 受限于 BthPort ETW（若系统裁剪载荷或不发特定包则无解） | 可绕开 BthPort ETW 脱敏与丢包限制，也能读取被 Windows 吞掉的 Usage 并抑制系统原生键值 |
-| **生命周期与打包复杂度** | 仅随主程序附带轻量可信源码逻辑，停止即关闭 Trace | 需分发/管理原生 Frida Gadget 二进制与私有临时目录 ACL，需处理卸载超时、宿主崩溃与 x64 限制 |
+| **non-managed**（内置，G10S Pro BT / T1 Remote 的 COL04 飞鼠；T1 另含 Vendor `0x5A` 与非白名单键盘 usage） | **不拦截、不清零**，原始报告直接交给 Windows 原生处理（HOGP 与 copy 路径均仅累加心跳计数，不逐帧上报） | 不解码、不派发、不发键 |
+| **managed** | 在驱动宿主内整包清零，清零前的原始报告只上报 Remote Buddy App；系统收不到有效输入 | 分为**直通（DirectPassthrough）**与**映射（Mapped）**两种状态 |
+
+对 managed 按键，App 的两种状态规则如下：
+
+| managed 状态 | App 行为 |
+| :--- | :--- |
+| **直通（DirectPassthrough）**（仅支持 `Up/Down/Left/Right/Ok` 五键） | 单击、双击、长按统一处于直通状态（锁定双击/长按）；按配置的发送键码调用 `KeyDown` / `KeyUp`（500 ms 初始延迟 + 83 ms 连发），Ok 默认发送 `Space` |
+| **映射（Mapped）** | 单击、双击、长按（及前台应用专属覆盖）各自独立配置为**具体映射动作**（通过 `SendInput` 等输出）或 **`Disabled`（无操作/未设置）** |
+
+配置升为 **v2**：加载旧配置时丢弃旧 `Mappings`、`ApplicationButtonProfiles` 与 `PreferredButtonChannels` 并重建保存，不兼容旧按键映射。
+
+实现见 `MainViewModel.DirectPassthrough.cs`、`ButtonActionCatalog.cs`、`HidKeyboardUsageMap.cs`。
 
 ---
 
-## 4. 为什么现阶段暂不采用
+## 6. 诊断、隐私与验证
 
-1. **不符合当前轻量化与可维护性边界**：引入 Frida 运行时及多版本 `hidovergatt.dll` 偏移表/在线 PDB 解析会大幅增加打包体积、跨 Windows 小版本维护负担和排障复杂度。
-2. **安全策略与杀软拦截风险高**：向 `WUDFHost.exe` 注入 DLL 属于高敏感行为，在很多普通用户主机与办公电脑上容易直接失败，整体可用率反而可能不如纯 ETW。
-3. **当前场景已有轻量解法**：
-   - 在已排查的 Windows 11 机器上，BthPort ETW Event 402 可稳定拿到完整字节；
-   - 在 Windows 10 `10.0.19045` 日志场景中，Event 402 仍交付了完整的 8 字节 `attr=0x0029` 入站通知，只是缺少出站请求包，适合先通过 PR #47 的探测关联兜底逻辑在 ETW 层解决，避免引入注入依赖。
-
----
-
-## 5. 后续何时重新评估启用该方案
-
-仅当出现以下**现有公开路径无法在用户侧软件绕过的硬性阻塞**时，再把本文方案作为“受控、可选的高级驱动采集后端”重新提上日程：
-
-1. Windows 主流更新后 BthPort ETW Event 402 普遍只吐包头或被系统裁剪脱敏，导致无法获得键码；
-2. 实机验证确认目标 Windows 版本在 ETW 既不输出出站探测包、也不输出可关联的入站 ATT 应答包，使得无注入 ETW 彻底无法完成设备归属确认；
-3. 需要针对 RC003 或新机型从驱动底层同时实现**“读取被吞键值 + 抑制系统原始快捷键透传”**且公开 RawInput / 键盘钩子无法满足要求。
-
----
-
-## 相关文档
-
-- [Windows 蓝牙遥控器信号处理分层架构总结](windows-ble-input-layers.md)
-- [Windows 遥控器输入实现](windows-remote-input.md)
-- [G9N9N 按键与 Windows 报告](g9n9n-buttons.md)
-- [小米 RC003 按键说明](xiaomi-rc003-buttons.md)
+- 本地日志：`%APPDATA%\RemoteBuddy\logs\app.log`，保留事件顺序、PID、来源、MAC、原始报文十六进制与长度、Hook 状态和映射决策；麦克风音频、波形、语音转写与剪贴板内容在采集阶段即排除。
+- 界面统一显示「Frida 注入」状态，不直接暴露 `WUDFHost.exe` 字样；「复制诊断信息」保留完整技术细节。
+- 「新遥控器探测」使用同一 `WudfHidTapReceiver` 采集 `hogp_report` / `keyboard_report` / `consumer_report` 原始 hex，探测期间主 App 暂停自身 Hook，避免争用宿主（见 `WindowsNewRemoteProbeBackend.cs`）。
+- 端到端测试见 `WudfHidTapTests.cs`（脚本策略、多目标路由、copy 全清零）与 `MainViewModelTests.cs`（G9N9N / GY3LE / ZTKA-IR57 / T1 各 HOGP 报告形状 → 映射动作）。

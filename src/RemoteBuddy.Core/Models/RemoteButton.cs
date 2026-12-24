@@ -127,16 +127,10 @@ public class ButtonMapping
         var single = GetConfiguredAction(ButtonTrigger.SingleClick);
         if (trigger != ButtonTrigger.SingleClick && single.Action == ButtonAction.DirectPassthrough)
         {
-            return ConfiguredButtonAction.Disabled;
+            return ConfiguredButtonAction.DirectPassthrough;
         }
 
         var configured = GetConfiguredAction(trigger);
-        if (configured.Action == ButtonAction.DirectPassthrough &&
-            (!ButtonActionCatalog.SupportsDirectPassthrough(Button) || trigger != ButtonTrigger.SingleClick))
-        {
-            return ConfiguredButtonAction.Disabled;
-        }
-
         if (configured.Action == ButtonAction.RepeatSingleClick &&
             (trigger != ButtonTrigger.LongPress || !ButtonActionCatalog.CanRepeatOnHold(single)))
         {

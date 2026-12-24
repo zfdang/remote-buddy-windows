@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.IO;
-using System.Runtime.InteropServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RemoteBuddy.App.Services;
@@ -40,8 +39,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly IBluetoothManager _bluetoothManager;
     private readonly RawInputReceiver _rawInputReceiver = new();
     private readonly Dictionary<ulong, HidDeviceReader> _hidReaders = new();
-    private readonly ChromecastButtonReceiver _chromecastButtonReceiver = new();
-    private readonly RemoteVoiceKeyGuard _voiceKeyGuard;
     internal IAppComposerFocus AppComposerFocusForTest { get; set; } = new AppComposerFocus();
     private CancellationTokenSource? _pendingAppFocus;
     private readonly UsbKeyboardDriverViewModel _usbKeyboardDriver;
@@ -57,7 +54,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private long _voiceEventSeq;
     private ulong _liveVoiceAddress;
     private long _liveVoiceToken;
-    private ulong _voiceKeyGuardOwnerAddress;
 
     internal Task PendingUsbIpShortcutTaskForTest => _pendingUsbIpShortcutTask;
     internal Task PendingVoiceShortcutTaskForTest => _pendingVoiceShortcutTask;
@@ -86,32 +82,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal Func<string, bool> SendVoiceShortcutUpForTest { get; set; } = NativeInputSender.SendShortcutUp;
     internal Func<string, bool> SendVoiceShortcutClickForTest { get; set; } = NativeInputSender.SendShortcutClick;
     internal Func<MediaCommand, bool> SendMediaForTest { get; set; } = NativeInputSender.SendMedia;
+    internal Func<ushort, bool, bool> SendDirectPassthroughKeyForTest { get; set; } = NativeInputSender.SendKey;
     internal Func<bool> RestartAsAdministratorForTest { get; set; } = BluetoothAdapterHelper.RestartAppAsAdministrator;
     internal Func<Guid, bool> ResumeOnboardingAsAdministrator { get; set; } = id => BluetoothAdapterHelper.RestartAppAsAdministrator(id);
-    internal Func<Task<(bool Success, string Message)>> RestartBluetoothAdapterForTest { get; set; } = BluetoothAdapterHelper.RestartBluetoothAdapterAsync;
-    private Func<bool>? _isBthPortConfiguredForTest;
-    internal Func<bool>? IsBthPortConfiguredForTest
-    {
-        get => _isBthPortConfiguredForTest;
-        set
-        {
-            _isBthPortConfiguredForTest = value;
-            EnvironmentVm?.ResetBthPortRegistryBaselineForTest();
-        }
-    }
-
-    private Func<int>? _bthPortRevisionForTest;
-    internal Func<int>? BthPortRevisionForTest
-    {
-        get => _bthPortRevisionForTest;
-        set
-        {
-            _bthPortRevisionForTest = value;
-            EnvironmentVm?.ResetBthPortRegistryBaselineForTest();
-        }
-    }
-
-    internal Func<bool>? IsBthPortJustConfiguredForTest { get; set; }
     internal ActionFeedbackCenter ActionFeedbackCenter { get; }
     internal IUsbKeyboardSender? UsbKeyboardForTest
     {
@@ -119,51 +92,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
         set => _usbKeyboardDriver.SetKeyboardForTest(value);
     }
 
-    internal enum InputSource { Direct, RawInput, HidReader, Etw, Gatt }
-
-    private const int DirectPassthroughWatchdogMilliseconds = 60_000;
-
-    private sealed class HeldDirectPassthrough(
-        ulong address,
-        RemoteButton button,
-        ushort virtualKey,
-        bool usesApplicationOverride,
-        ForegroundApplication? capturedForeground)
-    {
-        public ulong Address { get; } = address;
-        public RemoteButton Button { get; } = button;
-        public ushort VirtualKey { get; } = virtualKey;
-        public bool UsesApplicationOverride { get; } = usesApplicationOverride;
-        public ForegroundApplication? CapturedForeground { get; } = capturedForeground;
-        public Action? CancelRepeatTimer { get; set; }
-        public Action? CancelWatchdogTimer { get; set; }
-        public bool HasActiveRepeat => CancelRepeatTimer != null;
-
-        public void CancelRepeat()
-        {
-            CancelRepeatTimer?.Invoke();
-            CancelRepeatTimer = null;
-        }
-
-        public void CancelTimers()
-        {
-            CancelRepeat();
-            CancelWatchdogTimer?.Invoke();
-            CancelWatchdogTimer = null;
-        }
-    }
+    internal enum InputSource { Direct, RawInput, HidReader, Gatt, WudfTap }
 
     private readonly Dictionary<ulong, RemoteButtonGestures> _gestures = new();
     private readonly Dictionary<ulong, Dictionary<(RemoteButton Button, bool Down), (long Time, InputSource Source)>> _dedup = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), bool> _buttonLogicalDown = new();
     private readonly Dictionary<(ulong Address, RemoteButton Button), InputSource> _activePressSource = new();
     internal Func<long> GetTickCount64ForTest { get; set; } = static () => Environment.TickCount64;
-    private readonly Dictionary<(ulong Address, RemoteButton Button), HeldDirectPassthrough> _heldDirectPassthrough = new();
+    internal Func<int, Action, Action> ScheduleButtonGestureForTest { get; set; } = ScheduleButtonGesture;
     private readonly CommonPhraseStore _commonPhraseStore;
     private readonly CommonPhraseRouting _commonPhraseRouting = new();
     private bool _isCommonPhraseOverlayOpen;
     private CommonPhraseTarget? _commonPhraseTarget;
-    private readonly HashSet<ulong> _voiceOverlayDismissHeld = new();
     internal ICommonPhraseInserter CommonPhraseInserterForTest { get; set; } = new WindowsCommonPhraseInserter();
     internal nint CommonPhraseTargetWindowHandle => _commonPhraseTarget?.WindowHandle ?? 0;
     private readonly HashSet<ulong> _readyAddresses = new();
@@ -174,36 +114,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     // so repeated presses of the same button in the same app do not flood the log.
     private readonly HashSet<(ulong Address, RemoteButton Button, string Signature)> _loggedMappingResolutions = [];
     private readonly Action<ConfiguredButtonAction>? _executeMappingOverride;
-    private EtwButtonSource[] _etwSources = [];
-    private Task<bool>? _etwStartTask;
-    private Task? _etwConfigurationTask;
-    private bool _etwSourceUpdateFailed;
-    private volatile bool _etwPacketEventSeen;
-    private bool _isEtwStreamSilent;
-    private int _probeRetryCompletedGeneration;
-    internal Func<EtwButtonSource[], Task<bool>>? StartEtwCaptureForTest { get; set; }
-    internal Func<EtwButtonSource[], Task<bool>>? UpdateEtwSourcesForTest { get; set; }
-    internal Func<Task>? RefreshEtwProviderForTest { get; set; }
-    internal Func<Task<bool>>? RestartEtwSessionForTest { get; set; }
-    internal int[] ProbeRetryDelaysMsForTest { get; set; } = [1500, 3000, 6000];
-    internal bool IsEtwRunningForTest { get; set; }
-    private bool IsEtwEffectivelyRunning => IsEtwRunningForTest || _chromecastButtonReceiver.IsRunning;
-    private CancellationTokenSource? _etwStartCts;
-    private CancellationTokenSource? _probeRetryCts;
-    private readonly HashSet<ulong> _unboundEtwAddresses = [];
-    private readonly HashSet<ulong> _boundEtwAddresses = [];
-    private readonly HashSet<ulong> _confirmedBleTrafficAddresses = [];
-    private readonly object _etwProbeLock = new();
-    private readonly SemaphoreSlim _etwProbeSerializeLock = new(1, 1);
-    private long _etwProbeRound;
-    private bool _etwSessionRecoveryAttempted;
-    private bool _etwElevationDeclined;
-    private bool _voiceKeyGuardInstalled;
-    internal Func<ushort, bool, bool, bool> SendDirectPassthroughKeyForTest { get; set; } =
-        (vk, isKeyUp, _) => NativeInputSender.SendKey(vk, isKeyUp);
-    internal Func<int, Action, Action> ScheduleDirectPassthroughTimerForTest { get; set; } = ScheduleButtonGesture;
-    internal Func<DirectPassthroughRepeatTiming?> DirectPassthroughRepeatTimingForTest { get; set; } =
-        NativeInputSender.GetSystemDirectPassthroughRepeatTiming;
     internal Func<ForegroundApplication?> CaptureForegroundApplicationForTest { get; set; } = ForegroundApplication.Capture;
 
     internal void SimulateRealtimeHidSourceExitForTest(ulong address, InputSource source)
@@ -212,155 +122,37 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ResetDeviceGestures(address);
     }
 
+    private void CancelActiveGestures()
+    {
+        StopAllDirectPassthrough();
+        foreach (var gestures in _gestures.Values) gestures.Reset();
+    }
+
     private void ResetGestures()
     {
-        foreach (var gestures in _gestures.Values) gestures.Reset();
+        // A later key-up can be ignored once the logical down state is cleared.
+        CancelActiveGestures();
         _gestures.Clear();
         _dedup.Clear();
         _buttonLogicalDown.Clear();
         _activePressSource.Clear();
-        ReleaseHeldDirectPassthrough(null);
     }
 
     private void ResetDeviceGestures(ulong address)
     {
+        StopDirectPassthroughForDevice(address);
         if (_gestures.Remove(address, out var gestures)) gestures.Reset();
         _dedup.Remove(address);
         foreach (var key in _buttonLogicalDown.Keys.Where(k => k.Address == address).ToArray())
             _buttonLogicalDown.Remove(key);
         foreach (var key in _activePressSource.Keys.Where(k => k.Address == address).ToArray())
             _activePressSource.Remove(key);
-        ReleaseHeldDirectPassthrough(address);
-        _voiceOverlayDismissHeld.Remove(address);
         string phraseSource = GetPhraseRoutingSource(address);
         if (string.Equals(_commonPhraseRouting.Owner, phraseSource, StringComparison.Ordinal))
         {
             CloseCommonPhraseOverlay();
         }
         _commonPhraseRouting.Reset(phraseSource);
-    }
-
-    private void ReleaseHeldDirectPassthrough(ulong? address)
-    {
-        foreach (var key in _heldDirectPassthrough.Keys.Where(e => address == null || e.Address == address.Value).ToArray())
-        {
-            ReleaseDirectPassthroughKey(key.Address, key.Button, clearLogicalDown: false, reason: "reset");
-        }
-    }
-
-    private bool ReleaseDirectPassthroughKey(
-        ulong address,
-        RemoteButton button,
-        bool clearLogicalDown = false,
-        string reason = "release")
-    {
-        if (!_heldDirectPassthrough.Remove((address, button), out var entry)) return false;
-
-        bool hadActiveRepeat = entry.HasActiveRepeat;
-        entry.CancelTimers();
-        if (clearLogicalDown)
-        {
-            _buttonLogicalDown[(address, button)] = false;
-            _activePressSource.Remove((address, button));
-        }
-
-        var remaining = _heldDirectPassthrough.Values.FirstOrDefault(e => e.VirtualKey == entry.VirtualKey);
-        if (remaining == null)
-        {
-            SendDirectPassthroughKeyForTest(entry.VirtualKey, true, false);
-            AppLogger.Info(
-                $"Direct passthrough release: addr=0x{address:X12}, button={button}, vk=0x{entry.VirtualKey:X2}, reason={reason}",
-                "MainViewModel");
-        }
-        else if (hadActiveRepeat && !_heldDirectPassthrough.Values.Any(e => e.VirtualKey == entry.VirtualKey && e.HasActiveRepeat))
-        {
-            var remainingDevice = KnownRemotes().FirstOrDefault(device => device.BluetoothAddress == remaining.Address);
-            if (remainingDevice != null && _bluetoothManager.IsDeviceReady(remaining.Address))
-            {
-                var currentForeground = CaptureForegroundApplicationForTest();
-                StartDirectPassthroughRepeatIfNeeded(remaining, remainingDevice, currentForeground, useRepeatIntervalImmediately: true);
-            }
-        }
-        return true;
-    }
-
-    private void StartDirectPassthroughRepeatIfNeeded(
-        HeldDirectPassthrough entry,
-        RemoteDevice sourceDevice,
-        ForegroundApplication? currentForeground,
-        bool useRepeatIntervalImmediately)
-    {
-        entry.CancelRepeat();
-        if (currentForeground is { IsRemoteBuddyProcess: true }) return;
-        if (DirectPassthroughRepeatTimingForTest() is not { } timing) return;
-
-        int nextDelay = useRepeatIntervalImmediately ? timing.RepeatIntervalMilliseconds : timing.InitialDelayMilliseconds;
-        ScheduleNextTick(nextDelay);
-
-        void ScheduleNextTick(int delayMilliseconds)
-        {
-            entry.CancelRepeatTimer = ScheduleDirectPassthroughTimerForTest(delayMilliseconds, OnRepeatTick);
-        }
-
-        void OnRepeatTick()
-        {
-            entry.CancelRepeatTimer = null;
-            if (!_heldDirectPassthrough.TryGetValue((entry.Address, entry.Button), out var activeEntry) ||
-                !ReferenceEquals(activeEntry, entry) ||
-                !_buttonLogicalDown.GetValueOrDefault((entry.Address, entry.Button), false) ||
-                !_bluetoothManager.IsDeviceReady(entry.Address))
-            {
-                return;
-            }
-
-            if (ActiveOnboardingVm != null || IsMappingPreviewSuppressed() || _isCommonPhraseOverlayOpen)
-            {
-                ReleaseDirectPassthroughKey(entry.Address, entry.Button, clearLogicalDown: false, reason: "ui_interrupted");
-                return;
-            }
-
-            var nowForeground = CaptureForegroundApplicationForTest();
-            if (nowForeground is { IsRemoteBuddyProcess: true })
-            {
-                ReleaseDirectPassthroughKey(entry.Address, entry.Button, clearLogicalDown: false, reason: "self_app_frontmost");
-                return;
-            }
-
-            if (entry.UsesApplicationOverride &&
-                entry.CapturedForeground is { } captured &&
-                !IsSameForegroundApplication(captured, nowForeground))
-            {
-                ReleaseDirectPassthroughKey(entry.Address, entry.Button, clearLogicalDown: false, reason: "frontmost_application_changed");
-                return;
-            }
-
-            var liveDevice = KnownRemotes().FirstOrDefault(device => device.BluetoothAddress == entry.Address) ?? sourceDevice;
-            var liveMapping = liveDevice.ResolveButtonMapping(entry.Button, nowForeground?.ExecutablePath, nowForeground?.PackageFamilyName);
-            if (liveMapping == null ||
-                !ButtonActionCatalog.SupportsDirectPassthrough(entry.Button) ||
-                liveMapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action != ButtonAction.DirectPassthrough)
-            {
-                ReleaseDirectPassthroughKey(entry.Address, entry.Button, clearLogicalDown: false, reason: "mapping_changed");
-                return;
-            }
-
-            if (!SendDirectPassthroughKeyForTest(entry.VirtualKey, false, true))
-            {
-                return;
-            }
-
-            ScheduleNextTick(timing.RepeatIntervalMilliseconds);
-        }
-    }
-
-    private static bool IsSameForegroundApplication(ForegroundApplication captured, ForegroundApplication? current)
-    {
-        if (current is not { } now) return false;
-        return now.ProcessId == captured.ProcessId ||
-            (captured.PackageFamilyName is not null &&
-             string.Equals(captured.PackageFamilyName, now.PackageFamilyName, StringComparison.OrdinalIgnoreCase)) ||
-            (captured.ExecutablePath is not null &&
-             string.Equals(captured.ExecutablePath, now.ExecutablePath, StringComparison.OrdinalIgnoreCase));
     }
 
     private static string GetPhraseRoutingSource(ulong address) => $"hid:{address:X12}";
@@ -398,43 +190,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public bool HasWarningBanner => !string.IsNullOrEmpty(WarningBannerMessage);
     public bool HasSettingsSaveFailure => _configService.HasSaveFailure;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(EtwIndicatorText))]
-    [NotifyPropertyChangedFor(nameof(EtwIndicatorColor))]
-    private EtwCaptureStatus _etwCaptureStatus = EtwCaptureStatus.Idle;
-
-    private enum WarningKind { None, Audio, Etw, UsbKeyboard, TruncatedInput, EtwSilent }
-    private enum TruncatedBannerVariant { Pending, Admin, NeedAdmin, BtRestartFailed }
+    private enum WarningKind { None, Audio, UsbKeyboard, AdminRequired }
     private WarningKind _activeWarningKind;
-    private bool _truncatedBannerActionIsElevation;
     private string? _activeWarningAudioReason;
     private string? _activeWarningUsbMessageKey;
     private string? _activeWarningUsbRecoveryKey;
-    private bool _activeWarningEtwSilentPrimary;
-    private TruncatedBannerVariant _activeTruncatedVariant;
-    private string? _activeBtRestartError;
-    private bool _isRestartingBluetoothAdapter;
-
-    public string EtwIndicatorText => EtwCaptureStatus switch
-    {
-        EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker when _isEtwStreamSilent => AppLocalization.Get("Etw_Indicator_Silent"),
-        EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker => AppLocalization.Get("Etw_Indicator_Running"),
-        EtwCaptureStatus.Starting => AppLocalization.Get("Etw_Indicator_Starting"),
-        EtwCaptureStatus.ElevationDeclined => AppLocalization.Get("Etw_Indicator_Declined"),
-        EtwCaptureStatus.Disconnected => AppLocalization.Get("Etw_Indicator_Disconnected"),
-        EtwCaptureStatus.Failed => AppLocalization.Get("Etw_Indicator_Failed"),
-        _ => AppLocalization.Get("Etw_Indicator_Idle")
-    };
-
-    public string EtwIndicatorColor => EtwCaptureStatus switch
-    {
-        EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker when _isEtwStreamSilent => "#FFB347",
-        EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker => "#44FF88",
-        EtwCaptureStatus.Starting => "#88CCFF",
-        EtwCaptureStatus.ElevationDeclined or EtwCaptureStatus.Disconnected => "#FFB347",
-        EtwCaptureStatus.Failed => "#FF6666",
-        _ => "#888888"
-    };
 
     public GeneralViewModel GeneralVm { get; }
     public DevicesViewModel DevicesVm { get; }
@@ -475,7 +235,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ResetGestures();
             RefreshInputSources();
             UpdateUsbKeyboardRequirement();
-            UpdateVoiceKeyGuard();
             if (value == null)
             {
                 ApplyPendingTemporaryVoiceShortcut();
@@ -501,13 +260,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void OnOnboardingPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(OnboardingViewModel.SelectedTool)) UpdateUsbKeyboardRequirement();
-        if (args.PropertyName is nameof(OnboardingViewModel.CurrentStep)
-            or nameof(OnboardingViewModel.ShortcutText)
-            or nameof(OnboardingViewModel.SelectedTool)
-            or nameof(OnboardingViewModel.TriggerMode))
-        {
-            UpdateVoiceKeyGuard();
-        }
+    }
+
+    private void OnMappingsChanged()
+    {
+        ResetGestures();
+        UpdateUsbKeyboardRequirement();
     }
 
     private void UpdateUsbKeyboardRequirement()
@@ -524,16 +282,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal void ShowVoiceShortcutStartupNotice()
     {
-        bool voiceUsesUsbIp = _configService.Current.InputTool.UsesUsbIpShortcut;
-        bool customShortcutUsesUsbIp = _configService.Current.UsesUsbIpCustomShortcut();
-        if ((!voiceUsesUsbIp && !customShortcutUsesUsbIp) || IsAdministratorForTest() || HasWarningBanner)
+        if (IsAdministratorForTest() || HasWarningBanner)
             return;
 
-        _activeWarningKind = WarningKind.UsbKeyboard;
-        _activeWarningUsbMessageKey = voiceUsesUsbIp
-            ? "Warning_UsbKeyboardAdmin"
-            : "Warning_UsbKeyboardAdmin_CustomShortcut";
-        _activeWarningUsbRecoveryKey = "Warning_Action_RestartAdmin";
+        bool voiceUsesUsbIp = _configService.Current.InputTool.UsesUsbIpShortcut;
+        bool customShortcutUsesUsbIp = _configService.Current.UsesUsbIpCustomShortcut();
+        if (voiceUsesUsbIp || customShortcutUsesUsbIp)
+        {
+            _activeWarningKind = WarningKind.UsbKeyboard;
+            _activeWarningUsbMessageKey = voiceUsesUsbIp
+                ? "Warning_UsbKeyboardAdmin"
+                : "Warning_UsbKeyboardAdmin_CustomShortcut";
+            _activeWarningUsbRecoveryKey = "Warning_Action_RestartAdmin";
+        }
+        else
+        {
+            _activeWarningKind = WarningKind.AdminRequired;
+        }
+
         ApplyActiveWarningLocalization();
     }
 
@@ -552,7 +318,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public bool IsMainWindowActive { get; set; }
+    private bool _isMainWindowActive;
+    public bool IsMainWindowActive
+    {
+        get => _isMainWindowActive;
+        set
+        {
+            if (_isMainWindowActive == value) return;
+            _isMainWindowActive = value;
+            if (value && IsMappingPreviewSuppressed()) CancelActiveGestures();
+        }
+    }
 
     private bool _isModalConfirmationOpen;
     public bool IsModalConfirmationOpen
@@ -562,19 +338,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             if (_isModalConfirmationOpen == value) return;
             _isModalConfirmationOpen = value;
-            if (value)
-            {
-                ReleaseHeldDirectPassthrough(null);
-                foreach (var gestures in _gestures.Values) gestures.Reset();
-            }
+            if (value) CancelActiveGestures();
         }
     }
 
     internal bool IsMappingPreviewSuppressed() =>
         ActiveOnboardingVm == null &&
         (IsModalConfirmationOpen || (IsMainWindowActive && ActivePageName == "Mapping"));
-
-    private int _buttonSourceGeneration;
 
     public event Action<WizardMode>? RequestOpenWizard;
     public event Action<object?>? RequestOpenNewRemoteProbe;
@@ -599,14 +369,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             hideSuccessFeedback: () => _configService.Current.HideSuccessActionFeedback);
         _commonPhraseStore = new CommonPhraseStore(
             CommonPhraseStore.ResolveDefaultPathForConfigDirectory(_configService.ConfigFilePath));
-        _voiceKeyGuard = new RemoteVoiceKeyGuard(
-            () => Volatile.Read(ref _voiceKeyGuardOwnerAddress) != 0 &&
-                _bluetoothManager.SessionState is BluetoothSessionState.Opening or BluetoothSessionState.Streaming or BluetoothSessionState.Draining,
-            DescribeVoiceSession, ScheduleButtonGesture)
-        {
-            DirectNativeKeyEvent = OnDirectNativeKey
-        };
-        _rawInputReceiver.PhysicalVoiceKeyPressed += OnRawVoiceKey;
         _rawInputReceiver.PhysicalVoiceKeyStateChanged += OnRawVoiceKeyStateChanged;
 
         GeneralVm = new GeneralViewModel(_configService, _bluetoothManager, mode => RequestOpenWizard?.Invoke(mode), Navigate);
@@ -618,7 +380,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         MappingVm = new MappingViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode), Navigate, () => IsAdministratorForTest());
         CommonPhrasesVm = new CommonPhrasesViewModel(_commonPhraseStore, () => MappingVm.SelectedDevice?.ModelType, () => Navigate("Mapping"));
         DevicesVm.DevicesChanged += OnDevicesChanged;
-        MappingVm.UsbKeyboardRequirementChanged += UpdateUsbKeyboardRequirement;
+        MappingVm.UsbKeyboardRequirementChanged += OnMappingsChanged;
         _usbKeyboardDriver = new UsbKeyboardDriverViewModel(
             () => IsAdministratorForTest(), FinishUsbKeyboardVoiceSession, loadUsbKeyboard,
             activateUsbKeyboard, restartAsAdministrator: RestartAsAdministrator);
@@ -627,19 +389,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             mode => RequestOpenWizard?.Invoke(mode),
             getUsbKeyboardDriver: () => _usbKeyboardDriver,
             navigate: Navigate);
-        EnvironmentVm = new EnvironmentViewModel(
-            () => IsAdministratorForTest(),
-            () => IsBthPortConfiguredForTest?.Invoke() ?? BthPortRegistryHelper.IsConfigured(),
-            () => BthPortRevisionForTest?.Invoke() ?? BthPortRegistryHelper.ConfigurationRevision)
+        EnvironmentVm = new EnvironmentViewModel(() => IsAdministratorForTest())
         {
             UsbKeyboardDriver = _usbKeyboardDriver,
-            RestartBluetoothAdapter = () => RestartBluetoothAdapterForTest(),
             RestartApplicationAsAdministrator = RestartAsAdministrator,
-            RetryFailedButtonCapture = () =>
-            {
-                if (EtwCaptureStatus is EtwCaptureStatus.Failed or EtwCaptureStatus.Disconnected)
-                    RetryEtwCapture();
-            }
+            RetryFailedButtonCapture = RefreshInputSources
         };
         GeneralVm.ObservePermissionDetails(EnvironmentVm);
         UpdateUsbKeyboardRequirement();
@@ -658,7 +412,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         GeneralVm.PreferencesChanged += OnGeneralPreferencesChanged;
         SettingsVm.PreferencesChanged += OnSettingsPreferencesChanged;
         AboutVm.PreferencesChanged += OnAboutPreferencesChanged;
-        UpdateVoiceKeyGuard();
 
         _rawInputReceiver.DeviceFilter = IsTargetDevice;
         _rawInputReceiver.DeviceModelResolver = ResolveRawModelType;
@@ -673,13 +426,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _bluetoothManager.VoiceAudioInactivityTimedOut += OnVoiceAudioInactivityTimedOut;
         _bluetoothManager.GattButtonEvent += OnGattButtonEvent;
         _rawInputReceiver.ButtonEvent += OnRawButtonEvent;
-        _chromecastButtonReceiver.ButtonEvent += OnChromecastButtonEvent;
-        _chromecastButtonReceiver.TruncatedPacketDetected += OnChromecastTruncatedPacketDetected;
-        _chromecastButtonReceiver.DeviceDisconnected += OnEtwDeviceDisconnected;
-        _chromecastButtonReceiver.SourceBound += OnEtwSourceBound;
-        _chromecastButtonReceiver.PacketEventSeen += OnEtwPacketEventSeen;
-        _chromecastButtonReceiver.UnexpectedDisconnect += OnEtwUnexpectedDisconnect;
-        _chromecastButtonReceiver.StatusChanged += OnEtwStatusChanged;
         _configService.SaveFailureChanged += OnSettingsSaveFailureChanged;
         AppLocalization.LanguageChanged += OnAppLocalizationChanged;
         UpdateConnectedDeviceName(_bluetoothManager.IsConnected, _bluetoothManager.ConnectedDeviceName);
@@ -690,14 +436,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal void RefreshLocalization()
     {
         UpdateConnectedDeviceName(false, string.Empty);
-        OnPropertyChanged(nameof(EtwIndicatorText));
         OnPropertyChanged(nameof(TemporaryVoiceShortcutStatus));
         if (_activeWarningKind != WarningKind.None)
         {
-            if (_activeWarningKind == WarningKind.TruncatedInput && _isRestartingBluetoothAdapter)
-                WarningBannerMessage = AppLocalization.Get("Warning_Bt_Restarting");
-            else
-                ApplyActiveWarningLocalization();
+            ApplyActiveWarningLocalization();
         }
 
         GeneralVm.RefreshLocalization();
@@ -726,35 +468,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     : AppLocalization.Format("Warning_AudioOutput_Failed", _activeWarningAudioReason);
                 WarningBannerActionText = AppLocalization.Get("Warning_Action_ViewDriver");
                 break;
-            case WarningKind.Etw:
-                WarningBannerMessage = EtwCaptureStatus switch
-                {
-                    EtwCaptureStatus.ElevationDeclined => AppLocalization.Get("Warning_Etw_Declined"),
-                    EtwCaptureStatus.Disconnected => AppLocalization.Get("Warning_Etw_Disconnected"),
-                    _ => AppLocalization.Get("Warning_Etw_Failed")
-                };
-                WarningBannerActionText = EtwCaptureStatus switch
-                {
-                    EtwCaptureStatus.ElevationDeclined => AppLocalization.Get("Warning_Action_Reelevate"),
-                    EtwCaptureStatus.Disconnected => AppLocalization.Get("Warning_Action_RestartService"),
-                    _ => AppLocalization.Get("Warning_Action_RetryStart")
-                };
-                break;
-            case WarningKind.EtwSilent:
-                WarningBannerMessage = AppLocalization.Get(_activeWarningEtwSilentPrimary
-                    ? "Warning_EtwSilent_Primary"
-                    : "Warning_EtwSilent_Supplementary");
-                WarningBannerActionText = string.Empty;
-                break;
-            case WarningKind.TruncatedInput:
-                (WarningBannerMessage, WarningBannerActionText) = _activeTruncatedVariant switch
-                {
-                    TruncatedBannerVariant.Pending => (AppLocalization.Get("Warning_Truncated_Pending"), AppLocalization.Get("Warning_Action_RestartBluetooth")),
-                    TruncatedBannerVariant.Admin => (AppLocalization.Get("Warning_Truncated_Admin"), AppLocalization.Get("Warning_Action_RestartBluetooth")),
-                    TruncatedBannerVariant.NeedAdmin => (AppLocalization.Get("Warning_Truncated_NeedAdmin"), AppLocalization.Get("Warning_Action_RestartAdmin")),
-                    TruncatedBannerVariant.BtRestartFailed => (AppLocalization.Format("Warning_Bt_RestartFailed", _activeBtRestartError ?? string.Empty), AppLocalization.Get("Warning_Action_RestartBluetooth")),
-                    _ => (string.Empty, string.Empty)
-                };
+            case WarningKind.AdminRequired:
+                WarningBannerMessage = AppLocalization.Get("Warning_AdminRequired");
+                WarningBannerActionText = AppLocalization.Get("Warning_Action_RestartAdmin");
                 break;
         }
     }
@@ -794,39 +510,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             reason: AppLocalization.Get("Feedback_Voice_AudioInactivityTimeout"));
     });
 
-    private void OnEtwStatusChanged(EtwCaptureStatus status) => RunOnUi(() =>
-    {
-        EtwCaptureStatus = status;
-        EnvironmentVm.UpdateEtwStatus(status);
-
-        switch (status)
-        {
-            case EtwCaptureStatus.ElevationDeclined:
-            case EtwCaptureStatus.Disconnected:
-            case EtwCaptureStatus.Failed:
-                ClearEtwStreamSilentState(dismissWarningBanner: false);
-                _activeWarningKind = WarningKind.Etw;
-                ApplyActiveWarningLocalization();
-                break;
-            case EtwCaptureStatus.RunningInProcess:
-            case EtwCaptureStatus.RunningElevatedWorker:
-            case EtwCaptureStatus.Idle:
-                if (_activeWarningKind == WarningKind.Etw)
-                {
-                    DismissWarningBanner();
-                }
-                break;
-        }
-    });
-
-    internal void SimulateEtwStatusForTest(EtwCaptureStatus status) => OnEtwStatusChanged(status);
-    internal void SimulateEtwPacketEventSeenForTest() => OnEtwPacketEventSeen();
-
     [RelayCommand]
     public void DismissWarningBanner()
     {
         _activeWarningKind = WarningKind.None;
-        _truncatedBannerActionIsElevation = false;
         WarningBannerMessage = string.Empty;
         WarningBannerActionText = string.Empty;
     }
@@ -843,49 +530,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             case WarningKind.Audio:
                 Navigate("Permissions");
                 break;
-            case WarningKind.Etw:
-                RetryEtwCapture();
+            case WarningKind.AdminRequired:
+                RestartAsAdministrator();
                 break;
-            case WarningKind.TruncatedInput:
-                if (_truncatedBannerActionIsElevation)
-                    RestartAsAdministrator();
-                else
-                    _ = RestartBluetoothAdapterFromBannerAsync();
-                break;
-        }
-    }
-
-    private async Task RestartBluetoothAdapterFromBannerAsync()
-    {
-        if (_isRestartingBluetoothAdapter) return;
-        _isRestartingBluetoothAdapter = true;
-        _activeWarningKind = WarningKind.TruncatedInput;
-        _truncatedBannerActionIsElevation = false;
-        WarningBannerMessage = AppLocalization.Get("Warning_Bt_Restarting");
-        WarningBannerActionText = string.Empty;
-
-        try
-        {
-            var (success, message) = await EnvironmentVm.RestartBthPortAsync();
-            if (_activeWarningKind != WarningKind.TruncatedInput) return;
-            WarningBannerMessage = message;
-            bool configured = IsBthPortConfiguredForTest?.Invoke() ?? BthPortRegistryHelper.IsConfigured();
-            _truncatedBannerActionIsElevation = !success && !IsAdministratorForTest() && !configured;
-            WarningBannerActionText = _truncatedBannerActionIsElevation
-                ? AppLocalization.Get("Warning_Action_RestartAdmin")
-                : string.Empty;
-        }
-        catch (Exception ex)
-        {
-            if (_activeWarningKind != WarningKind.TruncatedInput) return;
-            _activeTruncatedVariant = TruncatedBannerVariant.BtRestartFailed;
-            _activeBtRestartError = ex.Message;
-            _truncatedBannerActionIsElevation = false;
-            ApplyActiveWarningLocalization();
-        }
-        finally
-        {
-            _isRestartingBluetoothAdapter = false;
         }
     }
 
@@ -925,12 +572,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return false;
     }
 
-    [RelayCommand]
-    public void RetryEtwCapture()
-    {
-        RefreshInputSources(forceRetry: true);
-    }
-
     private IEnumerable<RemoteDevice> KnownRemotes()
     {
         if (ActiveOnboardingVm?.SelectedDevice is { BluetoothAddress: not 0 } onboarding)
@@ -959,130 +600,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return (effectiveModel, RemoteCatalog.Get(effectiveModel));
     }
 
-    private void UpdateNativeKeyGuard(IReadOnlyList<RemoteDevice> ready)
-    {
-        var policies = ready
-            .SelectMany(device => ResolveEffectiveRemote(device).Definition.NativeKeys.Values)
-            .ToArray();
-        var directVks = policies
-            .Where(policy => policy.Method == NativeKeyMethod.DirectSuppress)
-            .Select(policy => policy.VirtualKey)
-            .Distinct()
-            .OrderBy(static vk => vk)
-            .ToArray();
-        var suppressedNativeVks = policies
-            .Where(policy => policy.Method == NativeKeyMethod.MatchRemoteReport)
-            .Select(policy => policy.VirtualKey)
-            .Distinct()
-            .OrderBy(static vk => vk)
-            .ToArray();
-        bool changed = !_voiceKeyGuard.SuppressedVirtualKeys.SequenceEqual(suppressedNativeVks) ||
-            !_voiceKeyGuard.DirectlySuppressedVirtualKeys.SequenceEqual(directVks);
-        if (changed)
-        {
-            _voiceKeyGuard.SetSuppressedVirtualKeys(suppressedNativeVks);
-            _voiceKeyGuard.SetDirectlySuppressedVirtualKeys(directVks);
-            string keyList = string.Join(", ", suppressedNativeVks.Select(vk => $"0x{vk:X2}"));
-            string directList = string.Join(", ", directVks.Select(vk => $"0x{vk:X2}"));
-            AppLogger.Info(
-                $"Native remote key guard updated: suppressedKeys=[{keyList}], directSuppressedKeys=[{directList}], t1SearchGuard={_voiceKeyGuard.IsT1SearchSuppressionEnabled}, browserHomeGuard={_voiceKeyGuard.IsBrowserHomeSuppressionEnabled}, hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}",
-                "MainViewModel");
-        }
-    }
-
-    private void OnDirectNativeKey(int vk, bool isDown)
-    {
-        if (_isNewRemoteProbeActive || RawInputReceiver.MapVirtualKeyToRemoteButton((ushort)vk) == RemoteButton.None) return;
-        // WH_KEYBOARD_LL runs on the UI thread; post to its dispatcher queue so
-        // mapping actions never run inside the low-level hook and down/up stay ordered.
-        BeginOnUi(() =>
-        {
-            var matching = KnownRemotes()
-                .Where(d =>
-                    _bluetoothManager.IsDeviceReady(d.BluetoothAddress) &&
-                    ResolveEffectiveRemote(d).Definition.NativeKeys.Values.Any(policy =>
-                        policy.Method == NativeKeyMethod.DirectSuppress && policy.VirtualKey == vk))
-                .ToArray();
-            string? selectedId = _configService.Current.SelectedDeviceId;
-            var device = matching.FirstOrDefault(d => !string.IsNullOrEmpty(selectedId) &&
-                string.Equals(d.Id, selectedId, StringComparison.Ordinal))
-                ?? matching.FirstOrDefault();
-            if (device == null) return;
-            HandleDeviceButton(device.BluetoothAddress, RawInputReceiver.MapVirtualKeyToRemoteButton((ushort)vk),
-                isDown, InputSource.RawInput);
-        });
-    }
-
-    // Called only for accepted remote edges. A profile in another application
-    // cannot authorize suppression for this press.
-    private void MatchNativePress(RemoteDevice device, RemoteButton button, ButtonMapping? mapping)
-    {
-        if (_isNewRemoteProbeActive ||
-            !ResolveEffectiveRemote(device).Definition.NativeKeys.TryGetValue(button, out var policy)) return;
-        if (policy is { Method: NativeKeyMethod.DeferF5, Condition: NativeKeyCondition.VoiceWindow })
-        {
-            ulong owner = _bluetoothManager.VoiceDeviceAddress;
-            if (owner == 0 || owner == device.BluetoothAddress)
-            {
-                Volatile.Write(ref _voiceKeyGuardOwnerAddress, device.BluetoothAddress);
-                _voiceKeyGuard.Arm();
-            }
-            return;
-        }
-        if (policy.Method != NativeKeyMethod.MatchRemoteReport) return;
-
-        if (policy.Condition == NativeKeyCondition.RemotePress ||
-            (policy.Condition == NativeKeyCondition.MappingPresent && mapping != null))
-            _voiceKeyGuard.ObserveRemotePress(policy.VirtualKey, device.BluetoothAddress);
-    }
-
-    internal RemoteVoiceKeyGuard NativeGuardForTest => _voiceKeyGuard;
-
-    internal void RefreshInputSources() => RefreshInputSources(forceRetry: false);
-
-    internal void RefreshInputSources(bool forceRetry)
+    internal void RefreshInputSources()
     {
         if (_isNewRemoteProbeActive) return;
-        if (forceRetry)
-        {
-            _etwElevationDeclined = false;
-            _etwSourceUpdateFailed = false;
-            ClearEtwStreamSilentState(dismissWarningBanner: true);
-        }
         _nonTargetRawHandles.Clear();
 
         var devices = KnownRemotes().DistinctBy(device => device.BluetoothAddress).ToArray();
         var ready = devices.Where(device => _bluetoothManager.IsDeviceReady(device.BluetoothAddress)).ToArray();
-        UpdateNativeKeyGuard(ready);
-        bool physicalF5SuppressionEnabled = ready.Any(device => NeedsPhysicalF5Guard(device.BluetoothAddress));
-        if (_voiceKeyGuard.IsPhysicalF5SuppressionEnabled != physicalF5SuppressionEnabled)
-        {
-            _voiceKeyGuard.IsPhysicalF5SuppressionEnabled = physicalF5SuppressionEnabled;
-            AppLogger.Info($"Xiaomi RC001/RC003 physical F5 guard enabled={physicalF5SuppressionEnabled}, hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}", "MainViewModel");
-        }
-        bool hadReadyAddresses = _readyAddresses.Count > 0;
+        SyncWudfTapReceivers(ready);
+
         var addresses = ready.Select(device => device.BluetoothAddress).ToHashSet();
-        _chromecastButtonReceiver.SetReadyAddresses(addresses);
-        if (hadReadyAddresses && addresses.Count == 0)
-        {
-            lock (_etwProbeLock)
-            {
-                _etwPacketEventSeen = false;
-                if (IsEtwEffectivelyRunning)
-                    _etwSessionRecoveryAttempted = false;
-            }
-        }
         foreach (ulong address in _readyAddresses.Except(addresses).ToArray())
         {
             _loggedButtonRoutes.RemoveWhere(entry => entry.Address == address);
             _loggedMappingResolutions.RemoveWhere(entry => entry.Address == address);
             ClearObservedButtonSources(address);
             ResetDeviceGestures(address);
-            lock (_etwProbeLock)
-            {
-                _unboundEtwAddresses.Remove(address);
-                _confirmedBleTrafficAddresses.Remove(address);
-            }
             foreach (var handle in _rawAddresses.Where(pair => pair.Value == address).Select(pair => pair.Key).ToArray())
             {
                 _rawInputReceiver.ResetDeviceState(handle);
@@ -1091,108 +624,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (_hidReaders.Remove(address, out var reader)) reader.Dispose();
         }
 
-        var currentEtwSources = Volatile.Read(ref _etwSources);
-        var existingByAddress = currentEtwSources
-            .GroupBy(source => source.Address)
-            .ToDictionary(group => group.Key, group => group.First());
-        var wanted = devices.Select(device =>
-        {
-            var (_, definition) = ResolveEffectiveRemote(device);
-            var protocol = ChromecastEtwReceiver.FromStrategy(definition.EtwStrategy);
-            EtwAttributeFilter filter = default;
-            if (definition.Capabilities.UsesGoogleEtwCapture)
-            {
-                if (_bluetoothManager.IsDeviceReady(device.BluetoothAddress))
-                {
-                    filter = _bluetoothManager.GetEtwAttributeFilter(device.BluetoothAddress);
-                }
-                else if (existingByAddress.TryGetValue(device.BluetoothAddress, out var prior) &&
-                         prior.Protocol == protocol)
-                {
-                    // Preserve the cached Google remote filter while asleep so sibling remotes do not restart ETW.
-                    filter = new EtwAttributeFilter(prior.HidHandleStart, prior.HidHandleEnd, prior.ExcludedAttributes);
-                }
-            }
-            return new EtwButtonSource(
-                device.BluetoothAddress,
-                Guid.NewGuid(),
-                protocol,
-                filter.HidHandleStart,
-                filter.HidHandleEnd,
-                filter.ExcludedAttributes);
-        }).ToArray();
-        bool shouldStartCapture = !IsEtwEffectivelyRunning && _etwStartTask is not { IsCompleted: false };
-        bool rebuild = !EtwSourcesMatch(currentEtwSources, wanted) || shouldStartCapture;
-        if (rebuild)
-        {
-            int generation = Interlocked.Increment(ref _buttonSourceGeneration);
-            CancelEtwTasks();
-            foreach (var oldSource in currentEtwSources)
-            {
-                if (!wanted.Any(source => EtwSourcesMatch([source], [oldSource])))
-                    ResetDeviceGestures(oldSource.Address);
-            }
-            Volatile.Write(ref _etwSources, wanted);
-            lock (_etwProbeLock)
-            {
-                _etwPacketEventSeen = false;
-                _etwSessionRecoveryAttempted = false;
-                _probeRetryCompletedGeneration = 0;
-                _confirmedBleTrafficAddresses.Clear();
-                _boundEtwAddresses.Clear();
-                _unboundEtwAddresses.Clear();
-                foreach (ulong addr in addresses) _unboundEtwAddresses.Add(addr);
-            }
-
-            if (!_etwElevationDeclined && !_etwSourceUpdateFailed)
-            {
-                var startCts = new CancellationTokenSource();
-                _etwStartCts = startCts;
-                if (shouldStartCapture)
-                    _etwStartTask = StartEtwCaptureAsync(wanted);
-
-                _etwConfigurationTask = ConfigureAndProbeEtwAsync(
-                    _etwStartTask,
-                    wanted,
-                    generation,
-                    startCts.Token,
-                    refreshProviderFirst: !shouldStartCapture && !hadReadyAddresses);
-            }
-        }
-
-        var newlyReadyToProbe = new List<ulong>();
         foreach (var device in ready)
         {
             ulong address = device.BluetoothAddress;
-            if (!rebuild && _etwConfigurationTask is not { IsCompleted: false } && !_readyAddresses.Contains(address))
-            {
-                var source = Volatile.Read(ref _etwSources).FirstOrDefault(entry => entry.Address == address);
-                if (source.Address != 0 && IsEtwEffectivelyRunning)
-                {
-                    newlyReadyToProbe.Add(address);
-                }
-            }
-
             if (!_readyAddresses.Contains(address)) LogRemoteShortcutConfiguration(device);
             EnsureHidReader(device);
         }
-        if (newlyReadyToProbe.Count > 0)
-        {
-            int currentGen = Volatile.Read(ref _buttonSourceGeneration);
-            bool refreshProviderBeforeProbe = !hadReadyAddresses;
-            lock (_etwProbeLock)
-            {
-                if (refreshProviderBeforeProbe) _etwSessionRecoveryAttempted = false;
-                foreach (ulong address in newlyReadyToProbe)
-                {
-                    _unboundEtwAddresses.Add(address);
-                    _confirmedBleTrafficAddresses.Remove(address);
-                }
-                _probeRetryCompletedGeneration = 0;
-            }
-            _ = ProbeAddressesSerializedAsync(newlyReadyToProbe.ToArray(), currentGen, CancellationToken.None, refreshProviderBeforeProbe);
-            StartProbeRetryLoop(currentGen);
-        }
+
         _readyAddresses.Clear();
         _readyAddresses.UnionWith(addresses);
     }
@@ -1225,11 +663,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             if (_hidReaders.GetValueOrDefault(address) == reader)
                 HandleDeviceButton(address, button, down, InputSource.HidReader);
-        });
-        reader.PhysicalVoiceKeyPressed += () => RunOnUi(() =>
-        {
-            if (_hidReaders.GetValueOrDefault(address) == reader && _bluetoothManager.IsDeviceReady(address))
-                MatchNativePress(device, RemoteButton.Voice, null);
         });
         reader.PhysicalVoiceKeyStateChanged += isDown => RunOnUi(() =>
         {
@@ -1276,510 +709,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AppLogger.Info($"Remote shortcut configuration: addr=0x{device.BluetoothAddress:X12}, model={device.ModelType}, tool={inputTool.Tool}, trigger={inputTool.TriggerMode}, voiceShortcut='{inputTool.Shortcut}', mappedShortcuts=[{string.Join(", ", shortcuts)}]", "MainViewModel");
     }
 
-    private void CancelEtwTasks()
-    {
-        var startCts = _etwStartCts;
-        _etwStartCts = null;
-        try { startCts?.Cancel(); } catch { }
-
-        CancellationTokenSource? retryCts;
-        lock (_etwProbeLock)
-        {
-            retryCts = _probeRetryCts;
-            _probeRetryCts = null;
-        }
-        try { retryCts?.Cancel(); } catch { }
-    }
-
-    internal EtwButtonSource[] EtwSourcesForTest => Volatile.Read(ref _etwSources);
-
-    internal static bool EtwSourcesMatch(EtwButtonSource[] existing, EtwButtonSource[] wanted)
-    {
-        if (existing.Length != wanted.Length) return false;
-        for (int i = 0; i < existing.Length; i++)
-        {
-            ref readonly var a = ref existing[i];
-            ref readonly var b = ref wanted[i];
-            if (a.Address != b.Address ||
-                a.Protocol != b.Protocol ||
-                a.HidHandleStart != b.HidHandleStart ||
-                a.HidHandleEnd != b.HidHandleEnd)
-            {
-                return false;
-            }
-            if (!(a.ExcludedAttributes ?? []).SequenceEqual(b.ExcludedAttributes ?? []))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private async Task<bool> StartEtwCaptureAsync(EtwButtonSource[] sources)
-    {
-        bool started = await (StartEtwCaptureForTest?.Invoke(sources) ?? _chromecastButtonReceiver.StartAsync(sources));
-        if (!started && _chromecastButtonReceiver.Status == EtwCaptureStatus.ElevationDeclined)
-            _etwElevationDeclined = true;
-        return started;
-    }
-
-    private async Task ConfigureAndProbeEtwAsync(
-        Task<bool>? startup,
-        EtwButtonSource[] sources,
-        int generation,
-        CancellationToken ct,
-        bool refreshProviderFirst = false)
-    {
-        bool updated;
-        try
-        {
-            if (startup != null && !await startup) return;
-            if (ct.IsCancellationRequested || generation != Volatile.Read(ref _buttonSourceGeneration)) return;
-
-            // Source changes can arrive while Windows is still waiting on the first UAC response.
-            // Reconfigure the existing capture session instead of starting another worker.
-            updated = await (UpdateEtwSourcesForTest?.Invoke(sources) ?? _chromecastButtonReceiver.UpdateSourcesAsync(sources));
-        }
-        catch (Exception error)
-        {
-            AppLogger.Error("Could not update ETW capture sources", error, "MainViewModel");
-            updated = false;
-        }
-
-        if (ct.IsCancellationRequested || generation != Volatile.Read(ref _buttonSourceGeneration)) return;
-        if (!updated)
-        {
-            AppLogger.Warn("ETW capture source update failed. Retry is available from Permissions and Drivers.", "MainViewModel");
-            _etwSourceUpdateFailed = true;
-            _chromecastButtonReceiver.ReportSourceUpdateFailure();
-            return;
-        }
-
-        var targetAddresses = sources
-            .Where(source => !ct.IsCancellationRequested && _bluetoothManager.IsDeviceReady(source.Address))
-            .Select(source => source.Address)
-            .ToArray();
-        if (targetAddresses.Length > 0)
-        {
-            _ = ProbeAddressesSerializedAsync(targetAddresses, generation, ct, refreshProviderFirst);
-        }
-
-        StartProbeRetryLoop(generation);
-    }
-
-    private async Task ProbeAddressesSerializedAsync(
-        ulong[] targetAddresses,
-        int generation,
-        CancellationToken ct,
-        bool refreshProviderFirst = false)
-    {
-        if (targetAddresses.Length == 0) return;
-
-        try
-        {
-            await _etwProbeSerializeLock.WaitAsync(ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-
-        try
-        {
-            if (refreshProviderFirst &&
-                !ct.IsCancellationRequested &&
-                generation == Volatile.Read(ref _buttonSourceGeneration) &&
-                IsEtwEffectivelyRunning)
-            {
-                try
-                {
-                    await (RefreshEtwProviderForTest?.Invoke() ?? _chromecastButtonReceiver.RefreshProviderAsync(ct)).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    AppLogger.Warn($"Could not refresh BthPort ETW provider before probe: {ex.Message}", "MainViewModel");
-                }
-            }
-            for (int i = 0; i < targetAddresses.Length; i++)
-            {
-                ulong address = targetAddresses[i];
-                if (ct.IsCancellationRequested ||
-                    generation != Volatile.Read(ref _buttonSourceGeneration) ||
-                    !IsEtwEffectivelyRunning ||
-                    !_bluetoothManager.IsDeviceReady(address))
-                {
-                    continue;
-                }
-
-                bool stillUnbound;
-                lock (_etwProbeLock) stillUnbound = _unboundEtwAddresses.Contains(address);
-                if (!stillUnbound) continue;
-
-                var source = Volatile.Read(ref _etwSources).FirstOrDefault(s => s.Address == address);
-                if (source.Address == 0) continue;
-
-                ulong round = (ulong)Interlocked.Increment(ref _etwProbeRound);
-                await _chromecastButtonReceiver.BeginProbeAsync(address, round, ct).ConfigureAwait(false);
-                bool probeSucceeded = false;
-                try
-                {
-                    probeSucceeded = await _bluetoothManager.ProbeButtonSourceAsync(source.Marker, address).ConfigureAwait(false);
-                }
-                finally
-                {
-                    await _chromecastButtonReceiver.EndProbeAsync(address, round, CancellationToken.None).ConfigureAwait(false);
-                }
-
-                if (probeSucceeded)
-                {
-                    lock (_etwProbeLock)
-                    {
-                        _confirmedBleTrafficAddresses.Add(address);
-                    }
-                }
-
-                if (i + 1 < targetAddresses.Length && !ct.IsCancellationRequested)
-                {
-                    try { await Task.Delay(150, ct).ConfigureAwait(false); }
-                    catch (OperationCanceledException) { break; }
-                }
-            }
-        }
-        catch (OperationCanceledException) { }
-        finally
-        {
-            _etwProbeSerializeLock.Release();
-        }
-    }
-
-    private void StartProbeRetryLoop(int generation)
-    {
-        CancellationToken token;
-        CancellationTokenSource? oldCts;
-        lock (_etwProbeLock)
-        {
-            oldCts = _probeRetryCts;
-            _probeRetryCts = new CancellationTokenSource();
-            token = _probeRetryCts.Token;
-        }
-        try { oldCts?.Cancel(); } catch { }
-
-        _ = Task.Run(async () =>
-        {
-            int[] delaysMs = ProbeRetryDelaysMsForTest;
-            int retryIndex = 0;
-            foreach (int delayMs in delaysMs)
-            {
-                try { await Task.Delay(delayMs, token).ConfigureAwait(false); }
-                catch (OperationCanceledException) { return; }
-
-                if (token.IsCancellationRequested ||
-                    generation != Volatile.Read(ref _buttonSourceGeneration) ||
-                    !IsEtwEffectivelyRunning)
-                {
-                    return;
-                }
-
-                EtwButtonSource[] remaining;
-                var sourcesSnapshot = Volatile.Read(ref _etwSources);
-                bool shouldAttemptSessionRestart = false;
-                lock (_etwProbeLock)
-                {
-                    if (_unboundEtwAddresses.Count == 0)
-                    {
-                        Volatile.Write(ref _probeRetryCompletedGeneration, generation);
-                        return;
-                    }
-                    remaining = sourcesSnapshot
-                        .Where(s => _unboundEtwAddresses.Contains(s.Address) && _bluetoothManager.IsDeviceReady(s.Address))
-                        .ToArray();
-                    if (remaining.Length > 0 &&
-                        retryIndex == 0 &&
-                        !_etwPacketEventSeen &&
-                        !_etwSessionRecoveryAttempted &&
-                        remaining.Any(s => _confirmedBleTrafficAddresses.Contains(s.Address)))
-                    {
-                        _etwSessionRecoveryAttempted = true;
-                        shouldAttemptSessionRestart = true;
-                    }
-                }
-
-                if (remaining.Length == 0)
-                {
-                    Volatile.Write(ref _probeRetryCompletedGeneration, generation);
-                    return;
-                }
-
-                if (shouldAttemptSessionRestart)
-                {
-                    bool restarted = false;
-                    try
-                    {
-                        restarted = await (RestartEtwSessionForTest?.Invoke() ?? _chromecastButtonReceiver.RestartSessionAsync(token)).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested)
-                    {
-                        return;
-                    }
-                    catch (Exception ex)
-                    {
-                        AppLogger.Warn($"Automatic ETW session restart failed: {ex.Message}", "MainViewModel");
-                    }
-                    string outcomeLabel = _chromecastButtonReceiver.Status == EtwCaptureStatus.RunningElevatedWorker
-                        ? $"workerCommandSent={restarted}"
-                        : $"restarted={restarted}";
-                    AppLogger.Info($"ETW stream silent after confirmed BLE traffic; automatic session restart requested ({outcomeLabel}, mode={_chromecastButtonReceiver.Status})", "MainViewModel");
-
-                    if (token.IsCancellationRequested ||
-                        generation != Volatile.Read(ref _buttonSourceGeneration) ||
-                        !IsEtwEffectivelyRunning)
-                    {
-                        return;
-                    }
-                }
-
-                await ProbeAddressesSerializedAsync(
-                    remaining.Select(s => s.Address).ToArray(),
-                    generation,
-                    token).ConfigureAwait(false);
-                retryIndex++;
-            }
-
-            if (token.IsCancellationRequested ||
-                generation != Volatile.Read(ref _buttonSourceGeneration) ||
-                !IsEtwEffectivelyRunning)
-            {
-                return;
-            }
-
-            Volatile.Write(ref _probeRetryCompletedGeneration, generation);
-            if (_etwPacketEventSeen) return;
-
-            ulong[] affected;
-            lock (_etwProbeLock)
-            {
-                affected = _unboundEtwAddresses
-                    .Where(addr => _confirmedBleTrafficAddresses.Contains(addr) && _bluetoothManager.IsDeviceReady(addr))
-                    .ToArray();
-            }
-            if (affected.Length > 0)
-            {
-                ReportEtwStreamSilence(generation, affected);
-            }
-        }, CancellationToken.None);
-    }
-
-    private void ReportEtwStreamSilence(int generation, ulong[] affectedAddresses)
-    {
-        if (generation != Volatile.Read(ref _buttonSourceGeneration) ||
-            !IsEtwEffectivelyRunning ||
-            _etwPacketEventSeen ||
-            _isEtwStreamSilent)
-        {
-            return;
-        }
-
-        ulong[] liveAffected = affectedAddresses.Where(addr => _bluetoothManager.IsDeviceReady(addr)).ToArray();
-        if (liveAffected.Length == 0) return;
-
-        string addressList = string.Join(", ", liveAffected.Select(a => $"0x{a:X12}"));
-        AppLogger.Warn(
-            $"BthPort ETW stream silent after confirmed BLE traffic (event402Seen=False, addresses=[{addressList}], uptimeSeconds={Environment.TickCount64 / 1000}); advising Windows reboot",
-            "MainViewModel");
-
-        RunOnUi(() =>
-        {
-            if (generation != Volatile.Read(ref _buttonSourceGeneration) ||
-                _etwPacketEventSeen ||
-                !IsEtwEffectivelyRunning ||
-                _isEtwStreamSilent)
-            {
-                return;
-            }
-
-            _isEtwStreamSilent = true;
-            OnPropertyChanged(nameof(EtwIndicatorText));
-            OnPropertyChanged(nameof(EtwIndicatorColor));
-            EnvironmentVm.ReportEtwStreamSilent();
-
-            foreach (var device in KnownRemotes().Where(d => liveAffected.Contains(d.BluetoothAddress) && _bluetoothManager.IsDeviceReady(d.BluetoothAddress)))
-            {
-                if (device.OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.Unverified)
-                {
-                    device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.EtwStreamSilent;
-                }
-            }
-
-            if (_isRestartingBluetoothAdapter ||
-                _activeWarningKind is not (WarningKind.None or WarningKind.EtwSilent or WarningKind.TruncatedInput))
-            {
-                return;
-            }
-
-            bool affectsPrimaryButtons = KnownRemotes().Any(d => liveAffected.Contains(d.BluetoothAddress) && d.IsG9N9N);
-            _activeWarningKind = WarningKind.EtwSilent;
-            _activeWarningEtwSilentPrimary = affectsPrimaryButtons;
-            ApplyActiveWarningLocalization();
-        });
-    }
-
-    private void OnEtwPacketEventSeen()
-    {
-        bool needsUiClear = _isEtwStreamSilent;
-        _etwPacketEventSeen = true;
-        if (needsUiClear)
-        {
-            RunOnUi(() => ClearEtwStreamSilentState(dismissWarningBanner: true));
-        }
-    }
-
-    private void ClearEtwStreamSilentState(bool dismissWarningBanner)
-    {
-        if (_isEtwStreamSilent)
-        {
-            _isEtwStreamSilent = false;
-            OnPropertyChanged(nameof(EtwIndicatorText));
-            OnPropertyChanged(nameof(EtwIndicatorColor));
-        }
-        EnvironmentVm.ClearEtwStreamSilent();
-        foreach (var device in KnownRemotes().Where(d => d.OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.EtwStreamSilent))
-        {
-            device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Unverified;
-        }
-        if (dismissWarningBanner && _activeWarningKind == WarningKind.EtwSilent)
-        {
-            DismissWarningBanner();
-        }
-    }
-
-    private void OnEtwSourceBound(ulong address)
-    {
-        OnEtwPacketEventSeen();
-        lock (_etwProbeLock)
-        {
-            _unboundEtwAddresses.Remove(address);
-            if (address != 0) _boundEtwAddresses.Add(address);
-        }
-    }
-
-    private void OnEtwUnexpectedDisconnect() => RunOnUi(() =>
-    {
-        AppLogger.Warn("ETW button capture disconnected unexpectedly; clearing held button gestures", "MainViewModel");
-        ResetGestures();
-        lock (_etwProbeLock)
-        {
-            _unboundEtwAddresses.Clear();
-            _boundEtwAddresses.Clear();
-            _confirmedBleTrafficAddresses.Clear();
-            _etwSessionRecoveryAttempted = true;
-        }
-    });
-
-    internal void TriggerEtwUnexpectedDisconnectForTest() => OnEtwUnexpectedDisconnect();
-
     private static void RunOnUi(Action action)
     {
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
         if (dispatcher != null && !dispatcher.CheckAccess()) dispatcher.BeginInvoke(action);
         else action();
-    }
-
-    private static void BeginOnUi(Action action)
-    {
-        var dispatcher = System.Windows.Application.Current?.Dispatcher;
-        if (dispatcher != null) dispatcher.BeginInvoke(action);
-        else action();
-    }
-
-    internal void OnChromecastTruncatedPacketDetected(ulong address)
-    {
-        OnEtwPacketEventSeen();
-        int generation = Volatile.Read(ref _buttonSourceGeneration);
-        RunOnUi(() =>
-        {
-            if (generation != Volatile.Read(ref _buttonSourceGeneration) || !_bluetoothManager.IsDeviceReady(address))
-                return;
-
-            EnvironmentVm.ReportTruncatedEtwButton(address);
-
-            foreach (var device in KnownRemotes().Where(device => device.BluetoothAddress == address))
-            {
-                device.OrdinaryEtwReportTruncated = true;
-                if (device.OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.Unverified)
-                    device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.MissingKeyCode;
-            }
-
-            if (ActiveOnboardingVm?.SelectedDevice?.BluetoothAddress == address)
-            {
-                ActiveOnboardingVm.NotifyTruncatedPacketDetected();
-                return;
-            }
-
-            if (EnvironmentVm.BthPortRestartPending &&
-                (_activeWarningKind is WarningKind.None or WarningKind.TruncatedInput) && !_isRestartingBluetoothAdapter)
-            {
-                bool justConfigured = IsBthPortJustConfiguredForTest?.Invoke() ?? BthPortRegistryHelper.JustConfigured;
-                bool configured = IsBthPortConfiguredForTest?.Invoke() ?? BthPortRegistryHelper.IsConfigured();
-                bool isAdmin = IsAdministratorForTest();
-                _activeWarningKind = WarningKind.TruncatedInput;
-                if (justConfigured || configured)
-                {
-                    _activeTruncatedVariant = TruncatedBannerVariant.Pending;
-                    _truncatedBannerActionIsElevation = false;
-                }
-                else if (isAdmin)
-                {
-                    _activeTruncatedVariant = TruncatedBannerVariant.Admin;
-                    _truncatedBannerActionIsElevation = false;
-                }
-                else
-                {
-                    _activeTruncatedVariant = TruncatedBannerVariant.NeedAdmin;
-                    _truncatedBannerActionIsElevation = true;
-                }
-                ApplyActiveWarningLocalization();
-            }
-        });
-    }
-
-    private void OnEtwDeviceDisconnected(ulong address) => RunOnUi(() =>
-    {
-        ResetDeviceGestures(address);
-        lock (_etwProbeLock)
-        {
-            _boundEtwAddresses.Remove(address);
-            _confirmedBleTrafficAddresses.Remove(address);
-        }
-        if (_bluetoothManager.IsDeviceReady(address) && IsEtwEffectivelyRunning)
-        {
-            var source = _etwSources.FirstOrDefault(s => s.Address == address);
-            if (source.Address != 0)
-            {
-                int currentGen = Volatile.Read(ref _buttonSourceGeneration);
-                lock (_etwProbeLock)
-                {
-                    _unboundEtwAddresses.Add(address);
-                    _probeRetryCompletedGeneration = 0;
-                }
-                _ = ProbeAddressesSerializedAsync([address], currentGen, CancellationToken.None);
-                StartProbeRetryLoop(currentGen);
-            }
-        }
-    });
-
-    private void OnChromecastButtonEvent(ulong address, RemoteButton button, bool isDown)
-    {
-        OnEtwPacketEventSeen();
-        int generation = Volatile.Read(ref _buttonSourceGeneration);
-        RunOnUi(() =>
-        {
-            if (generation == Volatile.Read(ref _buttonSourceGeneration))
-                HandleDeviceButton(address, button, isDown, InputSource.Etw);
-        });
     }
 
     private void OnGattButtonEvent(ulong address, RemoteButton button, bool isDown)
@@ -1803,18 +737,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Unverified;
                 device.OrdinaryButtonCaptureSources = OrdinaryButtonCaptureSource.None;
-                device.OrdinaryEtwReportTruncated = false;
-                EnvironmentVm.ForgetButtonCapture(device.BluetoothAddress);
-            }
-            if (_activeWarningKind == WarningKind.TruncatedInput &&
-                !_isRestartingBluetoothAdapter &&
-                !EnvironmentVm.BthPortRestartPending)
-            {
-                DismissWarningBanner();
-            }
-            if ((!anyConnected || !connectedAddresses.Any(_bluetoothManager.IsDeviceReady)) && !_isRestartingBluetoothAdapter)
-            {
-                ClearEtwStreamSilentState(dismissWarningBanner: true);
             }
 
             bool matchesActiveVoice = address == 0 || !anyConnected || _activeVoiceSession?.DeviceAddress == address;
@@ -1835,32 +757,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 ApplyPendingTemporaryVoiceShortcut();
             }
 
-            if (address == 0 || !anyConnected || Volatile.Read(ref _voiceKeyGuardOwnerAddress) == address)
-            {
-                _voiceKeyGuard.Clear();
-                Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
-            }
-
             if (!anyConnected || address == 0)
             {
+                DisposeWudfTapReceivers();
                 ClearObservedButtonSources();
                 ResetGestures();
                 _rawInputReceiver.ResetDeviceState();
-                lock (_etwProbeLock)
-                {
-                    _boundEtwAddresses.Clear();
-                    _confirmedBleTrafficAddresses.Clear();
-                }
             }
             else
             {
+                DisposeWudfTapReceiver(address);
                 ClearObservedButtonSources(address);
                 ResetDeviceGestures(address);
-                lock (_etwProbeLock)
-                {
-                    _boundEtwAddresses.Remove(address);
-                    _confirmedBleTrafficAddresses.Remove(address);
-                }
                 foreach (var handle in _rawAddresses.Where(pair => pair.Value == address).Select(pair => pair.Key).ToArray())
                 {
                     _rawInputReceiver.ResetDeviceState(handle);
@@ -1925,39 +833,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _liveVoiceToken = token;
         }
 
-        // Arm synchronously before UI dispatch so any pending 50ms physical F5 hold
-        // is discarded before its replay timer can fire.
-        bool armedEarly = false;
-        if (NeedsPhysicalF5Guard(owner))
-        {
-            Volatile.Write(ref _voiceKeyGuardOwnerAddress, owner);
-            armedEarly = _voiceKeyGuard.Arm();
-        }
-
         void Update()
         {
             lock (_voiceLifecycleLock)
             {
                 if (_liveVoiceToken != token) return;
-            }
-
-            if (owner != 0)
-            {
-                bool triggerSilenceEvaluation;
-                int currentGen = Volatile.Read(ref _buttonSourceGeneration);
-                lock (_etwProbeLock)
-                {
-                    _confirmedBleTrafficAddresses.Add(owner);
-                    triggerSilenceEvaluation = IsEtwEffectivelyRunning &&
-                        !_etwPacketEventSeen &&
-                        _bluetoothManager.IsDeviceReady(owner) &&
-                        _unboundEtwAddresses.Contains(owner) &&
-                        Volatile.Read(ref _probeRetryCompletedGeneration) == currentGen;
-                }
-                if (triggerSilenceEvaluation)
-                {
-                    ReportEtwStreamSilence(currentGen, [owner]);
-                }
             }
 
             IsVoiceActive = true;
@@ -1978,7 +858,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (_activeVoiceSession != null)
             {
                 ReleaseHeldVoiceShortcut();
-        CloseCommonPhraseOverlay();
+                CloseCommonPhraseOverlay();
             }
 
             var currentConfig = GetEffectiveInputToolConfig();
@@ -2017,24 +897,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     UsesUsbIp: currentConfig.UsesUsbIpShortcut,
                     ReleaseAudio: releaseAudio);
             }
-            UpdateVoiceKeyGuard(session.Shortcut);
-            // RC001/RC003 can emit a native F5 without a source-bearing Raw Input
-            // event. Scope the fallback to the verified affected models.
-            if (NeedsPhysicalF5Guard(owner))
-            {
-                Volatile.Write(ref _voiceKeyGuardOwnerAddress, owner);
-                if (_voiceKeyGuard.IsSuppressionEnabled)
-                {
-                    if (!armedEarly)
-                    {
-                        _voiceKeyGuard.Arm();
-                    }
-                }
-                else if (armedEarly)
-                {
-                    _voiceKeyGuard.DisarmF5Session();
-                }
-            }
             SetActiveVoiceSession(session);
             ActiveOnboardingVm?.BeginTranscriptionTrial();
             AppLogger.Info($"Voice session started: Device=0x{owner:X12}, Tool={session.Tool}, AppNative={session.IsAppNative} ({session.AppNativeName ?? "none"}), Mode={session.TriggerMode}, Shortcut='{session.Shortcut}'", "MainViewModel");
@@ -2057,30 +919,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void OnVoiceSessionEnded(ulong address)
     {
         long endedToken = 0;
-        ulong endedOwner = address;
-        bool matchedLiveSession = false;
         lock (_voiceLifecycleLock)
         {
             if (address == 0 || _liveVoiceAddress == address || _liveVoiceAddress == 0)
             {
-                matchedLiveSession = true;
                 endedToken = _liveVoiceToken;
-                if (endedOwner == 0) endedOwner = _liveVoiceAddress;
                 _liveVoiceAddress = 0;
                 _liveVoiceToken = 0;
             }
-        }
-
-        // Start the 100ms post-voice F5 suppression window synchronously before UI dispatch
-        // for Xiaomi RC001/RC003 so there is no gap after SessionState transitions to Idle.
-        bool endedVoiceKeyGuardEarly = false;
-        ulong guardOwner = Volatile.Read(ref _voiceKeyGuardOwnerAddress);
-        bool matchesGuardOwner = guardOwner != 0 && (endedOwner == 0 || guardOwner == endedOwner);
-        if (matchedLiveSession && (matchesGuardOwner || NeedsPhysicalF5Guard(endedOwner)))
-        {
-            _voiceKeyGuard.EndVoiceSession();
-            Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
-            endedVoiceKeyGuardEarly = true;
         }
 
         void Update()
@@ -2096,18 +942,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 }
 
                 CancelPendingAppFocus();
-                if (!endedVoiceKeyGuardEarly)
-                {
-                    if (NeedsPhysicalF5Guard(session.DeviceAddress) || Volatile.Read(ref _voiceKeyGuardOwnerAddress) == session.DeviceAddress)
-                    {
-                        _voiceKeyGuard.EndVoiceSession();
-                        Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
-                    }
-                    else
-                    {
-                        _voiceKeyGuard.EndShortcutHold();
-                    }
-                }
                 IsVoiceActive = false;
                 MappingVm.IsVoiceActive = false;
                 CurrentAudioLevel = 0f;
@@ -2115,24 +949,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 {
                     _activeVoiceSession = null;
                 }
-                UpdateVoiceKeyGuard();
                 AppLogger.Info($"Voice session ended: Device=0x{session.DeviceAddress:X12}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}'", "MainViewModel");
                 EndVoiceShortcut(session, allowAsync: true);
             }
             else if (_liveVoiceToken == 0)
             {
-                if (!endedVoiceKeyGuardEarly)
-                {
-                    if (Volatile.Read(ref _voiceKeyGuardOwnerAddress) != 0)
-                    {
-                        _voiceKeyGuard.EndVoiceSession();
-                        Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
-                    }
-                    else
-                    {
-                        _voiceKeyGuard.EndShortcutHold();
-                    }
-                }
                 IsVoiceActive = false;
                 MappingVm.IsVoiceActive = false;
                 CurrentAudioLevel = 0f;
@@ -2161,8 +982,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         RunOnUi(() =>
         {
             var device = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == resolved);
-            if (device != null && _bluetoothManager.IsDeviceReady(resolved))
-                MatchNativePress(device, RemoteButton.Voice, null);
             if (ActiveOnboardingVm is { CurrentWizardStep: WizardStep.ButtonTest } onboarding)
                 onboarding.NotifyButtonPressed(RemoteButton.Voice, resolved);
             else if (ActiveOnboardingVm == null && device != null)
@@ -2198,7 +1017,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         else if (value == "Integrations")
         {
             IntegrationsVm.Reload();
-            UpdateVoiceKeyGuard();
         }
         else if (value == "AppIntegration")
         {
@@ -2209,30 +1027,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void OnAppIntegrationSettingsChanged()
     {
         CancelPendingAppFocus();
-        UpdateVoiceKeyGuard();
-    }
-
-    public void UpdateVoiceKeyGuard() => UpdateVoiceKeyGuard(null);
-
-    internal void UpdateVoiceKeyGuard(string? activeSessionShortcut)
-    {
-        static bool IsBareF5(string s) =>
-            NativeInputSender.TryParseShortcut(s, out var modifiers, out var key) &&
-            key == 0x74 && modifiers.Count == 0;
-
-        string? sessionShortcut = activeSessionShortcut ?? _activeVoiceSession?.Shortcut;
-        if (sessionShortcut != null)
-        {
-            _voiceKeyGuard.IsSuppressionEnabled = !IsBareF5(sessionShortcut);
-            AppLogger.Debug($"VoiceKeyGuard updated: SuppressionEnabled={_voiceKeyGuard.IsSuppressionEnabled} (SessionShortcut='{sessionShortcut}')", "MainViewModel");
-            return;
-        }
-
-        string globalShortcut = GetEffectiveInputToolConfig().Shortcut ?? string.Empty;
-        bool hasNonF5Native = ActiveOnboardingVm == null &&
-                              AppIntegrationPolicy.HasAnyEnabledNonF5NativeVoiceIntegration(_configService.Current);
-        _voiceKeyGuard.IsSuppressionEnabled = !IsBareF5(globalShortcut) || hasNonF5Native;
-        AppLogger.Debug($"VoiceKeyGuard updated: SuppressionEnabled={_voiceKeyGuard.IsSuppressionEnabled} (GlobalShortcut='{globalShortcut}', HasNonF5Native={hasNonF5Native})", "MainViewModel");
     }
 
     internal bool RawInputRegistered { get; set; }
@@ -2260,17 +1054,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             RemoveHidReader(entry.Key, entry.Value);
         }
 
-        CancelEtwTasks();
-        _chromecastButtonReceiver.Stop();
+        DisposeWudfTapReceivers();
         _readyAddresses.Clear();
         ClearObservedButtonSources();
         ResetGestures();
-        _voiceKeyGuard.SetSuppressedVirtualKeys([]);
-        _voiceKeyGuard.SetDirectlySuppressedVirtualKeys([]);
-        _voiceKeyGuard.IsPhysicalF5SuppressionEnabled = false;
-        _voiceKeyGuard.Clear();
-        Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
-        UpdateVoiceKeyGuard();
     }
 
     internal void ResumeAfterNewRemoteProbe(IntPtr rawInputHwnd)
@@ -2308,7 +1095,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         RefreshInputSources();
         DevicesVm.Reload();
-        UpdateVoiceKeyGuard();
     }
 
     private void ReconnectProbeSuspendedDevices(ulong[] savedAddresses)
@@ -2339,71 +1125,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void RegisterRawInput(IntPtr hwnd)
     {
-        if (!_voiceKeyGuardInstalled)
-        {
-            bool installed = _voiceKeyGuard.Install();
-            int win32Error = installed ? 0 : Marshal.GetLastPInvokeError();
-            _voiceKeyGuardInstalled = installed;
-            string suppressedKeys = string.Join(", ", _voiceKeyGuard.SuppressedVirtualKeys.Select(vk => $"0x{vk:X2}"));
-            AppLogger.Info($"Remote voice keyboard hook installed={installed}, win32Error={win32Error}, " +
-                $"suppressedNativeKeys=[{suppressedKeys}], " +
-                $"t1SearchGuardEnabled={_voiceKeyGuard.IsT1SearchSuppressionEnabled}, " +
-                $"browserHomeGuardEnabled={_voiceKeyGuard.IsBrowserHomeSuppressionEnabled}, " +
-                $"physicalF5GuardEnabled={_voiceKeyGuard.IsPhysicalF5SuppressionEnabled}, tick={Environment.TickCount64}", "MainViewModel");
-        }
         RawInputRegistered = _rawInputReceiver.Register(hwnd);
     }
+
     public void ProcessRawInput(IntPtr lParam)
     {
         if (_isNewRemoteProbeActive) return;
         _rawInputReceiver.ProcessMessage(lParam);
-    }
-
-    private string DescribeVoiceSession() =>
-        $"voiceState={_bluetoothManager.SessionState}, voiceAddress=0x{_bluetoothManager.VoiceDeviceAddress:X12}";
-
-    internal void ObserveAppCommand(IntPtr lParam)
-    {
-        const int browserBackwardCommand = 1;
-        const int browserSearchCommand = 5;
-        const int browserHomeCommand = 7;
-        const int volumeMuteCommand = 8;
-        const int volumeDownCommand = 9;
-        const int volumeUpCommand = 10;
-        const int mediaPlayPauseCommand = 14;
-        int commandAndDevice = (int)(lParam.ToInt64() >> 16) & 0xFFFF;
-        int command = commandAndDevice & 0x0FFF;
-
-        if (command == browserSearchCommand && _voiceKeyGuard.IsT1SearchSuppressionEnabled)
-        {
-            AppLogger.Info($"T1 search WM_APPCOMMAND received by Remote Buddy: command={browserSearchCommand}, " +
-                $"deviceFlags=0x{commandAndDevice & 0xF000:X4}, hookInstalled={_voiceKeyGuardInstalled}, " +
-                $"{DescribeVoiceSession()}, tick={Environment.TickCount64}", "MainViewModel");
-        }
-        else if (command == browserHomeCommand && _voiceKeyGuard.IsBrowserHomeSuppressionEnabled)
-        {
-            AppLogger.Info($"Browser Home WM_APPCOMMAND received by Remote Buddy: command={browserHomeCommand}, " +
-                $"deviceFlags=0x{commandAndDevice & 0xF000:X4}, hookInstalled={_voiceKeyGuardInstalled}, " +
-                $"tick={Environment.TickCount64}", "MainViewModel");
-        }
-        else
-        {
-            int suppressedVk = command switch
-            {
-                browserBackwardCommand => 0xA6,
-                volumeMuteCommand => 0xAD,
-                volumeDownCommand => 0xAE,
-                volumeUpCommand => 0xAF,
-                mediaPlayPauseCommand => 0xB3,
-                _ => 0
-            };
-            if (suppressedVk != 0 && _voiceKeyGuard.SuppressedVirtualKeys.Contains(suppressedVk))
-            {
-                AppLogger.Info($"Native remote key WM_APPCOMMAND received by Remote Buddy: command={command}, " +
-                    $"vk=0x{suppressedVk:X2}, deviceFlags=0x{commandAndDevice & 0xF000:X4}, " +
-                    $"hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}", "MainViewModel");
-            }
-        }
     }
 
     internal void HandleRawButtonEvent(IntPtr hDevice, RemoteButton button, bool isDown) => OnRawButtonEvent(hDevice, button, isDown);
@@ -2439,30 +1167,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    private void OnRawVoiceKey(IntPtr handle)
-    {
-        ulong source = _rawAddresses.GetValueOrDefault(handle);
-        if (source != 0 && _bluetoothManager.IsDeviceReady(source) &&
-            KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == source) is { } device)
-            MatchNativePress(device, RemoteButton.Voice, null);
-    }
-
     private void OnRawVoiceKeyStateChanged(IntPtr handle, bool isDown)
     {
         ulong source = _rawAddresses.GetValueOrDefault(handle);
         if (source != 0 && (!isDown || _bluetoothManager.IsDeviceReady(source)))
             _bluetoothManager.NotifyHidVoiceSearchFallback(source, isDown, HidVoiceSearchSource.RawInput);
     }
-
-    internal bool IsVoiceKeyGuardSuppressionEnabledForTest => _voiceKeyGuard.IsSuppressionEnabled;
-    internal bool IsPhysicalF5GuardEnabledForTest => _voiceKeyGuard.IsPhysicalF5SuppressionEnabled;
-    internal IReadOnlyCollection<int> SuppressedNativeVirtualKeysForTest => _voiceKeyGuard.SuppressedVirtualKeys;
-    internal ulong VoiceKeyGuardOwnerAddressForTest => Volatile.Read(ref _voiceKeyGuardOwnerAddress);
-
-    internal bool NeedsPhysicalF5Guard(ulong address) => address != 0 &&
-        KnownRemotes().Any(device => device.BluetoothAddress == address &&
-            ResolveEffectiveRemote(device).Definition.NativeKeys.TryGetValue(RemoteButton.Voice, out var policy) &&
-            policy is { Method: NativeKeyMethod.DeferF5, Condition: NativeKeyCondition.VoiceWindow });
 
     private void OnRawButtonEvent(IntPtr handle, RemoteButton button, bool isDown)
     {
@@ -2474,6 +1184,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal void HandleDeviceButton(ulong address, RemoteButton button, bool isDown, InputSource source = InputSource.Direct)
     {
         if (_isNewRemoteProbeActive) return;
+        if (source is InputSource.RawInput or InputSource.HidReader && IsWudfTapActive(address))
+        {
+            LogButtonRoute("native HID disabled (hook-only)");
+            return;
+        }
         if (!_bluetoothManager.IsDeviceReady(address))
         {
             LogButtonRoute("device not ready");
@@ -2519,7 +1234,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             LogButtonRoute("routed to wizard");
             if (isDown)
             {
-                MatchNativePress(sourceDevice, button, sourceDevice.ResolveButtonMapping(button, null));
                 onboarding.NotifyButtonPressed(button, address);
             }
             if (button != RemoteButton.Voice || onboarding.CurrentWizardStep is not
@@ -2551,42 +1265,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _buttonLogicalDown[(address, button)] = isDown;
         if (isDown) _activePressSource[(address, button)] = source;
         else _activePressSource.Remove((address, button));
-        // Resolve once for both native suppression and dispatch, including cases
-        // where the mapping preview or phrase overlay consumes this button.
+
         ForegroundApplication? foreground = null;
         ButtonMapping? mapping = null;
         bool usesApplicationOverride = false;
-        if (isDown)
+        if (isDown && button != RemoteButton.Voice)
         {
-            if (button != RemoteButton.Voice)
-            {
-                if (sourceDevice.ApplicationButtonProfiles.Count != 0) foreground = CaptureForegroundApplicationForTest();
-                mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath, foreground?.PackageFamilyName, out usesApplicationOverride);
-            }
-            if (ActiveOnboardingVm == null) MatchNativePress(sourceDevice, button, mapping);
+            if (sourceDevice.ApplicationButtonProfiles.Count != 0) foreground = CaptureForegroundApplicationForTest();
+            mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath, foreground?.PackageFamilyName, out usesApplicationOverride);
         }
         if (ActiveOnboardingVm == null) ShowMappingPress(button, isDown, sourceDevice);
 
-        if (button == RemoteButton.Menu && RemoteDevice.IsNativeKeyboardPassthroughButton(sourceDevice.ModelType, button))
-        {
-            LogButtonRoute("native context-menu passthrough");
-            return;
-        }
-
         string phraseSource = GetPhraseRoutingSource(address);
-        if (button == RemoteButton.Voice)
-        {
-            if (_isCommonPhraseOverlayOpen && isDown && string.Equals(_commonPhraseRouting.Owner, phraseSource, StringComparison.Ordinal))
-            {
-                _voiceOverlayDismissHeld.Add(address);
-                CloseCommonPhraseOverlay();
-                return;
-            }
-            if (!isDown && _voiceOverlayDismissHeld.Remove(address))
-            {
-                return;
-            }
-        }
         if (_commonPhraseRouting.Claims(button, phraseSource))
         {
             var decision = _commonPhraseRouting.Handle(button, isDown, phraseSource);
@@ -2596,6 +1286,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     InsertCommonPhrase(decision.Button);
                     return;
                 case CommonPhraseRoutingAction.Close:
+                    AppLogger.Info($"Common phrase overlay dismissed by button={decision.Button}, addr=0x{address:X12}, source={source}", "MainViewModel");
                     CloseCommonPhraseOverlay();
                     return;
                 case CommonPhraseRoutingAction.Consumed:
@@ -2612,27 +1303,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (IsMappingPreviewSuppressed())
         {
             LogButtonRoute(IsModalConfirmationOpen ? "modal confirmation open" : "mapping preview active");
-            if (!isDown)
+            if (!isDown && _gestures.TryGetValue(address, out var activeGestures))
             {
-                ReleaseHeldDirectPassthrough(address);
-                if (_gestures.TryGetValue(address, out var activeGestures))
-                {
-                    activeGestures.Reset();
-                }
+                activeGestures.Reset();
             }
-            return;
-        }
-
-        if (RemoteDevice.IsNativeKeyboardPassthroughButton(sourceDevice.ModelType, button))
-        {
-            LogButtonRoute("native keyboard passthrough");
             return;
         }
 
         if (!isDown)
         {
-            if (!ReleaseDirectPassthroughKey(address, button) &&
-                _gestures.TryGetValue(address, out var receivingGestures))
+            if (TryHandleDirectPassthrough(address, button, false, sourceDevice))
+            {
+                LogButtonRoute("direct passthrough release");
+                return;
+            }
+            if (_gestures.TryGetValue(address, out var receivingGestures))
             {
                 receivingGestures.HandleUp(button);
             }
@@ -2642,43 +1327,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (wasDown) return;
 
         LogMappingResolution(sourceDevice, button, source, foreground, mapping, usesApplicationOverride);
-        if (mapping != null &&
-            ButtonActionCatalog.SupportsDirectPassthrough(button) &&
-            mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action == ButtonAction.DirectPassthrough)
+        if (CanUseDirectPassthrough(address, sourceDevice.ModelType, source) &&
+            TryHandleDirectPassthrough(address, button, true, sourceDevice, mapping, foreground, usesApplicationOverride))
         {
             if (_gestures.TryGetValue(address, out var pendingGestures)) pendingGestures.CancelButton(button);
-            if (!RemoteDevice.HasNativeKeyboardNavigation(sourceDevice.ModelType) &&
-                NativeInputSender.TryGetDirectPassthroughVirtualKey(button, out ushort vk) &&
-                !_heldDirectPassthrough.ContainsKey((address, button)))
-            {
-                bool alreadyHeld = _heldDirectPassthrough.Values.Any(entry => entry.VirtualKey == vk);
-                var currentForeground = foreground ?? CaptureForegroundApplicationForTest();
-                if (alreadyHeld || SendDirectPassthroughKeyForTest(vk, false, false))
-                {
-                    var heldEntry = new HeldDirectPassthrough(address, button, vk, usesApplicationOverride, currentForeground);
-                    _heldDirectPassthrough[(address, button)] = heldEntry;
-                    heldEntry.CancelWatchdogTimer = ScheduleDirectPassthroughTimerForTest(DirectPassthroughWatchdogMilliseconds, () =>
-                    {
-                        if (_heldDirectPassthrough.TryGetValue((address, button), out var current) && ReferenceEquals(current, heldEntry))
-                        {
-                            AppLogger.Warn($"Direct passthrough watchdog timeout after {DirectPassthroughWatchdogMilliseconds}ms: addr=0x{address:X12}, button={button}, vk=0x{vk:X2}", "MainViewModel");
-                            ReleaseDirectPassthroughKey(address, button, clearLogicalDown: true, reason: "watchdog_timeout");
-                        }
-                    });
-                    if (!alreadyHeld)
-                    {
-                        AppLogger.Info($"Direct passthrough press: addr=0x{address:X12}, button={button}, vk=0x{vk:X2}", "MainViewModel");
-                        StartDirectPassthroughRepeatIfNeeded(heldEntry, sourceDevice, currentForeground, useRepeatIntervalImmediately: false);
-                    }
-                }
-            }
             LogButtonRoute("direct passthrough");
             return;
         }
 
         if (!_gestures.TryGetValue(address, out var gestures))
         {
-            gestures = new RemoteButtonGestures(ScheduleButtonGesture, (btn, assignment) =>
+            gestures = new RemoteButtonGestures(ScheduleButtonGestureForTest, (btn, assignment) =>
             {
                 if (_bluetoothManager.IsDeviceReady(address))
                     ExecuteMappedButton(address, btn, assignment);
@@ -2690,9 +1349,39 @@ public partial class MainViewModel : ObservableObject, IDisposable
             LogButtonRoute("mapping gesture queued");
             bool singleClickOnly = RemoteDevice.IsSingleClickOnlyButton(sourceDevice.ModelType, button);
             if (usesApplicationOverride && foreground is { } target)
-                gestures.HandleDown(mapping, target.IsCurrentApplication, target.ExecutablePath, singleClickOnly);
+            {
+                gestures.HandleDown(
+                    mapping,
+                    stillForeground: () =>
+                    {
+                        var current = CaptureForegroundApplicationForTest();
+                        return current is { } fg &&
+                            (fg.ProcessId == target.ProcessId ||
+                             (target.PackageFamilyName is not null &&
+                              string.Equals(target.PackageFamilyName, fg.PackageFamilyName, StringComparison.OrdinalIgnoreCase)) ||
+                             (target.ExecutablePath is not null &&
+                              string.Equals(target.ExecutablePath, fg.ExecutablePath, StringComparison.OrdinalIgnoreCase)));
+                    },
+                    applicationScope: target.ExecutablePath,
+                    singleClickOnly: singleClickOnly);
+            }
+            else if (sourceDevice.ApplicationButtonProfiles.Count != 0)
+            {
+                gestures.HandleDown(
+                    mapping,
+                    stillForeground: () =>
+                    {
+                        var current = CaptureForegroundApplicationForTest();
+                        sourceDevice.ResolveButtonMapping(button, current?.ExecutablePath, current?.PackageFamilyName, out bool nowUsesOverride);
+                        return !nowUsesOverride;
+                    },
+                    applicationScope: null,
+                    singleClickOnly: singleClickOnly);
+            }
             else
+            {
                 gestures.HandleDown(mapping, singleClickOnly: singleClickOnly);
+            }
         }
         else LogButtonRoute("no mapping assigned");
 
@@ -2760,31 +1449,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (captureSource == OrdinaryButtonCaptureSource.Etw)
-            EnvironmentVm.ReportDecodedEtwButton(address);
-        else if (captureSource is OrdinaryButtonCaptureSource.RawInput or OrdinaryButtonCaptureSource.DirectHid)
-            EnvironmentVm.ReportDecodedStandardButton(address);
-
         bool newlyObserved = sourceDevice.OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.Decoded ||
             (sourceDevice.OrdinaryButtonCaptureSources & captureSource) != captureSource;
-        bool clearedEtwTruncation = source == InputSource.Etw && sourceDevice.OrdinaryEtwReportTruncated;
-        if (!newlyObserved && !clearedEtwTruncation) return;
+        if (!newlyObserved) return;
 
         foreach (var device in KnownRemotes().Where(device => device.BluetoothAddress == address))
         {
             device.OrdinaryButtonCaptureSources |= captureSource;
             device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Decoded;
-            if (source == InputSource.Etw) device.OrdinaryEtwReportTruncated = false;
         }
 
-        if (_activeWarningKind == WarningKind.TruncatedInput &&
-            !EnvironmentVm.BthPortRestartPending)
-        {
-            DismissWarningBanner();
-        }
-
-        if (newlyObserved)
-            AppLogger.Info($"Ordinary button decoded: addr=0x{address:X12}, source={source}, button={button}", "MainViewModel");
+        AppLogger.Info($"Ordinary button decoded: addr=0x{address:X12}, source={source}, button={button}", "MainViewModel");
     }
 
     private void HandleRemoteVoiceButton(RemoteDevice device, bool isDown)
@@ -2812,13 +1487,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void ExecuteMappedButton(ulong address, RemoteButton button, ConfiguredButtonAction assignment)
     {
         if (IsMappingPreviewSuppressed()) return;
-
-        var dev = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address);
-        if (dev != null && RemoteDevice.IsNativeKeyboardPassthroughButton(dev.ModelType, button))
-        {
-            AppLogger.Debug($"Skipping synthetic action '{assignment.Action}' for native keyboard passthrough button {dev.ModelType} {button}", "MainViewModel");
-            return;
-        }
 
         if (_executeMappingOverride != null)
             _executeMappingOverride(assignment);
@@ -2849,7 +1517,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             session = _activeVoiceSession;
             _activeVoiceSession = null;
         }
-        UpdateVoiceKeyGuard();
         if (session is { } activeSession)
         {
             EndVoiceShortcut(activeSession, allowAsync: false);
@@ -2858,8 +1525,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             RefreshUsbIpHoldVoiceActive();
         }
-        _voiceKeyGuard.EndShortcutHold();
-        Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
         NativeInputSender.ReleaseAllHeldSyntheticKeys();
     }
 
@@ -2879,9 +1544,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IsVoiceActive = false;
         MappingVm.IsVoiceActive = false;
         CurrentAudioLevel = 0f;
-        _voiceKeyGuard.Clear();
-        Volatile.Write(ref _voiceKeyGuardOwnerAddress, 0);
-        UpdateVoiceKeyGuard();
         CloseCommonPhraseOverlay();
 
         // Pure reset: never emit a ClickToToggle stop click (which would flip an out-of-phase
@@ -3065,17 +1727,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void DispatchVoiceShortcutLocked(ActiveVoiceSession session)
     {
-        ulong guardOwner = Volatile.Read(ref _voiceKeyGuardOwnerAddress);
-        if (guardOwner != 0 && guardOwner == session.DeviceAddress)
-        {
-            if (session.UsesUsbIp)
-                _voiceKeyGuard.BeginUsbShortcutHold(session.Shortcut, session.TriggerMode == VoiceTriggerMode.HoldToTalk);
-            else if (session.TriggerMode == VoiceTriggerMode.HoldToTalk)
-                _voiceKeyGuard.BeginShortcutHold(session.Shortcut);
-        }
         var (shortcutSent, failureReason) = SendVoiceShortcut(session);
         if (shortcutSent) session.ReleaseAudio?.Invoke();
-        else _voiceKeyGuard.EndShortcutHold();
         SetActiveVoiceSession(session with { ShortcutSent = shortcutSent });
         if (ActiveOnboardingVm is { CurrentWizardStep: WizardStep.TranscriptionVerify } activeOnboarding)
             activeOnboarding.RecordVoiceShortcutDispatch(shortcutSent, failureReason);
@@ -3333,11 +1986,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void HandleSystemResume()
     {
         AppLogger.Info("System resume notification received; refreshing Bluetooth remote connections", "MainViewModel");
-        lock (_etwProbeLock)
-        {
-            _etwPacketEventSeen = false;
-            _confirmedBleTrafficAddresses.Clear();
-        }
         _bluetoothManager.NotifySystemResume();
     }
 
@@ -3388,9 +2036,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         EnvironmentVm.DriverStatus = driverStatus;
         EnvironmentVm.CableOutputStatus = cableOutputStatus;
 
-        string etwDiagnosticStatus = _isEtwStreamSilent
-            ? $"{EtwCaptureStatus} (silent, event402Seen={_etwPacketEventSeen}, uptimeSec={Environment.TickCount64 / 1000})"
-            : $"{EtwCaptureStatus} (event402Seen={_etwPacketEventSeen})";
+        string wudfTapStatus = EnvironmentVm.WudfDevices.Count > 0
+            ? string.Join("; ", EnvironmentVm.WudfDevices.Select(d => $"{d.DisplayTitle}: {d.DiagnosticLine}"))
+            : EnvironmentVm.WudfStatusBadgeText;
 
         var cfg = _configService.Current;
         var input = cfg.InputTool;
@@ -3408,7 +2056,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             RemoteModel: remoteModelSummary,
             VirtualMicrophoneStatus: driverStatus.ToString(),
             CableOutputStatus: cableOutputStatus.ToString(),
-            EtwCaptureStatus: etwDiagnosticStatus,
+            WudfTapStatus: wudfTapStatus,
             VoiceTool: input.Tool.ToString(),
             VoiceTriggerMode: input.TriggerMode.ToString(),
             VoiceShortcutName: string.IsNullOrWhiteSpace(input.Shortcut) ? "unknown" : input.Shortcut,
@@ -3424,24 +2072,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
             OnboardingSkipped: cfg.HasSkippedOnboarding,
             SavedRemoteCount: cfg.Devices.Count,
             SelectedRemoteId: selectedRemoteId,
-            BthPortRegistryStatus: EnvironmentVm.BthPortRegistryStatus,
             UsbKeyboardStatus: _usbKeyboardDriver.StatusSummary,
-            VoiceKeyHookInstalled: _voiceKeyGuardInstalled,
-            T1SearchGuardEnabled: _voiceKeyGuard.IsT1SearchSuppressionEnabled,
             TemporaryVoiceShortcut: _voiceShortcutState.SecondaryShortcut,
             VoiceUsesUsbIp: input.UsesUsbIpShortcut,
             VoiceAutoStopMinutes: cfg.VoiceAutoStopMinutes,
             EnabledAppIntegrations: enabledApps,
             ApplicationButtonProfileCount: appProfileCount,
             SettingsSaveFailed: _configService.HasSaveFailure,
-            BrowserHomeGuardEnabled: _voiceKeyGuard.IsBrowserHomeSuppressionEnabled,
-            PhysicalF5GuardEnabled: _voiceKeyGuard.IsPhysicalF5SuppressionEnabled,
-            SuppressedNativeKeys: _voiceKeyGuard.SuppressedVirtualKeys
-                .Concat(_voiceKeyGuard.DirectlySuppressedVirtualKeys)
-                .Distinct()
-                .OrderBy(static vk => vk)
-                .Select(vk => $"0x{vk:X2}")
-                .ToArray(),
             CustomShortcutUsesUsbIp: cfg.UsesUsbIpCustomShortcut());
     }
 
@@ -3533,6 +2170,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 LogDispatch("lock screen", NativeInputSender.TryLockWorkStation());
                 break;
 
+            case ButtonAction.SystemPower:
+                LogDispatch("system power", NativeInputSender.TryRequestSystemPower());
+                break;
+
             case ButtonAction.MinimizeWindow:
                 LogDispatch("minimize window", NativeInputSender.TryMinimizeForegroundWindow());
                 break;
@@ -3540,6 +2181,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             case ButtonAction.FocusInput:
                 _ = TriggerExplicitInputFocusAsync(feedbackActionName);
                 LogDispatch("focus input", true, reportSuccess: false);
+                break;
+
+            case ButtonAction.ContextMenu:
+                bool menuDown = NativeInputSender.SendKey(NativeInputSender.VK_APPS, false);
+                bool menuUp = NativeInputSender.SendKey(NativeInputSender.VK_APPS, true);
+                LogDispatch("context menu", menuDown && menuUp);
                 break;
 
             case ButtonAction.ToggleVoice:
@@ -3966,6 +2613,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        StopAllDirectPassthrough();
         AppLocalization.LanguageChanged -= OnAppLocalizationChanged;
         _configService.SaveFailureChanged -= OnSettingsSaveFailureChanged;
         _bluetoothManager.ConnectionStatusChanged -= OnConnectionStatusChanged;
@@ -3978,25 +2626,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _bluetoothManager.VoiceAudioInactivityTimedOut -= OnVoiceAudioInactivityTimedOut;
         _bluetoothManager.GattButtonEvent -= OnGattButtonEvent;
         _rawInputReceiver.ButtonEvent -= OnRawButtonEvent;
-        _rawInputReceiver.PhysicalVoiceKeyPressed -= OnRawVoiceKey;
         _rawInputReceiver.PhysicalVoiceKeyStateChanged -= OnRawVoiceKeyStateChanged;
         foreach (var reader in _hidReaders.Values) reader.Dispose();
         _hidReaders.Clear();
-        _chromecastButtonReceiver.ButtonEvent -= OnChromecastButtonEvent;
-        _chromecastButtonReceiver.TruncatedPacketDetected -= OnChromecastTruncatedPacketDetected;
-        _chromecastButtonReceiver.DeviceDisconnected -= OnEtwDeviceDisconnected;
-        _chromecastButtonReceiver.SourceBound -= OnEtwSourceBound;
-        _chromecastButtonReceiver.UnexpectedDisconnect -= OnEtwUnexpectedDisconnect;
-        _chromecastButtonReceiver.StatusChanged -= OnEtwStatusChanged;
-        CancelEtwTasks();
-        _chromecastButtonReceiver.Dispose();
+        DisposeWudfTapReceivers();
 
         ResetVoiceShortcutToPrimary();
         ReleaseHeldVoiceShortcut();
         CloseCommonPhraseOverlay();
         IntegrationsVm.Dispose();
         _usbKeyboardDriver.Dispose();
-        _voiceKeyGuard.Dispose();
         ClearObservedButtonSources();
         ResetGestures();
         GeneralVm.PreferencesChanged -= OnGeneralPreferencesChanged;
@@ -4013,7 +2652,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _activeOnboardingVm = null;
         }
         GeneralVm.Dispose();
-        MappingVm.UsbKeyboardRequirementChanged -= UpdateUsbKeyboardRequirement;
+        MappingVm.UsbKeyboardRequirementChanged -= OnMappingsChanged;
         DevicesVm.DevicesChanged -= OnDevicesChanged;
         DevicesVm.Dispose();
         _rawInputReceiver.Dispose();
@@ -4049,8 +2688,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal void ReleaseVoiceKeysOnCrash()
     {
-        try { ReleaseHeldDirectPassthrough(null); } catch { }
         try { ReleaseHeldVoiceShortcut(); } catch { }
-        try { _voiceKeyGuard.Clear(); } catch { }
     }
 }

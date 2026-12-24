@@ -62,8 +62,8 @@ public sealed partial class ProbeButtonItemViewModel : ObservableObject
             var firstReport = Record.HidEvents.FirstOrDefault(e => e.Kind == "report" && !string.IsNullOrEmpty(e.RawHex));
             if (firstReport != null) return $"HID {firstReport.RawHex}";
 
-            var firstEtw = Record.EtwEvents.FirstOrDefault(e => !e.IsRedacted);
-            if (firstEtw != null) return firstEtw.CompactSummary;
+            var firstHook = Record.WudfHookEvents.FirstOrDefault(e => e.ShouldMarkButtonCaptured);
+            if (firstHook != null) return $"HOOK {firstHook.RawHex}";
 
             var firstHidKey = Record.HidEvents.FirstOrDefault(e => e.Kind == "keyboard");
             if (firstHidKey != null) return firstHidKey.CompactSummary;
@@ -153,8 +153,7 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _bleProbeCts;
     private string? _discoveredReportDescriptorHex;
     private ushort? _atvvAudioAttributeHandle;
-    private bool _suppressEtwToggleHandler;
-    private bool _etwUsedInSession;
+    private bool _wudfHookCaptureStarted;
     private bool _disposed;
 
     public ObservableCollection<ProbeStepIndicatorViewModel> StepIndicators { get; } =
@@ -196,9 +195,6 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _isAdministrator;
-
-    [ObservableProperty]
-    private bool _isBthPortRegistryConfigured;
 
     [ObservableProperty]
     private string _userBrandName = string.Empty;
@@ -261,8 +257,6 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowRemainingStandardHint))]
     [NotifyPropertyChangedFor(nameof(CanProceed))]
     [NotifyPropertyChangedFor(nameof(NoResponseStandardButtonCount))]
-    [NotifyPropertyChangedFor(nameof(ShouldSuggestEtwRecovery))]
-    [NotifyPropertyChangedFor(nameof(EtwDisclosureHeader))]
     private int _standardResolutionRevision;
 
     [ObservableProperty]
@@ -282,35 +276,11 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
 
     private readonly List<NewRemoteProbeHidEventSample> _freeformHidEvents = [];
     private readonly List<NewRemoteProbeWindowsKeyEvent> _freeformWinKeyEvents = [];
-    private readonly List<NewRemoteProbeEtwEvent> _freeformEtwEvents = [];
+    private readonly List<NewRemoteProbeWudfHookEvent> _freeformWudfHookEvents = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShouldSuggestEtwRecovery))]
-    [NotifyPropertyChangedFor(nameof(EtwDisclosureHeader))]
-    private bool _etwCaptureEnabled;
-
-    [ObservableProperty]
-    private bool _isEtwRecoveryExpanded;
-
-    [ObservableProperty]
-    private bool _etwRedactedObserved;
-
-    [ObservableProperty]
-    private ushort? _etwBoundAclHandle;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(EtwStatusDisplay))]
-    private string _etwStatusText = AppLocalization.Get("Probe_Etw_Disabled");
-
-    private enum EtwStatusKind { Disabled, Starting, Running, Error }
-    private EtwStatusKind _etwStatusKind = EtwStatusKind.Disabled;
-    private string? _etwStatusCustomError;
-
-    [ObservableProperty]
-    private string _etwActionStatusMessage = string.Empty;
-
-    [ObservableProperty]
-    private bool _isRestartingBluetoothAdapter;
+    [NotifyPropertyChangedFor(nameof(WudfHookStatusDisplay))]
+    private NewRemoteProbeWudfHookSummary _wudfHookSummary = new();
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTapVoiceActive))]
@@ -373,7 +343,6 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         SelectButtonItem(StandardButtonItems[0]);
         UpdateStepIndicators();
         IsAdministrator = _backend.IsAdministrator;
-        IsBthPortRegistryConfigured = _backend.IsBthPortRegistryConfigured;
         AppLocalization.LanguageChanged += OnAppLanguageChanged;
     }
 
@@ -391,22 +360,11 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         foreach (var item in CustomButtonItems)
             item.RefreshLocalization();
 
-        EtwStatusText = _etwStatusKind switch
-        {
-            EtwStatusKind.Starting => AppLocalization.Get("Probe_Etw_Starting"),
-            EtwStatusKind.Running => EtwBoundAclHandle is { } handle
-                ? AppLocalization.Format("Probe_Etw_RunningBound", handle)
-                : AppLocalization.Get("Probe_Etw_RunningWaiting"),
-            EtwStatusKind.Error => _etwStatusCustomError ?? AppLocalization.Get("Probe_Etw_Failed"),
-            _ => AppLocalization.Get("Probe_Etw_Disabled")
-        };
-
         OnPropertyChanged(nameof(StandardProgressText));
         OnPropertyChanged(nameof(RemainingStandardHintText));
         OnPropertyChanged(nameof(ActiveButtonDisplayName));
         OnPropertyChanged(nameof(ActiveButtonCaptureDisplay));
-        OnPropertyChanged(nameof(EtwStatusDisplay));
-        OnPropertyChanged(nameof(EtwDisclosureHeader));
+        OnPropertyChanged(nameof(WudfHookStatusDisplay));
         OnPropertyChanged(nameof(BleStatusText));
         OnPropertyChanged(nameof(BleSummaryAtvv));
         OnPropertyChanged(nameof(NextButtonLabel));
@@ -422,28 +380,38 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
     public int RemainingStandardButtonCount => StandardButtonItems.Count - CompletedStandardButtonCount;
     public bool AllStandardButtonsResolved => StandardButtonItems.Count > 0 && RemainingStandardButtonCount == 0;
     public int NoResponseStandardButtonCount => StandardButtonItems.Count(b => b.Status == NewRemoteProbeButtonStatus.NoEvent);
-    public bool ShouldSuggestEtwRecovery => NoResponseStandardButtonCount > 0 && !EtwCaptureEnabled;
     public bool ShowRemainingStandardHint => IsStandardButtonsStep && !AllStandardButtonsResolved;
 
     public string StandardProgressText => AppLocalization.Format("Probe_Progress", CompletedStandardButtonCount, StandardButtonItems.Count);
     public string RemainingStandardHintText => AppLocalization.Format("Probe_RemainingHint", RemainingStandardButtonCount);
     public string ActiveButtonDisplayName => ActiveButtonItem?.Title ?? string.Empty;
     public string ActiveButtonCaptureDisplay => AppLocalization.Format("Probe_ActiveButtonFormat", ActiveButtonDisplayName);
-    public string EtwStatusDisplay => AppLocalization.Format("Probe_Etw_StatusFormat", EtwStatusText);
     public bool ActiveButtonIsStandard => ActiveButtonItem?.IsStandard == true;
+
+    public string WudfHookStatusDisplay
+    {
+        get
+        {
+            var s = WudfHookSummary;
+            if (!s.Attempted)
+                return AppLocalization.Get("Probe_Wudf_NotAttempted");
+            if (s.Connected && s.HostPid is { } pid)
+                return AppLocalization.Format("Probe_Wudf_Connected", pid);
+            if (string.Equals(s.Status, "starting", StringComparison.OrdinalIgnoreCase))
+                return AppLocalization.Get("Probe_Wudf_Starting");
+            return AppLocalization.Format("Probe_Wudf_Unavailable", s.Reason ?? s.Status);
+        }
+    }
 
     public bool HasUnsavedFreeformDraft =>
         IsCapturingFreeformButton &&
         (!string.IsNullOrWhiteSpace(FreeformButtonLabel) ||
          _freeformHidEvents.Count > 0 ||
          _freeformWinKeyEvents.Count > 0 ||
-         _freeformEtwEvents.Count > 0);
+         _freeformWudfHookEvents.Count > 0);
 
     public bool CanSaveFreeformButton =>
         IsCapturingFreeformButton && !string.IsNullOrWhiteSpace(FreeformButtonLabel);
-
-    public string EtwDisclosureHeader => AppLocalization.Get(
-        ShouldSuggestEtwRecovery ? "Probe_EtwDisclosure_Suggested" : "Probe_EtwDisclosure_Default");
 
     public string BleStatusText => IsProbingBluetooth
         ? AppLocalization.Get("Probe_BleStatus_Probing")
@@ -521,19 +489,6 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         RefreshRecentEventsPreview();
     }
 
-    partial void OnEtwCaptureEnabledChanged(bool value)
-    {
-        if (_suppressEtwToggleHandler) return;
-        if (value)
-        {
-            _ = StartEtwCaptureInternalAsync();
-        }
-        else
-        {
-            StopEtwCaptureInternal();
-        }
-    }
-
     public void AttachWindowHandle(nint hwnd)
     {
         _windowHandle = hwnd;
@@ -553,7 +508,6 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         {
             IsBluetoothAvailable = await _backend.IsBluetoothAvailableAsync();
             IsAdministrator = _backend.IsAdministrator;
-            IsBthPortRegistryConfigured = _backend.IsBthPortRegistryConfigured;
 
             var bleList = await _backend.DiscoverBleCandidatesAsync();
             var prevBleId = SelectedBleCandidate?.Id;
@@ -616,6 +570,7 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
                 _buttonCaptureStartTickMs = Environment.TickCount64;
                 CurrentStep = NewRemoteProbeStep.CaptureStandardButtons;
                 await StartHidCaptureInternalAsync();
+                await EnsureWudfHookCaptureActiveAsync();
                 break;
 
             case NewRemoteProbeStep.CaptureStandardButtons:
@@ -626,21 +581,22 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
                 {
                     await EnsureHidCaptureActiveAsync();
                 }
+                await EnsureWudfHookCaptureActiveAsync();
                 break;
 
             case NewRemoteProbeStep.CaptureCustomButtons:
                 CancelFreeformCapture();
-                StopEtwCaptureInternal();
                 CurrentStep = NewRemoteProbeStep.CaptureVoice;
                 if (SelectedHidCandidate != null)
                 {
                     await EnsureHidCaptureActiveAsync();
                 }
+                await EnsureWudfHookCaptureActiveAsync();
                 break;
 
             case NewRemoteProbeStep.CaptureVoice:
                 await StopVoiceTestAsync();
-                StopEtwCaptureInternal();
+                StopWudfHookCaptureInternal();
                 _backend.StopHidCapture(_windowHandle);
                 _hidCaptureStarted = false;
                 RebuildRenderedReport();
@@ -669,7 +625,7 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
                 break;
 
             case NewRemoteProbeStep.CaptureStandardButtons:
-                StopEtwCaptureInternal();
+                StopWudfHookCaptureInternal();
                 _backend.StopHidCapture(_windowHandle);
                 _hidCaptureStarted = false;
                 CurrentStep = NewRemoteProbeStep.ProbeBluetooth;
@@ -692,6 +648,7 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
             case NewRemoteProbeStep.ReviewAndExport:
                 CurrentStep = NewRemoteProbeStep.CaptureVoice;
                 await EnsureHidCaptureActiveAsync();
+                await EnsureWudfHookCaptureActiveAsync();
                 break;
         }
     }
@@ -716,9 +673,7 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         AtvvSummary = new NewRemoteProbeAtvvSummary();
         _discoveredReportDescriptorHex = null;
         _atvvAudioAttributeHandle = null;
-        _etwUsedInSession = false;
-        EtwBoundAclHandle = null;
-        EtwRedactedObserved = false;
+        WudfHookSummary = new NewRemoteProbeWudfHookSummary();
 
         if (SelectedBleCandidate == null)
         {
@@ -804,6 +759,31 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         {
             await StartHidCaptureInternalAsync();
         }
+    }
+
+    private async Task EnsureWudfHookCaptureActiveAsync()
+    {
+        if (_wudfHookCaptureStarted) return;
+        _wudfHookCaptureStarted = true;
+        var summary = await _backend.StartWudfHookCaptureAsync(
+            SelectedBleCandidate,
+            SelectedHidCandidate,
+            evt => RunOnUi(() => HandleWudfHookEvent(evt)),
+            updated => RunOnUi(() =>
+            {
+                WudfHookSummary = updated;
+                OnPropertyChanged(nameof(WudfHookStatusDisplay));
+            }),
+            Log);
+        WudfHookSummary = summary;
+        OnPropertyChanged(nameof(WudfHookStatusDisplay));
+    }
+
+    private void StopWudfHookCaptureInternal()
+    {
+        if (!_wudfHookCaptureStarted) return;
+        _wudfHookCaptureStarted = false;
+        _backend.StopWudfHookCapture();
     }
 
     public void ProcessRawInput(nint lParam)
@@ -923,16 +903,26 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    internal void HandleEtwEvent(NewRemoteProbeEtwEvent evt)
+    internal void HandleWudfHookEvent(NewRemoteProbeWudfHookEvent evt)
     {
+        if (CurrentStep == NewRemoteProbeStep.CaptureVoice && ActiveVoiceTestMode is { } voiceMode)
+        {
+            var voiceAttempt = GetVoiceAttempt(voiceMode);
+            if (voiceAttempt.WudfHookEvents.Count < MaxVoiceHidEvents)
+            {
+                voiceAttempt.WudfHookEvents.Add(evt);
+                VoiceUiRevision++;
+            }
+            return;
+        }
+
         if (!IsStandardButtonsStep && !IsCustomButtonsStep) return;
-        if (evt.IsRedacted) EtwRedactedObserved = true;
 
         if (IsCustomButtonsStep)
         {
-            if (IsCapturingFreeformButton && _freeformEtwEvents.Count < MaxButtonEventsPerSlot)
+            if (IsCapturingFreeformButton && _freeformWudfHookEvents.Count < MaxButtonEventsPerSlot)
             {
-                _freeformEtwEvents.Add(evt);
+                _freeformWudfHookEvents.Add(evt);
                 FreeformEventCount++;
                 RefreshRecentEventsPreview();
             }
@@ -941,9 +931,9 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
 
         if (ActiveButtonItem is { IsStandard: true } item)
         {
-            if (item.Record.EtwEvents.Count < MaxButtonEventsPerSlot)
+            if (item.Record.WudfHookEvents.Count < MaxButtonEventsPerSlot)
             {
-                item.Record.EtwEvents.Add(evt);
+                item.Record.WudfHookEvents.Add(evt);
                 if (evt.ShouldMarkButtonCaptured)
                 {
                     item.Record.Status = NewRemoteProbeButtonStatus.Captured;
@@ -981,10 +971,6 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         item.SyncFromRecord();
         Log($"BUTTON id={item.Record.LogIdentifier} marked=no_hid_event");
         StandardResolutionRevision++;
-        if (NoResponseStandardButtonCount > 0 && !EtwCaptureEnabled)
-        {
-            IsEtwRecoveryExpanded = true;
-        }
         AdvanceToNextPendingStandardButton();
     }
 
@@ -1006,7 +992,7 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         item.Record.Status = NewRemoteProbeButtonStatus.Pending;
         item.Record.HidEvents.Clear();
         item.Record.WindowsKeyEvents.Clear();
-        item.Record.EtwEvents.Clear();
+        item.Record.WudfHookEvents.Clear();
         item.SyncFromRecord();
         _buttonCaptureStartTickMs = Environment.TickCount64;
         StandardResolutionRevision++;
@@ -1043,7 +1029,7 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         FreeformButtonLabel = string.Empty;
         _freeformHidEvents.Clear();
         _freeformWinKeyEvents.Clear();
-        _freeformEtwEvents.Clear();
+        _freeformWudfHookEvents.Clear();
         FreeformEventCount = 0;
         _buttonCaptureStartTickMs = Environment.TickCount64;
         RefreshRecentEventsPreview();
@@ -1054,7 +1040,7 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
     {
         _freeformHidEvents.Clear();
         _freeformWinKeyEvents.Clear();
-        _freeformEtwEvents.Clear();
+        _freeformWudfHookEvents.Clear();
         FreeformEventCount = 0;
         _buttonCaptureStartTickMs = Environment.TickCount64;
         RefreshRecentEventsPreview();
@@ -1067,24 +1053,24 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         if (string.IsNullOrEmpty(trimmed)) return;
 
         string customId = $"custom-{Guid.NewGuid().ToString("N")[..8]}";
-        bool hasEvents = _freeformHidEvents.Any(e => e.ShouldMarkButtonCaptured) || _freeformWinKeyEvents.Count > 0 || _freeformEtwEvents.Any(e => e.ShouldMarkButtonCaptured);
+        bool hasEvents = _freeformHidEvents.Any(e => e.ShouldMarkButtonCaptured) || _freeformWinKeyEvents.Count > 0 || _freeformWudfHookEvents.Any(e => e.ShouldMarkButtonCaptured);
         var record = new NewRemoteProbeButtonRecord(
             customId: customId,
             customLabel: trimmed,
             status: hasEvents ? NewRemoteProbeButtonStatus.Captured : NewRemoteProbeButtonStatus.NoEvent,
             hidEvents: _freeformHidEvents,
             windowsKeyEvents: _freeformWinKeyEvents,
-            etwEvents: _freeformEtwEvents);
+            wudfHookEvents: _freeformWudfHookEvents);
         var item = new ProbeButtonItemViewModel(record);
         CustomButtonItems.Add(item);
         OnPropertyChanged(nameof(HasCustomButtonItems));
-        Log($"BUTTON recorded custom={record.LogIdentifier} hid_events={record.HidEvents.Count} win_key_events={record.WindowsKeyEvents.Count} etw_events={record.EtwEvents.Count}");
+        Log($"BUTTON recorded custom={record.LogIdentifier} hid_events={record.HidEvents.Count} wudf_hook_events={record.WudfHookEvents.Count} win_key_events={record.WindowsKeyEvents.Count}");
 
         IsCapturingFreeformButton = false;
         FreeformButtonLabel = string.Empty;
         _freeformHidEvents.Clear();
         _freeformWinKeyEvents.Clear();
-        _freeformEtwEvents.Clear();
+        _freeformWudfHookEvents.Clear();
         FreeformEventCount = 0;
         SelectButtonItem(item);
     }
@@ -1096,7 +1082,7 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         FreeformButtonLabel = string.Empty;
         _freeformHidEvents.Clear();
         _freeformWinKeyEvents.Clear();
-        _freeformEtwEvents.Clear();
+        _freeformWudfHookEvents.Clear();
         FreeformEventCount = 0;
         RefreshRecentEventsPreview();
     }
@@ -1112,117 +1098,6 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
             SelectButtonItem(StandardButtonItems[0]);
         }
         RefreshRecentEventsPreview();
-    }
-
-    [RelayCommand]
-    public void ToggleEtwRecoveryDisclosure()
-    {
-        IsEtwRecoveryExpanded = !IsEtwRecoveryExpanded;
-    }
-
-    private async Task StartEtwCaptureInternalAsync()
-    {
-        EtwActionStatusMessage = string.Empty;
-        _etwStatusKind = EtwStatusKind.Starting;
-        _etwStatusCustomError = null;
-        EtwStatusText = AppLocalization.Get("Probe_Etw_Starting");
-        IsAdministrator = _backend.IsAdministrator;
-        IsBthPortRegistryConfigured = _backend.IsBthPortRegistryConfigured;
-
-        var res = await _backend.StartEtwCaptureAsync(
-            SelectedBleCandidate,
-            _atvvAudioAttributeHandle,
-            evt => RunOnUi(() => HandleEtwEvent(evt)),
-            Log);
-
-        if (!res.Started)
-        {
-            _etwStatusKind = EtwStatusKind.Error;
-            _etwStatusCustomError = res.ErrorMessage;
-            EtwStatusText = res.ErrorMessage ?? AppLocalization.Get("Probe_Etw_Failed");
-            if (EtwCaptureEnabled)
-            {
-                _suppressEtwToggleHandler = true;
-                try
-                {
-                    EtwCaptureEnabled = false;
-                }
-                finally
-                {
-                    _suppressEtwToggleHandler = false;
-                }
-            }
-            return;
-        }
-
-        _etwUsedInSession = true;
-        _etwStatusKind = EtwStatusKind.Running;
-        _etwStatusCustomError = null;
-        EtwBoundAclHandle = res.BoundAclHandle;
-        EtwStatusText = res.BoundAclHandle is { } handle
-            ? AppLocalization.Format("Probe_Etw_RunningBound", handle)
-            : AppLocalization.Get("Probe_Etw_RunningWaiting");
-    }
-
-    private void StopEtwCaptureInternal()
-    {
-        _backend.StopEtwCapture();
-        if (EtwCaptureEnabled)
-        {
-            _suppressEtwToggleHandler = true;
-            try
-            {
-                EtwCaptureEnabled = false;
-            }
-            finally
-            {
-                _suppressEtwToggleHandler = false;
-            }
-        }
-        _etwStatusKind = EtwStatusKind.Disabled;
-        _etwStatusCustomError = null;
-        EtwStatusText = AppLocalization.Get("Probe_Etw_Disabled");
-    }
-
-    [RelayCommand]
-    public void ConfigureBthPortRegistry()
-    {
-        bool ok = _backend.TryConfigureBthPortRegistry();
-        IsBthPortRegistryConfigured = _backend.IsBthPortRegistryConfigured;
-        EtwActionStatusMessage = AppLocalization.Get(ok ? "Probe_Etw_RegConfigured" : "Probe_Etw_RegFailed");
-    }
-
-    [RelayCommand]
-    public async Task RestartBluetoothAdapterAsync()
-    {
-        if (IsRestartingBluetoothAdapter) return;
-        IsRestartingBluetoothAdapter = true;
-        EtwActionStatusMessage = AppLocalization.Get("Probe_Etw_RestartingBt");
-        try
-        {
-            var (_, message) = await _backend.RestartBluetoothAdapterAsync();
-            EtwActionStatusMessage = message;
-        }
-        finally
-        {
-            IsRestartingBluetoothAdapter = false;
-        }
-    }
-
-    [RelayCommand]
-    public void RestartAsAdministrator()
-    {
-        if (!_backend.RestartAsAdministrator())
-        {
-            EtwActionStatusMessage = AppLocalization.Get("Probe_Etw_AdminDeclined");
-        }
-    }
-
-    [RelayCommand]
-    public void RefreshEtwStatus()
-    {
-        IsAdministrator = _backend.IsAdministrator;
-        IsBthPortRegistryConfigured = _backend.IsBthPortRegistryConfigured;
     }
 
     [RelayCommand]
@@ -1323,10 +1198,7 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
             GattServices = GattServices,
             Atvv = AtvvSummary,
             HidCandidate = hidWithDescriptor,
-            EtwCaptureEnabled = EtwCaptureEnabled || _etwUsedInSession,
-            BthPortRegistryConfigured = IsBthPortRegistryConfigured,
-            EtwRedactedObserved = EtwRedactedObserved,
-            EtwBoundAclHandle = EtwBoundAclHandle,
+            WudfHook = WudfHookSummary,
             ButtonRecords = allRecords,
             TapVoiceAttempt = TapVoiceAttempt,
             HoldVoiceAttempt = HoldVoiceAttempt,
@@ -1383,7 +1255,7 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         {
             try { StopVoiceTestAsync().GetAwaiter().GetResult(); } catch { }
         }
-        StopEtwCaptureInternal();
+        StopWudfHookCaptureInternal();
         _backend.StopHidCapture(_windowHandle);
         _hidCaptureStarted = false;
         _backend.StopAll();
@@ -1404,19 +1276,19 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
     {
         RecentCapturedEventLines.Clear();
         IReadOnlyList<NewRemoteProbeHidEventSample> hid;
-        IReadOnlyList<NewRemoteProbeEtwEvent> etw;
+        IReadOnlyList<NewRemoteProbeWudfHookEvent> wudfHook;
         IReadOnlyList<NewRemoteProbeWindowsKeyEvent> winKeys;
 
         if (IsCustomButtonsStep && IsCapturingFreeformButton)
         {
             hid = _freeformHidEvents;
-            etw = _freeformEtwEvents;
+            wudfHook = _freeformWudfHookEvents;
             winKeys = _freeformWinKeyEvents;
         }
         else if (ActiveButtonItem != null)
         {
             hid = ActiveButtonItem.Record.HidEvents;
-            etw = ActiveButtonItem.Record.EtwEvents;
+            wudfHook = ActiveButtonItem.Record.WudfHookEvents;
             winKeys = ActiveButtonItem.Record.WindowsKeyEvents;
         }
         else
@@ -1429,9 +1301,9 @@ public partial class NewRemoteProbeViewModel : ObservableObject, IDisposable
         {
             RecentCapturedEventLines.Add($"HID +{e.ElapsedMilliseconds}ms {e.CompactSummary}");
         }
-        foreach (var e in etw.TakeLast(4))
+        foreach (var e in wudfHook.TakeLast(4))
         {
-            RecentCapturedEventLines.Add($"ETW +{e.ElapsedMilliseconds}ms {e.CompactSummary}");
+            RecentCapturedEventLines.Add($"WUDF_HOOK +{e.ElapsedMilliseconds}ms {e.CompactSummary}");
         }
         foreach (var e in winKeys.TakeLast(4))
         {

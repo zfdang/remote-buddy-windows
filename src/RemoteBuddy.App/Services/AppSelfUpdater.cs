@@ -7,6 +7,7 @@ using System.IO;
 using System.Text.Json;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Platform.Windows.Bluetooth;
+using RemoteBuddy.Platform.Windows.Input;
 
 namespace RemoteBuddy.App.Services;
 
@@ -95,10 +96,13 @@ internal sealed class AppSelfUpdater
             string? installDir = Path.GetDirectoryName(currentExePath);
             if (!string.IsNullOrWhiteSpace(installDir))
             {
-                string staleBackup = Path.Combine(installDir, UpdatePackageApplier.ExeFileName + UpdatePackageApplier.BackupSuffix);
-                try { if (File.Exists(staleBackup)) File.Delete(staleBackup); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
+                foreach (string fileName in new[] { UpdatePackageApplier.ExeFileName, FridaGadgetAssets.DllFileName })
+                {
+                    string staleBackup = Path.Combine(installDir, fileName + UpdatePackageApplier.BackupSuffix);
+                    try { if (File.Exists(staleBackup)) File.Delete(staleBackup); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
             }
         }
 
@@ -324,6 +328,8 @@ internal sealed class AppSelfUpdater
         string? exeFileName = null;
         string[]? launchArgs = null;
         string? backup = null;
+        string? dllBackup = null;
+        bool dllReplaced = false;
         bool oldProcessExited = false;
         bool validatedTempDirectory = false;
         try
@@ -350,6 +356,13 @@ internal sealed class AppSelfUpdater
             // file-name check validates what will actually be installed.
             string newExe = Path.Combine(tempDirectory, UpdatePackageApplier.ExeFileName);
             UpdatePackageApplier.ExtractExecutable(job.ZipPath, newExe);
+            // Newer packages ship the Gadget DLL beside the executable so self-update
+            // replaces both; older packages omit it and leave the DLL absent (the updated
+            // app then reports an incomplete installation with manual-download guidance).
+            string newDll = Path.Combine(tempDirectory, FridaGadgetAssets.DllFileName);
+            bool hasDll = UpdatePackageApplier.TryExtractFile(job.ZipPath, FridaGadgetAssets.DllFileName, newDll);
+            if (hasDll && !FridaGadgetAssets.VerifyDllHash(newDll, out string dllHash))
+                throw new InvalidDataException($"Gadget DLL SHA-256 mismatch (actual={dllHash}).");
 
             string targetExe = Path.Combine(installDirectory, exeFileName);
             if (!File.Exists(targetExe) ||
@@ -357,6 +370,13 @@ internal sealed class AppSelfUpdater
                 throw new InvalidDataException("Target executable identity did not match Remote Buddy.");
             if (!SingleInstanceIpc.IsRemoteBuddyExecutableIdentity(newExe, FileVersionInfo.GetVersionInfo(newExe)))
                 throw new InvalidDataException("Extracted executable identity did not match Remote Buddy.");
+
+            if (hasDll)
+            {
+                dllBackup = UpdatePackageApplier.ReplaceFile(installDirectory, FridaGadgetAssets.DllFileName, newDll);
+                dllReplaced = true;
+                Log(logPath, $"Gadget DLL replaced; backup={dllBackup ?? "none"}.");
+            }
 
             backup = UpdatePackageApplier.ReplaceExecutable(installDirectory, newExe, exeFileName);
             Log(logPath, "Executable replaced; starting updated instance.");
@@ -370,9 +390,13 @@ internal sealed class AppSelfUpdater
             if (crashed)
                 throw new InvalidOperationException($"Updated executable exited with code 0x{launched.ExitCode:X8}.");
 
-            try { UpdatePackageApplier.RetryFileOperation(() => File.Delete(backup)); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            foreach (string? staleBackup in new[] { backup, dllBackup })
+            {
+                if (staleBackup is null) continue;
+                try { UpdatePackageApplier.RetryFileOperation(() => File.Delete(staleBackup)); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
             WriteResult(resultPath, tag, success: true, error: null);
 
             Log(logPath, "Update completed successfully.");
@@ -389,6 +413,15 @@ internal sealed class AppSelfUpdater
                     Log(logPath, "Rolled back to the previous executable.");
                 }
                 catch (Exception rollbackError) { Log(logPath, $"Rollback failed: {rollbackError}"); }
+            }
+            if (dllReplaced && installDirectory is not null)
+            {
+                try
+                {
+                    UpdatePackageApplier.RollbackFile(installDirectory, FridaGadgetAssets.DllFileName, dllBackup);
+                    Log(logPath, $"Rolled back Gadget DLL (backup={dllBackup ?? "none"}).");
+                }
+                catch (Exception rollbackError) { Log(logPath, $"Gadget DLL rollback failed: {rollbackError}"); }
             }
 
             WriteResult(resultPath, tag, success: false, error: ex.Message);

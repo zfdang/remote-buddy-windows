@@ -472,6 +472,12 @@ public static class G9N9NProtocol
             return TryParseReport2(data, out buttons, modelType);
         }
 
+        // All-zero 3-byte release report without Report ID (GY3LE Consumer Control layout).
+        if (data.Length == 3 && data[0] == 0 && data[1] == 0 && data[2] == 0)
+        {
+            return true;
+        }
+
         // Without Report ID:
         // Case A: 2 bytes
         if (data.Length == 2)
@@ -510,6 +516,20 @@ public static class G9N9NProtocol
             {
                 buttons = new();
                 return true;
+            }
+
+            // 8-byte indexed report [idx, 0, 0, 0, 0, 0, 0, 0] emitted by G9N9N / GY3LE over GATT HID Report.
+            if (data.Length == 8 &&
+                data[0] >= 1 && data[0] <= IndexedConsumerUsages.Length &&
+                data[1] == 0 && data[2] == 0 && data[3] == 0 &&
+                data[4] == 0 && data[5] == 0 && data[6] == 0 && data[7] == 0)
+            {
+                ushort usage = IndexedConsumerUsages[data[0] - 1];
+                if (TryMapConsumerUsage(usage, modelType, out var btn))
+                {
+                    buttons.Add(btn);
+                    return true;
+                }
             }
 
             if (TryParseReport2(data, out buttons, modelType) && buttons.Count > 0)

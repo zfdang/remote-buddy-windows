@@ -12,7 +12,7 @@ public sealed class RemoteButtonGesturesTests
     {
         public List<ButtonAction> Fired { get; } = new();
         public RemoteButtonGestures Gestures { get; }
-        public ButtonMapping Mapping { get; } = new()
+        public ButtonMapping Mapping { get; set; } = new()
         {
             Button = RemoteButton.Up,
             SingleClick = new ConfiguredButtonAction { Action = ButtonAction.ArrowUp }
@@ -61,6 +61,23 @@ public sealed class RemoteButtonGesturesTests
     }
 
     [Fact]
+    public void G10SDeleteDefaultRepeatsWhileHeldAndStopsOnRelease()
+    {
+        var fixture = new Fixture
+        {
+            Mapping = RemoteDevice.CreateDefaultMappings(RemoteModelType.G10SProBT)
+                .Single(mapping => mapping.Button == RemoteButton.Delete)
+        };
+
+        fixture.Down();
+        fixture.Advance(450);
+        fixture.Up();
+        fixture.Advance(1000);
+
+        Assert.Equal([ButtonAction.DeleteBackward, ButtonAction.DeleteBackward, ButtonAction.DeleteBackward], fixture.Fired);
+    }
+
+    [Fact]
     public void HoldingTemporaryVoiceShortcutDoesNotRepeatIt()
     {
         var fixture = new Fixture();
@@ -72,6 +89,20 @@ public sealed class RemoteButtonGesturesTests
         fixture.Up();
 
         Assert.Equal([ButtonAction.TemporaryVoiceShortcut], fixture.Fired);
+    }
+
+    [Fact]
+    public void HoldingSystemPowerDoesNotRepeatSleepRequests()
+    {
+        var fixture = new Fixture();
+        fixture.Mapping.SingleClick = new ConfiguredButtonAction { Action = ButtonAction.SystemPower };
+        fixture.Mapping.LongPress = new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick };
+
+        fixture.Down();
+        fixture.Advance(2000);
+        fixture.Up();
+
+        Assert.Equal([ButtonAction.SystemPower], fixture.Fired);
     }
 
     [Fact]

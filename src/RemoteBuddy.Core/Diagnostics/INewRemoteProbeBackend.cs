@@ -15,15 +15,9 @@ public sealed record NewRemoteProbeBleResult(
     ushort? AtvvAudioAttributeHandle,
     string? ReportDescriptorHex);
 
-public sealed record NewRemoteProbeEtwStartResult(
-    bool Started,
-    ushort? BoundAclHandle,
-    string? ErrorMessage);
-
 public interface INewRemoteProbeBackend : IDisposable
 {
     bool IsAdministrator { get; }
-    bool IsBthPortRegistryConfigured { get; }
 
     Task<bool> IsBluetoothAvailableAsync(CancellationToken ct = default);
     Task<IReadOnlyList<NewRemoteProbeBleCandidate>> DiscoverBleCandidatesAsync(CancellationToken ct = default);
@@ -43,16 +37,15 @@ public interface INewRemoteProbeBackend : IDisposable
     void ProcessRawInput(nint lParam);
     void StopHidCapture(nint windowHandle);
 
-    Task<NewRemoteProbeEtwStartResult> StartEtwCaptureAsync(
+    Task<NewRemoteProbeWudfHookSummary> StartWudfHookCaptureAsync(
         NewRemoteProbeBleCandidate? bleCandidate,
-        ushort? excludedAudioAttributeHandle,
-        Action<NewRemoteProbeEtwEvent> onEtwEvent,
-        Action<string> log,
-        CancellationToken ct = default);
+        NewRemoteProbeHidCandidate? hidCandidate,
+        Action<NewRemoteProbeWudfHookEvent> onHookEvent,
+        Action<NewRemoteProbeWudfHookSummary> onSummaryUpdated,
+        Action<string> log);
 
-    void StopEtwCapture();
-    bool TryConfigureBthPortRegistry();
-    Task<(bool Success, string Message)> RestartBluetoothAdapterAsync();
+    void StopWudfHookCapture();
+
     bool RestartAsAdministrator();
     void OpenBluetoothSettings();
 

@@ -79,9 +79,9 @@ public partial class CommonPhraseOverlayWindow : Window
         _targetWindowHandle = targetWindowHandle;
         EnsureForegroundHook();
 
-        bool showBasePad = CommonPhraseStore.SupportsBaseButtons(model);
-        DpadBorder.Visibility = showBasePad ? Visibility.Visible : Visibility.Collapsed;
-        NativeKeysNotice.Visibility = showBasePad ? Visibility.Collapsed : Visibility.Visible;
+        DpadBorder.Visibility = CommonPhraseStore.SupportsBaseButtons(model)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         BtnUp.Tag = RemoteButton.Up;
         BtnDown.Tag = RemoteButton.Down;
@@ -99,9 +99,9 @@ public partial class CommonPhraseOverlayWindow : Window
         ExtraRowsPanel.Children.Clear();
         foreach (var row in CommonPhraseStore.GetExtraButtonRows(model))
         {
-            var grid = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+            var grid = new Grid { Margin = new Thickness(0, 6, 0, 6) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             for (int col = 0; col < 2 && col < row.Length; col++)
@@ -110,29 +110,44 @@ public partial class CommonPhraseOverlayWindow : Window
                 var button = new Button
                 {
                     Tag = btn,
-                    Padding = new Thickness(8, 6, 8, 6),
-                    Background = UiTheme.Brush("#282B32"),
-                    BorderBrush = UiTheme.Brush("#38FFFFFF"),
-                    Foreground = UiTheme.Brush("#FFFFFF")
+                    Padding = new Thickness(4, 4, 4, 4),
+                    Background = Brushes.Transparent,
+                    BorderBrush = Brushes.Transparent,
+                    HorizontalContentAlignment = HorizontalAlignment.Center
                 };
                 button.Click += OnButtonClick;
 
-                var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-                stack.Children.Add(new TextBlock
+                string glyph = CommonPhrasesViewModel.GetShortButtonGlyph(btn);
+                var cap = new Border
                 {
-                    Text = CommonPhrasesViewModel.GetShortButtonGlyph(btn),
-                    FontSize = 11.5,
-                    FontWeight = FontWeights.SemiBold,
-                    HorizontalAlignment = HorizontalAlignment.Center
-                });
+                    Width = 44,
+                    Height = 44,
+                    CornerRadius = new CornerRadius(22),
+                    Background = UiTheme.Brush("#FF2E323B"),
+                    BorderBrush = UiTheme.Brush("#38FFFFFF"),
+                    BorderThickness = new Thickness(1),
+                    Child = new TextBlock
+                    {
+                        Text = glyph,
+                        FontSize = glyph.Length > 2 ? 12 : 15,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = UiTheme.Brush("#FFFFFF"),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+
+                var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+                stack.Children.Add(cap);
                 stack.Children.Add(new TextBlock
                 {
                     Text = store.GetPhrase(btn)?.Label ?? unassigned,
                     FontSize = 11.5,
-                    Foreground = UiTheme.Brush("#D0D5DF"),
+                    Foreground = UiTheme.Brush("#D9FFFFFF"),
                     TextTrimming = TextTrimming.CharacterEllipsis,
-                    MaxWidth = 110,
-                    HorizontalAlignment = HorizontalAlignment.Center
+                    TextAlignment = TextAlignment.Center,
+                    MaxWidth = 126,
+                    Margin = new Thickness(0, 5, 0, 0)
                 });
                 button.Content = stack;
                 Grid.SetColumn(button, col == 0 ? 0 : 2);

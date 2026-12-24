@@ -55,6 +55,8 @@ public enum ButtonAction
     ScrollUp = 33,
     ScrollDown = 34,
     MinimizeWindow = 35,
+    PageUp = 36,
+    PageDown = 37,
 
     // System & Media
     AppSwitcher = 50,
@@ -75,6 +77,7 @@ public enum ButtonAction
     VolumeUp = 65,
     VolumeDown = 66,
     VolumeMute = 67,
+    SystemPower = 68,
 
     // Common phrases
     OpenCommonPhrases = 80,
@@ -142,6 +145,12 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
     public string? ApplicationProfileId { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Arguments { get; set; }
+    /// <summary>
+    /// Optional HID Keyboard usage (Usage Page 0x07) emitted to Windows when this button is
+    /// configured as DirectPassthrough. 0 uses <see cref="ButtonActionCatalog.GetDirectPassthroughKeyUsage"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public byte PassthroughUsage { get; set; }
 
     [JsonIgnore]
     public bool UsesUsbIpKeyboard =>
@@ -150,6 +159,7 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         !string.IsNullOrWhiteSpace(Shortcut);
 
     public static ConfiguredButtonAction Disabled => new() { Action = ButtonAction.Disabled };
+    public static ConfiguredButtonAction DirectPassthrough => new() { Action = ButtonAction.DirectPassthrough };
 
     public void Normalize()
     {
@@ -168,6 +178,11 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         {
             Arguments = Arguments.Trim();
         }
+
+        if (Action != ButtonAction.DirectPassthrough)
+        {
+            PassthroughUsage = 0;
+        }
     }
 
     public ConfiguredButtonAction Clone() => new()
@@ -184,7 +199,8 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         ApplicationProfileId = ApplicationProfileId,
         Arguments = Action == ButtonAction.OpenCustomApplication && !string.IsNullOrWhiteSpace(Arguments)
             ? Arguments.Trim()
-            : null
+            : null,
+        PassthroughUsage = Action == ButtonAction.DirectPassthrough ? PassthroughUsage : (byte)0
     };
 
     public bool Equals(ConfiguredButtonAction? other) =>
@@ -195,12 +211,13 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         Text == other.Text &&
         Url == other.Url &&
         ApplicationProfileId == other.ApplicationProfileId &&
-        Arguments == other.Arguments;
+        Arguments == other.Arguments &&
+        PassthroughUsage == other.PassthroughUsage;
 
     public override bool Equals(object? obj) => Equals(obj as ConfiguredButtonAction);
 
     public override int GetHashCode() =>
-        HashCode.Combine(Action, Shortcut, DeliveryMode, Text, Url, ApplicationProfileId, Arguments);
+        HashCode.Combine(Action, Shortcut, DeliveryMode, Text, Url, ApplicationProfileId, Arguments, PassthroughUsage);
 }
 
 public static class CustomActionUrlPolicy
@@ -281,46 +298,14 @@ public static class CustomActionUrlPolicy
     }
 }
 
-public sealed record DirectPassthroughRepeatTiming(int InitialDelayMilliseconds, int RepeatIntervalMilliseconds)
-{
-    /// <summary>
-    /// Validates and bounds raw millisecond timings; returns null when repeat is disabled or out of range.
-    /// </summary>
-    public static DirectPassthroughRepeatTiming? FromMilliseconds(int delayMs, int intervalMs)
-    {
-        if (delayMs <= 0 || intervalMs <= 0 || delayMs > 5000 || intervalMs > 2000)
-        {
-            return null;
-        }
-
-        return new DirectPassthroughRepeatTiming(
-            Math.Clamp(delayMs, 100, 5000),
-            Math.Clamp(intervalMs, 15, 2000));
-    }
-
-    /// <summary>
-    /// Converts Windows SPI_GETKEYBOARDDELAY (0..3 -> 250..1000ms) and SPI_GETKEYBOARDSPEED (0..31 -> ~2.5..30 Hz) to milliseconds.
-    /// Windows typematic repeat speed follows a non-linear curve, so geometric interpolation is used as an approximation
-    /// (while Windows FilterKeys supplies exact millisecond timings when enabled).
-    /// </summary>
-    public static DirectPassthroughRepeatTiming FromWindowsKeyboardSettings(int keyboardDelay, int keyboardSpeed)
-    {
-        int delay = Math.Clamp(keyboardDelay, 0, 3);
-        int initialDelayMs = (delay + 1) * 250;
-        int speed = Math.Clamp(keyboardSpeed, 0, 31);
-        double repeatsPerSecond = 2.5 * Math.Pow(12.0, speed / 31.0);
-        int intervalMs = Math.Clamp((int)Math.Round(1000.0 / repeatsPerSecond), 15, 2000);
-        return new DirectPassthroughRepeatTiming(initialDelayMs, intervalMs);
-    }
-}
-
 public static class ButtonActionCatalog
 {
     public static bool UsesShortcut(ButtonAction action) =>
         action is ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut;
 
     public static bool CanRepeatOnHold(ButtonAction action) =>
-        action is not (ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough or ButtonAction.TemporaryVoiceShortcut);
+        action is not (ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough or
+            ButtonAction.SystemPower or ButtonAction.TemporaryVoiceShortcut);
 
     public static bool CanRepeatOnHold(ConfiguredButtonAction configured) =>
         configured is not null &&
@@ -339,6 +324,8 @@ public static class ButtonActionCatalog
         ButtonAction.ArrowDown or
         ButtonAction.ArrowLeft or
         ButtonAction.ArrowRight or
+        ButtonAction.PageUp or
+        ButtonAction.PageDown or
         ButtonAction.ScrollUp or
         ButtonAction.ScrollDown or
         ButtonAction.VolumeUp or
@@ -371,97 +358,69 @@ public static class ButtonActionCatalog
     public static bool IsDirectional(RemoteButton button) =>
         button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right;
 
-    public static bool SupportsDirectPassthrough(RemoteButton button) =>
-        IsDirectional(button) || button == RemoteButton.Ok;
+    public static bool SupportsDirectPassthrough(RemoteButton button, RemoteModelType? modelType = null) =>
+        button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or RemoteButton.Ok;
 
-    public static bool TryGetDirectPassthroughVirtualKey(RemoteButton button, out ushort virtualKey)
+    /// <summary>
+    /// Default HID Keyboard usage (Usage Page 0x07) emitted to Windows for a direct-passthrough button.
+    /// Mirrors the macOS implementation: direction keys keep their native arrow usage, while OK emits Space.
+    /// </summary>
+    public static byte GetDirectPassthroughKeyUsage(RemoteButton button) => button switch
     {
-        virtualKey = button switch
-        {
-            RemoteButton.Up => 0x26,
-            RemoteButton.Down => 0x28,
-            RemoteButton.Left => 0x25,
-            RemoteButton.Right => 0x27,
-            RemoteButton.Ok => 0x20,
-            _ => 0
-        };
-        return virtualKey != 0;
-    }
-
-    public static string? GetDirectPassthroughKeySymbol(RemoteButton button) => button switch
-    {
-        RemoteButton.Up => "↑",
-        RemoteButton.Down => "↓",
-        RemoteButton.Left => "←",
-        RemoteButton.Right => "→",
-        RemoteButton.Ok => AppLocalization.Get("Key_Space"),
-        _ => null
+        RemoteButton.Up => 0x52,
+        RemoteButton.Down => 0x51,
+        RemoteButton.Left => 0x50,
+        RemoteButton.Right => 0x4F,
+        RemoteButton.Ok => 0x2C,
+        _ => 0
     };
 
-    public static string? GetDirectPassthroughTargetLabel(RemoteButton button) => button switch
+    public static byte ResolveDirectPassthroughKeyUsage(RemoteButton button, ConfiguredButtonAction? action) =>
+        action is { PassthroughUsage: not 0 } && SupportsDirectPassthrough(button)
+            ? action.PassthroughUsage
+            : GetDirectPassthroughKeyUsage(button);
+
+    public static string? GetDirectPassthroughBadgeLabel(
+        RemoteButton button, RemoteModelType? modelType = null, ConfiguredButtonAction? configured = null)
     {
-        RemoteButton.Up => AppLocalization.Get("Key_ArrowUp"),
-        RemoteButton.Down => AppLocalization.Get("Key_ArrowDown"),
-        RemoteButton.Left => AppLocalization.Get("Key_ArrowLeft"),
-        RemoteButton.Right => AppLocalization.Get("Key_ArrowRight"),
-        RemoteButton.Ok => AppLocalization.Get("Key_Space"),
-        _ => null
+        if (!SupportsDirectPassthrough(button, modelType)) return null;
+        byte usage = ResolveDirectPassthroughKeyUsage(button, configured);
+        return $"{PassthroughKeyLabel(usage)} · HID 0x{usage:X2}";
+    }
+
+    public static string GetDirectPassthroughHelpText(
+        RemoteButton? button, RemoteModelType? modelType = null, ConfiguredButtonAction? configured = null) =>
+        FormatPassthroughText("Passthrough_Help", button, modelType, configured);
+
+    public static string GetDirectPassthroughActiveNote(
+        RemoteButton? button, RemoteModelType? modelType = null, ConfiguredButtonAction? configured = null) =>
+        FormatPassthroughText("Passthrough_Note", button, modelType, configured);
+
+    private static string FormatPassthroughText(
+        string prefix, RemoteButton? button, RemoteModelType? modelType, ConfiguredButtonAction? configured)
+    {
+        if (button is not { } btn || !SupportsDirectPassthrough(btn, modelType))
+            return AppLocalization.Get(prefix + "_Generic");
+
+        byte usage = ResolveDirectPassthroughKeyUsage(btn, configured);
+        return AppLocalization.Format(prefix + "_Key", PassthroughKeyLabel(usage), $"0x{usage:X2}");
+    }
+
+    public static string PassthroughKeyLabel(byte usage) => usage switch
+    {
+        0x52 => "↑",
+        0x51 => "↓",
+        0x50 => "←",
+        0x4F => "→",
+        0x2C => AppLocalization.Get("Action_Space"),
+        0x28 => "Enter",
+        0x29 => "Esc",
+        0x2A => "Backspace",
+        0x2B => "Tab",
+        0x4B => "PageUp",
+        0x4E => "PageDown",
+        _ => "HID"
     };
-
-    public static string? GetDirectPassthroughBadgeLabel(RemoteButton button, RemoteModelType? modelType = null)
-    {
-        if (modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, button))
-        {
-            return null;
-        }
-
-        if (GetDirectPassthroughKeySymbol(button) is not { } symbol ||
-            !TryGetDirectPassthroughVirtualKey(button, out ushort vk))
-        {
-            return null;
-        }
-        return $"{symbol} · VK 0x{vk:X2}";
-    }
-
-    public static string GetDirectPassthroughHelpText(RemoteButton? button, RemoteModelType? modelType = null)
-    {
-        if (button is { } btn && modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, btn))
-        {
-            return AppLocalization.Get("Passthrough_Help_Native");
-        }
-
-        if (button is { } passthroughBtn && TryGetDirectPassthroughVirtualKey(passthroughBtn, out ushort vk))
-        {
-            if (passthroughBtn == RemoteButton.Ok)
-            {
-                return AppLocalization.Format("Passthrough_Help_Ok", vk);
-            }
-
-            if (GetDirectPassthroughTargetLabel(passthroughBtn) is { } targetLabel)
-            {
-                return AppLocalization.Format("Passthrough_Help_Directional", targetLabel, vk);
-            }
-        }
-
-        return AppLocalization.Get("Passthrough_Help_Generic");
-    }
-
-    public static string GetDirectPassthroughActiveNote(RemoteButton? button, RemoteModelType? modelType = null)
-    {
-        if (button is { } btn && modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, btn))
-        {
-            return AppLocalization.Get("Passthrough_Note_Native");
-        }
-
-        if (button is { } passthroughBtn &&
-            GetDirectPassthroughTargetLabel(passthroughBtn) is { } targetLabel &&
-            TryGetDirectPassthroughVirtualKey(passthroughBtn, out ushort vk))
-        {
-            return AppLocalization.Format("Passthrough_Note_Active", targetLabel, vk);
-        }
-
-        return AppLocalization.Get("Passthrough_Note_Generic");
-    }
 
     public static PresetApplication? GetPresetApplication(ButtonAction action) => action switch
     {
@@ -503,13 +462,15 @@ public static class ButtonActionCatalog
                 ButtonAction.SelectAll or ButtonAction.Undo or ButtonAction.Redo or ButtonAction.Find or
                 ButtonAction.Save or ButtonAction.Refresh or ButtonAction.CloseWindow or ButtonAction.QuitApp or
                 ButtonAction.ArrowUp or ButtonAction.ArrowDown or ButtonAction.ArrowLeft or ButtonAction.ArrowRight or
+                ButtonAction.PageUp or ButtonAction.PageDown or
                 ButtonAction.ScrollUp or ButtonAction.ScrollDown or ButtonAction.MinimizeWindow => ButtonActionCategory.BasicKeys,
             ButtonAction.AppSwitcher or ButtonAction.TaskView or ButtonAction.ShowDesktop or
                 ButtonAction.NotificationCenter or ButtonAction.SystemSearch or ButtonAction.DesktopLeft or
                 ButtonAction.DesktopRight or ButtonAction.LockScreen or ButtonAction.Screenshot or
                 ButtonAction.FocusInput or ButtonAction.ContextMenu or ButtonAction.ToggleVoice or
                 ButtonAction.PlayPause or ButtonAction.PreviousTrack or ButtonAction.NextTrack or
-                ButtonAction.VolumeUp or ButtonAction.VolumeDown or ButtonAction.VolumeMute => ButtonActionCategory.SystemAndMedia,
+                ButtonAction.VolumeUp or ButtonAction.VolumeDown or ButtonAction.VolumeMute or
+                ButtonAction.SystemPower => ButtonActionCategory.SystemAndMedia,
             ButtonAction.OpenCommonPhrases or ButtonAction.TextSnippet => ButtonActionCategory.CommonPhrases,
             ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut or ButtonAction.OpenUrl or ButtonAction.RepeatSingleClick => ButtonActionCategory.Custom,
             _ => ButtonActionCategory.BasicKeys
@@ -556,6 +517,8 @@ public static class ButtonActionCatalog
         ButtonAction.ArrowDown => AppLocalization.Get("Action_ArrowDown"),
         ButtonAction.ArrowLeft => AppLocalization.Get("Action_ArrowLeft"),
         ButtonAction.ArrowRight => AppLocalization.Get("Action_ArrowRight"),
+        ButtonAction.PageUp => AppLocalization.Get("Action_PageUp"),
+        ButtonAction.PageDown => AppLocalization.Get("Action_PageDown"),
         ButtonAction.ScrollUp => AppLocalization.Get("Action_ScrollUp"),
         ButtonAction.ScrollDown => AppLocalization.Get("Action_ScrollDown"),
         ButtonAction.AppSwitcher => AppLocalization.Get("Action_AppSwitcher"),
@@ -576,6 +539,7 @@ public static class ButtonActionCatalog
         ButtonAction.VolumeUp => AppLocalization.Get("Action_VolumeUp"),
         ButtonAction.VolumeDown => AppLocalization.Get("Action_VolumeDown"),
         ButtonAction.VolumeMute => AppLocalization.Get("Action_VolumeMute"),
+        ButtonAction.SystemPower => AppLocalization.Get("Action_SystemPower"),
         ButtonAction.OpenCommonPhrases => AppLocalization.Get("Action_OpenCommonPhrases"),
         ButtonAction.TextSnippet => AppLocalization.Get("Action_TextSnippet"),
         ButtonAction.OpenRemoteBuddy => AppLocalization.Get("Action_OpenRemoteBuddy"),
@@ -628,6 +592,8 @@ public static class ButtonActionCatalog
         ButtonAction.ArrowDown => "↓",
         ButtonAction.ArrowLeft => "←",
         ButtonAction.ArrowRight => "→",
+        ButtonAction.PageUp => "PgUp",
+        ButtonAction.PageDown => "PgDn",
         ButtonAction.AppSwitcher => "Alt+Tab",
         ButtonAction.TaskView => "Win+Tab",
         ButtonAction.ShowDesktop => "Win+D",
@@ -664,6 +630,8 @@ public static class ButtonActionCatalog
         ButtonAction.ArrowDown => "Down",
         ButtonAction.ArrowLeft => "Left",
         ButtonAction.ArrowRight => "Right",
+        ButtonAction.PageUp => "PageUp",
+        ButtonAction.PageDown => "PageDown",
         ButtonAction.AppSwitcher => "Alt+Tab",
         ButtonAction.TaskView => "Win+Tab",
         ButtonAction.ShowDesktop => "Win+D",
@@ -693,9 +661,8 @@ public static class ButtonActionCatalog
         RemoteModelType? modelType = null)
     {
         if (button is { } btn &&
-            SupportsDirectPassthrough(btn) &&
-            (trigger == null || trigger == ButtonTrigger.SingleClick) &&
-            !(modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, btn)))
+            SupportsDirectPassthrough(btn, modelType) &&
+            (trigger == null || trigger == ButtonTrigger.SingleClick))
         {
             return
             [
@@ -727,9 +694,8 @@ public static class ButtonActionCatalog
     {
         var result = new List<ButtonAction>();
         bool allowPassthrough = button is { } btn &&
-            SupportsDirectPassthrough(btn) &&
-            (trigger == null || trigger == ButtonTrigger.SingleClick) &&
-            !(modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, btn));
+            SupportsDirectPassthrough(btn, modelType) &&
+            (trigger == null || trigger == ButtonTrigger.SingleClick);
 
         foreach (var action in Enum.GetValues<ButtonAction>())
         {
@@ -772,36 +738,15 @@ public static class ButtonActionCatalog
         bool detailed = false,
         RemoteModelType? modelType = null)
     {
-        if (modelType is { } mt && RemoteDevice.IsNativeKeyboardPassthroughButton(mt, button))
+        if (modelType is { } singleOnlyModel && trigger != ButtonTrigger.SingleClick &&
+            RemoteDevice.IsSingleClickOnlyButton(singleOnlyModel, button))
         {
-            if (trigger != ButtonTrigger.SingleClick)
-            {
-                return detailed ? AppLocalization.Get("Native_Passthrough_UnsupportedDetailed") : "-";
-            }
-
-            if (detailed)
-            {
-                return AppLocalization.Get("Native_Passthrough_Detailed");
-            }
-
-            return button switch
-            {
-                RemoteButton.Up => AppLocalization.Get("Native_Passthrough_Up"),
-                RemoteButton.Down => AppLocalization.Get("Native_Passthrough_Down"),
-                RemoteButton.Left => AppLocalization.Get("Native_Passthrough_Left"),
-                RemoteButton.Right => AppLocalization.Get("Native_Passthrough_Right"),
-                RemoteButton.Ok => AppLocalization.Get("Native_Passthrough_Ok"),
-                RemoteButton.Menu => AppLocalization.Get("Native_Passthrough_Menu"),
-                RemoteButton.PageUp => AppLocalization.Get("Native_Passthrough_PageUp"),
-                RemoteButton.PageDown => AppLocalization.Get("Native_Passthrough_PageDown"),
-                RemoteButton.Delete => AppLocalization.Get("Native_Passthrough_Delete"),
-                _ => AppLocalization.Get("Native_Passthrough_Other")
-            };
+            return AppLocalization.Get("Action_Unsupported");
         }
 
         if (trigger != ButtonTrigger.SingleClick && singleClick.Action == ButtonAction.DirectPassthrough)
         {
-            return detailed ? AppLocalization.Get("Passthrough_LockedDetailed") : "-";
+            return detailed ? AppLocalization.Get("Passthrough_LockedDetailed") : "—";
         }
 
         if (configured.Action == ButtonAction.Disabled)
@@ -811,13 +756,9 @@ public static class ButtonActionCatalog
 
         if (configured.Action == ButtonAction.DirectPassthrough)
         {
-            if (detailed && GetDirectPassthroughBadgeLabel(button) is { } badge)
+            if (trigger != ButtonTrigger.SingleClick)
             {
-                return AppLocalization.Format("Action_Passthrough_Detailed", badge);
-            }
-            if (GetDirectPassthroughKeySymbol(button) is { } symbol)
-            {
-                return AppLocalization.Format("Action_Passthrough_Short", symbol);
+                return AppLocalization.Get("Action_NotSet");
             }
             return AppLocalization.Get("Action_DirectPassthrough");
         }
@@ -870,6 +811,8 @@ public static class ButtonActionCatalog
             ButtonAction.ArrowDown => "↓",
             ButtonAction.ArrowLeft => "←",
             ButtonAction.ArrowRight => "→",
+            ButtonAction.PageUp => "PgUp",
+            ButtonAction.PageDown => "PgDn",
             ButtonAction.DeleteBackward => "⌫",
             ButtonAction.VolumeUp => "Vol+",
             ButtonAction.VolumeDown => "Vol-",
@@ -905,6 +848,8 @@ public static class ButtonActionCatalog
             "DOWN" => ButtonAction.ArrowDown,
             "LEFT" => ButtonAction.ArrowLeft,
             "RIGHT" => ButtonAction.ArrowRight,
+            "PAGEUP" or "PGUP" => ButtonAction.PageUp,
+            "PAGEDOWN" or "PGDN" => ButtonAction.PageDown,
             "ALT+TAB" => ButtonAction.AppSwitcher,
             "WIN+TAB" => ButtonAction.TaskView,
             "WIN+D" => ButtonAction.ShowDesktop,

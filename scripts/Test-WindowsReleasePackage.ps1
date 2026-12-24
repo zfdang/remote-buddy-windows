@@ -23,16 +23,25 @@ $requiredNotices = @(
     'THIRD_PARTY_NOTICES.md'
     'licenses/HIDMaestro-LICENSE.txt'
     'licenses/HIDMaestro-THIRD-PARTY-NOTICES.txt'
+    'licenses/Frida-17.15.3-COPYING.txt'
     'licenses/dotnet/NETCore-LICENSE.TXT'
     'licenses/dotnet/NETCore-THIRD-PARTY-NOTICES.TXT'
     'licenses/dotnet/WindowsDesktop-LICENSE.TXT'
     'licenses/dotnet/WPF-THIRD-PARTY-NOTICES.TXT'
+    'RemoteBuddyHidTap.dll'
 )
 foreach ($notice in $requiredNotices) {
     $path = Join-Path $ExtractTo $notice
     if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
         throw "Missing or empty notice in published Windows ZIP: $notice"
     }
+}
+
+$expectedGadgetSha256 = '6FCA4007B2284C765A6C15C967A741F536B5865BF83867326A54029A3B752748'
+$gadgetPath = Join-Path $ExtractTo 'RemoteBuddyHidTap.dll'
+$actualGadgetSha256 = (Get-FileHash -LiteralPath $gadgetPath -Algorithm SHA256).Hash.ToUpperInvariant()
+if ($actualGadgetSha256 -ne $expectedGadgetSha256) {
+    throw "RemoteBuddyHidTap.dll SHA-256 mismatch: expected $expectedGadgetSha256, got $actualGadgetSha256"
 }
 
 $process = Start-Process -FilePath $exe -ArgumentList '--release-smoke-test' -WorkingDirectory $ExtractTo -WindowStyle Hidden -PassThru

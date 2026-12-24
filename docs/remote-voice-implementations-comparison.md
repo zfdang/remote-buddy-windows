@@ -14,8 +14,8 @@
 | 维度 | **Remote Buddy（本项目）** | **`ZSTDJan/windows-remote-mic-app`** | **`HZDavy/MoteDeck`** | **`yizhixiaoheigou/10RemoteHub`** |
 | :--- | :--- | :--- | :--- | :--- |
 | **开发语言与运行形态** | C# / .NET 10 LTS，原生 WPF，单文件自包含发布 | Python + Qt/PySide6 + 多子进程（BLE 扫描/诊断/提权采集/Frida 宿主） | Python + Qt/PySide6 + 多子进程 | Rust + Tauri，安装包内置 `10RemoteHubDriverService.exe` 与多个 LocalSystem 服务 |
-| **核心工程取向** | **纯公开系统接口 + 轻量微软签名驱动**：不注入第三方应用和 Windows 驱动进程，维护面小、抗更新性强 | **极致突破系统与输入法限制（高侵入）**：为了无视 Windows 吞键、ETW 裁剪和豆包过滤标记，广泛使用 Frida / Gadget Hook 驱动与输入法 | **去耦合输入法私有协议 + 通用硬件化注入**：剥离了对豆包/微信输入法的私有 Hook，保留 `WUDFHost` Frida 采集与多注入后端 | **零注入 + 特权能力服务化 + 外接蓝牙棒直连**：桌面主程序保持非提权，通过 `127.0.0.1` 通信调用 `10RemoteHubKeyTap`、`10RemoteHubWinUHid` 与 `WinUSB` 助手，支持拍照学键覆盖四类遥控器 |
-| **核心取舍逻辑** | 优先兼容主流普通用户环境、避免杀软/证书与系统更新脆弱性 | 只要能通过 SHA-256 与机器码门控校验就敢 Hook，功能耦合最深 | 把“虚拟键盘”与“通用快捷键录制”抽象出来，减少输入法升级维护负担 | 用多组件/服务化与可选外接 USB 蓝牙棒绕开系统栈限制，代价是安装/服务面更重且第 4 类需额外硬件 |
+| **核心工程取向** | **单 Gadget 驱动宿主全量拦截 + App 统一输出**：注入 `WUDFHost.exe` 但不 Hook 输入法，不加载内核驱动，所有按键由 App 映射或发直通键码 | **极致突破系统与输入法限制（高侵入）**：为了无视 Windows 吞键、ETW 裁剪和豆包过滤标记，广泛使用 Frida / Gadget Hook 驱动与输入法 | **去耦合输入法私有协议 + 通用硬件化注入**：剥离了对豆包/微信输入法的私有 Hook，保留 `WUDFHost` Frida 采集与多注入后端 | **零注入 + 特权能力服务化 + 外接蓝牙棒直连**：桌面主程序保持非提权，通过 `127.0.0.1` 通信调用 `10RemoteHubKeyTap`、`10RemoteHubWinUHid` 与 `WinUSB` 助手，支持拍照学键覆盖四类遥控器 |
+| **核心取舍逻辑** | 用内置 DLL SHA-256 布局表避免 PDB 依赖，以全清零 + App 输出换取与 macOS 一致的直通/常用语语义 | 只要能通过 SHA-256 与机器码门控校验就敢 Hook，功能耦合最深 | 把“虚拟键盘”与“通用快捷键录制”抽象出来，减少输入法升级维护负担 | 用多组件/服务化与可选外接 USB 蓝牙棒绕开系统栈限制，代价是安装/服务面更重且第 4 类需额外硬件 |
 
 ---
 
@@ -23,9 +23,9 @@
 
 | 核心处理环节 | **Remote Buddy（本项目）** | **`ZSTDJan/windows-remote-mic-app` (WRM)** | **`HZDavy/MoteDeck`** | **`yizhixiaoheigou/10RemoteHub`** |
 | :--- | :--- | :--- | :--- | :--- |
-| **1. 小米 `RC003` 普通键与绑定** | **Raw Input（`VID_2717` / `PID_32B8`）+ BthPort ETW 仅补 `0x0064` 缺失键**（返回 `0xF1`、音量加减 `0x80`/`0x81`）；连接归属走 ETW GATT UUID 探针 | **Raw Input（`ContainerID` 过滤）+ Frida Gadget Hook `WUDFHost.exe`** 拦截 `UMDF_COPY_IOCTL` (`0x80018483`) 读取原始 9 字节报告并按需清零；通过调用栈 `NtQueryKey` / `ContainerID` 或独占进程确认实体 | 与 WRM 同源：**Raw Input + Frida 注入 `WUDFHost.exe`** 截取与抑制底层 HID 报告 | 归入第 4 类「外接蓝牙棒直连」：**微软 `WinUSB` 接管独立 USB 蓝牙棒 + 纯 Rust 用户态 BLE HCI 协议栈（`ble-hci-direct`）**，完全绕开 Windows 蓝牙/HID 栈（需额外蓝牙棒）；另注明 `RC001` ATV Voice 批次按第 2 类处理 |
-| **2. Chromecast `G9N9N` 普通键与绑定** | **BthPort ETW Event 402 为主，直接 HID / Raw Input 为辅**。正常流程通过带 UUID 标记的出站查询关联设备和连接句柄。看不到出站标记时，根据探测窗口内的入站应答和有效按键通知推断归属。没有应答时，可根据唯一候选设备的完整按下、松开通知尝试绑定。 | 主路径 **完全放弃 BthPort ETW**，改由 **Frida Attach / Gadget 注入 `WUDFHost.exe`** Hook `HogpGattAdapter::OnReportValueChanged`；<br>从 `BTHLEDevice` 注册表取 `HostPid` + MAC，在回调入口直接比对 `this + address_offset` 的 6 字节 MAC（内置 Win10/Win11 数十个 DLL SHA-256 偏移表 + 在线下载微软 PDB 兜底）；<br>旧版 `ButtonReceiver`（纯 ETW）要求双向探针严格匹配且无兜底，15 秒直接超时报 `source_timeout` | 同样切换至 **Frida Attach `WUDFHost.exe` Hook `OnReportValueChanged`** + MAC 归属（内置单个已知 SHA-256，其余依赖联网下载微软 PDB 解析符号）；<br>旧版 ETW 代码同样无出站丢失兜底 | 归入第 3 类「系统读不全蓝牙」：**BthPort ETW Event 402（`EtwLogSensitiveData=1`，需重启一次）托管于 LocalSystem 服务 `10RemoteHubKeyTap`**，经 `127.0.0.1` 回环将绑定后的短通知转交非提权主进程 |
-| **3. 标准蓝牙 / 2.4G 遥控器与原键拦截** | 标准 BLE（如 `G10S` / `T1`）使用 Raw Input / Direct HID + `NativeKeys` 策略；高频键盘键保留原生直通，极低频键（如 G10S `Menu`）用 `DirectSuppress` | 未重点覆盖 2.4G `WinUSB` 接收器直连 | 未重点覆盖 2.4G `WinUSB` 接收器直连 | 第 1 类 2.4G（`0416:0602` / `0416:0601`）用微软 `WinUSB` 独占接管（`1915:1025` 免驱 UAC 麦走共享 HID）；第 2 类标准 BLE（`620A:0407`）用 Raw Input + **fail-open 55 ms `WH_KEYBOARD_LL` ↔ `WM_INPUT` 关联过滤（`SuppressionFilter`）**，共享 HID 下方向/音量键仍会触发系统默认动作 |
+| **1. 小米 `RC003` 普通键与绑定** | **`WUDFHost.exe` 单 Gadget Hook（PnP `ContainerID` / `HostPid` + MAC）** 捕获 8B 键盘报告（含返回 `0xF1`、音量加减 `0x80`/`0x81`、语音 F5）并整包清零上报 App，App 按 v2 映射输出；Hook 生效时忽略 Raw Input | **Raw Input（`ContainerID` 过滤）+ Frida Gadget Hook `WUDFHost.exe`** 拦截 `UMDF_COPY_IOCTL` (`0x80018483`) 读取原始 9 字节报告并按需清零；通过调用栈 `NtQueryKey` / `ContainerID` 或独占进程确认实体 | 与 WRM 同源：**Raw Input + Frida 注入 `WUDFHost.exe`** 截取与抑制底层 HID 报告 | 归入第 4 类「外接蓝牙棒直连」：**微软 `WinUSB` 接管独立 USB 蓝牙棒 + 纯 Rust 用户态 BLE HCI 协议栈（`ble-hci-direct`）**，完全绕开 Windows 蓝牙/HID 栈（需额外蓝牙棒）；另注明 `RC001` ATV Voice 批次按第 2 类处理 |
+| **2. Chromecast `G9N9N` / `GY3LE` / `ZTKA-IR57` 普通键与绑定** | **`WUDFHost.exe` 单 Gadget Hook `HogpGattAdapter::OnReportValueChanged`**：内置 104 个 `hidovergatt.dll` SHA-256 布局表（无 PDB），按 `this + address_offset` 的 6B MAC 正/反序认领，整包清零并上报原始报告；App 按型号解码。兜底为 `UMDF_COPY_IOCTL` 9B/3B 通道 | 主路径 **完全放弃 BthPort ETW**，改由 **Frida Attach / Gadget 注入 `WUDFHost.exe`** Hook `HogpGattAdapter::OnReportValueChanged`；<br>从 `BTHLEDevice` 注册表取 `HostPid` + MAC，在回调入口直接比对 `this + address_offset` 的 6 字节 MAC（内置 Win10/Win11 数十个 DLL SHA-256 偏移表 + 在线下载微软 PDB 兜底）；<br>旧版 `ButtonReceiver`（纯 ETW）要求双向探针严格匹配且无兜底，15 秒直接超时报 `source_timeout` | 同样切换至 **Frida Attach `WUDFHost.exe` Hook `OnReportValueChanged`** + MAC 归属（内置单个已知 SHA-256，其余依赖联网下载微软 PDB 解析符号）；<br>旧版 ETW 代码同样无出站丢失兜底 | 归入第 3 类「系统读不全蓝牙」：**BthPort ETW Event 402（`EtwLogSensitiveData=1`，需重启一次）托管于 LocalSystem 服务 `10RemoteHubKeyTap`**，经 `127.0.0.1` 回环将绑定后的短通知转交非提权主进程 |
+| **3. 标准蓝牙 / 2.4G 遥控器与原键拦截** | 标准 BLE（`G10S` / `T1`）的 `managed` 按键纳入 `WUDFHost.exe` Hook（HOGP 或 `UMDF_COPY_IOCTL` 报告清零并转发给 App，仅 `Up`/`Down`/`Left`/`Right`/`Ok` 五键可设为可配置键码直通）；内置 `non-managed` 报告（`G10S`/`T1` 飞鼠、`T1` 背面全键盘及确定/方向键）保持原样由 Windows 原生处理 | 未重点覆盖 2.4G `WinUSB` 接收器直连 | 未重点覆盖 2.4G `WinUSB` 接收器直连 | 第 1 类 2.4G（`0416:0602` / `0416:0601`）用微软 `WinUSB` 独占接管（`1915:1025` 免驱 UAC 麦走共享 HID）；第 2 类标准 BLE（`620A:0407`）用 Raw Input + **fail-open 55 ms `WH_KEYBOARD_LL` ↔ `WM_INPUT` 关联过滤（`SuppressionFilter`）**，共享 HID 下方向/音量键仍会触发系统默认动作 |
 | **4. 语音快捷键过 `LLKHF_INJECTED`（含豆包）** | **微软签名 `usbip-win2` (0.9.8.1) + `HIDMaestro` 公开 USB/IP 接口** 创建真实虚拟 USB 键盘；仅用于豆包等语音工具快捷键，保留左右修饰键，无 `LLKHF_INJECTED`；不修改受信任根证书 | **不建虚拟键盘**：继续 `keybd_event` 并附加 64 位秘密票据（`dwExtraInfo = 0x524D4943...`），由 **`DoubaoPhysicalizer` 用 Frida 注入豆包 `ImeService.exe`** 在回调内将 `flags & ~0x12` 与 `dwExtraInfo` 清零（支持 `0.9.0.0`–`1.0.0.23` 多版本 RVA/签名表） | **按按键可选三种注入后端**：默认 `SendInput`、**`WinUHid`**（基于 MIT 开源 `WinUHidDriver` / Microsoft VHF，需导自签名证书并建 `Root\WinUHid` 设备）、**`Interception`**（内核过滤驱动，需安装并重启） | 默认 `SendInput`；可选 **`WinUHid` UMDF 虚拟 USB 键盘**，由 LocalSystem 服务 **`10RemoteHubWinUHid`** 通过纯 Rust IOCTL（`\\.\WinUHid`）经 `127.0.0.1` 驱动，主进程保持非提权、无需重启、支持 Secure Boot |
 | **5. 输入法控制策略** | 纯靠豆包公开的「全局唤起语音（持续模式/长按模式）」快捷键，**不 Hook 输入法、不调用私有 COM / 管道**，对输入法版本升级不敏感 | 深度绑定：<br>1. 调未公开 TSF COM 接口 `IAICProxy` 切换前台输入法到豆包 / 微信输入法；<br>2. 连豆包私有命名管道 `\\.\pipe\ObricIme\oime-server`（`rpc.dll`）发 `0x3E9` 停止语音；<br>3. 可在豆包 `CallNextHookEx` 处吞掉末尾快捷键防止漏字；另有 `WeTypeVoiceControl` | **彻底剥离输入法私有耦合**：删除豆包 RPC 与微信输入法专控，只重放用户录制的通用快捷键（使用 `WinUHid` 时自动禁用长按重复，避免状态报告反复触发误判松开） | **不 Hook 输入法**：通过快捷键唤起目标输入法，说话期间临时切换系统默认麦克风到虚拟麦克风（或标准 USB 麦克风）并在结束后恢复 |
 | **6. 语音音频采集与传送至输入法** | WinRT GATT（ATVV）→ 纯 C# IMA ADPCM 解码为 16 kHz / 16-bit / Mono PCM → **`NAudio` 原生 WASAPI Render** → **`VB-CABLE` (`CABLE Input` → `CABLE Output`)** | WinRT GATT（ATVV）→ IMA ADPCM 解码 → **Python `sounddevice` (PortAudio)**（排除 WDM-KS，按 WASAPI > DirectSound > MME 选择）→ **`VB-CABLE` (`CABLE Input` → `CABLE Output`)** | 同 WRM（Python `sounddevice`/PortAudio → `VB-CABLE`；额外兼容 `CABLE In 16ch` 端点名，并支持直接呈现 `DJI Mic 2` 等系统真实录音输入状态） | 多编码解码（`ATV Voice` IMA-ADPCM、`G.722.1`、`HID mSBC` 或免驱 `usb_audio_mic`）→ **WASAPI** → **`VB-CABLE`**（说话期间临时切默认麦克风，结束后恢复） |
@@ -37,8 +37,8 @@
 ## 三、关键技术差异的深层原因分析
 
 ### 1. 蓝牙普通键与设备归属：ETW 路线 vs 驱动 Hook 路线 vs 外接蓝牙棒直连
-- **ETW 路线（Remote Buddy、10RemoteHub 第 3 类采用）** 无需向系统驱动进程注入代码，也无需维护系统私有 DLL 的内存偏移表。10RemoteHub 把 ETW 采集拆分进 LocalSystem 服务 `10RemoteHubKeyTap`，使主界面保持非提权；Remote Buddy 则在主进程提权场景下直接运行 ETW，并在找不到出站探测时提供入站应答及完整按放兜底。实际效果取决于系统交付的报文及候选设备是否唯一，具体实机验证范围见 [Windows 遥控器输入实现](windows-remote-input.md#诊断和验证范围)。
-- **Frida Hook `WUDFHost.exe`（WRM / MoteDeck 采用）** 彻底脱离了 BthPort ETW，直接从 UMDF HID 驱动入口按 MAC 或 `ContainerID` 认领报文，并能在驱动向上提交前清除按键字节以防止原生系统键透传；但代价是**强侵入系统进程、容易触发杀软拦截、依赖多版本 DLL 偏移表或联网拉取微软 PDB**（详情见 [Frida Gadget HID 采集方案调研](frida-gadget-hid-tap-design.md)）。
+- **Frida Hook `WUDFHost.exe`（Remote Buddy / WRM / MoteDeck 采用）** 彻底脱离 BthPort ETW，直接从 UMDF HID 驱动入口按 MAC / `ContainerID` 认领报文，并在驱动向上提交前整包清零、只把原始报告送 App。Remote Buddy 进一步采用**内置 104 个 `hidovergatt.dll` SHA-256 布局表（不联网拉 PDB）**、单 Gadget 同宿主多设备复用与 App 统一输出（五键可配置键码直通），降低 Windows 更新维护面（详见 [Frida Gadget 驱动宿主 HID 拦截设计](frida-gadget-hid-tap-design.md)）。代价仍是需管理员权限注入系统进程，可能被第三方安全软件拦截。
+- **ETW 路线（10RemoteHub 第 3 类采用）** 无需注入系统驱动进程，10RemoteHub 把 ETW 采集拆进 LocalSystem 服务 `10RemoteHubKeyTap` 保持主界面非提权；实际效果取决于系统交付的报文及候选设备是否唯一。Remote Buddy 的 ETW 采集已移除。
 - **外接蓝牙棒 WinUSB 直连（10RemoteHub 第 4 类采用）** 是另一条零注入思路：用微软自带 `WinUSB` 接管一只独立 USB 蓝牙适配器，直接跑纯 Rust 用户态 BLE HCI 协议栈（`ble-hci-direct`），完全绕过 Windows 蓝牙/HID 栈对 `0416:0300` 的拒绝以及内置蓝牙对 `2717:32B8` 过长连接间隔的丢包限制。代价是用户必须**额外准备并独占一只 USB 蓝牙棒**。
 
 ### 2. 豆包快捷键与 `LLKHF_INJECTED`：Hook 输入法 vs 虚拟键盘驱动
@@ -58,15 +58,15 @@
 1. **高性价比、可直接借鉴（无侵入风险）**：
    - **播放防静音守卫（MuteGuard 思路）**：若后续用户在使用特定输入法时出现“遥控器收到了语音但 VB-CABLE 没声音”，可在语音会话激活期间检查自身 `AudioSessionControl.SimpleAudioVolume.Mute`，被系统或输入法静音时自动恢复。
    - **声学环回自检（LoopbackProbe 思路）**：向导在已有「驱动就绪检测」基础上，如有需要可增加“播放测试提示音并从 `CABLE Output` 采样匹配相关性”的可选诊断，排查用户误选麦克风或声卡静音问题。
-2. **仅作极端系统兼容储备（当前不引入）**：
-   - 仅当未来某代 Windows 的 BthPort ETW 全面屏蔽普通按键载荷时，再评估是否以可选高级模式引入 `WUDFHost.exe` Frida 采集（详见 [Frida Gadget HID 采集方案调研](frida-gadget-hid-tap-design.md)）。
+2. **长期演进参考**：
+   - 若后续具备 EV 代码签名与微软 Hardware Dev Center 认证预算，可评估以 KMDF Device-level UpperFilter 替代 `WUDFHost.exe` 注入，进一步降低安全软件冲突（详见 [Windows 原生键盘键拦截方案调研与评估](windows-keyboard-interception-options.md)）。
 
 ---
 
 ## 相关文档
 
 - [Windows 蓝牙遥控器信号处理分层架构总结](windows-ble-input-layers.md)
-- [Frida / Frida Gadget 驱动层 HID 采集方案调研（暂不采用）](frida-gadget-hid-tap-design.md)
+- [Frida Gadget 驱动宿主 HID 拦截设计](frida-gadget-hid-tap-design.md)
 - [Windows 遥控器输入实现](windows-remote-input.md)
 - [豆包语音快捷键与 USB/IP 虚拟键盘](doubao-voice-hotkeys.md)
 - [虚拟音频与驱动集成方案](virtual-audio-and-driver.md)

@@ -16,19 +16,23 @@ public interface IRemoteDefinition
     string IllustrationResourcePath { get; }
     string MappingDeviceNoteKey { get; }
     string? MappingNoticeKey { get; }
-    string EtwSilentCaptureKey { get; }
 
     IReadOnlyList<ushort> VendorIds { get; }
     IReadOnlyList<ushort> ProductIds { get; }
     IReadOnlyList<string> HidPathKeywords { get; }
-    RemoteEtwStrategy EtwStrategy { get; }
 
     RemoteCapabilities Capabilities { get; }
     RemoteMappingCanvasSpec MappingCanvas { get; }
     RemoteCommonPhraseLayout CommonPhraseLayout { get; }
 
     /// <summary>
-    /// Native Windows behavior, activation condition and handling strategy per physical button.
+    /// Report classes that are non-managed by this definition; the WUDFHost Hook leaves their
+    /// reports untouched for native Windows handling instead of zeroing them.
+    /// </summary>
+    HidHookNonManagedSpec HookNonManaged { get; }
+
+    /// <summary>
+    /// Native Windows key or consumer behavior emitted per physical button.
     /// </summary>
     IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys { get; }
 
@@ -64,12 +68,10 @@ public abstract class RemoteDefinitionBase : IRemoteDefinition
     public abstract string IllustrationResourcePath { get; }
     public abstract string MappingDeviceNoteKey { get; }
     public virtual string? MappingNoticeKey => null;
-    public virtual string EtwSilentCaptureKey => "Device_Capture_SilentOther";
 
     public virtual IReadOnlyList<ushort> VendorIds => [];
     public virtual IReadOnlyList<ushort> ProductIds => [];
     public virtual IReadOnlyList<string> HidPathKeywords => [];
-    public abstract RemoteEtwStrategy EtwStrategy { get; }
 
     protected abstract string UsageGuideTitleKey { get; }
     protected abstract IReadOnlyList<string> UsageGuideStepKeys { get; }
@@ -81,6 +83,7 @@ public abstract class RemoteDefinitionBase : IRemoteDefinition
     public abstract RemoteMappingCanvasSpec MappingCanvas { get; }
     public abstract RemoteCommonPhraseLayout CommonPhraseLayout { get; }
     public virtual IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys => EmptyNativeKeys;
+    public virtual HidHookNonManagedSpec HookNonManaged => HidHookNonManagedSpec.Empty;
 
     public abstract string GetDisplayName();
 
@@ -169,17 +172,19 @@ public abstract class RemoteDefinitionBase : IRemoteDefinition
         List<ButtonMapping> list,
         RemoteButton button,
         ButtonAction singleAction,
-        ButtonAction? longPressOverride = null)
+        ButtonAction? longPressOverride = null,
+        ButtonAction? doubleClickOverride = null)
     {
-        bool repeats = singleAction != ButtonAction.Disabled &&
+        bool repeats = singleAction is not (ButtonAction.Disabled or ButtonAction.DirectPassthrough) &&
             button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or
                 RemoteButton.Power or RemoteButton.VolumeUp or RemoteButton.VolumeDown;
         var longPress = longPressOverride ?? (repeats ? ButtonAction.RepeatSingleClick : ButtonAction.Disabled);
+        var doubleClick = doubleClickOverride ?? ButtonAction.Disabled;
         list.Add(new ButtonMapping
         {
             Button = button,
             SingleClick = new ConfiguredButtonAction { Action = singleAction },
-            DoubleClick = ConfiguredButtonAction.Disabled,
+            DoubleClick = new ConfiguredButtonAction { Action = doubleClick },
             LongPress = new ConfiguredButtonAction { Action = longPress }
         });
     }

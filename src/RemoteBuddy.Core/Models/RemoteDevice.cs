@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Collections.Concurrent;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RemoteBuddy.Core.Integrations;
@@ -42,9 +43,7 @@ public enum RemoteConnectionDisplayState
 public enum OrdinaryButtonCaptureStatus
 {
     Unverified,
-    MissingKeyCode,
-    Decoded,
-    EtwStreamSilent
+    Decoded
 }
 
 [Flags]
@@ -53,17 +52,184 @@ public enum OrdinaryButtonCaptureSource
     None = 0,
     RawInput = 1,
     DirectHid = 2,
-    Etw = 4,
-    Gatt = 8
+    Gatt = 8,
+    WudfTap = 16
 }
 
 public sealed record ButtonChannelPreference(
     OrdinaryButtonCaptureSource Source, RemoteModelType Model, string? Firmware, ushort? ProductVersion);
 
+/// <summary>
+/// Tolerant JSON converter for <see cref="RemoteDevice.PreferredButtonChannels"/> that skips
+/// entries referencing removed or unknown enum values (such as legacy capture sources)
+/// instead of failing deserialization of the entire <see cref="AppConfig"/>.
+/// </summary>
+public sealed class TolerantButtonChannelPreferencesConverter
+    : JsonConverter<ConcurrentDictionary<RemoteButton, ButtonChannelPreference>>
+{
+    private const int ValidCaptureSourceMask =
+        (int)(OrdinaryButtonCaptureSource.RawInput |
+              OrdinaryButtonCaptureSource.DirectHid |
+              OrdinaryButtonCaptureSource.Gatt |
+              OrdinaryButtonCaptureSource.WudfTap);
+
+    public override ConcurrentDictionary<RemoteButton, ButtonChannelPreference> Read(
+        ref Utf8JsonReader reader,
+        Type typeToConvert,
+        JsonSerializerOptions options)
+    {
+        var result = new ConcurrentDictionary<RemoteButton, ButtonChannelPreference>();
+        if (reader.TokenType == JsonTokenType.Null) return result;
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            reader.Skip();
+            return result;
+        }
+
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndObject) return result;
+            if (reader.TokenType != JsonTokenType.PropertyName) continue;
+
+            string? buttonName = reader.GetString();
+            if (!reader.Read()) break;
+
+            using var doc = JsonDocument.ParseValue(ref reader);
+            if (string.IsNullOrWhiteSpace(buttonName) ||
+                !Enum.TryParse<RemoteButton>(buttonName, ignoreCase: true, out var button) ||
+                !Enum.IsDefined(button))
+            {
+                continue;
+            }
+
+            if (TryParsePreference(doc.RootElement, out var preference))
+            {
+                result[button] = preference;
+            }
+        }
+
+        return result;
+    }
+
+    public override void Write(
+        Utf8JsonWriter writer,
+        ConcurrentDictionary<RemoteButton, ButtonChannelPreference> value,
+        JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        foreach (var (button, preference) in value)
+        {
+            writer.WritePropertyName(button.ToString());
+            JsonSerializer.Serialize(writer, preference, options);
+        }
+        writer.WriteEndObject();
+    }
+
+    private static bool TryParsePreference(JsonElement element, out ButtonChannelPreference preference)
+    {
+        preference = null!;
+        if (element.ValueKind != JsonValueKind.Object) return false;
+
+        if (!TryGetPropertyIgnoreCase(element, "Source", out var sourceElement) ||
+            !TryParseCaptureSource(sourceElement, out var source))
+        {
+            return false;
+        }
+
+        if (!TryGetPropertyIgnoreCase(element, "Model", out var modelElement) ||
+            !TryParseModelType(modelElement, out var model))
+        {
+            return false;
+        }
+
+        string? firmware = null;
+        if (TryGetPropertyIgnoreCase(element, "Firmware", out var firmwareElement) &&
+            firmwareElement.ValueKind == JsonValueKind.String)
+        {
+            firmware = firmwareElement.GetString();
+        }
+
+        ushort? productVersion = null;
+        if (TryGetPropertyIgnoreCase(element, "ProductVersion", out var versionElement) &&
+            versionElement.ValueKind == JsonValueKind.Number &&
+            versionElement.TryGetUInt16(out ushort parsedVersion))
+        {
+            productVersion = parsedVersion;
+        }
+
+        preference = new ButtonChannelPreference(source, model, firmware, productVersion);
+        return true;
+    }
+
+    private static bool TryGetPropertyIgnoreCase(JsonElement element, string name, out JsonElement value)
+    {
+        foreach (var prop in element.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = prop.Value;
+                return true;
+            }
+        }
+        value = default;
+        return false;
+    }
+
+    private static bool TryParseCaptureSource(JsonElement element, out OrdinaryButtonCaptureSource source)
+    {
+        source = OrdinaryButtonCaptureSource.None;
+        if (element.ValueKind == JsonValueKind.String)
+        {
+            string? text = element.GetString();
+            if (string.IsNullOrWhiteSpace(text) ||
+                !Enum.TryParse<OrdinaryButtonCaptureSource>(text, ignoreCase: true, out var parsed))
+            {
+                return false;
+            }
+
+            if (((int)parsed & ~ValidCaptureSourceMask) != 0) return false;
+            source = parsed;
+            return true;
+        }
+
+        if (element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out int raw))
+        {
+            if (raw < 0 || (raw & ~ValidCaptureSourceMask) != 0) return false;
+            source = (OrdinaryButtonCaptureSource)raw;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryParseModelType(JsonElement element, out RemoteModelType model)
+    {
+        model = RemoteModelType.Unknown;
+        if (element.ValueKind == JsonValueKind.String)
+        {
+            string? text = element.GetString();
+            return !string.IsNullOrWhiteSpace(text) &&
+                Enum.TryParse(text, ignoreCase: true, out model) &&
+                Enum.IsDefined(model);
+        }
+
+        if (element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out int raw))
+        {
+            var candidate = (RemoteModelType)raw;
+            if (!Enum.IsDefined(candidate)) return false;
+            model = candidate;
+            return true;
+        }
+
+        return false;
+    }
+}
+
 public partial class RemoteDevice : ObservableObject
 {
     public override string ToString() => DisplayName;
 
+    [JsonConverter(typeof(TolerantButtonChannelPreferencesConverter))]
     public ConcurrentDictionary<RemoteButton, ButtonChannelPreference> PreferredButtonChannels { get; set; } = [];
 
     [ObservableProperty]
@@ -301,37 +467,27 @@ public partial class RemoteDevice : ObservableObject
     [NotifyPropertyChangedFor(nameof(OrdinaryButtonCaptureSummary))]
     private OrdinaryButtonCaptureSource _ordinaryButtonCaptureSources;
 
-    [ObservableProperty]
-    [property: JsonIgnore]
-    [NotifyPropertyChangedFor(nameof(OrdinaryButtonCaptureSummary))]
-    private bool _ordinaryEtwReportTruncated;
-
     [JsonIgnore]
     public string OrdinaryButtonCaptureSummary
     {
         get
         {
-            if (OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.EtwStreamSilent)
-                return AppLocalization.Get(Definition.EtwSilentCaptureKey);
-            if (OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.MissingKeyCode)
-                return AppLocalization.Get("Device_Capture_MissingKeyCode");
-
             bool gatt = OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.Gatt);
             if (OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.Decoded)
                 return AppLocalization.Get(gatt ? "Device_Capture_GattOnly" : "Device_Capture_Unverified");
 
-            bool hid = (OrdinaryButtonCaptureSources &
+            bool standard = (OrdinaryButtonCaptureSources &
                 (OrdinaryButtonCaptureSource.RawInput | OrdinaryButtonCaptureSource.DirectHid)) != 0;
-            bool etw = OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.Etw);
-            if (hid && etw)
-                return AppLocalization.Get(gatt ? "Device_Capture_HidAndEtwWithGatt" : "Device_Capture_HidAndEtw");
-            if (etw)
-                return AppLocalization.Get(gatt ? "Device_Capture_EtwWithGatt" : "Device_Capture_Etw");
-            if (hid)
+            bool driverHost = OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.WudfTap);
+            if (standard || driverHost)
             {
-                if (OrdinaryEtwReportTruncated)
-                    return AppLocalization.Get(gatt ? "Device_Capture_HidTruncatedWithGatt" : "Device_Capture_HidTruncated");
-                return AppLocalization.Get(gatt ? "Device_Capture_HidWithGatt" : "Device_Capture_Hid");
+                string source = AppLocalization.Get((standard, driverHost) switch
+                {
+                    (true, true) => "Device_Source_StandardAndDriverHost",
+                    (false, true) => "Device_Source_DriverHost",
+                    _ => "Device_Source_Standard"
+                });
+                return AppLocalization.Format(gatt ? "Device_Capture_HidWithGatt" : "Device_Capture_Hid", source);
             }
             if (gatt) return AppLocalization.Get("Device_Capture_GattOnly");
             return AppLocalization.Get("Device_Capture_Other");
@@ -549,21 +705,6 @@ public partial class RemoteDevice : ObservableObject
         return true;
     }
 
-    public static bool HasNativeKeyboardNavigation(RemoteModelType type) =>
-        RemoteCatalog.Get(type).Capabilities.HasNativeKeyboardNavigation;
-
-    public static bool IsNativeKeyboardPassthroughButton(RemoteModelType type, RemoteButton button) =>
-        HasNativeKeyboardNavigation(type) &&
-        (button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or RemoteButton.Ok
-            or RemoteButton.PageUp or RemoteButton.PageDown or RemoteButton.Delete ||
-         (button == RemoteButton.Menu && type != RemoteModelType.G10SProBT));
-
-    // G10S Pro BT Power is a COL03 HID System Control report (0x81 SystemPowerDown)
-    // handled directly by the Windows kernel power manager. User-mode hooks and
-    // Raw Input never receive it, so the app cannot remap this button.
-    public static bool IsSystemOwnedPowerButton(RemoteModelType type, RemoteButton button) =>
-        type == RemoteModelType.G10SProBT && button == RemoteButton.Power;
-
     // G10S Pro BT Back/Home share one physical key: short press emits Back,
     // ~3s long press emits Home in firmware. Menu long press toggles backlight in
     // hardware. None of these buttons can carry app-level DoubleClick/LongPress gestures.
@@ -596,9 +737,12 @@ public partial class RemoteDevice : ObservableObject
         {
             foreach (var ov in profile.Overrides ?? [])
             {
-                if (ov.SingleClick?.UsesUsbIpKeyboard == true ||
-                    ov.DoubleClick?.UsesUsbIpKeyboard == true ||
-                    ov.LongPress?.UsesUsbIpKeyboard == true)
+                var inherited = Mappings?.FirstOrDefault(m => m.Button == ov.Button)
+                    ?? new ButtonMapping { Button = ov.Button };
+                var resolved = profile.Resolve(inherited);
+                if (resolved.GetEffectiveAction(ButtonTrigger.SingleClick).UsesUsbIpKeyboard ||
+                    resolved.GetEffectiveAction(ButtonTrigger.DoubleClick).UsesUsbIpKeyboard ||
+                    resolved.GetEffectiveAction(ButtonTrigger.LongPress).UsesUsbIpKeyboard)
                     return true;
             }
         }
@@ -651,6 +795,7 @@ public class AppConfig
             VoiceAutoStopOptions.Contains(value) ? value : DefaultVoiceAutoStopMinutes);
     }
 
+    public const int CurrentVersion = 2;
     public int Version { get; set; } = 1;
     public string Language { get; set; } = "system"; // "system", "zh-CN", "en-US"
     public bool LaunchAtStartup { get; set; } = false;

@@ -71,10 +71,12 @@ Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，根据�
 ## 快速上手
 
 1. **下载并完整解压**：前往 [官网下载页](https://remote.zfdang.com/downloads/index.html#platform-windows) 或 [GitHub Releases](https://github.com/zfdang/remote-buddy-windows/releases/latest) 下载 `Remote_Buddy_Windows_*_x64.zip`（自包含单文件绿色版，基于 .NET 10 LTS 发布，无需另装运行库），将其**完整解压**到固定目录（例如 `D:\Tools\RemoteBuddy`）。如果启用了管理员权限开机自启，应用会通过 Windows 任务计划程序在登录时免 UAC 以管理员身份启动；为降低同用户下其他进程替换可执行文件的风险，建议将程序放在仅管理员可写的受控目录（例如用管理员权限复制到 `C:\Program Files\RemoteBuddy`）。
-2. **运行 Remote Buddy**：打开 `RemoteBuddy.App.exe`（首次运行若出现 SmartScreen 提示，可点击「更多信息 → 仍要运行」）。
-   > 💡 **为什么推荐管理员权限**：
-   > - 管理员权限允许应用配置 BthPort ETW，补充捕获 Chromecast G9N9N 普通按键以及小米 RC003 的返回、音量加减键。
-   > - 选择豆包或 Chatterfly 时，需以管理员身份运行。应用会自动准备 USB/IP 驱动，首次语音输入时激活虚拟键盘。
+2. **以管理员身份运行 Remote Buddy**：请以管理员身份打开 `RemoteBuddy.App.exe`（仅在管理员模式下可获得完整功能，普通用户模式下无法保证程序正常工作）。
+   > **关于管理员权限与按键处理**
+   >
+   > 以管理员身份运行是 Remote Buddy 完整工作的前提，主要涉及以下能力：
+   > - 应用会自动将 Frida Gadget 加载到 Windows 驱动宿主进程 `WUDFHost.exe`，按遥控器设备精确读取普通按键与消费类按键，**对所有报告一律就地清零并只上报 App**，由 App 统一执行映射或五键直通（Hook 不向系统发送任何按键，不影响 PC 物理键盘）；
+   > - 使用豆包或 Chatterfly 时自动准备 USB/IP 驱动，并在首次语音输入时激活虚拟键盘；
    > - 跨越 Windows **UIPI** 权限隔离，向管理员终端或提权应用窗口正常注入快捷键；
    > - 支持在向导内安装驱动或重启异常的蓝牙适配器。
 3. **安装 VB-CABLE 虚拟麦克风并重启 Windows**：在向导第 2 步或主界面「权限与驱动」中点击**「安装 VB-CABLE」**（应用会优先从官网镜像下载固定校验的 `VBCABLE_Driver_Pack46.zip` 并支持 VB-Audio 官网回退），在安装器中选择 `Install Driver` 后**重启电脑**。
@@ -90,19 +92,20 @@ Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，根据�
 
 | 型号 | 普通键在 Windows 上的采集方式 | 语音与实机状态 |
 | :--- | :--- | :--- |
-| **Google Chromecast 遥控器（G9N9N）** | 实测主要依赖 BthPort ETW，从设备的 HID over GATT 通知解码普通键；也兼容有来源句柄的 Raw Input / HID 事件 | ATVV（默认智能切换免提，默认在语音会话开始后 5 分钟自动停止，可在「通用」调整）。Windows 11 已验证语音与多枚普通键 |
-| **小米蓝牙遥控器 2 Pro（RC003）** | 方向键、确认、主页等走 Raw Input 键盘事件；ETW 补取 Windows 未交付给 Raw Input 的返回、音量加和音量减 | ATVV（按住说话，受固件约 60 秒上限约束）。Windows 11 已验证语音和按键（含上述三个补取键） |
+| **Google Chromecast 遥控器（G9N9N）** | `WUDFHost.exe` 驱动宿主 Hook 按 MAC 清零 HOGP 报告并上报原始报文，App 按型号解码 | ATVV（默认智能切换免提，默认在语音会话开始后 5 分钟自动停止，可在「通用」调整）。Windows 11 已验证语音与全部普通键 |
+| **小米蓝牙遥控器 2 Pro（RC003）** | `WUDFHost.exe` Hook 按设备统一接管方向键、确认、主页、返回、音量加减及语音 F5（不影响 PC 物理键盘） | ATVV（按住说话，受固件约 60 秒上限约束）。Windows 11 已验证语音与全部普通按键 |
+| **G10S Pro BT（G10_REMOTE）** | 电源键默认未配置（已拦截以防误触睡眠，可重新映射为睡眠等动作）；OK 键单击回车、长按发送（`Ctrl+Enter`）。飞鼠由 Windows 处理，开启后确定键作为鼠标左键。 | ATVV（点按免提）。Windows 11 已验证添加向导与全部普通按键 |
 | **小米蓝牙遥控器 2（RC001）** | 具备小米设备处理路径，具体键位报告待独立验证 | ATVV。Windows 真机验收待补 |
-| **Google TV Streamer 遥控器（GY3LE）** | 代码包含型号与 ETW/HID 采集路径，覆盖范围待独立验证 | ATVV 兼容。Windows 真机验收待补 |
-| **T1 飞鼠键盘语音遥控器（T1-Remote）** | 具备 `T1RemoteProtocol` 报告解码路径，背面全键盘与飞鼠原生直通 | ATVV（点按免提）。Windows 真机验收待补 |
+| **Google TV Streamer 遥控器（GY3LE）** | 代码包含型号解码与 Hook 采集路径，覆盖范围待独立验证 | ATVV 兼容。Windows 真机验收待补 |
+| **T1 飞鼠键盘语音遥控器（T1-Remote）** | 具备 `T1RemoteProtocol` 报告解码与 Hook 采集路径，飞鼠仍由系统处理 | ATVV（点按免提）。Windows 真机验收待补 |
 
-Windows 11 已实机验证一只 RC003 与一只 G9N9N 同时连接共存：两只遥控器的普通键各自使用独立映射，语音通道按先行占用原则工作。详细实测记录与排查顺序见 [Windows 遥控器输入实现](docs/windows-remote-input.md)。
+Windows 11 已实机验证 RC003、G9N9N、G10S Pro BT 同宿主共存：三只遥控器的普通键各自使用独立映射，语音通道按先行占用原则工作。详细实测记录与排查顺序见 [Windows 遥控器输入实现](docs/windows-remote-input.md)。
 
 ---
 
 ## 支持的输入法与语音工具
 
-> 如果输入工具支持自动选择麦克风，可先用该模式测试遥控器语音，也方便平时继续用电脑麦克风。自动模式无法收到遥控器语音时，可手动选 **`CABLE Output (VB-Audio Virtual Cable)`**。如果工具的自动模式跟随 Windows 默认输入设备，遥控器听写时需要让它读到 `CABLE Output`。豆包和 Chatterfly 需要以管理员身份运行 Remote Buddy，由应用自动准备驱动并激活虚拟键盘。其他工具使用普通权限即可向同等权限的窗口发送快捷键。
+> 如果输入工具支持自动选择麦克风，可先用该模式测试遥控器语音，也方便平时继续用电脑麦克风。自动模式无法收到遥控器语音时，可手动选 **`CABLE Output (VB-Audio Virtual Cable)`**。如果工具的自动模式跟随 Windows 默认输入设备，遥控器听写时需要让它读到 `CABLE Output`。请始终以管理员身份运行 Remote Buddy 以确保所有功能正常工作（包括按键捕获、跨提权窗口快捷键注入，以及豆包 / Chatterfly 所需的 USB/IP 虚拟键盘驱动）。
 
 | 工具 | 推荐的快捷键激活方式 | 集成说明 |
 | :--- | :--- | :--- |
@@ -120,14 +123,16 @@ Windows 11 已实机验证一只 RC003 与一只 G9N9N 同时连接共存：两�
 
 Windows 版已移除按键映射总开关。连接遥控器后，当前映射始终生效，包括旧配置里曾关闭映射的情况。要停用某项动作，请在「按键映射」中清除对应的单击、双击或长按设置。
 
-在支持软件映射的非原生键盘遥控器（如 Chromecast G9N9N / GY3LE）上，方向键（`↑` / `↓` / `←` / `→`）与 **OK 键（映射为空格 `Space` / `VK 0x20`）** 的「单击」支持配置为**「按键直通」**：按下即刻发送并保持按下状态、持续按住期间按系统设置自动连发（小米与 T1 遥控器的方向键/OK 仍保留 Windows 原生键盘导航）；配置后该按键的「双击」与「长按」手势自动锁定。更多细节见 [按键监听与快捷键注入规范](docs/input-and-hotkeys.md)。
+**「按键直通」仅支持 `Up / Down / Left / Right / Ok` 五键**，与 macOS 版语义一致：Hook 始终清零、不向系统发送按键；设为直通后由 App 按可配置的发送键码发出 `KeyDown`/`KeyUp` 与连发（Ok 默认 `Space`），不执行映射动作。其余按键不允许直通，映射页也没有「恢复直通」按钮；「清除设置」仅对双击／长按开放。常用语面板因此可使用全部按键。更多细节见 [按键监听与快捷键注入规范](docs/input-and-hotkeys.md)。
 
 ---
 
 ## 架构与技术栈
 
 ```text
-普通键 → Raw Input／直接 HID 或 BthPort ETW → 按蓝牙设备地址路由 → 单击 / 长按 / 双击映射（SendInput）
+普通键 → `WUDFHost.exe` 单 Gadget Hook（按 MAC 归属，一律清零并上报原始报告）
+       → App 按型号解码并按蓝牙地址路由
+       → 五键直通按配置键码发 KeyDown/KeyUp，其余执行单击 / 长按 / 双击映射（SendInput）
 语音键 → BLE GATT 的 ATVV 控制通知 → 取得语音占用 → SendInput 或豆包 / Chatterfly USB/IP 虚拟键盘
 麦克风 → ATVV 音频通知 → IMA ADPCM 解码 → WASAPI → VB-CABLE 虚拟麦克风 → 输入法
 ```
@@ -139,24 +144,24 @@ Windows 版已移除按键映射总开关。连接遥控器后，当前映射始
 | **蓝牙通信** | Windows 10/11 原生 WinRT BLE API (`Windows.Devices.Bluetooth`) |
 | **音频解码与推流** | 纯 C# IMA ADPCM 解码器（含 `AUDIO_SYNC` 校准）+ [NAudio](https://github.com/naudio/NAudio) WASAPI Render 推流 |
 | **虚拟麦克风** | [VB-CABLE](https://vb-audio.com/Cable/)（WHQL 认证虚拟声卡；应用内支持下载校验与引导安装） |
-| **按键捕获与注入** | Win32 `RegisterRawInputDevices` / `SendInput`（40 字节 x64 对齐，用于普通按键映射和非 USB/IP 语音快捷键）、BthPort ETW Event 402，以及用于豆包 / Chatterfly 语音快捷键的 `HIDMaestro` / `usbip-win2` USB/IP 虚拟键盘 |
+| **按键拦截与注入** | `WUDFHost.exe` + Frida Gadget 单宿主多设备按 MAC 清零并上报原始报告、Win32 `SendInput`（40 字节 x64 对齐；用于映射与五键直通键码，以及非 USB/IP 语音快捷键），以及用于豆包 / Chatterfly 语音快捷键的 `HIDMaestro` / `usbip-win2` USB/IP 虚拟键盘 |
 
 ---
 
 ## 项目文档
 
-- [Windows 遥控器输入实现](docs/windows-remote-input.md) · 对照小米 RC003 与 Chromecast G9N9N 的普通键、语音信号、设备绑定与多遥控器并发规则
-- [G9N9N 兼容性与诊断日志](docs/g9n9n-compatibility.md) · 查阅不同按键报告格式，以及普通键异常时应核对的本地日志
+- [Windows 遥控器输入实现](docs/windows-remote-input.md) · 各型号经 `WUDFHost.exe` Hook 的报告路径、解码与多遥控器并发规则
+- [G9N9N 兼容性与诊断日志](docs/g9n9n-compatibility.md) · 各批次报文编码、历史抓包留档及当前 Hook 日志核对方式
 - 本地日志和「复制诊断」保留设备和版本、遥控功能键、快捷键、已识别的 HID 与 ATT 控制报文、路径及错误上下文。采集时排除音频、转写、键入正文和剪贴板。复制会附带近期日志，并从磁盘上当前及轮转文件补齐可用记录。排查更早的问题可从「打开日志文件夹」获取相关文件。
-- [Windows 蓝牙遥控器输入分层](docs/windows-ble-input-layers.md) · 对照 BthPort ETW、用户态 HID-over-GATT 驱动、WinRT GATT 和 Raw Input 各层可见的信号
-- [Frida / Frida Gadget 驱动层采集方案](docs/frida-gadget-hid-tap-design.md) · 从 `WUDFHost.exe` 的 HID-over-GATT 驱动回调读取按键报告的备选方案及其维护成本
+- [Windows 蓝牙遥控器输入分层](docs/windows-ble-input-layers.md) · 对照蓝牙核心、UMDF Hook、WinRT GATT 与 Raw Input 各层可见的信号
+- [Frida Gadget 驱动宿主 HID 拦截设计](docs/frida-gadget-hid-tap-design.md) · 单 Gadget 多设备复用、HOGP / `UMDF_COPY_IOCTL` 全清零策略与直通语义
 - [Windows 原生键盘键拦截方案调研与评估](docs/windows-keyboard-interception-options.md) · 评估用户态 Hook、内核键盘过滤驱动（Interception / 自研 KMDF）与 UMDF 注入方案的边界与签名门槛
 - [豆包语音快捷键与 USB/IP 虚拟键盘](docs/doubao-voice-hotkeys.md) · 说明豆包对 `LLKHF_INJECTED` 的过滤机制、USB/IP 虚拟键盘路径与验收步骤
 - [虚拟音频与驱动集成方案](docs/virtual-audio-and-driver.md) · Windows DSE 驱动签名约束、VB-CABLE 状态检测流转与 WASAPI 推流设计
-- [按键监听与快捷键注入规范](docs/input-and-hotkeys.md) · Raw Input 监听与附加映射边界、Pre-roll / Drain 时序保证及 UIPI 权限说明
-- [小米 RC003 按键与 Windows 报告](docs/xiaomi-rc003-buttons.md) · Raw Input 键码、ETW 补取键及默认映射
+- [按键监听与快捷键注入规范](docs/input-and-hotkeys.md) · 五键直通、Pre-roll / Drain 时序保证及 UIPI 权限说明
+- [小米 RC003 按键与 Windows 报告](docs/xiaomi-rc003-buttons.md) · 键盘 Usage（含 `0xF1`/`0x80`/`0x81`）与默认映射
 - [G9N9N 按键与 Windows 报告](docs/g9n9n-buttons.md) · HID 索引、Consumer Usage、智能切换模式及默认映射
-- [G10S Pro BT 按键与 Windows 报告](docs/g10s-pro-bt-buttons.md) · 5 个 HID 集合、Report 1/2/3 映射、电源/菜单拦截策略与全量拦截规划
+- [G10S Pro BT 按键与 Windows 报告](docs/g10s-pro-bt-buttons.md) · 5 个 HID 集合、Report 1/2/3 映射与 Hook 全量拦截链路
 - [ATVV 协议参考](docs/device-protocols.md) · [软件架构](docs/architecture.md)
 
 ---

@@ -505,7 +505,6 @@ internal sealed class TrayMessageHost : IDisposable
         }
         else if (msg == WM_APPCOMMAND)
         {
-            _viewModel.ObserveAppCommand(lParam);
         }
         else if (msg == WM_INPUT_DEVICE_CHANGE)
         {

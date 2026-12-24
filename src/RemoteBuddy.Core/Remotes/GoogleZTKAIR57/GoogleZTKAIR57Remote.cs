@@ -22,11 +22,9 @@ public sealed class GoogleZTKAIR57Remote : RemoteDefinitionBase
 
     private static readonly RemoteCapabilities SharedCapabilities = new(
         SupportsSmartToggleVoiceMode: true,
-        HasNativeKeyboardNavigation: false,
         SuppressesAcSearchKey: false,
         DropsMultiKeyReleaseFrames: true,
         UsesPreparsedConsumerHid: false,
-        UsesGoogleEtwCapture: true,
         RequiresPnpVersionReadBeforeVoice: true,
         SupportsAtvvMicExtendKeepalive: false,
         SuppressesBrowserHomeKey: true);
@@ -68,19 +66,17 @@ public sealed class GoogleZTKAIR57Remote : RemoteDefinitionBase
     public override RemoteModelType ModelType => RemoteModelType.GoogleZTKAIR57;
     public override string IllustrationResourcePath => "/Resources/ChromecastG9N9NPhoto.png";
     public override string MappingDeviceNoteKey => "Mapping_DeviceNote_G9N9N";
-    public override string EtwSilentCaptureKey => "Device_Capture_SilentG9N9N";
     public override IReadOnlyList<ushort> VendorIds { get; } = [G9N9NProtocol.VendorId];
-    public override RemoteEtwStrategy EtwStrategy => RemoteEtwStrategy.GoogleZTKAIR57;
     protected override string UsageGuideTitleKey => "Devices_Guide_G9N9N_Title";
     protected override IReadOnlyList<string> UsageGuideStepKeys => GuideSteps;
     private static readonly Dictionary<RemoteButton, NativeKeyPolicy> NativePolicies =
         new Dictionary<RemoteButton, NativeKeyPolicy>
         {
-            [RemoteButton.Home] = NativeKeyPolicy.OnPress(NativeKeyBehavior.BrowserHome),
-            [RemoteButton.Back] = NativeKeyPolicy.Mapped(NativeKeyBehavior.BrowserBack),
-            [RemoteButton.Mute] = NativeKeyPolicy.Mapped(NativeKeyBehavior.Mute),
-            [RemoteButton.VolumeUp] = NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeUp),
-            [RemoteButton.VolumeDown] = NativeKeyPolicy.Mapped(NativeKeyBehavior.VolumeDown),
+            [RemoteButton.Home] = NativeKeyPolicy.For(NativeKeyBehavior.BrowserHome),
+            [RemoteButton.Back] = NativeKeyPolicy.For(NativeKeyBehavior.BrowserBack),
+            [RemoteButton.Mute] = NativeKeyPolicy.For(NativeKeyBehavior.Mute),
+            [RemoteButton.VolumeUp] = NativeKeyPolicy.For(NativeKeyBehavior.VolumeUp),
+            [RemoteButton.VolumeDown] = NativeKeyPolicy.For(NativeKeyBehavior.VolumeDown),
         };
 
     public override RemoteCapabilities Capabilities => SharedCapabilities;

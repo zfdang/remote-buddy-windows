@@ -6,19 +6,15 @@ using System.Security.Principal;
 using Microsoft.Win32;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Localization;
-using RemoteBuddy.Platform.Windows.Input;
 
 namespace RemoteBuddy.Platform.Windows.Bluetooth;
 
 /// <summary>
-/// Helper to detect, verify permissions, configure BthPort ETW registry parameters,
-/// and restart the Windows Bluetooth hardware adapter (PnP device).
-/// Restarting the adapter reloads the kernel driver's settings.
+/// Helper to detect, verify permissions, and restart the Windows Bluetooth hardware adapter (PnP device).
 /// </summary>
 public static class BluetoothAdapterHelper
 {
     public static Func<Task<(bool Success, string Message)>>? CustomRestartHandler { get; set; }
-    internal static Func<bool> ConfigureBthPortRegistryForTest { get; set; } = BthPortRegistryHelper.TryConfigure;
     internal static Func<bool> IsAdministratorForTest { get; set; } = IsAdministrator;
     internal static Func<List<string>> GetBluetoothAdapterInstanceIdsForTest { get; set; } = GetBluetoothAdapterInstanceIds;
     internal static Func<string, bool, Task<bool>> RestartAdapterPnpForTest { get; set; } = TryRestartAdapterPnpAsync;
@@ -52,9 +48,12 @@ public static class BluetoothAdapterHelper
     public const string ElevationRelaunchArgument = "--elevation-relaunch";
     public const string OnboardingResumeArgumentPrefix = "--onboarding-resume=";
 
-    public static bool RestartAppAsAdministrator() => RestartAppAsAdministrator(null);
+    public static bool RestartAppAsAdministrator() => RestartAppAsAdministrator((Guid?)null, null);
 
-    public static bool RestartAppAsAdministrator(Guid? onboardingDraftId)
+    public static bool RestartAppAsAdministrator(Guid? onboardingDraftId) =>
+        RestartAppAsAdministrator(onboardingDraftId, null);
+
+    public static bool RestartAppAsAdministrator(Guid? onboardingDraftId, IEnumerable<string>? launchArgs)
     {
         try
         {
@@ -69,6 +68,15 @@ public static class BluetoothAdapterHelper
             };
 
             psi.ArgumentList.Add(ElevationRelaunchArgument);
+            foreach (string arg in launchArgs ?? [])
+            {
+                if (string.IsNullOrWhiteSpace(arg) ||
+                    string.Equals(arg, ElevationRelaunchArgument, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                psi.ArgumentList.Add(arg);
+            }
             if (onboardingDraftId is { } id)
                 psi.ArgumentList.Add(OnboardingResumeArgumentPrefix + id.ToString("N"));
             return Process.Start(psi) != null;
@@ -190,9 +198,6 @@ public static class BluetoothAdapterHelper
             return await CustomRestartHandler();
         }
 
-        // Ensure BthPort registry parameters are configured first
-        bool registryConfigured = ConfigureBthPortRegistryForTest();
-
         var adapterIds = GetBluetoothAdapterInstanceIdsForTest();
         if (adapterIds.Count == 0)
         {
@@ -200,7 +205,7 @@ public static class BluetoothAdapterHelper
         }
 
         bool isAdmin = IsAdministratorForTest();
-        AppLogger.Info($"RestartBluetoothAdapterAsync: Found {adapterIds.Count} adapter(s). IsAdmin={isAdmin}, RegistryConfigured={registryConfigured}", "BluetoothAdapterHelper");
+        AppLogger.Info($"RestartBluetoothAdapterAsync: Found {adapterIds.Count} adapter(s). IsAdmin={isAdmin}", "BluetoothAdapterHelper");
 
         bool anySuccess = false;
         foreach (var id in adapterIds)
@@ -223,9 +228,7 @@ public static class BluetoothAdapterHelper
 
         if (anySuccess)
         {
-            return registryConfigured
-                ? (true, AppLocalization.Get("Platform_Bt_RestartedOk"))
-                : (false, AppLocalization.Get("Platform_Bt_RestartedNeedAdminReg"));
+            return (true, AppLocalization.Get("Platform_Bt_RestartedOk"));
         }
         else
         {

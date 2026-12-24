@@ -11,7 +11,6 @@ namespace RemoteBuddy.Core.Remotes;
 public sealed class UnknownRemoteDefinition : XiaomiRemoteDefinitionBase
 {
     private static readonly RemoteCapabilities SharedCapabilities = new(
-        HasNativeKeyboardNavigation: true,
         DropsMultiKeyReleaseFrames: true);
 
     public override RemoteModelType ModelType => RemoteModelType.Unknown;

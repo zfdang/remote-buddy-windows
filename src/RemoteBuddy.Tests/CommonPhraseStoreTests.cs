@@ -39,15 +39,15 @@ public sealed class CommonPhraseStoreTests : IDisposable
         Assert.True(CommonPhraseStore.SupportsBaseButtons(RemoteModelType.GoogleG9N9N));
         Assert.True(CommonPhraseStore.SupportsBaseButtons(RemoteModelType.GoogleGY3LE));
 
-        Assert.False(CommonPhraseStore.SupportsBaseButtons(RemoteModelType.XiaomiRC003));
-        Assert.DoesNotContain(RemoteButton.Ok, CommonPhraseStore.GetButtons(RemoteModelType.XiaomiRC003));
-        Assert.DoesNotContain(RemoteButton.Up, CommonPhraseStore.GetButtons(RemoteModelType.XiaomiRC003));
-        Assert.DoesNotContain(RemoteButton.Menu, CommonPhraseStore.GetButtons(RemoteModelType.XiaomiRC003));
+        Assert.True(CommonPhraseStore.SupportsBaseButtons(RemoteModelType.XiaomiRC003));
+        Assert.Contains(RemoteButton.Ok, CommonPhraseStore.GetButtons(RemoteModelType.XiaomiRC003));
+        Assert.Contains(RemoteButton.Up, CommonPhraseStore.GetButtons(RemoteModelType.XiaomiRC003));
+        Assert.Contains(RemoteButton.Menu, CommonPhraseStore.GetButtons(RemoteModelType.XiaomiRC003));
 
-        Assert.False(CommonPhraseStore.SupportsBaseButtons(RemoteModelType.T1Remote));
-        Assert.DoesNotContain(RemoteButton.Ok, CommonPhraseStore.GetButtons(RemoteModelType.T1Remote));
+        Assert.True(CommonPhraseStore.SupportsBaseButtons(RemoteModelType.T1Remote));
+        Assert.Contains(RemoteButton.Ok, CommonPhraseStore.GetButtons(RemoteModelType.T1Remote));
         Assert.DoesNotContain(RemoteButton.Power, CommonPhraseStore.GetButtons(RemoteModelType.T1Remote));
-        Assert.DoesNotContain(RemoteButton.Menu, CommonPhraseStore.GetButtons(RemoteModelType.T1Remote));
+        Assert.Contains(RemoteButton.Menu, CommonPhraseStore.GetButtons(RemoteModelType.T1Remote));
     }
 
     [Fact]
@@ -198,6 +198,8 @@ public sealed class CommonPhraseStoreTests : IDisposable
 
         Assert.True(routing.Claims(RemoteButton.Ok, "hid:01"));
         Assert.True(routing.Claims(RemoteButton.Back, "hid:01"));
+        Assert.True(routing.Claims(RemoteButton.PlayPause, "hid:01"));
+        Assert.False(routing.Claims(RemoteButton.None, "hid:01"));
         Assert.False(routing.Claims(RemoteButton.Ok, "hid:02"));
 
         var insert = routing.Handle(RemoteButton.Ok, isDown: true, "hid:01");
@@ -210,11 +212,28 @@ public sealed class CommonPhraseStoreTests : IDisposable
         Assert.Equal(CommonPhraseRoutingAction.Consumed, release.Action);
         Assert.False(routing.Claims(RemoteButton.Ok, "hid:01"));
 
-        // Xiaomi excludes native-keyboard Ok/arrows from phrase claims while keeping non-keyboard buttons and exit keys
+        // G9N9N Power is a phrase slot and consumes its release after insertion.
+        routing.Open("hid:g9", CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
+        Assert.Contains(RemoteButton.Power, CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
+        var power = routing.Handle(RemoteButton.Power, true, "hid:g9");
+        Assert.Equal(CommonPhraseRoutingAction.Insert, power.Action);
+        Assert.Equal(RemoteButton.Power, power.Button);
+        Assert.Equal(CommonPhraseRoutingAction.Consumed, routing.Handle(RemoteButton.Power, false, "hid:g9").Action);
+        routing.Open("hid:g9", CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
+        Assert.Equal(CommonPhraseRoutingAction.Close, routing.Handle(RemoteButton.Back, true, "hid:g9").Action);
+
+        // Any button outside the panel also dismisses and swallows its release.
+        routing.Open("hid:g9", CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
+        Assert.Equal(CommonPhraseRoutingAction.Unhandled, routing.Handle(RemoteButton.Home, false, "hid:g9").Action);
+        Assert.Equal(CommonPhraseRoutingAction.Close, routing.Handle(RemoteButton.PlayPause, true, "hid:g9").Action);
+        Assert.Equal(CommonPhraseRoutingAction.Consumed, routing.Handle(RemoteButton.PlayPause, false, "hid:g9").Action);
+
+        // A different input source cannot dismiss someone else's overlay.
         routing.Open("hid:mi", CommonPhraseStore.GetButtons(RemoteModelType.XiaomiRC003));
-        Assert.False(routing.Claims(RemoteButton.Ok, "hid:mi"));
-        Assert.False(routing.Claims(RemoteButton.Up, "hid:mi"));
-        Assert.False(routing.Claims(RemoteButton.Menu, "hid:mi"));
+        Assert.Equal(CommonPhraseRoutingAction.Unhandled, routing.Handle(RemoteButton.Back, true, "hid:other").Action);
+        Assert.True(routing.Claims(RemoteButton.Ok, "hid:mi"));
+        Assert.True(routing.Claims(RemoteButton.Up, "hid:mi"));
+        Assert.True(routing.Claims(RemoteButton.Menu, "hid:mi"));
         Assert.True(routing.Claims(RemoteButton.Back, "hid:mi"));
     }
 
@@ -225,12 +244,13 @@ public sealed class CommonPhraseStoreTests : IDisposable
         bool returned = false;
         var vm = new CommonPhrasesViewModel(store, () => RemoteModelType.XiaomiRC003, () => returned = true);
 
+        Assert.True(vm.ShowBasePadButtons);
         Assert.Equal(3, vm.ExtraButtonRows.Count);
         Assert.Null(vm.ExtraButtonRows[0].Left);
         Assert.Equal(RemoteButton.VolumeUp, vm.ExtraButtonRows[0].Right?.Button);
         Assert.Equal(RemoteButton.Home, vm.ExtraButtonRows[1].Left?.Button);
         Assert.Equal(RemoteButton.VolumeDown, vm.ExtraButtonRows[1].Right?.Button);
-        Assert.Null(vm.ExtraButtonRows[2].Left);
+        Assert.Equal(RemoteButton.Menu, vm.ExtraButtonRows[2].Left?.Button);
         Assert.Equal(RemoteButton.LiveTv, vm.ExtraButtonRows[2].Right?.Button);
 
         vm.SelectPosition(RemoteButton.LiveTv);

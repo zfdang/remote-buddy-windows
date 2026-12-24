@@ -62,13 +62,16 @@ public sealed class WindowsNewRemoteProbeBackend : INewRemoteProbeBackend
     private long _hidStartTickMs;
     private readonly List<(ushort UsagePage, ushort Usage)> _registeredExtraRawUsages = [];
 
-    private NewRemoteProbeEtwCapture? _etwCapture;
-    private Action<NewRemoteProbeEtwEvent>? _etwCallback;
-    private long _etwStartTickMs;
+    private readonly object _wudfLock = new();
+    private WudfHidTapReceiver? _wudfReceiver;
+    private NewRemoteProbeWudfHookSummary? _wudfSummary;
+    private Action<NewRemoteProbeWudfHookEvent>? _wudfEventCallback;
+    private Action<NewRemoteProbeWudfHookSummary>? _wudfSummaryCallback;
+    private long _wudfStartTickMs;
+
     private bool _disposed;
 
     public bool IsAdministrator => BluetoothAdapterHelper.IsAdministrator();
-    public bool IsBthPortRegistryConfigured => BthPortRegistryHelper.IsConfigured();
 
     public async Task<bool> IsBluetoothAvailableAsync(CancellationToken ct = default)
     {
@@ -636,116 +639,199 @@ public sealed class WindowsNewRemoteProbeBackend : INewRemoteProbeBackend
         _hidCallback = null;
     }
 
-    internal static ushort[] BuildExcludedAudioAttributes(ushort? audioDeclarationHandle)
-    {
-        if (audioDeclarationHandle is not { } h) return [];
-        return h < ushort.MaxValue ? [h, (ushort)(h + 1)] : [h];
-    }
-
-    public async Task<NewRemoteProbeEtwStartResult> StartEtwCaptureAsync(
+    public Task<NewRemoteProbeWudfHookSummary> StartWudfHookCaptureAsync(
         NewRemoteProbeBleCandidate? bleCandidate,
-        ushort? excludedAudioAttributeHandle,
-        Action<NewRemoteProbeEtwEvent> onEtwEvent,
-        Action<string> log,
-        CancellationToken ct = default)
+        NewRemoteProbeHidCandidate? hidCandidate,
+        Action<NewRemoteProbeWudfHookEvent> onHookEvent,
+        Action<NewRemoteProbeWudfHookSummary> onSummaryUpdated,
+        Action<string> log)
     {
-        StopEtwCapture();
-        _etwCallback = onEtwEvent;
-        _etwStartTickMs = Environment.TickCount64;
+        StopWudfHookCapture();
+
+        var summary = new NewRemoteProbeWudfHookSummary
+        {
+            Attempted = true,
+            GadgetVersion = FridaGadgetAssets.Version,
+            Status = "starting"
+        };
+
+        ulong address = bleCandidate?.BluetoothAddress is > 0
+            ? bleCandidate.BluetoothAddress
+            : (hidCandidate?.BluetoothAddress ?? 0);
+        Guid? containerId = bleCandidate?.ContainerId ?? hidCandidate?.ContainerId;
+
+        if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+        {
+            summary.Status = "unavailable";
+            summary.Reason = "unsupported_arch";
+            log("WUDF_HOOK skipped: unsupported architecture (requires Windows x64)");
+            onSummaryUpdated(summary);
+            return Task.FromResult(summary);
+        }
 
         if (!IsAdministrator)
         {
-            log("ETW capture requires Administrator privileges");
-            return new NewRemoteProbeEtwStartResult(false, null, AppLocalization.Get("Platform_Probe_EtwNeedAdmin"));
+            summary.Status = "unavailable";
+            summary.Reason = "not_administrator";
+            log("WUDF_HOOK skipped: administrator privileges required");
+            onSummaryUpdated(summary);
+            return Task.FromResult(summary);
         }
 
-        Guid marker = Guid.NewGuid();
-        ushort[] excluded = BuildExcludedAudioAttributes(excludedAudioAttributeHandle);
-        var capture = new NewRemoteProbeEtwCapture();
-        capture.EventObserved += packet =>
+        if (FridaGadgetAssets.FindBundledDllPath() == null)
         {
-            _etwCallback?.Invoke(new NewRemoteProbeEtwEvent(
-                ElapsedMilliseconds: ElapsedSince(_etwStartTickMs),
-                AttributeHandle: packet.AttributeHandle,
-                Opcode: packet.Opcode,
-                ByteCount: packet.ByteCount,
-                ExpectedByteCount: packet.ExpectedByteCount,
-                RawHex: packet.RawHex,
-                IsRedacted: packet.IsRedacted));
+            summary.Status = "unavailable";
+            summary.Reason = "gadget_dll_missing";
+            log("WUDF_HOOK skipped: bundled Frida Gadget DLL missing");
+            onSummaryUpdated(summary);
+            return Task.FromResult(summary);
+        }
+
+        bool hogpMatched = HidOverGattLayouts.TryResolveFromFile(
+            HidOverGattLayouts.DefaultModulePath,
+            out var resolvedLayout,
+            out string dllSha256);
+        summary.HidOverGattSha256 = string.IsNullOrEmpty(dllSha256) ? null : dllSha256;
+        summary.HidOverGattLayoutMatched = hogpMatched;
+        summary.HidOverGattBuildVersion = hogpMatched ? resolvedLayout.BuildVersion : null;
+
+        if (address == 0 && (containerId == null || containerId == Guid.Empty))
+        {
+            summary.Status = "unavailable";
+            summary.Reason = "missing_device_identity";
+            log("WUDF_HOOK skipped: no Bluetooth address or ContainerId available");
+            onSummaryUpdated(summary);
+            return Task.FromResult(summary);
+        }
+
+        if (!WudfHostLocator.TryFindHost(address, containerId, out var hostTarget, out string locateReason))
+        {
+            summary.Status = "unavailable";
+            summary.Reason = locateReason;
+            log($"WUDF_HOOK unavailable: locate_reason={locateReason}");
+            onSummaryUpdated(summary);
+            return Task.FromResult(summary);
+        }
+
+        if (string.IsNullOrEmpty(hostTarget.SourceKey))
+        {
+            summary.Status = "unavailable";
+            summary.Reason = "missing_source_key";
+            log($"WUDF_HOOK unavailable: host_pid={hostTarget.HostPid} missing_source_key");
+            onSummaryUpdated(summary);
+            return Task.FromResult(summary);
+        }
+
+        bool exclusive = WudfHostLocator.IsHostExclusiveForDevice(hostTarget.HostPid, hostTarget.ContainerId);
+        summary.HostPid = hostTarget.HostPid;
+        summary.SourceKey = hostTarget.SourceKey;
+        summary.ExclusiveSourceVerified = exclusive;
+
+        var config = new WudfTapTargetConfig(
+            BluetoothAddress: address != 0 ? address : 1,
+            SourceKey: hostTarget.SourceKey,
+            ExclusiveSourceVerified: exclusive,
+            HogpLayout: hogpMatched ? resolvedLayout : null,
+            ObserveOnly: true);
+
+        var receiver = new WudfHidTapReceiver();
+        lock (_wudfLock)
+        {
+            _wudfReceiver = receiver;
+            _wudfSummary = summary;
+            _wudfEventCallback = onHookEvent;
+            _wudfSummaryCallback = onSummaryUpdated;
+            _wudfStartTickMs = Environment.TickCount64;
+        }
+
+        receiver.RawEventReceived += rawEvt =>
+        {
+            NewRemoteProbeWudfHookEvent probeEvt;
+            lock (_wudfLock)
+            {
+                if (!ReferenceEquals(_wudfReceiver, receiver) || _wudfSummary == null) return;
+                _wudfSummary.ReportKindCounts[rawEvt.Kind] =
+                    _wudfSummary.ReportKindCounts.TryGetValue(rawEvt.Kind, out int count) ? count + 1 : 1;
+                if (string.Equals(rawEvt.Kind, "hogp_report", StringComparison.OrdinalIgnoreCase))
+                {
+                    _wudfSummary.HogpReportLengthCounts[rawEvt.ByteCount] =
+                        _wudfSummary.HogpReportLengthCounts.TryGetValue(rawEvt.ByteCount, out int lenCount) ? lenCount + 1 : 1;
+                }
+                string spacedHex = FormatCompactHexAsSpaced(rawEvt.RawHex);
+                probeEvt = new NewRemoteProbeWudfHookEvent(
+                    ElapsedMilliseconds: ElapsedSince(_wudfStartTickMs),
+                    Kind: rawEvt.Kind,
+                    ByteCount: rawEvt.ByteCount,
+                    RawHex: spacedHex,
+                    Intercepted: rawEvt.Intercepted);
+            }
+            onHookEvent(probeEvt);
         };
 
-        if (!capture.Start(marker, excluded))
+        receiver.StatusChanged += (status, reason) =>
         {
-            uint? err = capture.LastStartError;
-            capture.Dispose();
-            string msg = AppLocalization.Format("Platform_Probe_EtwStartFailed", err?.ToString(CultureInfo.InvariantCulture) ?? "unknown");
-            log(msg);
-            return new NewRemoteProbeEtwStartResult(false, null, msg);
-        }
-
-        _etwCapture = capture;
-        log("ETW capture started; probing ACL handle...");
-
-        BluetoothLEDevice? device = _probeBleDevice;
-        if (device == null && bleCandidate != null)
-        {
-            try
+            lock (_wudfLock)
             {
-                device = !string.IsNullOrEmpty(bleCandidate.Id)
-                    ? await BluetoothLEDevice.FromIdAsync(bleCandidate.Id).AsTask(ct).ConfigureAwait(false)
-                    : (bleCandidate.BluetoothAddress != 0
-                        ? await BluetoothLEDevice.FromBluetoothAddressAsync(bleCandidate.BluetoothAddress).AsTask(ct).ConfigureAwait(false)
-                        : null);
-                _probeBleDevice = device;
+                if (!ReferenceEquals(_wudfReceiver, receiver) || _wudfSummary == null) return;
+                _wudfSummary.Status = status.ToString().ToLowerInvariant();
+                _wudfSummary.Reason = reason;
+                _wudfSummary.Connected = status == WudfTapStatus.Connected;
+                _wudfSummary.SourceEntryStatus = receiver.SourceEntryStatus;
             }
-            catch { }
-        }
+            log($"WUDF_HOOK status={status} reason={reason} source_entry_status={receiver.SourceEntryStatus}");
+            onSummaryUpdated(summary);
+        };
 
-        if (device != null)
+        onSummaryUpdated(summary);
+        int hostPid = hostTarget.HostPid;
+        return Task.Run(() =>
         {
-            capture.BeginProbe();
-            try
+            var result = receiver.StartAndInject(hostPid, config);
+            lock (_wudfLock)
             {
-                await Task.Delay(150, ct).ConfigureAwait(false);
-                var r1 = await device.GetGattServicesForUuidAsync(marker, BluetoothCacheMode.Uncached).AsTask(ct).ConfigureAwait(false);
-                DisposeGattServices(r1.Services);
-                if (capture.BoundHandle == null)
+                if (ReferenceEquals(_wudfReceiver, receiver) && _wudfSummary != null)
                 {
-                    await Task.Delay(250, ct).ConfigureAwait(false);
-                    var r2 = await device.GetGattServicesForUuidAsync(marker, BluetoothCacheMode.Uncached).AsTask(ct).ConfigureAwait(false);
-                    DisposeGattServices(r2.Services);
+                    _wudfSummary.Reason = result.Reason;
+                    _wudfSummary.Win32Error = result.Win32Error;
+                    if (!result.Succeeded)
+                    {
+                        _wudfSummary.Connected = false;
+                        _wudfSummary.Status = result.Kind == WudfInjectResultKind.Skipped ? "unavailable" : "failed";
+                    }
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                log($"ETW probe GATT marker query warning: {ex.Message}");
-            }
-            finally
-            {
-                capture.EndProbe();
-            }
-        }
-
-        ushort? bound = capture.BoundHandle;
-        log($"ETW capture ready bound_acl={(bound is { } b ? $"0x{b:X4}" : "pending")}");
-        return new NewRemoteProbeEtwStartResult(true, bound, null);
+            log($"WUDF_HOOK inject result kind={result.Kind} reason={result.Reason} pid={hostPid} win32Error={result.Win32Error} exclusive={exclusive} hogpLayout={hogpMatched}");
+            onSummaryUpdated(summary);
+            return summary;
+        });
     }
 
-    public void StopEtwCapture()
+    public void StopWudfHookCapture()
     {
-        var capture = _etwCapture;
-        _etwCapture = null;
-        _etwCallback = null;
-        if (capture != null)
+        WudfHidTapReceiver? receiver;
+        lock (_wudfLock)
         {
-            capture.Dispose();
+            receiver = _wudfReceiver;
+            _wudfReceiver = null;
+            _wudfEventCallback = null;
+            _wudfSummaryCallback = null;
         }
+        try { receiver?.Dispose(); } catch { }
     }
 
-    public bool TryConfigureBthPortRegistry() => BthPortRegistryHelper.TryConfigure();
-
-    public Task<(bool Success, string Message)> RestartBluetoothAdapterAsync() =>
-        BluetoothAdapterHelper.RestartBluetoothAdapterAsync();
+    private static string FormatCompactHexAsSpaced(string hex)
+    {
+        if (string.IsNullOrEmpty(hex) || hex.Contains(' ')) return hex;
+        if (hex.Length % 2 != 0) return hex.ToUpperInvariant();
+        var sb = new System.Text.StringBuilder(hex.Length + hex.Length / 2);
+        for (int i = 0; i < hex.Length; i += 2)
+        {
+            if (i > 0) sb.Append(' ');
+            sb.Append(char.ToUpperInvariant(hex[i]));
+            sb.Append(char.ToUpperInvariant(hex[i + 1]));
+        }
+        return sb.ToString();
+    }
 
     public bool RestartAsAdministrator() => BluetoothAdapterHelper.RestartAppAsAdministrator();
 
@@ -1162,7 +1248,7 @@ public sealed class WindowsNewRemoteProbeBackend : INewRemoteProbeBackend
 
     public void StopAll()
     {
-        StopEtwCapture();
+        StopWudfHookCapture();
         StopHidCapture(IntPtr.Zero);
         _ = DetachVoiceHandlersAsync();
         ReleaseBleResources();

@@ -52,27 +52,45 @@ internal static class UpdatePackageApplier
 
     internal static void ExtractExecutable(string zipPath, string destinationPath)
     {
+        if (!TryExtractFile(zipPath, ExeFileName, destinationPath))
+            throw new InvalidDataException($"The update package does not contain {ExeFileName}.");
+    }
+
+    /// <summary>
+    /// Extracts a root-level file from the release ZIP when present. Returns false for
+    /// packages that predate the file (e.g. older packages without the Gadget DLL).
+    /// </summary>
+    internal static bool TryExtractFile(string zipPath, string entryName, string destinationPath)
+    {
         using var archive = ZipFile.OpenRead(zipPath);
         var entry = archive.Entries.FirstOrDefault(e =>
-            string.Equals(e.FullName.Replace('\\', '/'), ExeFileName, StringComparison.OrdinalIgnoreCase));
+            string.Equals(e.FullName.Replace('\\', '/'), entryName, StringComparison.OrdinalIgnoreCase));
         if (entry is null || entry.Length <= 0)
-            throw new InvalidDataException($"The update package does not contain {ExeFileName}.");
+            return false;
 
         string? directory = Path.GetDirectoryName(destinationPath);
         if (directory is not null) Directory.CreateDirectory(directory);
         if (File.Exists(destinationPath)) File.Delete(destinationPath);
         entry.ExtractToFile(destinationPath);
+        return true;
     }
 
-    internal static string ReplaceExecutable(string installDirectory, string newExePath, string exeFileName = ExeFileName)
+    internal static string ReplaceExecutable(string installDirectory, string newExePath, string exeFileName = ExeFileName) =>
+        ReplaceFile(installDirectory, exeFileName, newExePath)
+        ?? throw new FileNotFoundException("The installed executable was not found.", Path.Combine(installDirectory, exeFileName));
+
+    /// <summary>
+    /// Replaces one installed file with backup/rollback support. Returns the backup path,
+    /// or null when the file did not previously exist (e.g. first DLL install).
+    /// </summary>
+    internal static string? ReplaceFile(string installDirectory, string fileName, string newFilePath)
     {
-        string target = Path.Combine(installDirectory, exeFileName);
+        string target = Path.Combine(installDirectory, fileName);
         string backup = target + BackupSuffix;
         string stagedNew = target + NewSuffix;
-        if (!File.Exists(target))
-            throw new FileNotFoundException("The installed executable was not found.", target);
+        bool hadExisting = File.Exists(target);
 
-        string fullNew = Path.GetFullPath(newExePath);
+        string fullNew = Path.GetFullPath(newFilePath);
         string fullStaged = Path.GetFullPath(stagedNew);
         bool separateSource = !string.Equals(fullNew, fullStaged, StringComparison.OrdinalIgnoreCase);
         if (separateSource)
@@ -80,10 +98,13 @@ internal static class UpdatePackageApplier
 
         try
         {
-            if (File.Exists(backup))
-                RetryFileOperation(() => File.Delete(backup));
+            if (hadExisting)
+            {
+                if (File.Exists(backup))
+                    RetryFileOperation(() => File.Delete(backup));
+                RetryFileOperation(() => File.Move(target, backup));
+            }
 
-            RetryFileOperation(() => File.Move(target, backup));
             try
             {
                 RetryFileOperation(() => File.Move(fullStaged, target));
@@ -93,7 +114,7 @@ internal static class UpdatePackageApplier
                 try { if (File.Exists(target)) RetryFileOperation(() => File.Delete(target)); }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
-                if (File.Exists(backup))
+                if (hadExisting && File.Exists(backup))
                     RetryFileOperation(() => File.Move(backup, target));
                 throw;
             }
@@ -112,15 +133,19 @@ internal static class UpdatePackageApplier
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
-        return backup;
+        return hadExisting ? backup : null;
     }
 
-    internal static void RollbackExecutable(string installDirectory, string backupPath, string exeFileName = ExeFileName)
+    internal static void RollbackExecutable(string installDirectory, string backupPath, string exeFileName = ExeFileName) =>
+        RollbackFile(installDirectory, exeFileName, backupPath);
+
+    internal static void RollbackFile(string installDirectory, string fileName, string? backupPath)
     {
-        string target = Path.Combine(installDirectory, exeFileName);
+        string target = Path.Combine(installDirectory, fileName);
         if (File.Exists(target))
             RetryFileOperation(() => File.Delete(target));
-        RetryFileOperation(() => File.Move(backupPath, target));
+        if (backupPath is not null && File.Exists(backupPath))
+            RetryFileOperation(() => File.Move(backupPath, target));
     }
 
     internal static void RetryFileOperation(Action operation, int maxAttempts = 10, int delayMs = 200)

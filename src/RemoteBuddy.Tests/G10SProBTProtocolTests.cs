@@ -199,58 +199,58 @@ public class G10SProBTProtocolTests
         Assert.True(def.Capabilities.StopsOnSecondPressAudioStart);
         Assert.True(def.Capabilities.SupportsHidVoiceSearchFallback);
         Assert.False(def.Capabilities.SupportsSmartToggleVoiceMode);
-        Assert.True(def.Capabilities.HasNativeKeyboardNavigation);
         Assert.False(RemoteCatalog.Get(RemoteModelType.T1Remote).Capabilities.SupportsHidVoiceSearchFallback);
-        Assert.Equal(RemoteEtwStrategy.G10SProBT, def.EtwStrategy);
 
         Assert.True(def.NativeKeys.TryGetValue(RemoteButton.PlayPause, out var playPausePolicy));
         Assert.Equal(NativeKeyBehavior.MediaPlayPause, playPausePolicy.Behavior);
         Assert.True(def.NativeKeys.TryGetValue(RemoteButton.Menu, out var menuPolicy));
         Assert.Equal(NativeKeyBehavior.Apps, menuPolicy.Behavior);
-        Assert.Equal(NativeKeyMethod.DirectSuppress, menuPolicy.Method);
         Assert.True(def.NativeKeys.TryGetValue(RemoteButton.Voice, out var voicePolicy));
         Assert.Equal(NativeKeyBehavior.BrowserSearch, voicePolicy.Behavior);
 
-        // The 8 remaining HID Keyboard buttons keep native Windows keyboard passthrough;
-        // Menu is unlocked on G10S Pro BT via VK_APPS (0x5D) guard while staying native on T1/Xiaomi.
-        RemoteButton[] nativeKeyboardButtons =
-        [
-            RemoteButton.Up, RemoteButton.Down, RemoteButton.Left, RemoteButton.Right,
-            RemoteButton.Ok, RemoteButton.PageUp, RemoteButton.PageDown, RemoteButton.Delete
-        ];
-        foreach (var btn in nativeKeyboardButtons)
+        // The 8 HID Keyboard buttons are intercepted by the hook and replayed through
+        // explicit in-app default mappings that match their native HID keys.
+        Dictionary<RemoteButton, ButtonAction> keyboardDefaults = new()
         {
-            Assert.True(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.G10SProBT, btn));
-        }
-        Assert.False(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.G10SProBT, RemoteButton.Menu));
-        Assert.True(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.T1Remote, RemoteButton.Menu));
-        Assert.True(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.XiaomiRC003, RemoteButton.Menu));
-        Assert.False(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.G10SProBT, RemoteButton.Back));
-        Assert.False(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.G10SProBT, RemoteButton.Home));
-        Assert.False(RemoteDevice.IsNativeKeyboardPassthroughButton(RemoteModelType.G10SProBT, RemoteButton.PlayPause));
+            [RemoteButton.Up] = ButtonAction.ArrowUp,
+            [RemoteButton.Down] = ButtonAction.ArrowDown,
+            [RemoteButton.Left] = ButtonAction.ArrowLeft,
+            [RemoteButton.Right] = ButtonAction.ArrowRight,
+            [RemoteButton.Ok] = ButtonAction.ReturnKey,
+            [RemoteButton.PageUp] = ButtonAction.PageUp,
+            [RemoteButton.PageDown] = ButtonAction.PageDown,
+            [RemoteButton.Delete] = ButtonAction.DeleteBackward
+        };
 
         var mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.G10SProBT);
         Assert.Equal(16, mappings.Count);
-        foreach (var btn in nativeKeyboardButtons)
+        foreach (var (btn, expected) in keyboardDefaults)
         {
             var mapping = Assert.Single(mappings, m => m.Button == btn);
-            Assert.Equal(ButtonAction.Disabled, mapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
-            Assert.Equal(ButtonAction.Disabled, mapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+            Assert.Equal(expected, mapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         }
+
+        var deleteMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Delete);
+        Assert.Equal(ButtonAction.RepeatSingleClick, deleteMapping.GetEffectiveAction(ButtonTrigger.LongPress).Action);
+
+        // OK sends Enter on tap and Send (Ctrl+Enter) on hold.
+        var okMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Ok);
+        Assert.Equal(ButtonAction.ReturnKey, okMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.CommandReturn, okMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
         // Menu defaults to OpenCommonPhrases on single click with long press disabled (hardware toggles backlight).
         var menuMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Menu);
         Assert.Equal(ButtonAction.OpenCommonPhrases, menuMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.Disabled, menuMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
-        // Power belongs to COL03 HID System Control and is handled by the Windows
-        // kernel power manager (sleep/shutdown) before the app can see it, so no
-        // mapping can work and the default must stay Disabled.
+        // Power (COL03 System Control) is zeroed by the WUDFHost hook, so the app
+        // owns it and leaves it Disabled by default; it stays fully configurable.
+        // Air mouse (Report 4) is non-managed by the WUDFHost hook and ignored by the protocol so Windows keeps native mouse behavior.
         var powerMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Power);
         Assert.Equal(ButtonAction.Disabled, powerMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.Disabled, powerMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);
-        Assert.True(RemoteDevice.IsSystemOwnedPowerButton(RemoteModelType.G10SProBT, RemoteButton.Power));
-        Assert.False(RemoteDevice.IsSystemOwnedPowerButton(RemoteModelType.T1Remote, RemoteButton.Power));
+        Assert.False(RemoteDevice.IsSingleClickOnlyButton(RemoteModelType.G10SProBT, RemoteButton.Power));
+        Assert.Equal(ButtonActionCategory.SystemAndMedia, ButtonActionCatalog.GetCategory(ButtonAction.SystemPower));
 
         // Back shares a physical key with Home (long press emits Home in firmware), so Back has no default long press.
         var backMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Back);
@@ -305,32 +305,6 @@ public class G10SProBTProtocolTests
         Assert.Equal(RemoteButton.PageDown, RawInputReceiver.MapVirtualKeyToRemoteButton(0x22));
         Assert.Equal(RemoteButton.Delete, RawInputReceiver.MapVirtualKeyToRemoteButton(0x08));
         Assert.Equal(RemoteButton.PlayPause, RawInputReceiver.MapVirtualKeyToRemoteButton(0xB3));
-    }
-
-    [Fact]
-    public void ChromecastEtwReceiver_ParsesG10SReportsIncludingTwoBytePower()
-    {
-        Assert.Equal(EtwProtocolKind.G10SProBT, ChromecastEtwReceiver.FromStrategy(RemoteEtwStrategy.G10SProBT));
-
-        byte[] powerDownAcl = BuildAttNotificationAcl(0x0030, [0x03, 0x01]);
-        Assert.True(ChromecastEtwReceiver.TryParseAclPacket(powerDownAcl, out var btn, out bool isDown, EtwProtocolKind.G10SProBT));
-        Assert.Equal(RemoteButton.Power, btn);
-        Assert.True(isDown);
-
-        byte[] powerUpAcl = BuildAttNotificationAcl(0x0030, [0x03, 0x00]);
-        Assert.True(ChromecastEtwReceiver.TryParseAclPacket(powerUpAcl, out var upBtn, out bool upIsDown, EtwProtocolKind.G10SProBT));
-        Assert.Equal(RemoteButton.None, upBtn);
-        Assert.False(upIsDown);
-
-        byte[] playPauseAcl = BuildAttNotificationAcl(0x0030, [0x02, 0xCD, 0x00]);
-        Assert.True(ChromecastEtwReceiver.TryParseAclPacket(playPauseAcl, out var ppBtn, out bool ppDown, EtwProtocolKind.G10SProBT));
-        Assert.Equal(RemoteButton.PlayPause, ppBtn);
-        Assert.True(ppDown);
-
-        byte[] pageUpAcl = BuildAttNotificationAcl(0x0030, [0x01, 0x00, 0x00, 0x4B, 0x00, 0x00, 0x00, 0x00, 0x00]);
-        Assert.True(ChromecastEtwReceiver.TryParseAclPacket(pageUpAcl, out var pgBtn, out bool pgDown, EtwProtocolKind.G10SProBT));
-        Assert.Equal(RemoteButton.PageUp, pgBtn);
-        Assert.True(pgDown);
     }
 
     [Fact]
@@ -734,19 +708,20 @@ public class G10SProBTProtocolTests
     [Fact]
     public void G10SProBT_CommonPhraseLayout_MatchesPhysicalPositionsAndExcludesHome()
     {
-        Assert.False(CommonPhraseStore.SupportsBaseButtons(RemoteModelType.G10SProBT));
+        Assert.True(CommonPhraseStore.SupportsBaseButtons(RemoteModelType.G10SProBT));
 
         var rows = CommonPhraseStore.GetExtraButtonRows(RemoteModelType.G10SProBT);
-        Assert.Equal(5, rows.Count);
-        Assert.Equal([RemoteButton.PlayPause, null], rows[0]);
-        Assert.Equal([null, RemoteButton.Menu], rows[1]);
-        Assert.Equal([null, RemoteButton.VolumeUp], rows[2]);
-        Assert.Equal([null, RemoteButton.VolumeDown], rows[3]);
-        Assert.Equal([null, RemoteButton.Mute], rows[4]);
+        Assert.Equal(4, rows.Count);
+        Assert.Equal([null, RemoteButton.Menu], rows[0]);
+        Assert.Equal([RemoteButton.PageUp, RemoteButton.VolumeUp], rows[1]);
+        Assert.Equal([RemoteButton.PageDown, RemoteButton.VolumeDown], rows[2]);
+        Assert.Equal([RemoteButton.Delete, RemoteButton.Mute], rows[3]);
 
         var buttons = CommonPhraseStore.GetButtons(RemoteModelType.G10SProBT);
         Assert.Equal(
-            [RemoteButton.PlayPause, RemoteButton.Menu, RemoteButton.VolumeUp, RemoteButton.VolumeDown, RemoteButton.Mute],
+            [RemoteButton.Ok, RemoteButton.Left, RemoteButton.Up, RemoteButton.Right, RemoteButton.Down,
+             RemoteButton.Menu, RemoteButton.PageUp, RemoteButton.VolumeUp, RemoteButton.PageDown,
+             RemoteButton.VolumeDown, RemoteButton.Delete, RemoteButton.Mute],
             buttons);
         Assert.DoesNotContain(RemoteButton.Home, buttons);
 
@@ -873,21 +848,5 @@ public class G10SProBTProtocolTests
         };
 
         await manager.FlushAudioPipelineForTestAsync(frameSize: 120, gain: 1.0f, removeDC: true);
-    }
-
-    private static byte[] BuildAttNotificationAcl(ushort attributeHandle, byte[] payload)
-    {
-        int attLen = 3 + payload.Length;
-        int l2capLen = attLen;
-        int aclLen = l2capLen + 4;
-        byte[] packet = new byte[8 + attLen];
-        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(0, 2), 0x0040); // ACL handle
-        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(2, 2), (ushort)aclLen);
-        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(4, 2), (ushort)l2capLen);
-        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(6, 2), 0x0004); // ATT CID
-        packet[8] = 0x1B; // ATT Handle Value Notification
-        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(9, 2), attributeHandle);
-        payload.CopyTo(packet, 11);
-        return packet;
     }
 }

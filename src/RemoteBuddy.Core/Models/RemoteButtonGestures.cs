@@ -43,8 +43,8 @@ public sealed class RemoteButtonGestures
         public bool Repeats =>
             LongPress.Action == ButtonAction.RepeatSingleClick &&
             ButtonActionCatalog.CanRepeatOnHold(SingleClick);
-        public bool HasLongPress => LongPress.Action is not (ButtonAction.Disabled or ButtonAction.RepeatSingleClick);
-        public bool HasDoubleClick => DoubleClick.Action is not (ButtonAction.Disabled or ButtonAction.RepeatSingleClick);
+        public bool HasLongPress => LongPress.Action is not (ButtonAction.Disabled or ButtonAction.DirectPassthrough or ButtonAction.RepeatSingleClick);
+        public bool HasDoubleClick => DoubleClick.Action is not (ButtonAction.Disabled or ButtonAction.DirectPassthrough or ButtonAction.RepeatSingleClick);
 
         public void StopTimer()
         {
@@ -174,6 +174,7 @@ public sealed class RemoteButtonGestures
 
     private void Fire(Press press, ConfiguredButtonAction assignment)
     {
-        if (assignment.Action != ButtonAction.Disabled && press.CanDispatch) _execute(press.Button, assignment);
+        if (assignment.Action is not (ButtonAction.Disabled or ButtonAction.DirectPassthrough) && press.CanDispatch)
+            _execute(press.Button, assignment);
     }
 }

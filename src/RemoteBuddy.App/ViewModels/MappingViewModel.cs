@@ -14,6 +14,8 @@ using RemoteBuddy.Platform.Windows.Input;
 
 namespace RemoteBuddy.App.ViewModels;
 
+public sealed record PassthroughKeyOption(byte Usage, string DisplayName);
+
 public sealed class CategoryFilterItemViewModel
 {
     public ButtonActionCategory Category { get; init; }
@@ -21,11 +23,13 @@ public sealed class CategoryFilterItemViewModel
     public bool IsSelected { get; init; }
 }
 
-public sealed class ActionOptionViewModel
+public sealed partial class ActionOptionViewModel : ObservableObject
 {
     public ButtonAction Action { get; init; }
     public string DisplayName { get; init; } = string.Empty;
-    public string? ShortcutBadge { get; init; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasShortcutBadge))]
+    private string? _shortcutBadge;
     public bool HasShortcutBadge => !string.IsNullOrEmpty(ShortcutBadge);
     public bool IsSelected { get; init; }
     public bool IsAvailable { get; init; } = true;
@@ -143,7 +147,7 @@ public partial class MappingGestureViewModel : ObservableObject
 
     public bool IsConfigured => _configured.Action switch
     {
-        ButtonAction.Disabled => false,
+        ButtonAction.Disabled or ButtonAction.DirectPassthrough => false,
         ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut => !string.IsNullOrWhiteSpace(_configured.Shortcut),
         ButtonAction.OpenUrl => !string.IsNullOrWhiteSpace(_configured.Url),
         ButtonAction.OpenCustomApplication => !string.IsNullOrWhiteSpace(_configured.ApplicationProfileId),
@@ -310,6 +314,7 @@ public partial class MappingViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsEditorOpen))]
     [NotifyPropertyChangedFor(nameof(EditingButtonDisplayName))]
     [NotifyPropertyChangedFor(nameof(CanRestoreEditingDefault))]
+    [NotifyPropertyChangedFor(nameof(ShowSecondaryTriggerTabs))]
     private RemoteButton? _editingButton;
 
     [ObservableProperty]
@@ -319,6 +324,8 @@ public partial class MappingViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsEditingDoubleClick))]
     [NotifyPropertyChangedFor(nameof(IsEditingLongPress))]
     [NotifyPropertyChangedFor(nameof(CanRestoreEditingDefault))]
+    [NotifyPropertyChangedFor(nameof(ClearEditingActionLabel))]
+    [NotifyPropertyChangedFor(nameof(ClearEditingActionToolTip))]
     private ButtonTrigger? _editingTrigger;
 
     [ObservableProperty]
@@ -355,6 +362,13 @@ public partial class MappingViewModel : ObservableObject
     public ObservableCollection<ActionOptionViewModel> VisibleActionOptions { get; } = new();
     public ObservableCollection<CustomApplicationItemViewModel> CustomApplications { get; } = new();
 
+    // Rebuilding the ComboBox ItemsSource on every setter call re-triggers TwoWay SelectedValue
+    // binding and caused an infinite save loop / crash. Cache until the edited button or language changes.
+    private IReadOnlyList<PassthroughKeyOption>? _passthroughKeyOptionsCache;
+    private RemoteButton? _passthroughKeyOptionsButton;
+    private string? _passthroughKeyOptionsLanguage;
+    private bool _updatingPassthroughKeyUsage;
+
     // The common-phrase category is laid out as two groups instead of the plain action grid.
     public ActionOptionViewModel? PhraseOpenOption =>
         VisibleActionOptions.FirstOrDefault(option => option.Action == ButtonAction.OpenCommonPhrases);
@@ -374,27 +388,38 @@ public partial class MappingViewModel : ObservableObject
     public bool IsEditorOpen => EditingButton.HasValue && EditingTrigger.HasValue;
     public bool HasShortcutError => !string.IsNullOrEmpty(ShortcutValidationError);
     public bool HasUrlTestFeedback => !string.IsNullOrEmpty(UrlTestFeedback);
-    public bool IsNativeKeyboardPassthrough(RemoteButton button) =>
-        SelectedDevice != null && RemoteDevice.IsNativeKeyboardPassthroughButton(SelectedDevice.ModelType, button);
     public bool IsSingleClickOnlyButton(RemoteButton button) =>
         SelectedDevice != null && RemoteDevice.IsSingleClickOnlyButton(SelectedDevice.ModelType, button);
+    public bool IsGestureLockedByDirectPassthrough(RemoteButton button, ButtonTrigger trigger) =>
+        trigger != ButtonTrigger.SingleClick &&
+        GetConfiguredAction(button, ButtonTrigger.SingleClick).Action == ButtonAction.DirectPassthrough;
+    public bool CanEditGesture(RemoteButton button, ButtonTrigger trigger) =>
+        (!IsSingleClickOnlyButton(button) || trigger == ButtonTrigger.SingleClick) &&
+        !IsGestureLockedByDirectPassthrough(button, trigger);
     public bool IsEditingSingleClickOnly => EditingButton is { } btn && IsSingleClickOnlyButton(btn);
-    public bool CanSelectDoubleClick => !IsEditingSingleClickOnly;
-    public bool CanSelectLongPress => !IsEditingSingleClickOnly;
-    public bool IsSystemPowerLocked =>
-        SelectedDevice != null && EditingButton is { } powerBtn &&
-        RemoteDevice.IsSystemOwnedPowerButton(SelectedDevice.ModelType, powerBtn);
-    public bool ShowNativeKeyboardLockedNotice => IsNativeKeyboardLocked && !IsSystemPowerLocked;
-    public bool IsNativeKeyboardLocked =>
-        IsSystemPowerLocked ||
-        (EditingButton is { } lockedBtn && IsNativeKeyboardPassthrough(lockedBtn));
+    public bool ShowSecondaryTriggerTabs =>
+        EditingButton is { } btn && !IsSingleClickOnlyButton(btn);
+    public bool CanSelectDoubleClick =>
+        EditingButton is { } btn && CanEditGesture(btn, ButtonTrigger.DoubleClick);
+    public bool CanSelectLongPress =>
+        EditingButton is { } btn && CanEditGesture(btn, ButtonTrigger.LongPress);
+    public bool IsNativeKeyboardLocked => false;
     public bool CanRestoreEditingDefault =>
-        !IsNativeKeyboardLocked && EditingButton is { } button && EditingTrigger is { } trigger &&
+        !IsNativeKeyboardLocked && !IsDirectPassthroughLockActive && EditingButton is { } button && EditingTrigger is { } trigger &&
         (!IsSingleClickOnlyButton(button) || trigger == ButtonTrigger.SingleClick) &&
         (ActiveApplicationProfile is { } profile
             ? profile.OverridesTrigger(button, trigger)
             : trigger is ButtonTrigger.SingleClick or ButtonTrigger.LongPress);
-    public bool CanClearEditingAction => !IsNativeKeyboardLocked;
+    // Clearing any trigger sets it to Disabled ("Not Set"); hide when already Disabled.
+    public bool CanClearEditingAction =>
+        !IsNativeKeyboardLocked &&
+        !IsDirectPassthroughLockActive &&
+        EditingTrigger.HasValue &&
+        !IsEditingDisabled;
+
+    public string ClearEditingActionLabel => AppLocalization.Get("Mapping_ClearAction");
+
+    public string ClearEditingActionToolTip => AppLocalization.Get("Mapping_ClearActionTip");
 
     public bool IsEditingSingleClick
     {
@@ -424,7 +449,12 @@ public partial class MappingViewModel : ObservableObject
     public ConfiguredButtonAction EditingConfiguredAction =>
         GetEditingGesture()?.Configured ?? ConfiguredButtonAction.Disabled;
 
-    public bool IsEditingDisabled => !IsNativeKeyboardLocked && EditingConfiguredAction.Action == ButtonAction.Disabled;
+    public bool IsEditingDisabled =>
+        !IsNativeKeyboardLocked &&
+        !IsDirectPassthroughLockActive &&
+        (EditingConfiguredAction.Action == ButtonAction.Disabled ||
+         (EditingTrigger is { } trig && trig != ButtonTrigger.SingleClick &&
+          EditingConfiguredAction.Action == ButtonAction.DirectPassthrough));
 
     public bool IsDirectPassthroughLockActive =>
         !IsNativeKeyboardLocked &&
@@ -446,8 +476,68 @@ public partial class MappingViewModel : ObservableObject
     public bool ShowCategoryGrid => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked;
     public int ActionGridColumns => SelectedCategory == ButtonActionCategory.DirectPassthrough ? 1 : 3;
     public bool ShowDirectPassthroughHelp => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.DirectPassthrough;
-    public string DirectPassthroughHelpText => ButtonActionCatalog.GetDirectPassthroughHelpText(EditingButton, SelectedDevice?.ModelType);
-    public string DirectPassthroughActiveNote => ButtonActionCatalog.GetDirectPassthroughActiveNote(EditingButton, SelectedDevice?.ModelType);
+    private ConfiguredButtonAction? EditingSingleClick => EditingButton is { } button
+        ? GetConfiguredAction(button, ButtonTrigger.SingleClick) : null;
+    public string DirectPassthroughHelpText => ButtonActionCatalog.GetDirectPassthroughHelpText(EditingButton, SelectedDevice?.ModelType, EditingSingleClick);
+    public string DirectPassthroughActiveNote => ButtonActionCatalog.GetDirectPassthroughActiveNote(EditingButton, SelectedDevice?.ModelType, EditingSingleClick);
+    public bool ShowDirectPassthroughKeyEditor => ShowDirectPassthroughHelp &&
+        EditingTrigger == ButtonTrigger.SingleClick && EditingConfiguredAction.Action == ButtonAction.DirectPassthrough &&
+        EditingButton is { } btn && ButtonActionCatalog.SupportsDirectPassthrough(btn, SelectedDevice?.ModelType);
+
+    public IReadOnlyList<PassthroughKeyOption> PassthroughKeyOptions
+    {
+        get
+        {
+            var button = EditingButton ?? RemoteButton.Ok;
+            string language = AppLocalization.EffectiveLanguage;
+            if (_passthroughKeyOptionsCache is not null &&
+                _passthroughKeyOptionsButton == EditingButton &&
+                _passthroughKeyOptionsLanguage == language)
+                return _passthroughKeyOptionsCache;
+
+            string defaultLabel = AppLocalization.Format("Mapping_PassthroughUsageDefault",
+                ButtonActionCatalog.PassthroughKeyLabel(ButtonActionCatalog.GetDirectPassthroughKeyUsage(button)));
+            byte[] usages = [0x2C, 0x28, 0x29, 0x2A, 0x2B, 0x52, 0x51, 0x50, 0x4F, 0x4B, 0x4E];
+            _passthroughKeyOptionsCache =
+            [
+                new PassthroughKeyOption(0, defaultLabel),
+                .. usages.Select(usage => new PassthroughKeyOption(usage,
+                    $"{ButtonActionCatalog.PassthroughKeyLabel(usage)} (0x{usage:X2})"))
+            ];
+            _passthroughKeyOptionsButton = EditingButton;
+            _passthroughKeyOptionsLanguage = language;
+            return _passthroughKeyOptionsCache;
+        }
+    }
+
+    public byte SelectedPassthroughKeyUsage
+    {
+        get => GetEditingGesture()?.Configured.PassthroughUsage ?? 0;
+        set
+        {
+            if (_updatingPassthroughKeyUsage || !ShowDirectPassthroughKeyEditor ||
+                EditingButton is not { } button || GetEditingGesture() is not { } gesture) return;
+            var updated = gesture.Configured.Clone();
+            if (updated.PassthroughUsage == value) return;
+            _updatingPassthroughKeyUsage = true;
+            try
+            {
+                updated.PassthroughUsage = value;
+                updated.Normalize();
+                gesture.SetConfigured(updated);
+                var option = VisibleActionOptions.FirstOrDefault(o => o.Action == ButtonAction.DirectPassthrough);
+                if (option != null)
+                    option.ShortcutBadge = ButtonActionCatalog.GetDirectPassthroughBadgeLabel(button, SelectedDevice?.ModelType, updated);
+                OnPropertyChanged(nameof(DirectPassthroughHelpText));
+                OnPropertyChanged(nameof(DirectPassthroughActiveNote));
+                OnPropertyChanged(nameof(SelectedPassthroughKeyUsage));
+            }
+            finally
+            {
+                _updatingPassthroughKeyUsage = false;
+            }
+        }
+    }
     public bool ShowGenericActionGrid => ShowCategoryGrid && SelectedCategory != ButtonActionCategory.CommonPhrases;
     public bool ShowPhraseActionRow => ShowCategoryGrid && SelectedCategory == ButtonActionCategory.CommonPhrases;
     public bool ShowCustomShortcutEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Custom && ButtonActionCatalog.UsesShortcut(EditingConfiguredAction.Action);
@@ -461,7 +551,7 @@ public partial class MappingViewModel : ObservableObject
                EditingConfiguredAction.DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard;
         set
         {
-            if (IsNativeKeyboardLocked || GetEditingGesture() is not { Action: ButtonAction.CustomShortcut } gesture) return;
+            if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { Action: ButtonAction.CustomShortcut } gesture) return;
             if (value && (string.IsNullOrWhiteSpace(gesture.Configured.Shortcut) ||
                 !UsbIpKeyboard.TryEncodeShortcut(gesture.Configured.Shortcut, out _, out _)))
                 return;
@@ -507,17 +597,17 @@ public partial class MappingViewModel : ObservableObject
 
     public string TriggerTimingHint => EditingTrigger switch
     {
-        ButtonTrigger.DoubleClick when EditingConfiguredAction.Action != ButtonAction.Disabled =>
+        ButtonTrigger.DoubleClick when EditingConfiguredAction.Action is not (ButtonAction.Disabled or ButtonAction.DirectPassthrough) =>
             AppLocalization.Get("Mapping_Timing_Double"),
-        ButtonTrigger.LongPress when EditingConfiguredAction.Action is not (ButtonAction.Disabled or ButtonAction.RepeatSingleClick) =>
+        ButtonTrigger.LongPress when EditingConfiguredAction.Action is not (ButtonAction.Disabled or ButtonAction.DirectPassthrough or ButtonAction.RepeatSingleClick) =>
             AppLocalization.Get("Mapping_Timing_Long"),
         ButtonTrigger.SingleClick => AppLocalization.Get("Mapping_Timing_Single"),
         _ => string.Empty
     };
 
     public bool IsTriggerTimingWarning =>
-        (EditingTrigger == ButtonTrigger.DoubleClick && EditingConfiguredAction.Action != ButtonAction.Disabled) ||
-        (EditingTrigger == ButtonTrigger.LongPress && EditingConfiguredAction.Action is not (ButtonAction.Disabled or ButtonAction.RepeatSingleClick));
+        (EditingTrigger == ButtonTrigger.DoubleClick && EditingConfiguredAction.Action is not (ButtonAction.Disabled or ButtonAction.DirectPassthrough)) ||
+        (EditingTrigger == ButtonTrigger.LongPress && EditingConfiguredAction.Action is not (ButtonAction.Disabled or ButtonAction.DirectPassthrough or ButtonAction.RepeatSingleClick));
 
     public bool HasTriggerTimingHint => !string.IsNullOrEmpty(TriggerTimingHint);
 
@@ -543,6 +633,7 @@ public partial class MappingViewModel : ObservableObject
         foreach (var item in CurrentMappings)
             item.RefreshLocalization();
         RefreshEditorCollections();
+        RefreshPassthroughKeyOptions();
         NotifyEditorProperties();
         OnPropertyChanged(nameof(DeviceNote));
         OnPropertyChanged(nameof(MappingNotice));
@@ -550,6 +641,8 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(EditingButtonDisplayName));
         OnPropertyChanged(nameof(EditingTriggerDisplayName));
         OnPropertyChanged(nameof(RestoreEditingActionLabel));
+        OnPropertyChanged(nameof(ClearEditingActionLabel));
+        OnPropertyChanged(nameof(ClearEditingActionToolTip));
         OnPropertyChanged(nameof(ButtonMappingFaqUrl));
         CanvasStateChanged?.Invoke();
     }
@@ -739,12 +832,14 @@ public partial class MappingViewModel : ObservableObject
 
     private void BeginEdit(RemoteButton button, ButtonTrigger trigger, bool scrollIntoView)
     {
-        if (trigger != ButtonTrigger.SingleClick && IsSingleClickOnlyButton(button))
+        if (trigger != ButtonTrigger.SingleClick &&
+            (IsSingleClickOnlyButton(button) || IsGestureLockedByDirectPassthrough(button, trigger)))
             trigger = ButtonTrigger.SingleClick;
 
         SelectButton(button);
         EditingButton = button;
         EditingTrigger = trigger;
+        RefreshPassthroughKeyOptions();
 
         var configured = GetConfiguredAction(button, trigger);
         var visibleFilters = ButtonActionCatalog.GetVisibleCategories(button, trigger);
@@ -775,7 +870,7 @@ public partial class MappingViewModel : ObservableObject
     public void SwitchEditingTrigger(ButtonTrigger trigger)
     {
         if (EditingButton is not { } btn || EditingTrigger == trigger) return;
-        if (trigger != ButtonTrigger.SingleClick && IsSingleClickOnlyButton(btn)) return;
+        if (!CanEditGesture(btn, trigger)) return;
         BeginEdit(btn, trigger, scrollIntoView: false);
     }
 
@@ -802,7 +897,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void SelectAction(ButtonAction action)
     {
-        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
 
         if (ButtonActionCatalog.UsesShortcut(action))
         {
@@ -825,14 +920,14 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void SelectHoldRepeat()
     {
-        if (IsNativeKeyboardLocked || EditingTrigger != ButtonTrigger.LongPress) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || EditingTrigger != ButtonTrigger.LongPress) return;
         SelectAction(ButtonAction.RepeatSingleClick);
     }
 
     [RelayCommand]
     public void RestoreDefaultAction()
     {
-        if (IsNativeKeyboardLocked || EditingButton is not { } btn || EditingTrigger is not { } trig || SelectedDevice == null) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || EditingButton is not { } btn || EditingTrigger is not { } trig || SelectedDevice == null) return;
         if (trig == ButtonTrigger.DoubleClick && !IsApplicationMapping) return;
         if (GetEditingGesture() is not { } gesture) return;
 
@@ -854,7 +949,9 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void ClearEditingAction()
     {
-        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive ||
+            !EditingTrigger.HasValue ||
+            GetEditingGesture() is not { } gesture) return;
         gesture.Clear();
         SyncSubEditorInputs(ConfiguredButtonAction.Disabled);
         RefreshEditorCollections();
@@ -864,14 +961,14 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void OpenShortcutPicker()
     {
-        if (IsNativeKeyboardLocked) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive) return;
         var current = EditingConfiguredAction;
         if (ButtonActionCatalog.UsesShortcut(current.Action)) RequestOpenShortcutPicker?.Invoke(current.Action, current.Shortcut);
     }
 
     public void ApplyCustomShortcut(string? shortcut, ButtonAction? action = null, ShortcutDeliveryMode? deliveryMode = null)
     {
-        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
         var targetAction = action ?? (ButtonActionCatalog.UsesShortcut(gesture.Action) ? gesture.Action : ButtonAction.CustomShortcut);
         if (!ButtonActionCatalog.UsesShortcut(targetAction)) return;
         string? normalized = string.IsNullOrWhiteSpace(shortcut) ? null : shortcut.Trim();
@@ -906,7 +1003,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void ClearCustomShortcut()
     {
-        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
         ShortcutValidationError = string.Empty;
         var next = gesture.Configured.Clone();
         next.Shortcut = null;
@@ -942,7 +1039,7 @@ public partial class MappingViewModel : ObservableObject
 
     public void AddCustomApplication(string executablePath, string? applicationUserModelId = null, string? catalogName = null)
     {
-        if (IsNativeKeyboardLocked || string.IsNullOrWhiteSpace(executablePath) || GetEditingGesture() is not { } gesture) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || string.IsNullOrWhiteSpace(executablePath) || GetEditingGesture() is not { } gesture) return;
         string normalizedPath = executablePath.Trim();
         var applications = _config.Current.CustomApplications;
         var existing = applicationUserModelId == null ? null : applications.FirstOrDefault(a =>
@@ -978,7 +1075,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void SelectCustomApplication(string profileId)
     {
-        if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
         var targetProfile = _config.Current.CustomApplications
             .FirstOrDefault(a => string.Equals(a.Id, profileId, StringComparison.Ordinal));
         var next = gesture.Configured.Clone();
@@ -1012,6 +1109,7 @@ public partial class MappingViewModel : ObservableObject
         _config.Update(cfg => cfg.RemoveCustomApplicationProfile(profileId));
         _drafts.Clear();
         LoadMappings();
+        UsbKeyboardRequirementChanged?.Invoke();
         if (editingButton is { } btn)
         {
             SelectButton(btn);
@@ -1084,7 +1182,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void ClearSelectedMapping()
     {
-        if (SelectedMapping != null && !IsNativeKeyboardPassthrough(SelectedMapping.Button))
+        if (SelectedMapping != null)
         {
             SelectedMapping.Clear();
             SaveMappings();
@@ -1448,7 +1546,7 @@ public partial class MappingViewModel : ObservableObject
             bool available = preset == null || installedApps.Contains(preset.Value);
             string title = ButtonActionCatalog.GetDisplayName(action) + (available ? string.Empty : AppLocalization.Get("Mapping_NotInstalledSuffix"));
             string? badge = action == ButtonAction.DirectPassthrough
-                ? ButtonActionCatalog.GetDirectPassthroughBadgeLabel(btn, modelType)
+                ? ButtonActionCatalog.GetDirectPassthroughBadgeLabel(btn, modelType, EditingSingleClick)
                 : ButtonActionCatalog.GetShortcutBadge(action);
             VisibleActionOptions.Add(new ActionOptionViewModel
             {
@@ -1474,6 +1572,14 @@ public partial class MappingViewModel : ObservableObject
         }
     }
 
+    private void RefreshPassthroughKeyOptions()
+    {
+        _passthroughKeyOptionsCache = null;
+        _passthroughKeyOptionsButton = null;
+        _passthroughKeyOptionsLanguage = null;
+        OnPropertyChanged(nameof(PassthroughKeyOptions));
+    }
+
     private void NotifyEditorProperties()
     {
         OnPropertyChanged(nameof(EditingTriggerDisplayName));
@@ -1483,11 +1589,12 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(EditingConfiguredAction));
         OnPropertyChanged(nameof(IsNativeKeyboardLocked));
         OnPropertyChanged(nameof(IsEditingSingleClickOnly));
+        OnPropertyChanged(nameof(ShowSecondaryTriggerTabs));
         OnPropertyChanged(nameof(CanSelectDoubleClick));
         OnPropertyChanged(nameof(CanSelectLongPress));
-        OnPropertyChanged(nameof(IsSystemPowerLocked));
-        OnPropertyChanged(nameof(ShowNativeKeyboardLockedNotice));
         OnPropertyChanged(nameof(CanClearEditingAction));
+        OnPropertyChanged(nameof(ClearEditingActionLabel));
+        OnPropertyChanged(nameof(ClearEditingActionToolTip));
         OnPropertyChanged(nameof(IsEditingDisabled));
         OnPropertyChanged(nameof(IsDirectPassthroughLockActive));
         OnPropertyChanged(nameof(ShowLongPressHoldRepeatOption));
@@ -1498,6 +1605,8 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowDirectPassthroughHelp));
         OnPropertyChanged(nameof(DirectPassthroughHelpText));
         OnPropertyChanged(nameof(DirectPassthroughActiveNote));
+        OnPropertyChanged(nameof(ShowDirectPassthroughKeyEditor));
+        OnPropertyChanged(nameof(SelectedPassthroughKeyUsage));
         OnPropertyChanged(nameof(ShowGenericActionGrid));
         OnPropertyChanged(nameof(ShowPhraseActionRow));
         OnPropertyChanged(nameof(PhraseOpenOption));

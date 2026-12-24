@@ -3,6 +3,7 @@
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -107,7 +108,10 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
     private System.Threading.Timer? _gainSaveTimer;
     private bool _hasPendingGainSave;
     private bool _isReloading;
-    private bool _disposed;
+    private volatile bool _disposed;
+    private readonly HashSet<ulong> _pendingHidLookups = [];
+    private readonly Dictionary<ulong, (HidDeviceInfo? Info, DateTimeOffset CheckedAt)> _hidLookupCache = [];
+    private readonly SemaphoreSlim _hidLookupGate = new(1, 1);
     private const int GainSaveDebounceMs = 300;
 
     [ObservableProperty]
@@ -146,19 +150,6 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
             dev.PropertyChanged += OnDevicePropertyChanged;
             dev.IsConnected = _bt.IsDeviceReady(dev.BluetoothAddress);
             dev.ConnectionDisplayState = _bt.GetDeviceConnectionState(dev.BluetoothAddress);
-
-            if (string.IsNullOrEmpty(dev.HidDevicePath) && dev.BluetoothAddress != 0)
-            {
-                var info = HidDeviceReader.FindBestDevice(dev.BluetoothAddress);
-                if (info != null)
-                {
-                    dev.HidDevicePath = info.Path;
-                    dev.HidUsagePage = info.UsagePage;
-                    dev.HidUsage = info.Usage;
-                    dev.HidReportLength = info.InputReportByteLength;
-                    dev.HidCaptureStatus = AppLocalization.Get("Devices_HidStatus_Ready");
-                }
-            }
         }
 
         foreach (var dev in RemoteDeviceNamePolicy.PrioritizeConnected(_config.Current.Devices, d => d.IsConnected))
@@ -280,19 +271,6 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
                 dev.PropertyChanged += OnDevicePropertyChanged;
                 dev.IsConnected = _bt.IsDeviceReady(dev.BluetoothAddress);
                 dev.ConnectionDisplayState = _bt.GetDeviceConnectionState(dev.BluetoothAddress);
-
-                if (string.IsNullOrEmpty(dev.HidDevicePath) && dev.BluetoothAddress != 0)
-                {
-                    var info = HidDeviceReader.FindBestDevice(dev.BluetoothAddress);
-                    if (info != null)
-                    {
-                        dev.HidDevicePath = info.Path;
-                        dev.HidUsagePage = info.UsagePage;
-                        dev.HidUsage = info.Usage;
-                        dev.HidReportLength = info.InputReportByteLength;
-                        dev.HidCaptureStatus = AppLocalization.Get("Devices_HidStatus_Ready");
-                    }
-                }
             }
 
             foreach (var dev in RemoteDeviceNamePolicy.PrioritizeConnected(_config.Current.Devices, d => d.IsConnected))
@@ -360,18 +338,22 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
             ulong address = device.BluetoothAddress;
             device.BatteryLevel = _bt.GetBatteryLevel(address);
             var bluetooth = _bt.GetDeviceInformation(address);
-            if (address == 0 || bluetooth is { PnpId: not null, ProductVersion: not null })
+            bool hasBluetoothIdentity = bluetooth is { PnpId: not null, ProductVersion: not null };
+            HidDeviceInfo? hid = null;
+            if (address != 0 && _hidLookupCache.TryGetValue(address, out var cached))
+                hid = cached.Info;
+
+            device.HardwareInformation = address == 0 || hasBluetoothIdentity
+                ? bluetooth
+                : AddHidIdentity(address, bluetooth, hid);
+
+            if (address != 0 && (string.IsNullOrEmpty(device.HidDevicePath) || !hasBluetoothIdentity))
             {
-                device.HardwareInformation = bluetooth;
-            }
-            else
-            {
-                string addressHex = address.ToString("X12");
-                var hid = device.HidDevicePath is { } path && path.Contains(addressHex, StringComparison.OrdinalIgnoreCase)
-                    ? HidDeviceReader.QueryDeviceInfo(path)
-                    : null;
-                hid ??= HidDeviceReader.FindBestDevice(address);
-                device.HardwareInformation = AddHidIdentity(address, bluetooth, hid);
+                // Device enumeration can block in Windows. Coalesce repeated connection and
+                // battery notifications and keep the lookup off the dispatcher.
+                var lifetime = hid == null ? TimeSpan.FromSeconds(10) : TimeSpan.FromSeconds(30);
+                if (!_hidLookupCache.TryGetValue(address, out cached) || DateTimeOffset.UtcNow - cached.CheckedAt >= lifetime)
+                    ScheduleHidLookup(address, device.HidDevicePath);
             }
 
             if (device.ApplyHardwareModelRefinement(device.HardwareInformation))
@@ -381,6 +363,75 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
         }
 
         return anyModelRefined;
+    }
+
+    private void ScheduleHidLookup(ulong address, string? path)
+    {
+        var dispatcher = App.Current?.Dispatcher;
+        if (_disposed || dispatcher == null || dispatcher.HasShutdownStarted || !_pendingHidLookups.Add(address)) return;
+        _ = ResolveHidDetailsAsync(address, path, dispatcher);
+    }
+
+    private async Task ResolveHidDetailsAsync(ulong address, string? path, System.Windows.Threading.Dispatcher dispatcher)
+    {
+        try
+        {
+            HidDeviceInfo? hid;
+            await _hidLookupGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_disposed) return;
+                hid = await Task.Run(() =>
+                {
+                    var elapsed = Stopwatch.StartNew();
+                    string addressHex = address.ToString("X12");
+                    var info = path != null && path.Contains(addressHex, StringComparison.OrdinalIgnoreCase)
+                        ? HidDeviceReader.QueryDeviceInfo(path)
+                        : null;
+                    info ??= HidDeviceReader.FindBestDevice(address);
+                    if (elapsed.ElapsedMilliseconds >= 100)
+                        AppLogger.Info($"HID details lookup: addr=0x{address:X12}, elapsedMs={elapsed.ElapsedMilliseconds}", "DevicesViewModel");
+                    return info;
+                }).ConfigureAwait(false);
+            }
+            finally
+            {
+                _hidLookupGate.Release();
+            }
+
+            if (dispatcher.HasShutdownStarted) return;
+            await dispatcher.InvokeAsync(() =>
+            {
+                _pendingHidLookups.Remove(address);
+                if (_disposed) return;
+                _hidLookupCache[address] = (hid, DateTimeOffset.UtcNow);
+                var device = DiscoveredDevices.FirstOrDefault(d => d.BluetoothAddress == address);
+                if (device == null) return;
+
+                if (hid != null && string.IsNullOrEmpty(device.HidDevicePath))
+                {
+                    device.HidDevicePath = hid.Path;
+                    device.HidUsagePage = hid.UsagePage;
+                    device.HidUsage = hid.Usage;
+                    device.HidReportLength = hid.InputReportByteLength;
+                    device.HidCaptureStatus = AppLocalization.Get("Devices_HidStatus_Ready");
+                }
+                var bluetooth = _bt.GetDeviceInformation(address);
+                device.HardwareInformation = bluetooth is { PnpId: not null, ProductVersion: not null }
+                    ? bluetooth : AddHidIdentity(address, bluetooth, hid);
+                if (device.ApplyHardwareModelRefinement(device.HardwareInformation))
+                {
+                    _config.Save();
+                    DevicesChanged?.Invoke();
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"HID details lookup failed for 0x{address:X12}: {ex.Message}", "DevicesViewModel");
+            if (!dispatcher.HasShutdownStarted)
+                await dispatcher.InvokeAsync(() => _pendingHidLookups.Remove(address));
+        }
     }
 
     internal static RemoteDeviceInformation? AddHidIdentity(
@@ -965,92 +1016,6 @@ public partial class EnvironmentViewModel : ObservableObject
         _ => "#8A2D2D"
     };
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(EtwStatusBadgeText))]
-    [NotifyPropertyChangedFor(nameof(EtwStatusBadgeColor))]
-    [NotifyPropertyChangedFor(nameof(EtwStatusBadgeBgColor))]
-    [NotifyPropertyChangedFor(nameof(EtwStatusBadgeBorderColor))]
-    [NotifyPropertyChangedFor(nameof(EtwStatusDescription))]
-    [NotifyPropertyChangedFor(nameof(IsEtwReady))]
-    private EtwCaptureStatus _etwStatus = EtwCaptureStatus.Idle;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(EtwStatusBadgeText))]
-    [NotifyPropertyChangedFor(nameof(EtwStatusBadgeColor))]
-    [NotifyPropertyChangedFor(nameof(EtwStatusBadgeBgColor))]
-    [NotifyPropertyChangedFor(nameof(EtwStatusBadgeBorderColor))]
-    [NotifyPropertyChangedFor(nameof(EtwStatusDescription))]
-    [NotifyPropertyChangedFor(nameof(IsEtwReady))]
-    [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeColor))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeBgColor))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeBorderColor))]
-    [NotifyPropertyChangedFor(nameof(ShowBthPortVerifyHint))]
-    private bool _isEtwStreamSilent;
-
-    private bool IsEtwRunningSilent => IsEtwStreamSilent &&
-        EtwStatus is EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker;
-
-    public string EtwStatusBadgeText => IsEtwRunningSilent
-        ? AppLocalization.Get("Env_Etw_Badge_Silent")
-        : EtwStatus switch
-        {
-            EtwCaptureStatus.RunningInProcess => AppLocalization.Get("Env_Etw_Badge_InProcess"),
-            EtwCaptureStatus.RunningElevatedWorker => AppLocalization.Get("Env_Etw_Badge_Worker"),
-            EtwCaptureStatus.Starting => AppLocalization.Get("Env_Etw_Badge_Starting"),
-            EtwCaptureStatus.ElevationDeclined => AppLocalization.Get("Env_Etw_Badge_Declined"),
-            EtwCaptureStatus.Disconnected => AppLocalization.Get("Env_Etw_Badge_Disconnected"),
-            EtwCaptureStatus.Failed => AppLocalization.Get("Env_Etw_Badge_Failed"),
-            _ => AppLocalization.Get("Env_Etw_Badge_Idle")
-        };
-
-    public string EtwStatusBadgeColor => IsEtwRunningSilent ? "#FFB347" : EtwStatus switch
-    {
-        EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker => "#44FF88",
-        EtwCaptureStatus.Starting => "#88CCFF",
-        EtwCaptureStatus.ElevationDeclined or EtwCaptureStatus.Disconnected => "#FFB347",
-        EtwCaptureStatus.Failed => "#FF6666",
-        _ => "#AAB1BE"
-    };
-
-    public string EtwStatusBadgeBgColor => IsEtwRunningSilent ? "#3D2E18" : EtwStatus switch
-    {
-        EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker => "#1C3827",
-        EtwCaptureStatus.Starting => "#1E2836",
-        EtwCaptureStatus.ElevationDeclined or EtwCaptureStatus.Disconnected => "#3D2E18",
-        EtwCaptureStatus.Failed => "#3D1818",
-        _ => "#25272B"
-    };
-
-    public string EtwStatusBadgeBorderColor => IsEtwRunningSilent ? "#8A5A1A" : EtwStatus switch
-    {
-        EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker => "#2D6A42",
-        EtwCaptureStatus.Starting => "#385373",
-        EtwCaptureStatus.ElevationDeclined or EtwCaptureStatus.Disconnected => "#8A5A1A",
-        EtwCaptureStatus.Failed => "#8A2D2D",
-        _ => "#3E4249"
-    };
-
-    public string EtwStatusDescription => IsEtwRunningSilent
-        ? AppLocalization.Get("Env_Etw_Desc_Silent")
-        : EtwStatus switch
-        {
-            EtwCaptureStatus.RunningInProcess => AppLocalization.Get("Env_Etw_Desc_InProcess"),
-            EtwCaptureStatus.RunningElevatedWorker => AppLocalization.Get("Env_Etw_Desc_Worker"),
-            EtwCaptureStatus.Starting => AppLocalization.Get("Env_Etw_Desc_Starting"),
-            EtwCaptureStatus.ElevationDeclined => AppLocalization.Get("Env_Etw_Desc_Declined"),
-            EtwCaptureStatus.Disconnected => AppLocalization.Get("Env_Etw_Desc_Disconnected"),
-            EtwCaptureStatus.Failed => AppLocalization.Get("Env_Etw_Desc_Failed"),
-            _ => AppLocalization.Get("Env_Etw_Desc_Idle")
-        };
-
-    public bool IsEtwReady =>
-        (EtwStatus is EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker) && !IsEtwStreamSilent;
-    public void UpdateEtwStatus(EtwCaptureStatus status)
-    {
-        EtwStatus = status;
-    }
-
     public bool IsAdministrator => _isAdministrator();
 
     public string AdminStatusBadgeText => AppLocalization.Get(IsAdministrator ? "Env_Admin_Badge_Admin" : "Env_Admin_Badge_User");
@@ -1064,217 +1029,18 @@ public partial class EnvironmentViewModel : ObservableObject
     public string AdminStatusDescription => AppLocalization.Get(IsAdministrator ? "Env_Admin_Desc_Admin" : "Env_Admin_Desc_User");
 
     private readonly Func<bool> _isAdministrator;
-    private readonly Func<bool> _readBthPortRegistry;
-    private readonly Func<int> _readBthPortRevision;
-    private readonly HashSet<ulong> _remotesWithTruncatedEtwReports = [];
-    private readonly HashSet<ulong> _remotesWithStandardButtonCapture = [];
-    private int _seenBthPortRevision;
-    private bool _hasReadBthPortRegistry;
-    private bool _pendingBthPortChanges;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeColor))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeBgColor))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeBorderColor))]
-    [NotifyPropertyChangedFor(nameof(ShowBthPortVerifyHint))]
-    [NotifyPropertyChangedFor(nameof(BthPortRestartNeedsElevation))]
-    [NotifyPropertyChangedFor(nameof(ShowRestartBluetooth))]
-    [NotifyCanExecuteChangedFor(nameof(RestartBluetoothCommand))]
-    private bool _isBthPortRegistryConfigured;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeColor))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeBgColor))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeBorderColor))]
-    [NotifyPropertyChangedFor(nameof(ShowBthPortVerifyHint))]
-    [NotifyPropertyChangedFor(nameof(ShowRestartBluetooth))]
-    [NotifyCanExecuteChangedFor(nameof(RestartBluetoothCommand))]
-    private bool _bthPortRestartPending;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeColor))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeBgColor))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeBorderColor))]
-    [NotifyPropertyChangedFor(nameof(ShowBthPortVerifyHint))]
-    [NotifyPropertyChangedFor(nameof(ShowRestartBluetooth))]
-    [NotifyCanExecuteChangedFor(nameof(RestartBluetoothCommand))]
-    private bool _hasIncompleteSupplementaryCapture;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeColor))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeBgColor))]
-    [NotifyPropertyChangedFor(nameof(BthPortStatusBadgeBorderColor))]
-    [NotifyPropertyChangedFor(nameof(ShowBthPortVerifyHint))]
-    private bool _isBthPortCaptureVerified;
-
-    [ObservableProperty]
-    private string _bluetoothRestartStatus = string.Empty;
-
-    public string BthPortRegistryStatus => AppLocalization.Get(
-        !IsBthPortRegistryConfigured ? "Env_BthPort_Unconfigured" :
-        BthPortRestartPending ? "Env_BthPort_Pending" :
-        HasIncompleteSupplementaryCapture ? "Env_BthPort_Incomplete" :
-        IsEtwStreamSilent ? "Env_BthPort_Silent" :
-        IsBthPortCaptureVerified ? "Env_BthPort_Verified" : "Env_BthPort_Unverified");
-
-    private bool HasBthPortAttentionState =>
-        !IsBthPortRegistryConfigured || BthPortRestartPending || HasIncompleteSupplementaryCapture || IsEtwStreamSilent;
-
-    public string BthPortStatusBadgeColor => HasBthPortAttentionState ? "#FFB347" :
-        IsBthPortCaptureVerified ? "#44FF88" : "#88CCFF";
-
-    public string BthPortStatusBadgeBgColor => HasBthPortAttentionState ? "#3D2E18" :
-        IsBthPortCaptureVerified ? "#1C3827" : "#1E2836";
-
-    public string BthPortStatusBadgeBorderColor => HasBthPortAttentionState ? "#8A5A1A" :
-        IsBthPortCaptureVerified ? "#2D6A42" : "#385373";
-
-    public bool ShowBthPortVerifyHint =>
-        IsBthPortRegistryConfigured && !BthPortRestartPending && !HasIncompleteSupplementaryCapture && !IsEtwStreamSilent && !IsBthPortCaptureVerified;
-    public bool BthPortRestartNeedsElevation => !IsBthPortRegistryConfigured && !IsAdministrator;
-    public bool ShowRestartBluetooth => !IsBthPortRegistryConfigured
-        ? IsAdministrator : BthPortRestartPending || HasIncompleteSupplementaryCapture;
-
-    internal Func<Task<(bool Success, string Message)>> RestartBluetoothAdapter { get; init; } =
-        BluetoothAdapterHelper.RestartBluetoothAdapterAsync;
-
-    private void RefreshBthPortRegistryStatus()
-    {
-        bool configured = _readBthPortRegistry();
-        int revision = _readBthPortRevision();
-
-        // The elevated capture process can write the settings without changing this process's revision.
-        if (configured && (revision != _seenBthPortRevision || (_hasReadBthPortRegistry && !IsBthPortRegistryConfigured)))
-        {
-            _pendingBthPortChanges = true;
-            IsBthPortCaptureVerified = false;
-        }
-        else if (!configured)
-        {
-            _pendingBthPortChanges = false;
-            IsBthPortCaptureVerified = false;
-        }
-
-        _seenBthPortRevision = revision;
-        _hasReadBthPortRegistry = true;
-        IsBthPortRegistryConfigured = configured;
-        UpdateBthPortRestartPending();
-    }
-
-    internal void ResetBthPortRegistryBaselineForTest()
-    {
-        _hasReadBthPortRegistry = false;
-        _pendingBthPortChanges = false;
-        _seenBthPortRevision = _readBthPortRevision();
-        RefreshBthPortRegistryStatus();
-    }
-
-    internal void ReportTruncatedEtwButton(ulong address)
-    {
-        if (_remotesWithTruncatedEtwReports.Add(address))
-        {
-            IsBthPortCaptureVerified = false;
-            UpdateBthPortRestartPending();
-        }
-    }
-
-    internal void ReportDecodedStandardButton(ulong address)
-    {
-        if (_remotesWithStandardButtonCapture.Add(address) && _remotesWithTruncatedEtwReports.Contains(address))
-            UpdateBthPortRestartPending();
-    }
-
-    internal void ForgetButtonCapture(ulong address)
-    {
-        _remotesWithStandardButtonCapture.Remove(address);
-        if (_remotesWithTruncatedEtwReports.Remove(address)) UpdateBthPortRestartPending();
-    }
-
-    internal void ReportDecodedEtwButton(ulong address)
-    {
-        _remotesWithTruncatedEtwReports.Remove(address);
-        _pendingBthPortChanges = false;
-        ClearEtwStreamSilent();
-        IsBthPortCaptureVerified = IsBthPortRegistryConfigured && _remotesWithTruncatedEtwReports.Count == 0;
-        UpdateBthPortRestartPending();
-    }
-
-    internal void ReportEtwStreamSilent()
-    {
-        IsEtwStreamSilent = true;
-        IsBthPortCaptureVerified = false;
-    }
-
-    internal void ClearEtwStreamSilent()
-    {
-        IsEtwStreamSilent = false;
-    }
-
-    private void UpdateBthPortRestartPending()
-    {
-        HasIncompleteSupplementaryCapture = _remotesWithTruncatedEtwReports.Count > 0;
-        BthPortRestartPending = _pendingBthPortChanges ||
-            _remotesWithTruncatedEtwReports.Any(address => !_remotesWithStandardButtonCapture.Contains(address));
-    }
-
-    partial void OnEtwStatusChanged(EtwCaptureStatus value)
-    {
-        if (value is not (EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker))
-        {
-            ClearEtwStreamSilent();
-        }
-        RefreshBthPortRegistryStatus();
-    }
-
-    internal async Task<(bool Success, string Message)> RestartBthPortAsync()
-    {
-        var result = await RestartBluetoothAdapter();
-        RefreshBthPortRegistryStatus();
-        if (result.Success)
-        {
-            _pendingBthPortChanges = false;
-            _remotesWithTruncatedEtwReports.Clear();
-            ClearEtwStreamSilent();
-            IsBthPortCaptureVerified = false;
-            UpdateBthPortRestartPending();
-        }
-        return result;
-    }
-
-    [RelayCommand(CanExecute = nameof(ShowRestartBluetooth))]
-    private async Task RestartBluetoothAsync()
-    {
-        BluetoothRestartStatus = AppLocalization.Get("Env_Bt_Restarting");
-        try
-        {
-            var result = await RestartBthPortAsync();
-            BluetoothRestartStatus = result.Message;
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error("Bluetooth adapter restart failed", ex, nameof(EnvironmentViewModel));
-            BluetoothRestartStatus = AppLocalization.Get("Env_Bt_RestartFailed");
-            RefreshBthPortRegistryStatus();
-        }
-    }
 
     [ObservableProperty]
     private string _statusDescription = string.Empty;
 
     public EnvironmentViewModel()
-        : this(BluetoothAdapterHelper.IsAdministrator, BthPortRegistryHelper.IsConfigured, () => BthPortRegistryHelper.ConfigurationRevision)
+        : this(BluetoothAdapterHelper.IsAdministrator)
     {
     }
 
-    internal EnvironmentViewModel(Func<bool> isAdministrator, Func<bool> readBthPortRegistry, Func<int> readBthPortRevision)
+    internal EnvironmentViewModel(Func<bool> isAdministrator)
     {
         _isAdministrator = isAdministrator;
-        _readBthPortRegistry = readBthPortRegistry;
-        _readBthPortRevision = readBthPortRevision;
         RefreshStatus();
     }
 
@@ -1326,7 +1092,7 @@ public partial class EnvironmentViewModel : ObservableObject
         }
 
         ApplyDriverStatus();
-        RefreshBthPortRegistryStatus();
+        RefreshWudfTapAssetStatus();
         if (_isRefreshingDriverStatus) return;
         _isRefreshingDriverStatus = true;
 
@@ -1366,22 +1132,13 @@ public partial class EnvironmentViewModel : ObservableObject
             _ => AppLocalization.Get("Env_Driver_Desc_Error")
         };
         OnPropertyChanged(nameof(DriverStatusBadgeText));
-        OnPropertyChanged(nameof(EtwStatusBadgeText));
-        OnPropertyChanged(nameof(EtwStatusDescription));
-        OnPropertyChanged(nameof(BthPortRegistryStatus));
-        OnPropertyChanged(nameof(BthPortStatusBadgeColor));
-        OnPropertyChanged(nameof(BthPortStatusBadgeBgColor));
-        OnPropertyChanged(nameof(BthPortStatusBadgeBorderColor));
-        OnPropertyChanged(nameof(ShowBthPortVerifyHint));
         OnPropertyChanged(nameof(IsAdministrator));
         OnPropertyChanged(nameof(AdminStatusBadgeText));
         OnPropertyChanged(nameof(AdminStatusBadgeColor));
         OnPropertyChanged(nameof(AdminStatusBadgeBgColor));
         OnPropertyChanged(nameof(AdminStatusBadgeBorderColor));
         OnPropertyChanged(nameof(AdminStatusDescription));
-        OnPropertyChanged(nameof(BthPortRestartNeedsElevation));
-        OnPropertyChanged(nameof(ShowRestartBluetooth));
-        RestartBluetoothCommand.NotifyCanExecuteChanged();
+        RefreshWudfTapLocalization();
     }
 
     internal void RefreshLocalization() => ApplyDriverStatus();
@@ -1707,9 +1464,12 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             if (args.PropertyName == nameof(EnvironmentViewModel.CableOutputStatus)) CableOutputStatus = details.CableOutputStatus;
         }
 
-        if (args.PropertyName is nameof(EnvironmentViewModel.IsEtwReady) or nameof(EnvironmentViewModel.IsEtwStreamSilent)
-            or nameof(EnvironmentViewModel.IsBthPortRegistryConfigured)
-            or nameof(EnvironmentViewModel.BthPortRestartPending) or nameof(UsbKeyboardDriverViewModel.IsRequired)
+        if (args.PropertyName is nameof(EnvironmentViewModel.IsAdministrator)
+            or nameof(EnvironmentViewModel.WudfInjectionNeedsAttention)
+            or nameof(EnvironmentViewModel.WudfStatusBadgeText)
+            or nameof(EnvironmentViewModel.HasWudfDevices)
+            or nameof(EnvironmentViewModel.ShowIncompleteInstallSection)
+            or nameof(UsbKeyboardDriverViewModel.IsRequired)
             or nameof(UsbKeyboardDriverViewModel.NeedsElevation))
             NotifyPermissionsSummaryChanged();
     }
@@ -1728,14 +1488,16 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
     private bool AudioPermissionsReady => DriverStatus == DriverReadinessStatus.Ready &&
         CableOutputStatus is CableOutputReadiness.Active or CableOutputReadiness.Unknown;
     private bool KeyboardNeedsAttention => _permissionDetails?.UsbKeyboardDriver?.NeedsElevation == true;
-    private bool EtwNeedsAttention => _permissionDetails is { IsEtwReady: false };
-    private bool RegistryNeedsAttention => _permissionDetails is { IsBthPortRegistryConfigured: false } or { BthPortRestartPending: true };
+    private bool AdminNeedsAttention => _permissionDetails is { IsAdministrator: false };
+    private bool WudfNeedsAttention => _permissionDetails?.WudfInjectionNeedsAttention == true;
 
-    public bool PermissionsReady => AudioPermissionsReady && !KeyboardNeedsAttention && !EtwNeedsAttention && !RegistryNeedsAttention;
+    public bool PermissionsReady => AudioPermissionsReady && !AdminNeedsAttention && !KeyboardNeedsAttention && !WudfNeedsAttention;
     public string PermissionsStatusText => PermissionsReady
         ? AppLocalization.Get("General_Perm_Ready")
         : AudioPermissionsReady
-            ? AppLocalization.Get("General_Perm_Pending")
+            ? WudfNeedsAttention
+                ? AppLocalization.Get("General_Perm_WudfInjection")
+                : AppLocalization.Get("General_Perm_Pending")
             : DriverStatus switch
             {
                 DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Disabled => AppLocalization.Get("Env_Badge_OutputDisabled"),
@@ -1757,12 +1519,10 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             if (!AudioPermissionsReady) return AudioPermissionsSummary;
 
             List<string> pending = [];
-            if (KeyboardNeedsAttention)
+            if (AdminNeedsAttention || KeyboardNeedsAttention)
                 pending.Add(AppLocalization.Get("General_Perm_NeedAdmin"));
-            if (EtwNeedsAttention)
-                pending.Add(AppLocalization.Get(_permissionDetails?.IsEtwStreamSilent == true ? "General_Perm_EtwSilent" : "General_Perm_EtwNotReady"));
-            if (RegistryNeedsAttention)
-                pending.Add(AppLocalization.Get(_permissionDetails?.IsBthPortRegistryConfigured == true ? "General_Perm_BthPortPending" : "General_Perm_BthPortUnconfigured"));
+            if (WudfNeedsAttention)
+                pending.Add(AppLocalization.Get("General_Perm_WudfInjectionDetail"));
             return string.Join(AppLocalization.Get("General_Perm_ListSeparator"), pending) + AppLocalization.Get("General_Perm_SentenceEnd");
         }
     }
@@ -2388,7 +2148,7 @@ public partial class AboutViewModel : ObservableObject
             RemoteModel: "none",
             VirtualMicrophoneStatus: "unknown",
             CableOutputStatus: "unknown",
-            EtwCaptureStatus: "unknown",
+            WudfTapStatus: "unknown",
             VoiceTool: input?.Tool.ToString() ?? "unselected",
             VoiceTriggerMode: input?.TriggerMode.ToString() ?? "unknown",
             VoiceShortcutName: string.IsNullOrWhiteSpace(input?.Shortcut) ? "unknown" : input.Shortcut,

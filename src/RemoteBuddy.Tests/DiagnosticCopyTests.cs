@@ -280,7 +280,7 @@ public class DiagnosticCopyTests : IDisposable
             RemoteModel: "XiaomiRC003/RC003",
             VirtualMicrophoneStatus: "Ready",
             CableOutputStatus: "Ready",
-            EtwCaptureStatus: "RunningInProcess",
+            WudfTapStatus: "Connected",
             VoiceTool: "WeChatInput",
             VoiceTriggerMode: "HoldToTalk",
             VoiceShortcutName: "Ctrl+F5",
@@ -416,7 +416,7 @@ public class DiagnosticCopyTests : IDisposable
                 ModelType = RemoteModelType.GoogleG9N9N,
                 VoiceButtonMode = G9N9NVoiceButtonMode.HoldToTalk,
                 OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Decoded,
-                OrdinaryButtonCaptureSources = OrdinaryButtonCaptureSource.Etw,
+                OrdinaryButtonCaptureSources = OrdinaryButtonCaptureSource.WudfTap,
                 ApplicationButtonProfiles =
                 [
                     new ApplicationButtonProfile { ExecutablePath = @"C:\Apps\Editor.exe" }
@@ -465,10 +465,8 @@ public class DiagnosticCopyTests : IDisposable
             Assert.Contains("en-US / Dark", summary);
             Assert.Contains("已跳过 (Skipped)", summary);
             Assert.Contains("Saved Remotes: 1 (selected=g9)", summary);
-            Assert.Contains("BthPort Registry:", summary);
+            Assert.Contains("WUDFHost Driver-Host Tap:", summary);
             Assert.Contains("USB/IP Virtual Keyboard:", summary);
-            Assert.Contains("Voice Key Hook: installed=False, t1SearchGuard=False", summary);
-            Assert.Contains("Voice Key Hook: installed=False, t1SearchGuard=False, browserHomeGuard=False", summary);
             Assert.Contains("RAlt (temporary=none, usbIp=True)", summary);
             Assert.Contains("Voice Auto-Stop: 10 min", summary);
             Assert.Contains("App Integrations: antigravity, workbuddy(voice=toggle:Ctrl+D)", summary);
@@ -476,12 +474,12 @@ public class DiagnosticCopyTests : IDisposable
             Assert.Contains("Settings Health: save_failed=False", summary);
             Assert.Contains("voiceMode=HoldToTalk", summary);
             Assert.Contains("buttonCapture=Decoded", summary);
-            Assert.Contains("captureSources=Etw", summary);
+            Assert.Contains("captureSources=WudfTap", summary);
             Assert.DoesNotContain("CONFIDENTIAL_USER_PHRASE_CONTENT", summary);
 
             Assert.Contains("voice_tool=DoubaoInput", audit);
             Assert.Contains("voice_key=RAlt", audit);
-            Assert.Contains("bthport=", audit);
+            Assert.Contains("wudf_tap=", audit);
             Assert.Contains("usb_keyboard=", audit);
             Assert.Contains("save_failed=False", audit);
         }

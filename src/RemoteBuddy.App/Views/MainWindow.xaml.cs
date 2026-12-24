@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.App.Views.Pages;
+using RemoteBuddy.Core.Diagnostics;
 
 namespace RemoteBuddy.App.Views;
 
@@ -16,10 +19,8 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
-    private const int WM_APPCOMMAND = 0x0319;
-
-    private HwndSource? _hwndSource;
     private MainViewModel? _subscribedViewModel;
+    private DevicesPage? _devicesPage;
 
     public bool IsExplicitExit { get; set; } = false;
     internal bool ShouldExitOnClose { get; private set; }
@@ -33,23 +34,6 @@ public partial class MainWindow : Window
         IsVisibleChanged += OnWindowVisibilityChanged;
         Closing += OnWindowClosing;
         Closed += OnWindowClosed;
-    }
-
-    protected override void OnSourceInitialized(EventArgs e)
-    {
-        base.OnSourceInitialized(e);
-        var hwnd = new WindowInteropHelper(this).Handle;
-        _hwndSource = HwndSource.FromHwnd(hwnd);
-        _hwndSource?.AddHook(WndProc);
-    }
-
-    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-    {
-        if (msg == WM_APPCOMMAND && DataContext is MainViewModel vmCommand)
-        {
-            vmCommand.ObserveAppCommand(lParam);
-        }
-        return IntPtr.Zero;
     }
 
     public void RestoreWindow()
@@ -93,14 +77,13 @@ public partial class MainWindow : Window
         Closing -= OnWindowClosing;
         Closed -= OnWindowClosed;
 
-        _hwndSource?.RemoveHook(WndProc);
-        _hwndSource = null;
-
         if (PageContentContainer.Content is FrameworkElement activePage)
         {
             activePage.DataContext = null;
         }
         PageContentContainer.Content = null;
+        if (_devicesPage != null) _devicesPage.DataContext = null;
+        _devicesPage = null;
 
         if (_subscribedViewModel != null)
         {
@@ -164,11 +147,27 @@ public partial class MainWindow : Window
     {
         if (DataContext is not MainViewModel vm) return;
 
-        if (PageContentContainer.Content is FrameworkElement previousPage)
+        var elapsed = Stopwatch.StartNew();
+        bool isDevicesPage = pageName is "Devices" or "Connection";
+        UserControl nextPage = isDevicesPage
+            ? _devicesPage ??= new DevicesPage { DataContext = vm.DevicesVm }
+            : CreatePage(pageName, vm);
+        if (isDevicesPage && !ReferenceEquals(nextPage.DataContext, vm.DevicesVm))
+            nextPage.DataContext = vm.DevicesVm;
+        if (ReferenceEquals(PageContentContainer.Content, nextPage)) return;
+
+        if (PageContentContainer.Content is FrameworkElement previousPage &&
+            !ReferenceEquals(previousPage, _devicesPage))
         {
             previousPage.DataContext = null;
         }
-        PageContentContainer.Content = CreatePage(pageName, vm);
+        PageContentContainer.Content = nextPage;
+        long setupMs = elapsed.ElapsedMilliseconds;
+        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+        {
+            if (ReferenceEquals(PageContentContainer.Content, nextPage) && elapsed.ElapsedMilliseconds >= 100)
+                AppLogger.Info($"Page navigation: page={pageName}, setupMs={setupMs}, idleMs={elapsed.ElapsedMilliseconds}", "Navigation");
+        }));
     }
 
     internal static UserControl CreatePage(string pageName, MainViewModel vm) => pageName switch

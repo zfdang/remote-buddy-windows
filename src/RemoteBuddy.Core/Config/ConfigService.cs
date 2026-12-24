@@ -160,9 +160,14 @@ public class ConfigService
     {
         saveFailureChanged = false;
         bool hasMain = File.Exists(_configFilePath);
-        if (hasMain && TryLoadFile(_configFilePath, out var config))
+        if (hasMain && TryLoadFile(_configFilePath, out var config, out bool upgraded))
         {
+            if (upgraded)
+            {
+                PreserveLegacyV1Backup(_configFilePath);
+            }
             Current = config;
+            if (upgraded) SaveLocked(out saveFailureChanged);
             AppLogger.Info($"Configuration loaded from {_configFilePath}. Devices: {Current.Devices.Count}, Selected: {Current.SelectedDeviceId ?? "none"}", "ConfigService");
             return Current;
         }
@@ -186,8 +191,12 @@ public class ConfigService
         // Fallback to backup if main file was corrupt or missing
         if (File.Exists(_backupFilePath))
         {
-            if (TryLoadFile(_backupFilePath, out var backupConfig))
+            if (TryLoadFile(_backupFilePath, out var backupConfig, out bool backupUpgraded))
             {
+                if (backupUpgraded)
+                {
+                    PreserveLegacyV1Backup(_backupFilePath);
+                }
                 AppLogger.Warn($"Configuration restored from backup {_backupFilePath}", "ConfigService");
                 Current = backupConfig;
                 SaveLocked(out saveFailureChanged);
@@ -206,13 +215,29 @@ public class ConfigService
             }
         }
 
-        Current = new AppConfig();
+        Current = new AppConfig { Version = AppConfig.CurrentVersion };
         AppLogger.Info($"Initialized default configuration for {_configFilePath}", "ConfigService");
         return Current;
     }
 
-    private static bool TryLoadFile(string path, out AppConfig config)
+    private void PreserveLegacyV1Backup(string sourcePath)
     {
+        string legacyBackupPath = _configFilePath + ".v1.bak";
+        if (File.Exists(legacyBackupPath)) return;
+        try
+        {
+            File.Copy(sourcePath, legacyBackupPath, overwrite: false);
+            AppLogger.Info($"Preserved pre-upgrade v1 configuration backup at {legacyBackupPath}", "ConfigService");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"Could not create pre-upgrade v1 configuration backup: {ex.Message}", "ConfigService");
+        }
+    }
+
+    private static bool TryLoadFile(string path, out AppConfig config, out bool upgraded)
+    {
+        upgraded = false;
         try
         {
             string json = File.ReadAllText(path);
@@ -232,6 +257,20 @@ public class ConfigService
                 parsed.CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(parsed.CustomAppIntegrations);
                 parsed.CustomApplications ??= new();
                 parsed.Devices = DeduplicateDevices(parsed.Devices ?? new(), parsed.SelectedDeviceId);
+                if (parsed.Version < AppConfig.CurrentVersion)
+                {
+                    // v2 switches every remote to hook-only interception with explicit in-app
+                    // default mappings. Legacy button mappings and per-app overrides are incompatible.
+                    foreach (var dev in parsed.Devices)
+                    {
+                        dev.Mappings = RemoteDevice.CreateDefaultMappings(dev.ModelType);
+                        dev.ApplicationButtonProfiles = [];
+                        dev.PreferredButtonChannels = [];
+                    }
+                    parsed.Version = AppConfig.CurrentVersion;
+                    upgraded = true;
+                    AppLogger.Info($"Upgraded configuration to v{AppConfig.CurrentVersion}: legacy button mappings ignored and rebuilt from new hook defaults", "ConfigService");
+                }
                 foreach (var dev in parsed.Devices)
                 {
                     dev.CustomName = RemoteDeviceNamePolicy.NormalizeAlias(dev.CustomName) ?? string.Empty;
