@@ -188,7 +188,8 @@ public class WudfHidTapTests
 
         Assert.True(WudfHostLocator.TryFindHost(nodes, mac, cidB, out var exact, out string exactReason));
         Assert.Equal(2000, exact.HostPid);
-        Assert.Equal("matched_exact", exactReason);
+        // Conflicting ContainerID nodes are filtered out before matching, leaving one candidate.
+        Assert.Equal("matched_unique", exactReason);
     }
 
     [Fact]
@@ -203,7 +204,7 @@ public class WudfHidTapTests
         };
 
         Assert.False(WudfHostLocator.TryFindHost(nodes, mac, cidB, out _, out string reason));
-        Assert.Equal("device_not_found", reason);
+        Assert.Equal("no_matching_host", reason);
     }
 
     [Fact]

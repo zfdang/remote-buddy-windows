@@ -175,9 +175,9 @@ public class ConvertersAndViewModelTests
         Assert.NotNull(vm.SelectedMapping);
         Assert.Equal(RemoteButton.Home, vm.SelectedMapping.Button);
 
-        // Clear Home button resets to DirectPassthrough
+        // Clear Home button resets to Disabled ("Not Set")
         vm.ClearSelectedMapping();
-        Assert.Equal(ButtonAction.DirectPassthrough, vm.SelectedMapping.SingleClick.Action);
+        Assert.Equal(ButtonAction.Disabled, vm.SelectedMapping.SingleClick.Action);
         Assert.Empty(vm.SelectedMapping.SingleClick.Shortcut);
 
         // Reset to Defaults
