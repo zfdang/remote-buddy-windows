@@ -267,21 +267,21 @@ jobs:
             echo "::warning::GitHub immutable releases are disabled for $RELEASE_TAG. Enable release immutability in repository settings for future releases."
           fi
 
-      - name: Notify the website after publication
+      - name: Trigger website rebuild after publication
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.WINDOWS_WEBSITE_DISPATCH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TOKEN_TO_CALL_REMOTE_BUDDY }}
         run: |
           if [[ -z "$GH_TOKEN" ]]; then
-            echo "::warning::WINDOWS_WEBSITE_DISPATCH_TOKEN is unset; the website refresh was not triggered."
+            echo "::warning::TOKEN_TO_CALL_REMOTE_BUDDY is unset; the website rebuild was not triggered."
             exit 0
           fi
           for delay in 0 3 10; do
             sleep "$delay"
-            if jq -nc --arg tag "$RELEASE_TAG" '{event_type:"windows-release-published",client_payload:{tag:$tag}}' |
-              gh api --method POST repos/zfdang/remote-buddy/dispatches --input -; then
+            if gh api --method POST repos/zfdang/remote-buddy/actions/workflows/static.yml/dispatches -f ref=main; then
+              echo "Triggered zfdang/remote-buddy static.yml (workflow_dispatch) for $RELEASE_TAG."
               exit 0
             fi
           done
-          echo "::error::The Windows release was published, but the website dispatch failed."
+          echo "::error::The Windows release $RELEASE_TAG was published, but triggering zfdang/remote-buddy static.yml failed."
           exit 1
