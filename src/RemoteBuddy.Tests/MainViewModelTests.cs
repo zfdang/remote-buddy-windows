@@ -1761,6 +1761,79 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void CommonPhraseOverlay_AnyNonPanelButtonDismissesWithoutExecutingMapping()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"phrase-dismiss-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            const ulong addr = 0x961B5CF862EB;
+            bt.ReadyAddresses.Add(addr);
+            var g10s = new RemoteDevice
+            {
+                Id = "g10s",
+                BluetoothAddress = addr,
+                Name = "G10S",
+                ModelType = RemoteModelType.G10SProBT,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.PlayPause,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TextSnippet, Text = "leaked-playpause" }
+                    },
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Back,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TextSnippet, Text = "leaked-back" }
+                    },
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Power,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TextSnippet, Text = "leaked-power" }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(g10s);
+            config.Current.SelectedDeviceId = g10s.Id;
+
+            var executed = new List<string?>();
+            int overlayClosed = 0;
+            using var vm = new MainViewModel(config, bt, a => executed.Add(a.Text))
+            {
+                CommonPhraseInserterForTest = new FakeCommonPhraseInserter()
+            };
+            vm.RequestCloseCommonPhraseOverlay += () => overlayClosed++;
+
+            // Any button outside the panel (PlayPause) closes the overlay without leaking its mapping
+            vm.ToggleCommonPhraseOverlay(addr);
+            vm.HandleDeviceButton(addr, RemoteButton.PlayPause, true);
+            vm.HandleDeviceButton(addr, RemoteButton.PlayPause, false);
+            Assert.Equal(1, overlayClosed);
+            Assert.Empty(executed);
+
+            // Back and Power always close the overlay too
+            vm.ToggleCommonPhraseOverlay(addr);
+            vm.HandleDeviceButton(addr, RemoteButton.Back, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Back, false);
+            Assert.Equal(2, overlayClosed);
+
+            vm.ToggleCommonPhraseOverlay(addr);
+            vm.HandleDeviceButton(addr, RemoteButton.Power, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Power, false);
+            Assert.Equal(3, overlayClosed);
+            Assert.Empty(executed);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            string phrasesPath = CommonPhraseStore.ResolveDefaultPathForConfigDirectory(path);
+            if (File.Exists(phrasesPath)) File.Delete(phrasesPath);
+        }
+    }
+
+    [Fact]
     public void CommonPhraseOverlay_InsertingSameButtonTwice_DoesNotSwallowSecondPress()
     {
         string path = Path.Combine(Path.GetTempPath(), $"phrase-repeat-{Guid.NewGuid():N}.json");

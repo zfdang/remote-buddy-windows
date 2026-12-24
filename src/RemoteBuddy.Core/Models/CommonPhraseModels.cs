@@ -97,11 +97,14 @@ public enum CommonPhraseRoutingAction
 public readonly record struct CommonPhraseRoutingDecision(CommonPhraseRoutingAction Action, RemoteButton Button = RemoteButton.None);
 
 /// <summary>
-/// Claims only panel controls from its owning input source. Held releases remain
-/// consumed after closing, so exit keys never leak into the foreground application.
+/// Routes every button from the overlay's owning input source while the panel is open:
+/// panel phrase buttons insert, while Back/Power and any other key dismiss the overlay.
+/// Held releases remain consumed after closing so dismiss keys never leak into the
+/// foreground application.
 /// </summary>
 public sealed class CommonPhraseRouting
 {
+    // Back/Power always dismiss, even on remotes whose phrase layout includes a Power slot.
     private static readonly HashSet<RemoteButton> ExitButtons = [RemoteButton.Back, RemoteButton.Power];
     private readonly HashSet<(string Source, RemoteButton Button)> _held = new();
     private readonly HashSet<RemoteButton> _phraseButtons = new();
@@ -130,9 +133,9 @@ public sealed class CommonPhraseRouting
     }
 
     public bool Claims(RemoteButton button, string source) =>
-        _held.Contains((source, button)) ||
-        (string.Equals(Owner, source, StringComparison.Ordinal) &&
-         (_phraseButtons.Contains(button) || ExitButtons.Contains(button)));
+        button != RemoteButton.None &&
+        (_held.Contains((source, button)) ||
+         string.Equals(Owner, source, StringComparison.Ordinal));
 
     public CommonPhraseRoutingDecision Handle(RemoteButton button, bool isDown, string source)
     {
@@ -149,16 +152,15 @@ public sealed class CommonPhraseRouting
             return new(CommonPhraseRoutingAction.Consumed);
         }
 
-        if (!string.Equals(Owner, source, StringComparison.Ordinal) ||
-            (!_phraseButtons.Contains(button) && !ExitButtons.Contains(button)))
+        if (button == RemoteButton.None || !string.Equals(Owner, source, StringComparison.Ordinal))
         {
             return new(CommonPhraseRoutingAction.Unhandled);
         }
 
         _held.Add(input);
         Owner = null;
-        return _phraseButtons.Contains(button)
-            ? new(CommonPhraseRoutingAction.Insert, button)
-            : new(CommonPhraseRoutingAction.Close, button);
+        return ExitButtons.Contains(button) || !_phraseButtons.Contains(button)
+            ? new(CommonPhraseRoutingAction.Close, button)
+            : new(CommonPhraseRoutingAction.Insert, button);
     }
 }

@@ -198,6 +198,8 @@ public sealed class CommonPhraseStoreTests : IDisposable
 
         Assert.True(routing.Claims(RemoteButton.Ok, "hid:01"));
         Assert.True(routing.Claims(RemoteButton.Back, "hid:01"));
+        Assert.True(routing.Claims(RemoteButton.PlayPause, "hid:01"));
+        Assert.False(routing.Claims(RemoteButton.None, "hid:01"));
         Assert.False(routing.Claims(RemoteButton.Ok, "hid:02"));
 
         var insert = routing.Handle(RemoteButton.Ok, isDown: true, "hid:01");
@@ -210,8 +212,22 @@ public sealed class CommonPhraseStoreTests : IDisposable
         Assert.Equal(CommonPhraseRoutingAction.Consumed, release.Action);
         Assert.False(routing.Claims(RemoteButton.Ok, "hid:01"));
 
-        // Every modeled remote now claims the D-pad and its physical extra buttons; Back/Power remain exit keys.
+        // Back and Power always dismiss even when Power is a phrase slot (G9N9N).
+        routing.Open("hid:g9", CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
+        Assert.Contains(RemoteButton.Power, CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
+        Assert.Equal(CommonPhraseRoutingAction.Close, routing.Handle(RemoteButton.Power, true, "hid:g9").Action);
+        routing.Open("hid:g9", CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
+        Assert.Equal(CommonPhraseRoutingAction.Close, routing.Handle(RemoteButton.Back, true, "hid:g9").Action);
+
+        // Any button outside the panel also dismisses and swallows its release.
+        routing.Open("hid:g9", CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
+        Assert.Equal(CommonPhraseRoutingAction.Unhandled, routing.Handle(RemoteButton.Home, false, "hid:g9").Action);
+        Assert.Equal(CommonPhraseRoutingAction.Close, routing.Handle(RemoteButton.PlayPause, true, "hid:g9").Action);
+        Assert.Equal(CommonPhraseRoutingAction.Consumed, routing.Handle(RemoteButton.PlayPause, false, "hid:g9").Action);
+
+        // A different input source cannot dismiss someone else's overlay.
         routing.Open("hid:mi", CommonPhraseStore.GetButtons(RemoteModelType.XiaomiRC003));
+        Assert.Equal(CommonPhraseRoutingAction.Unhandled, routing.Handle(RemoteButton.Back, true, "hid:other").Action);
         Assert.True(routing.Claims(RemoteButton.Ok, "hid:mi"));
         Assert.True(routing.Claims(RemoteButton.Up, "hid:mi"));
         Assert.True(routing.Claims(RemoteButton.Menu, "hid:mi"));

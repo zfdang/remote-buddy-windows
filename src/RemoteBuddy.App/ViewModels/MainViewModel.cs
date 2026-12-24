@@ -104,7 +104,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly CommonPhraseRouting _commonPhraseRouting = new();
     private bool _isCommonPhraseOverlayOpen;
     private CommonPhraseTarget? _commonPhraseTarget;
-    private readonly HashSet<ulong> _voiceOverlayDismissHeld = new();
     internal ICommonPhraseInserter CommonPhraseInserterForTest { get; set; } = new WindowsCommonPhraseInserter();
     internal nint CommonPhraseTargetWindowHandle => _commonPhraseTarget?.WindowHandle ?? 0;
     private readonly HashSet<ulong> _readyAddresses = new();
@@ -140,7 +139,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _buttonLogicalDown.Remove(key);
         foreach (var key in _activePressSource.Keys.Where(k => k.Address == address).ToArray())
             _activePressSource.Remove(key);
-        _voiceOverlayDismissHeld.Remove(address);
         string phraseSource = GetPhraseRoutingSource(address);
         if (string.Equals(_commonPhraseRouting.Owner, phraseSource, StringComparison.Ordinal))
         {
@@ -1264,19 +1262,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (ActiveOnboardingVm == null) ShowMappingPress(button, isDown, sourceDevice);
 
         string phraseSource = GetPhraseRoutingSource(address);
-        if (button == RemoteButton.Voice)
-        {
-            if (_isCommonPhraseOverlayOpen && isDown && string.Equals(_commonPhraseRouting.Owner, phraseSource, StringComparison.Ordinal))
-            {
-                _voiceOverlayDismissHeld.Add(address);
-                CloseCommonPhraseOverlay();
-                return;
-            }
-            if (!isDown && _voiceOverlayDismissHeld.Remove(address))
-            {
-                return;
-            }
-        }
         if (_commonPhraseRouting.Claims(button, phraseSource))
         {
             var decision = _commonPhraseRouting.Handle(button, isDown, phraseSource);
@@ -1286,6 +1271,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     InsertCommonPhrase(decision.Button);
                     return;
                 case CommonPhraseRoutingAction.Close:
+                    AppLogger.Info($"Common phrase overlay dismissed by button={decision.Button}, addr=0x{address:X12}, source={source}", "MainViewModel");
                     CloseCommonPhraseOverlay();
                     return;
                 case CommonPhraseRoutingAction.Consumed:
