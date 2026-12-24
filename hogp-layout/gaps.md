@@ -3,13 +3,13 @@
 本文记录 `HidOverGattLayouts.cs` 相对于 Winbindex x64 索引的已知缺口，以及后续收到新的
 `microsoft.bluetooth.profiles.hidovergatt.dll` 时如何扩展布局表与 PA30 还原源池。
 
-> 解析原理、MSDL 撞库与版本/哈希矛盾处理见 [hogp-layout-maintenance.md](hogp-layout-maintenance.md)。
+> 解析原理、MSDL 撞库与版本/哈希矛盾处理见 [maintenance.md](maintenance.md)。
 > 布局表内 `? … INFERRED` 行是未验证的位置推断，**不得**直接当作运行时布局。
 
 ## 当前状态
 
-- 布局表共 117 条；Winbindex x64 共 69 条，重叠 43 条，缺口 26 条。
-- 其中 20 条在布局表对应分支位置留有 `? … INFERRED` 未验证候选。
+- 布局表共 118 条；Winbindex x64 共 69 条，重叠 44 条，缺口 25 条。
+- 其中 19 条在布局表对应分支位置留有 `? … INFERRED` 未验证候选。
 - 本地真实 PE 源池不入库：按真实 SHA-256 保存所有可获取的完整 DLL（含 MSDL 撞库返回的其他版本）。
 
 ## 缺口分类
@@ -32,7 +32,6 @@
 | B | 18362 | 10.0.18362.1 | `c2df20af84831d4a11ed2223bbd5a3b2f0b6dfa5ce2b8125a5c14d6abb182e61` | `e8575f65e0d8e5a2ec5485bce538f4c4` | 207360 | 0 | 0xEB64,24 (EDGE) |
 | B | 18362 | 10.0.18362.1316 | `74cec06c599ccea1d113efd8b29a9487f01099a7168de59f0a02a4bdeac2c5c4` | `cc77f5c5780ae4eb3c8e80b30313cc9b` | 207360 | 31 | 0xEB64,24 (EDGE) |
 | C | 19041 | 10.0.19041.3570 | `e74b913a4603d8a52ad5e0046839c7937cff2d75cb7c03f8c0c92bd6941f3d03` | `aac468629d103fdd8e77574e3cc86feb` | 194560 | 1 | 0xF1B8,24 (SAME) |
-| C | 19041 | 10.0.19041.5848 | `2f8c0e79c97c3db304306413b638e1feb36463e1566b15728dc6aeded7d0e081` | `9c78bfa02f05f087d86fa0a71ebfe01d` | 219136 | 36 | 0xF1B8,24 (DIFF) |
 | D | 22000 | 10.0.22000.1 | `7f8b32d7c9871957a6432f28cb7181c2cb72dbe84e49d7fb7966a340210fca3f` | `34e3581ace7786dd669b609798b81629` | 221184 | 0 | 0x135C4,24 (EDGE) |
 | D | 22000 | 10.0.22000.653 | `cf1a68e877f582b64fcd47a615e43450e79e962395c5b09c595de2f6efefeb4f` | `0be4b653063f2945266bf9cc6b517a5d` | 221184 | 35 | 0x135C4,24 (EDGE) |
 | D | 22000 | 10.0.22000.2600 | `15b4e485a0bb9bf06e875e95178f14f8c4842b8a450f220a87b111a9cc144a1d` | `be251d952a7eb9189f548d42a69d5b2b` | 221184 | 12 | 0x135C4,24 (SAME) |
@@ -57,13 +56,14 @@
 实测 `msdelta.dll!ApplyDeltaB` 不要求精确基线，用同分支、尺寸接近的任意真实 DLL 作源，
 只要输出 MD5 等于 `TargetHash`，即还原出微软官方目标 DLL 的精确字节。
 
-已还原并验证入表 6 条：
+已还原并验证入表 7 条：
 
 | SHA-256 | 版本 | RVA / MAC 偏移 |
 | --- | --- | --- |
 | `19dc8cb52c2bdf577bfc9451719f7bfd267671dbf501a56ad58eb903f8426c20` | 10.0.19041.1 | `0xF1B8` / 24 |
 | `68347e2a71a5204066be5dc2533de9b139c32265e5a8ad31323ef1388e754a83` | 10.0.19041.3636 (issue #207) | `0xF1B8` / 24 |
 | `8d8f902eba79fca768442b562a43a986b5c5c2b7088f78e7a865e6525fb0f7f1` | 10.0.19041.4355 | `0xF1B8` / 24 |
+| `2f8c0e79c97c3db304306413b638e1feb36463e1566b15728dc6aeded7d0e081` | 10.0.19041.5848 | `0xF378` / 24 |
 | `82ce390cfa5b9f8cc8f37fd5d3bec8ab54f00952e1cc69235eb2a7eda341a67b` | 10.0.17763.1 | `0xCD80` / 24 |
 | `89779c75ebd3941ef2989281a9f8c9b7b1a6a9d35115be26accb5ad025d1605d` | 10.0.17763.7309 | `0xCD40` / 24 |
 | `b2a4ae4829ae36991ef334ded3c2fe0ee89f4185c2e625954a5bf652120f8451` | (no version) | `0xCD40` / 24 |
@@ -88,7 +88,7 @@
    新增的 18362 分支真实 DLL 可能直接解开上述两个未解 PA30。
 5. **批量扩充源池**：需要重新扫描全量 Winbindex 时运行 `python3 hogp-layout/hogp_msdl_harvest.py`，
    它会下载全部 MSDL URL 并**保留撞库返回的真实 PE**（`hogp_layout_tool.py fetch` 默认会删除撞库文件）。
-6. **无公开 PDB 的兜底**：按 [hogp-layout-maintenance.md](hogp-layout-maintenance.md) 的反汇编流程人工定位
+6. **无公开 PDB 的兜底**：按 [maintenance.md](maintenance.md) 的反汇编流程人工定位
    `HogpGattAdapter::OnReportValueChanged` 与 `this + AddressOffset` 的 6 字节 MAC 读取，记录依据后再入表。
 
 ## 已验证的获取边界

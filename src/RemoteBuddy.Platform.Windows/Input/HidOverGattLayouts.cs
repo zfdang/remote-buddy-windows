@@ -64,7 +64,7 @@ public static class HidOverGattLayouts
             //     ? 10.0.18362.1316 · 74cec06c599c… · INFERRED 0xEB64, 24 (EDGE between 18362.329..None) · unverified, not in lookup table · KB4598229/KB4598298
 
             // ── Windows 10 2004 / 20H2 / 21H1 / 21H2 / 22H2 · 10.0.19041 ─────────────────────────
-            //     8 verified patches · RVA chain: 0xF1B8 → 0xF378 · MAC offset: 24
+            //     9 verified patches · RVA chain: 0xF1B8 → 0xF378 · MAC offset: 24
             ["19dc8cb52c2bdf577bfc9451719f7bfd267671dbf501a56ad58eb903f8426c20"] = new(0xF1B8, 24, "10.0.19041.1"), // 2004, 20H2
             ["bd21283baeaa3d01058bce30323b4f930bbd061b68366773a29376684b27e62b"] = new(0xF1B8, 24, "10.0.19041.746"), // 2004, 20H2, 21H1, 21H2, 22H2 · KB4598242/KB4598291
             ["440a7fec332fa1d4c03070e000c632d1b1a433b13d46434f95606ff8e548848b"] = new(0xF1B8, 24, "10.0.19041.1001"),
@@ -73,8 +73,8 @@ public static class HidOverGattLayouts
             ["aa5b49cc5466384d15268fa41b078da0a8cf6aa916f8b3f235d5c8d67754cd4d"] = new(0xF1B8, 24, "10.0.19041.4170"),
             ["8d8f902eba79fca768442b562a43a986b5c5c2b7088f78e7a865e6525fb0f7f1"] = new(0xF1B8, 24, "10.0.19041.4355"), // 21H2, 22H2 · KB5036979/KB5037768
             ["38bc43fddd625df4a35c27d66a937188cd1b161cecf0bd17d30d8323f1feae76"] = new(0xF1B8, 24, "10.0.19041.5125"),
-            //     ? 10.0.19041.5848 · 2f8c0e79c97c… · INFERRED 0xF1B8, 24 (DIFF between 19041.5125..19041.7811) · unverified, not in lookup table · KB5058379/KB5058481
-            ["c3ecffe0efcaf9b540d87d9e818c4742a79f6435fbb96ac2a6af937372bf7afe"] = new(0xF378, 24, "10.0.19041.7811"), // ◀ layout change: RVA 0xF1B8 → 0xF378
+            ["2f8c0e79c97c3db304306413b638e1feb36463e1566b15728dc6aeded7d0e081"] = new(0xF378, 24, "10.0.19041.5848"), // ◀ layout change: RVA 0xF1B8 → 0xF378; 21H2, 22H2 · KB5058379/KB5058481
+            ["c3ecffe0efcaf9b540d87d9e818c4742a79f6435fbb96ac2a6af937372bf7afe"] = new(0xF378, 24, "10.0.19041.7811"),
 
             // ── Windows 11 21H2 · 10.0.22000 ─────────────────────────────────────────────────────
             //     2 verified patches · RVA chain: 0x135C4 · MAC offset: 24
