@@ -188,7 +188,9 @@ public partial class App : Application
         _memoryManager = new TrayMemoryManager(
             canTrimNow: CanTrimBackgroundMemory,
             releaseUiCaches: ReleaseBackgroundUiCaches,
-            dispatcher: Dispatcher);
+            dispatcher: Dispatcher,
+            canReleaseCaches: CanReleaseBackgroundUiCaches,
+            keepRetryingAfterBackoff: true);
 
         // Create a lightweight hidden Win32 window for tray notifications, RawInput,
         // clipboard ownership, and OS broadcasts without instantiating WPF MainWindow.
@@ -448,13 +450,16 @@ public partial class App : Application
         }
     }
 
-    private bool CanTrimBackgroundMemory() =>
+    private bool CanReleaseBackgroundUiCaches() =>
         !_isExplicitExit &&
         Volatile.Read(ref _isShuttingDown) == 0 &&
         !_isSystemShutdown &&
         Volatile.Read(ref _mainWindow) == null &&
         Volatile.Read(ref _activeDialogCount) == 0 &&
-        _trayHost is { HasTransientWindowsOpen: false } &&
+        _trayHost is { HasTransientWindowsOpen: false };
+
+    private bool CanTrimBackgroundMemory() =>
+        CanReleaseBackgroundUiCaches() &&
         _mainViewModel is { IsVoiceActive: false };
 
     private void ReleaseBackgroundUiCaches()
@@ -671,7 +676,10 @@ public partial class App : Application
         _exitRequestWait = null;
         _exitRequestEvent?.Dispose();
         _exitRequestEvent = null;
-        if (_mainViewModel != null) _mainViewModel.GeneralVm.ColorModeChanged -= RefreshColorModeIfApplied;
+        if (_mainViewModel != null)
+        {
+            _mainViewModel.GeneralVm.ColorModeChanged -= RefreshColorModeIfApplied;
+        }
         _trayHost?.Dispose();
         _trayHost = null;
         _mainViewModel?.Dispose();
