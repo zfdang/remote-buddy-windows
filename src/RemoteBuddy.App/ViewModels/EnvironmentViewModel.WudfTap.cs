@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Runtime.InteropServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -360,8 +361,83 @@ public partial class EnvironmentViewModel
 
     internal Func<IReadOnlyList<ulong>, Task<WudfHostRestartResult>>? RestartWudfHostHandler { get; set; }
 
+    private UnknownHogpDllInfo? _unknownHogpDllInfo;
+    private bool _isReportingUnknownHogpDll;
+    private string? _unknownHogpDllUploadStatusText;
+
+    /// <summary>Test seam for the DLL file picker; never set in production.</summary>
+    internal Func<string?>? UnknownDllPickerOverride { get; set; }
+    internal string? UnknownDllUploadRootOverride { get; set; }
+
+    public bool ShowUnknownHogpDllSection => _unknownHogpDllInfo is not null;
+
+    public string UnknownHogpDllSummaryText => _unknownHogpDllInfo is { } info
+        ? AppLocalization.Format("Env_Wudf_Hogp_UnknownSummary", info.FileVersion, info.Sha256[..12])
+        : string.Empty;
+
+    public bool CanReportUnknownHogpDll => _unknownHogpDllInfo is not null && !_isReportingUnknownHogpDll;
+
+    public string UnknownHogpDllUploadStatusText => _unknownHogpDllUploadStatusText ?? string.Empty;
+    public bool HasUnknownHogpDllUploadStatus => !string.IsNullOrEmpty(UnknownHogpDllUploadStatusText);
+
     [RelayCommand]
     private void DownloadFullPackage() => OpenUrlAction(AppLinks.WebsiteUrl);
+
+    [RelayCommand]
+    private void ReportUnknownHogpDll()
+    {
+        if (_unknownHogpDllInfo is not { } info || _isReportingUnknownHogpDll)
+            return;
+
+        _isReportingUnknownHogpDll = true;
+        _unknownHogpDllUploadStatusText = AppLocalization.Get("Env_Wudf_Hogp_Report_Running");
+        NotifyWudfSummaryChanged();
+        try
+        {
+            string? picked = UnknownDllPickerOverride is { } picker ? picker() : PickUnknownDllFile();
+            if (string.IsNullOrWhiteSpace(picked))
+            {
+                _unknownHogpDllUploadStatusText = string.Empty;
+                return;
+            }
+
+            string? prepared = UnknownHogpDllReporter.PrepareUploadCopy(picked, info.Sha256, UnknownDllUploadRootOverride);
+            if (prepared is null)
+            {
+                _unknownHogpDllUploadStatusText = AppLocalization.Format(
+                    "Env_Wudf_Hogp_Report_HashMismatch", UnknownHogpDllReporter.DllFileName);
+                return;
+            }
+
+            OpenUrlAction(UnknownHogpDllReporter.BuildIssueUrl(info));
+            _unknownHogpDllUploadStatusText = AppLocalization.Format("Env_Wudf_Hogp_Report_Ready", prepared);
+            AppLogger.Info($"Prepared unknown hidovergatt.dll report (sha256={info.Sha256}, build={info.WindowsBuild})", "EnvironmentViewModel");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"Failed to prepare unknown hidovergatt.dll report: {ex}", "EnvironmentViewModel");
+            _unknownHogpDllUploadStatusText = AppLocalization.Format("Env_Wudf_Hogp_Report_Error", ex.Message);
+        }
+        finally
+        {
+            _isReportingUnknownHogpDll = false;
+            NotifyWudfSummaryChanged();
+        }
+    }
+
+    private static string? PickUnknownDllFile()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = AppLocalization.Get("Env_Wudf_Hogp_Report_PickerTitle"),
+            InitialDirectory = Path.GetDirectoryName(HidOverGattLayouts.DefaultModulePath),
+            FileName = UnknownHogpDllReporter.DllFileName,
+            Filter = $"{UnknownHogpDllReporter.DllFileName}|{UnknownHogpDllReporter.DllFileName}|*.*|*.*",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
 
     [RelayCommand]
     private async Task RestartWudfHostAsync()
@@ -440,7 +516,15 @@ public partial class EnvironmentViewModel
             HidOverGattLayouts.DefaultModulePath,
             out var layout,
             out string hogpSha256);
+        UpdateUnknownHogpDllInfo(matched ? null : UnknownHogpDllReporter.Inspect());
         UpdateWudfHidOverGattInfo(matched, hogpSha256, matched ? layout : null);
+    }
+
+    internal void UpdateUnknownHogpDllInfo(UnknownHogpDllInfo? info)
+    {
+        _unknownHogpDllInfo = info;
+        _unknownHogpDllUploadStatusText = null;
+        NotifyWudfSummaryChanged();
     }
 
     internal void UpdateWudfGadgetAssetInfo(WudfGadgetAssetState state, string? actualSha256)
@@ -539,6 +623,11 @@ public partial class EnvironmentViewModel
         OnPropertyChanged(nameof(CanRestartWudfHost));
         OnPropertyChanged(nameof(WudfHostRestartStatusText));
         OnPropertyChanged(nameof(HasWudfHostRestartStatus));
+        OnPropertyChanged(nameof(ShowUnknownHogpDllSection));
+        OnPropertyChanged(nameof(UnknownHogpDllSummaryText));
+        OnPropertyChanged(nameof(CanReportUnknownHogpDll));
+        OnPropertyChanged(nameof(UnknownHogpDllUploadStatusText));
+        OnPropertyChanged(nameof(HasUnknownHogpDllUploadStatus));
         OnPropertyChanged(nameof(WudfInjectionNeedsAttention));
     }
 }

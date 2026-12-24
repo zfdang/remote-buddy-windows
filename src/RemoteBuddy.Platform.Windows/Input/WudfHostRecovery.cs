@@ -37,7 +37,20 @@ public static class WudfHostRecovery
         if (!OperatingSystem.IsWindows() || bluetoothAddress == 0)
             return false;
 
-        foreach (var node in WudfHostLocator.EnumerateWindowsHidNodes())
+        return TryFindHidInstanceId(WudfHostLocator.EnumerateWindowsHidNodes(), bluetoothAddress, out instanceId);
+    }
+
+    internal static bool TryFindHidInstanceId(
+        IReadOnlyList<WudfRegistryHidNode> nodes,
+        ulong bluetoothAddress,
+        out string instanceId)
+    {
+        instanceId = string.Empty;
+        if (bluetoothAddress == 0)
+            return false;
+
+        string busLeaf = WudfHostLocator.BthLeEnumKeyPath.Split('\\')[^1];
+        foreach (var node in nodes)
         {
             if (!node.ServiceKeyName.StartsWith(WudfHostLocator.HidServicePrefix, StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -45,7 +58,7 @@ public static class WudfHostRecovery
                 nodeMac != bluetoothAddress)
                 continue;
 
-            string candidate = node.ServiceKeyName + "\\" + node.InstanceName;
+            string candidate = $"{busLeaf}\\{node.ServiceKeyName}\\{node.InstanceName}";
             if (!IsSafeInstanceId(candidate))
                 continue;
 

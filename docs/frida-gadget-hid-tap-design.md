@@ -1,6 +1,7 @@
 # Frida Gadget 驱动宿主 HID 拦截设计（当前生产架构）
 
 > **状态**：当前 Windows 生产输入架构（需管理员权限）。已取代早期的 Raw Input + 直接 HID + BthPort ETW 组合路线；生产代码中不再使用 `WH_KEYBOARD_LL` 与 BthPort ETW 采集。
+> Frida 注入、Gadget 配置与 `Interceptor` Hook 的底层原理见 [Frida 工作原理与本项目实践](frida-internals.md)。
 
 Remote Buddy 以 **Frida Gadget 注入 `WUDFHost.exe`** 的方式，在 Windows 蓝牙 HID 驱动宿主内部按物理遥控器精确接管 HID 报告。输入分为 **non-managed（非托管）** 与 **managed（托管）** 两类，判定内置在设备定义中：
 

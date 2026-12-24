@@ -109,6 +109,26 @@
                                FontSize="12.5" TextWrapping="Wrap" Margin="0,4,0,8"
                                Visibility="{Binding HasWudfAssetGuidance, Converter={StaticResource BoolToVisibilityConverter}}"/>
 
+                    <Border Background="{Binding WudfStatusBadgeBgColor, Converter={StaticResource ThemeBrushConverter}}"
+                            BorderBrush="{Binding WudfStatusBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}"
+                            BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,10,0,4"
+                            Visibility="{Binding ShowUnknownHogpDllSection, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <StackPanel>
+                            <TextBlock Text="{resources:Loc Env_Wudf_Hogp_UnknownTitle}" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{Binding WudfStatusBadgeColor, Converter={StaticResource ThemeBrushConverter}}"/>
+                            <TextBlock Text="{resources:Loc Env_Wudf_Hogp_UnknownDesc}" Margin="0,8,0,0" FontSize="12.5"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                            <TextBlock Text="{Binding UnknownHogpDllSummaryText}" Margin="0,6,0,0" FontSize="12"
+                                       FontFamily="Consolas" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                            <Button Content="{resources:Loc Env_Wudf_Hogp_ReportButton}" Margin="0,12,0,0" Padding="14,8"
+                                    HorizontalAlignment="Left" Command="{Binding ReportUnknownHogpDllCommand}"
+                                    IsEnabled="{Binding CanReportUnknownHogpDll}"/>
+                            <TextBlock Text="{Binding UnknownHogpDllUploadStatusText}" Margin="0,8,0,0" FontSize="12.5"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}"
+                                       Visibility="{Binding HasUnknownHogpDllUploadStatus, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                        </StackPanel>
+                    </Border>
+
                     <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,10,0,12"/>
 
                     <TextBlock Text="{resources:Loc Env_Wudf_DevicesTitle}" FontWeight="SemiBold"

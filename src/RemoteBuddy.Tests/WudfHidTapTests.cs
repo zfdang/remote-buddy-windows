@@ -1530,6 +1530,22 @@ public class WudfHidTapTests
     }
 
     [Fact]
+    public void WudfHostRecovery_TryFindHidInstanceId_IncludesBusPrefix()
+    {
+        const string serviceKey = @"{00001812-0000-1000-8000-00805f9b34fb}_Dev_VID&01620a_PID&0407_REV&0000_961b5cf862eb";
+        const string expected = @"BTHLEDevice\{00001812-0000-1000-8000-00805f9b34fb}_Dev_VID&01620a_PID&0407_REV&0000_961b5cf862eb\9&1fc1aee&0&0023";
+        var nodes = new[]
+        {
+            new WudfRegistryHidNode(serviceKey, "9&1fc1aee&0&0023", Guid.Parse("202617d8-f1e5-57e8-bae2-5ae8bd66ec0e"), null)
+        };
+
+        Assert.True(WudfHostRecovery.TryFindHidInstanceId(nodes, 0x961B5CF862EB, out string instanceId));
+        Assert.Equal(expected, instanceId);
+        Assert.True(WudfHostRecovery.IsSafeInstanceId(instanceId));
+        Assert.False(WudfHostRecovery.TryFindHidInstanceId(nodes, 0x4754514CA28D, out _));
+    }
+
+    [Fact]
     public void WudfHostRecovery_RestartHidDevice_RequiresElevationAndValidatesCommand()
     {
         const string safeId = @"BTHLEDevice\{00001812-0000-1000-8000-00805f9b34fb}_Dev_VID&01620a_PID&0407_REV&0000_961b5cf862eb\9&1fc1aee&0&0023";
@@ -1614,6 +1630,84 @@ public class WudfHidTapTests
         finally
         {
             AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
+
+    [Fact]
+    public void UnknownHogpDllReporter_PreparesVerifiedCopyAndIssue()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "rb-unknown-hogp-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string dll = Path.Combine(root, UnknownHogpDllReporter.DllFileName);
+            File.WriteAllText(dll, "fake-hidovergatt-binary-for-offset-analysis");
+            Assert.True(UnknownHogpDllReporter.TryComputeSha256(dll, out string sha));
+            var info = new UnknownHogpDllInfo(
+                @"C:\Windows\System32\drivers\umdf\microsoft.bluetooth.profiles.hidovergatt.dll",
+                sha, "10.0.99999.1000", "10.0.99999.1000", "99999.1000", "26-12-24.1");
+
+            Assert.Null(UnknownHogpDllReporter.PrepareUploadCopy(dll, "0" + sha[1..], Path.Combine(root, "uploads")));
+            string? copy = UnknownHogpDllReporter.PrepareUploadCopy(dll, sha, Path.Combine(root, "uploads"));
+            Assert.NotNull(copy);
+            Assert.Equal(File.ReadAllBytes(dll), File.ReadAllBytes(copy));
+
+            string url = UnknownHogpDllReporter.BuildIssueUrl(info);
+            string decoded = Uri.UnescapeDataString(url);
+            Assert.StartsWith("https://github.com/zfdang/remote-buddy-windows/issues/new?", url);
+            Assert.Contains(sha, decoded);
+            Assert.Contains("10.0.99999.1000", decoded);
+            Assert.Contains("HogpGattAdapter::OnReportValueChanged", decoded);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void EnvironmentViewModel_ReportUnknownHogpDllCommand_PreparesAttachmentAndOpensIssue()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "rb-unknown-hogp-vm-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string dll = Path.Combine(root, UnknownHogpDllReporter.DllFileName);
+            File.WriteAllText(dll, "fake-hidovergatt-binary");
+            Assert.True(UnknownHogpDllReporter.TryComputeSha256(dll, out string sha));
+            var info = new UnknownHogpDllInfo(
+                HidOverGattLayouts.DefaultModulePath, sha, "10.0.99999.1000", "10.0.99999.1000", "99999.1000", "26-12-24.1");
+
+            var vm = new EnvironmentViewModel(() => true);
+            vm.UpdateUnknownHogpDllInfo(info);
+            Assert.True(vm.ShowUnknownHogpDllSection);
+            Assert.True(vm.CanReportUnknownHogpDll);
+            Assert.Contains(sha[..12], vm.UnknownHogpDllSummaryText);
+
+            string? openedUrl = null;
+            vm.OpenUrlAction = url => openedUrl = url;
+            vm.UnknownDllUploadRootOverride = Path.Combine(root, "uploads");
+            vm.UnknownDllPickerOverride = () => dll;
+            vm.ReportUnknownHogpDllCommand.Execute(null);
+
+            Assert.NotNull(openedUrl);
+            Assert.Contains(sha, Uri.UnescapeDataString(openedUrl));
+            Assert.Contains("拖入", vm.UnknownHogpDllUploadStatusText);
+            Assert.True(vm.CanReportUnknownHogpDll);
+
+            vm.UnknownDllPickerOverride = () => null;
+            vm.ReportUnknownHogpDllCommand.Execute(null);
+            Assert.False(vm.HasUnknownHogpDllUploadStatus);
+
+            string wrong = Path.Combine(root, "wrong.dll");
+            File.WriteAllText(wrong, "different binary");
+            vm.UnknownDllPickerOverride = () => wrong;
+            vm.ReportUnknownHogpDllCommand.Execute(null);
+            Assert.Contains("SHA-256", vm.UnknownHogpDllUploadStatusText);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
         }
     }
 }
