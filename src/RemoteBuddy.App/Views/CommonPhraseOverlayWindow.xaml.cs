@@ -7,7 +7,6 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using RemoteBuddy.App.Resources;
-using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
@@ -89,6 +88,13 @@ public partial class CommonPhraseOverlayWindow : Window
         BtnRight.Tag = RemoteButton.Right;
         BtnOk.Tag = RemoteButton.Ok;
 
+        var directionBrush = UiTheme.Brush("#A6ADB9");
+        IconUp.Content = RemoteButtonIcons.Create(model, RemoteButton.Up, 17, directionBrush);
+        IconDown.Content = RemoteButtonIcons.Create(model, RemoteButton.Down, 17, directionBrush);
+        IconLeft.Content = RemoteButtonIcons.Create(model, RemoteButton.Left, 17, directionBrush);
+        IconRight.Content = RemoteButtonIcons.Create(model, RemoteButton.Right, 17, directionBrush);
+        IconOk.Content = RemoteButtonIcons.Create(model, RemoteButton.Ok, 22, Brushes.White);
+
         string unassigned = AppLocalization.Get("CommonPhrases_Unassigned");
         LabelUp.Text = store.GetPhrase(RemoteButton.Up)?.Label ?? unassigned;
         LabelDown.Text = store.GetPhrase(RemoteButton.Down)?.Label ?? unassigned;
@@ -99,9 +105,9 @@ public partial class CommonPhraseOverlayWindow : Window
         ExtraRowsPanel.Children.Clear();
         foreach (var row in CommonPhraseStore.GetExtraButtonRows(model))
         {
-            var grid = new Grid { Margin = new Thickness(0, 6, 0, 6) };
+            var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             for (int col = 0; col < 2 && col < row.Length; col++)
@@ -110,31 +116,22 @@ public partial class CommonPhraseOverlayWindow : Window
                 var button = new Button
                 {
                     Tag = btn,
-                    Padding = new Thickness(4, 4, 4, 4),
+                    Padding = new Thickness(3),
                     Background = Brushes.Transparent,
                     BorderBrush = Brushes.Transparent,
                     HorizontalContentAlignment = HorizontalAlignment.Center
                 };
                 button.Click += OnButtonClick;
 
-                string glyph = CommonPhrasesViewModel.GetShortButtonGlyph(btn);
                 var cap = new Border
                 {
-                    Width = 44,
-                    Height = 44,
-                    CornerRadius = new CornerRadius(22),
+                    Width = 38,
+                    Height = 38,
+                    CornerRadius = new CornerRadius(19),
                     Background = UiTheme.Brush("#FF2E323B"),
                     BorderBrush = UiTheme.Brush("#38FFFFFF"),
                     BorderThickness = new Thickness(1),
-                    Child = new TextBlock
-                    {
-                        Text = glyph,
-                        FontSize = glyph.Length > 2 ? 12 : 15,
-                        FontWeight = FontWeights.SemiBold,
-                        Foreground = UiTheme.Brush("#FFFFFF"),
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center
-                    }
+                    Child = RemoteButtonIcons.Create(model, btn, 20, Brushes.White)
                 };
 
                 var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
@@ -146,8 +143,8 @@ public partial class CommonPhraseOverlayWindow : Window
                     Foreground = UiTheme.Brush("#D9FFFFFF"),
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     TextAlignment = TextAlignment.Center,
-                    MaxWidth = 126,
-                    Margin = new Thickness(0, 5, 0, 0)
+                    MaxWidth = 120,
+                    Margin = new Thickness(0, 4, 0, 0)
                 });
                 button.Content = stack;
                 Grid.SetColumn(button, col == 0 ? 0 : 2);
