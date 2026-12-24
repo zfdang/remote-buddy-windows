@@ -17,7 +17,7 @@ public static class WudfGadgetScript
     public const int MaxInterceptLeaseMs = 5000;
     public const string ScriptBuildId = "rb-wudf-tap-3";
 
-    public static string BuildConfigJson(int port, string sessionToken)
+    public static string BuildConfigJson(int port, string sessionToken, long reloadNonce = 0)
     {
         var config = new
         {
@@ -29,7 +29,8 @@ public static class WudfGadgetScript
                 {
                     host = "127.0.0.1",
                     port,
-                    token = sessionToken
+                    token = sessionToken,
+                    reload_nonce = reloadNonce
                 },
                 on_change = "reload"
             },
@@ -40,15 +41,18 @@ public static class WudfGadgetScript
         return JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }) + "\n";
     }
 
-    public static string BuildScriptSource(int port = -1, string sessionToken = "") => ScriptTemplate
+    public static string BuildScriptSource(int port = -1, string sessionToken = "", long reloadNonce = 0) => ScriptTemplate
         .Replace("__INTERCEPT_PROTOCOL__", InterceptProtocolVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))
         .Replace("__SCRIPT_BUILD_ID__", ScriptBuildId)
         .Replace("__MAX_INTERCEPT_LEASE_MS__", MaxInterceptLeaseMs.ToString(System.Globalization.CultureInfo.InvariantCulture))
         .Replace("__UMDF_COPY_IOCTL__", $"0x{UmdfCopyIoctl:X8}")
         .Replace("__SCRIPT_PORT__", port.ToString(System.Globalization.CultureInfo.InvariantCulture))
-        .Replace("__SCRIPT_TOKEN__", JsonSerializer.Serialize(sessionToken ?? string.Empty));
+        .Replace("__SCRIPT_TOKEN__", JsonSerializer.Serialize(sessionToken ?? string.Empty))
+        .Replace("__RELOAD_NONCE__", reloadNonce.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     private const string ScriptTemplate = """
+        // Unique per staged script so Gadget on_change=reload sees a fresh file on recovery.
+        const RELOAD_NONCE = __RELOAD_NONCE__;
         const UMDF_COPY_IOCTL = __UMDF_COPY_IOCTL__;
         const EXPECTED_KBD_LENGTH = 9;
         const EXPECTED_CONSUMER_LENGTH = 3;
@@ -56,7 +60,7 @@ public static class WudfGadgetScript
         const INTERCEPT_PROTOCOL = __INTERCEPT_PROTOCOL__;
         const SCRIPT_BUILD_ID = "__SCRIPT_BUILD_ID__";
         const HEARTBEAT_INTERVAL_MS = 5000;
-        const HOGP_STALL_REBUILD_MS = 15000;
+        const HOGP_STALL_DETECT_MS = 15000;
         const RECONNECT_DELAY_MS = 1000;
         const MAX_INTERCEPT_LEASE_MS = __MAX_INTERCEPT_LEASE_MS__;
         const SCRIPT_PORT = __SCRIPT_PORT__;
@@ -95,8 +99,6 @@ public static class WudfGadgetScript
         let copyHealth = { ioctl_calls: 0, layout_matches: 0, intercepted_reports: 0, copy_failures: 0, last_ntstatus: 0 };
         let hogpDiag = { calls: 0, mac_matches: 0, mac_mismatches: 0, buffer_failures: 0, reports_emitted: 0, first_mac: "", first_raw: "", first_error: "" };
         let hogpInstallKey = "";
-        let hogpSavedLayout = null;
-        let hogpSavedMacMap = new Map();
         let lastHogpEnableMs = 0;
         let lastHogpCallbackMs = 0;
         let hogpStallReported = false;
@@ -460,13 +462,14 @@ public static class WudfGadgetScript
           }
         }
 
-        function installHogpHook(layout, macMap, force = false) {
+        function installHogpHook(layout, macMap) {
           const key = layout && typeof layout === "object"
             ? `${Number(layout.rva)}:${Number(layout.address_offset)}`
             : "disabled";
-          if (!force && hogpInterceptor !== null && hogpInstallKey === key) {
-            // Same layout is already attached: refresh target MACs only.
-            // Repeated detach/reattach on each enable() was observed to stall HOGP callbacks.
+          if (hogpInterceptor !== null && hogpInstallKey === key) {
+            // Never detach/reattach an active HOGP Interceptor in-place. Both repeated enable()
+            // and stall-driven rebuilds were observed to permanently stop OnReportValueChanged
+            // callbacks; recovery requires a full Gadget script reload from the app side.
             refreshHogpTargetMacs(macMap);
             hogpHookState = "ready";
             return;
@@ -476,8 +479,6 @@ public static class WudfGadgetScript
             hogpInterceptor = null;
           }
           hogpInstallKey = key;
-          hogpSavedLayout = layout;
-          hogpSavedMacMap = macMap instanceof Map ? new Map(macMap) : new Map();
           if (!layout || typeof layout !== "object") {
             hogpHookState = "disabled";
             hogpTargetMacs.clear();
@@ -953,17 +954,17 @@ public static class WudfGadgetScript
           } else {
             if (hogpDiag.calls > 0) hogpStallReported = false;
             if (hogpHookState === "ready" && targets.size > 0 && !hogpStallReported &&
-                lastHogpEnableMs > 0 && Date.now() - lastHogpEnableMs > HOGP_STALL_REBUILD_MS &&
-                Date.now() - lastHogpCallbackMs > HOGP_STALL_REBUILD_MS) {
+                lastHogpEnableMs > 0 && Date.now() - lastHogpEnableMs > HOGP_STALL_DETECT_MS &&
+                Date.now() - lastHogpCallbackMs > HOGP_STALL_DETECT_MS) {
               hogpStallReported = true;
-              try {
-                installHogpHook(hogpSavedLayout, hogpSavedMacMap, true);
-                lastHogpEnableMs = Date.now();
-                lastHogpCallbackMs = Date.now();
-                emit({ kind: "hogp_hook_rebuilt", reason: "stalled_after_enable" });
-              } catch (_err) {
-                hogpHookState = "hook_exception";
-              }
+              // Ask the app to stage a fresh script so Gadget reloads and reattaches cleanly.
+              // In-place detach/reattach permanently kills HOGP callbacks on this host.
+              emit({
+                kind: "hogp_hook_stalled",
+                reason: "stalled_after_enable",
+                reload_nonce: RELOAD_NONCE,
+                calls: hogpDiag.calls
+              });
             }
             emit({
               kind: "heartbeat",

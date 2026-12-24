@@ -46,6 +46,7 @@ public sealed class WudfHidTapReceiver : IDisposable
 {
     public const int DefaultLeaseMs = 4000;
     public const int LeaseRenewIntervalMs = 1500;
+    public const long HogpReloadThrottleMs = 20000;
 
     public event Action<ulong, RemoteButton, bool, bool>? KeyboardButtonEvent;
     public event Action<ulong, RemoteButton, bool, bool>? ConsumerButtonEvent;
@@ -59,6 +60,12 @@ public sealed class WudfHidTapReceiver : IDisposable
     /// (e.g. Xiaomi 0xF1 Back, 0x80/0x81 volume) are decoded from Hook reports.
     /// </summary>
     public Func<ulong, IRemoteDefinition?>? DefinitionResolver { get; set; }
+
+    /// <summary>
+    /// Optional override for staging a fresh Gadget script on HOGP hook stall.
+    /// Defaults to <see cref="WudfHostInjector.EnsureInjected"/>.
+    /// </summary>
+    public Func<int, int, string, long, WudfInjectResult>? ScriptReloadHandler { get; set; }
 
     private readonly object _lock = new();
     private readonly Dictionary<ulong, WudfTapTargetConfig> _targets = [];
@@ -78,6 +85,9 @@ public sealed class WudfHidTapReceiver : IDisposable
     private string _hogpHookState = "idle";
     private string _lastHogpHeartbeatSummary = string.Empty;
     private string _sourceEntryStatus = "unknown";
+    private int _hostPid;
+    private long _reloadNonce;
+    private long _lastReloadRequestMs;
     private string _lastReason = string.Empty;
     private Task _statusDispatchChain = Task.CompletedTask;
 
@@ -322,6 +332,8 @@ public sealed class WudfHidTapReceiver : IDisposable
         _hogpHookState = "idle";
         _sourceEntryStatus = "unknown";
         _lastHogpHeartbeatSummary = string.Empty;
+        _hostPid = 0;
+        _lastReloadRequestMs = 0;
         _targets.Clear();
         _addressesBySourceKey.Clear();
         _activeKeyboardUsages.Clear();
@@ -508,6 +520,9 @@ public sealed class WudfHidTapReceiver : IDisposable
                     case "intercept_expired":
                         HandleInterceptExpired(root, client);
                         break;
+                    case "hogp_hook_stalled":
+                        HandleHogpHookStalled(root);
+                        break;
                     case "hogp_hook_rebuilt":
                         string rebuildReason = TryGetString(root, "reason", out string? r) ? r : "unknown";
                         AppLogger.Info($"WUDFHost Gadget rebuilt stalled HOGP hook: reason={rebuildReason}", "WudfHidTapReceiver");
@@ -556,6 +571,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             _hookInstalled = hookInstalled;
             _hogpHookState = hogpState;
             _sourceEntryStatus = sourceEntryStatus;
+            _hostPid = remotePid;
             targets = [.. _targets.Values];
             writer = _writer;
             SetStatusLocked(hookInstalled ? WudfTapStatus.Connected : WudfTapStatus.Failed, hookInstalled ? "ready" : "hook_not_installed");
@@ -573,6 +589,42 @@ public sealed class WudfHidTapReceiver : IDisposable
         {
             SendEnable(writer, targets);
         }
+    }
+
+    private void HandleHogpHookStalled(JsonElement root)
+    {
+        int hostPid;
+        int listenPort;
+        string sessionToken;
+        long nonce;
+        lock (_lock)
+        {
+            hostPid = _hostPid;
+            listenPort = ListenPort;
+            if (hostPid <= 0 || listenPort <= 0) return;
+            long now = Environment.TickCount64;
+            if (_lastReloadRequestMs != 0 && now - _lastReloadRequestMs < HogpReloadThrottleMs) return;
+            _lastReloadRequestMs = now;
+            nonce = ++_reloadNonce;
+            sessionToken = _sessionToken;
+        }
+
+        string reason = TryGetString(root, "reason", out var r) ? r : "unknown";
+        AppLogger.Info($"WUDFHost Gadget HOGP hook stalled (reason={reason}); staging script reload for PID {hostPid}, nonce={nonce}", "WudfHidTapReceiver");
+        var handler = ScriptReloadHandler ?? ((int p, int port, string token, long nonce) =>
+            WudfHostInjector.EnsureInjected(p, port, token, nonce));
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var result = handler(hostPid, listenPort, sessionToken, nonce);
+                AppLogger.Info($"WUDFHost Gadget script reload finished: kind={result.Kind}, reason={result.Reason}, nonce={nonce}", "WudfHidTapReceiver");
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"WUDFHost Gadget script reload failed: {ex.Message}", "WudfHidTapReceiver");
+            }
+        });
     }
 
     private static void SendEnable(StreamWriter writer, IReadOnlyList<WudfTapTargetConfig> targets)

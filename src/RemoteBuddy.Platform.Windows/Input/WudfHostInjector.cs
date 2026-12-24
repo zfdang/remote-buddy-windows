@@ -161,7 +161,10 @@ public static class WudfHostInjector
         return Path.Combine(GetProtectedRuntimeDirectory(), $"pid-{hostPid}");
     }
 
-    public static WudfInjectResult EnsureInjected(int hostPid, int listenPort, string sessionToken)
+    public static WudfInjectResult EnsureInjected(int hostPid, int listenPort, string sessionToken) =>
+        EnsureInjected(hostPid, listenPort, sessionToken, 0);
+
+    public static WudfInjectResult EnsureInjected(int hostPid, int listenPort, string sessionToken, long reloadNonce)
     {
         if (!OperatingSystem.IsWindows())
             return new(WudfInjectResultKind.Skipped, "not_windows");
@@ -193,7 +196,7 @@ public static class WudfHostInjector
                 return new(WudfInjectResultKind.Failed, "target_validation_failed", nameErr);
             }
 
-            string runtimeDir = StageProtectedRuntime(bundledDll, hostPid, listenPort, sessionToken);
+            string runtimeDir = StageProtectedRuntime(bundledDll, hostPid, listenPort, sessionToken, reloadNonce);
             string stagedDll = Path.Combine(runtimeDir, FridaGadgetAssets.DllFileName);
             if (!FridaGadgetAssets.VerifyDllHash(stagedDll, out string stagedHash))
             {
@@ -247,7 +250,7 @@ public static class WudfHostInjector
     }
 
     [SupportedOSPlatform("windows")]
-    private static string StageProtectedRuntime(string bundledDll, int hostPid, int listenPort, string sessionToken)
+    private static string StageProtectedRuntime(string bundledDll, int hostPid, int listenPort, string sessionToken, long reloadNonce)
     {
         string programFiles = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
         string baseDir = Path.GetFullPath(GetProtectedRuntimeDirectory());
@@ -280,10 +283,10 @@ public static class WudfHostInjector
 
         WriteProtectedText(
             Path.Combine(runtimeDir, FridaGadgetAssets.ConfigFileName),
-            WudfGadgetScript.BuildConfigJson(listenPort, sessionToken));
+            WudfGadgetScript.BuildConfigJson(listenPort, sessionToken, reloadNonce));
         WriteProtectedText(
             Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName),
-            WudfGadgetScript.BuildScriptSource(listenPort, sessionToken));
+            WudfGadgetScript.BuildScriptSource(listenPort, sessionToken, reloadNonce));
 
         return runtimeDir;
     }

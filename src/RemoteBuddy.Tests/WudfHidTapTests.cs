@@ -1002,20 +1002,23 @@ public class WudfHidTapTests
     }
 
     [Fact]
-    public void WudfGadgetScript_KeepsHogpHookAttachedAcrossEnablesAndRebuildsOnStall()
+    public void WudfGadgetScript_KeepsHogpHookAttachedAcrossEnablesAndRequestsReloadOnStall()
     {
-        string script = WudfGadgetScript.BuildScriptSource(45678, "abc123");
-        Assert.Contains("const HOGP_STALL_REBUILD_MS = 15000;", script);
+        string script = WudfGadgetScript.BuildScriptSource(45678, "abc123", 7);
+        Assert.Contains("const RELOAD_NONCE = 7;", script);
+        Assert.Contains("const HOGP_STALL_DETECT_MS = 15000;", script);
         Assert.Contains("let hogpInstallKey = \"\";", script);
         Assert.Contains("function refreshHogpTargetMacs(macMap)", script);
-        Assert.Contains("if (!force && hogpInterceptor !== null && hogpInstallKey === key)", script);
-        Assert.Contains("installHogpHook(hogpSavedLayout, hogpSavedMacMap, true);", script);
-        Assert.Contains("kind: \"hogp_hook_rebuilt\", reason: \"stalled_after_enable\"", script);
-        Assert.Contains("lastHogpCallbackMs = Date.now();", script);
+        Assert.Contains("function installHogpHook(layout, macMap) {", script);
+        Assert.Contains("if (hogpInterceptor !== null && hogpInstallKey === key)", script);
+        Assert.Contains("kind: \"hogp_hook_stalled\"", script);
+        Assert.DoesNotContain("force = false", script);
+        Assert.DoesNotContain("hogpSavedLayout", script);
+        Assert.Contains("\"reload_nonce\": 7", WudfGadgetScript.BuildConfigJson(45678, "abc123", 7));
     }
 
     [Fact]
-    public async Task WudfHidTapReceiver_HandlesHogpHookRebuiltWithoutDeactivating()
+    public async Task WudfHidTapReceiver_RequestsScriptReloadOnHogpStallWithoutDeactivating()
     {
         ulong mac = 0x4754514CA28D;
         string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("214c9c6c-f98c-589b-8b1d-586954933a37"));
@@ -1024,6 +1027,14 @@ public class WudfHidTapTests
         using var receiver = new WudfHidTapReceiver();
         var reports = new List<byte[]>();
         var reportTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reloadTcs = new TaskCompletionSource<(int Pid, int Port, string Token, long Nonce)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reloadCalls = 0;
+        receiver.ScriptReloadHandler = (pid, port, token, nonce) =>
+        {
+            Interlocked.Increment(ref reloadCalls);
+            reloadTcs.TrySetResult((pid, port, token, nonce));
+            return new WudfInjectResult(WudfInjectResultKind.AlreadyLoaded, "already_loaded");
+        };
         receiver.HogpReportReceived += (_, data) => { lock (reports) reports.Add(data); reportTcs.TrySetResult(); };
 
         Assert.True(receiver.StartServer(target));
@@ -1045,7 +1056,18 @@ public class WudfHidTapTests
 
         await writer.WriteLineAsync(JsonSerializer.Serialize(new
         {
-            kind = "hogp_hook_rebuilt",
+            kind = "hogp_hook_stalled",
+            reason = "stalled_after_enable"
+        }));
+        var reload = await reloadTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(3804, reload.Pid);
+        Assert.Equal(receiver.ListenPort, reload.Port);
+        Assert.Equal(receiver.SessionTokenForTest, reload.Token);
+        Assert.Equal(1, reload.Nonce);
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "hogp_hook_stalled",
             reason = "stalled_after_enable"
         }));
         await writer.WriteLineAsync(JsonSerializer.Serialize(new
@@ -1058,6 +1080,7 @@ public class WudfHidTapTests
         await reportTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.True(receiver.IsActive);
+        Assert.Equal(1, Volatile.Read(ref reloadCalls));
         Assert.Equal(new byte[] { 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, Assert.Single(reports));
     }
 
