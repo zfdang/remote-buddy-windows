@@ -14,6 +14,7 @@ public partial class MainViewModel
 {
     // One Gadget runs per WUDFHost.exe PID, so receivers are shared by all devices hosted by that PID.
     private readonly Dictionary<int, WudfHidTapReceiver> _wudfTapReceivers = [];
+    private readonly Dictionary<int, Action<WudfTapStatus, string>> _wudfStatusHandlers = [];
     private readonly Dictionary<(ulong Address, byte ReportGroup), HashSet<RemoteButton>> _wudfHogpHeldButtons = [];
     private readonly Dictionary<ulong, int> _wudfReceiverHostPids = [];
     private readonly HashSet<int> _wudfArmedHostPids = [];
@@ -80,7 +81,7 @@ public partial class MainViewModel
         }
 
         var hostGroups = new Dictionary<int, List<WudfTapTargetConfig>>();
-        var missingHostAddresses = new List<ulong>();
+        var missingHostTargets = new List<(ulong Address, Guid? ContainerId)>();
         foreach (var device in ready)
         {
             ulong address = device.BluetoothAddress;
@@ -93,9 +94,10 @@ public partial class MainViewModel
                     AppLogger.Info($"WUDFHost tap unavailable for addr=0x{address:X12}: reason={locateReason}; falling back to RawInput/HID", "MainViewModel");
                 }
                 if (locateReason == "no_matching_host")
-                    missingHostAddresses.Add(address);
+                    missingHostTargets.Add((address, device.ContainerId));
                 continue;
             }
+            WudfHostRecovery.ResetAutoRecoveryState(address);
 
             if (string.IsNullOrEmpty(hostTarget.SourceKey))
             {
@@ -167,9 +169,11 @@ public partial class MainViewModel
             receiver.ConsumerButtonEvent += OnWudfConsumerButton;
             receiver.HogpReportReceived += OnWudfHogpReport;
             receiver.HogpReleaseAllRequested += OnWudfHogpReleaseAll;
-            receiver.StatusChanged += (status, reason) => OnWudfTapStatusChanged(receiver, pid, status, reason);
+            Action<WudfTapStatus, string> statusHandler = (status, reason) => OnWudfTapStatusChanged(receiver, pid, status, reason);
+            receiver.StatusChanged += statusHandler;
 
             _wudfTapReceivers[pid] = receiver;
+            _wudfStatusHandlers[pid] = statusHandler;
             foreach (var config in configs)
             {
                 _wudfReceiverHostPids[config.BluetoothAddress] = pid;
@@ -217,60 +221,60 @@ public partial class MainViewModel
             });
         }
 
-        ScheduleMissingWudfHostRecovery(missingHostAddresses);
+        ScheduleMissingWudfHostRecovery(missingHostTargets);
     }
 
-    private void ScheduleMissingWudfHostRecovery(IReadOnlyList<ulong> missingHostAddresses)
+    private void ScheduleMissingWudfHostRecovery(IReadOnlyList<(ulong Address, Guid? ContainerId)> missingHostTargets)
     {
-        if (missingHostAddresses.Count == 0 || !IsAdministratorForTest() ||
+        if (missingHostTargets.Count == 0 || !IsAdministratorForTest() ||
             FridaGadgetAssets.FindBundledDllPath() == null)
             return;
 
         DateTimeOffset now = DateTimeOffset.Now;
-        var candidates = new List<ulong>();
+        var candidates = new List<(ulong Address, Guid? ContainerId)>();
         lock (_wudfAutoRecoveryLock)
         {
-            foreach (ulong address in missingHostAddresses)
+            foreach (var target in missingHostTargets)
             {
-                if (_wudfAutoRecoveryInFlight.Contains(address) ||
-                    !WudfHostRecovery.CanAttemptAutoRecovery(address, now))
+                if (_wudfAutoRecoveryInFlight.Contains(target.Address) ||
+                    !WudfHostRecovery.CanAttemptAutoRecovery(target.Address, now))
                     continue;
-                _wudfAutoRecoveryInFlight.Add(address);
-                WudfHostRecovery.RecordAutoRecoveryAttempt(address, now);
-                candidates.Add(address);
+                _wudfAutoRecoveryInFlight.Add(target.Address);
+                WudfHostRecovery.RecordAutoRecoveryAttempt(target.Address, now);
+                candidates.Add(target);
             }
         }
 
         if (candidates.Count == 0)
             return;
 
-        ulong[] addresses = [.. candidates];
-        AppLogger.Info($"WUDFHost auto-recovery scheduled: addrs={string.Join(",", addresses.Select(a => $"0x{a:X12}"))}", "MainViewModel");
-        _ = Task.Run(() => RunMissingWudfHostRecovery(addresses));
+        var targets = candidates.ToArray();
+        AppLogger.Info($"WUDFHost auto-recovery scheduled: addrs={string.Join(",", targets.Select(t => $"0x{t.Address:X12}"))}", "MainViewModel");
+        _ = Task.Run(() => RunMissingWudfHostRecoveryAsync(targets));
     }
 
-    private void RunMissingWudfHostRecovery(ulong[] addresses)
+    private async Task RunMissingWudfHostRecoveryAsync((ulong Address, Guid? ContainerId)[] targets)
     {
         try
         {
             // Give Windows a moment to publish HostPid for a device that is still enumerating.
-            Task.Delay(1500).GetAwaiter().GetResult();
-            var stillMissing = addresses.Where(a => !CanLocateWudfHost(a)).ToArray();
+            await Task.Delay(1500).ConfigureAwait(false);
+            var stillMissing = targets.Where(t => !CanLocateWudfHost(t.Address, t.ContainerId)).ToArray();
             if (stillMissing.Length == 0)
             {
                 AppLogger.Info("WUDFHost auto-recovery skipped: host bindings appeared before device restart", "MainViewModel");
                 return;
             }
 
-            var result = WudfHostRecovery.RestartRemoteHidDevices(stillMissing);
+            var result = WudfHostRecovery.RestartRemoteHidDevices(stillMissing.Select(t => t.Address));
             AppLogger.Info($"WUDFHost auto-recovery restart: success={result.Success}, restarted={result.RestartedInstanceIds.Count}, error={result.Error ?? "none"}", "MainViewModel");
             if (!result.Success)
                 return;
 
             for (int attempt = 0; attempt < 12; attempt++)
             {
-                Task.Delay(500).GetAwaiter().GetResult();
-                if (stillMissing.Any(CanLocateWudfHost))
+                await Task.Delay(500).ConfigureAwait(false);
+                if (stillMissing.Any(t => CanLocateWudfHost(t.Address, t.ContainerId)))
                     break;
             }
         }
@@ -278,35 +282,62 @@ public partial class MainViewModel
         {
             lock (_wudfAutoRecoveryLock)
             {
-                foreach (ulong address in addresses)
-                    _wudfAutoRecoveryInFlight.Remove(address);
+                foreach (var target in targets)
+                    _wudfAutoRecoveryInFlight.Remove(target.Address);
             }
         }
 
         RunOnUi(RefreshInputSources);
     }
 
-    private static bool CanLocateWudfHost(ulong address) =>
-        WudfHostLocator.TryFindHost(address, null, out _, out _);
+    private static bool CanLocateWudfHost(ulong address, Guid? containerId) =>
+        WudfHostLocator.TryFindHost(address, containerId, out _, out _);
 
     private async Task<WudfHostRestartResult> RestartWudfHostDevicesAsync(IReadOnlyList<ulong> addresses)
     {
-        var result = await Task.Run(() =>
+        if (addresses.Count == 0)
+            return new WudfHostRestartResult(false, [], "no_devices");
+
+        var containerLookup = KnownRemotes().ToDictionary(d => d.BluetoothAddress, d => d.ContainerId);
+        var claimed = new List<(ulong Address, Guid? ContainerId)>();
+        lock (_wudfAutoRecoveryLock)
         {
-            var restart = WudfHostRecovery.RestartRemoteHidDevices(addresses);
+            foreach (ulong addr in addresses.Distinct())
+            {
+                if (_wudfAutoRecoveryInFlight.Add(addr))
+                {
+                    WudfHostRecovery.ResetAutoRecoveryState(addr);
+                    claimed.Add((addr, containerLookup.TryGetValue(addr, out var cid) ? cid : null));
+                }
+            }
+        }
+
+        if (claimed.Count == 0)
+            return new WudfHostRestartResult(false, [], "recovery_in_progress");
+
+        try
+        {
+            var restart = await Task.Run(() => WudfHostRecovery.RestartRemoteHidDevices(claimed.Select(c => c.Address))).ConfigureAwait(false);
             if (restart.Success)
             {
                 for (int attempt = 0; attempt < 10; attempt++)
                 {
-                    Task.Delay(500).GetAwaiter().GetResult();
-                    if (addresses.Any(CanLocateWudfHost))
+                    await Task.Delay(500).ConfigureAwait(false);
+                    if (claimed.Any(c => CanLocateWudfHost(c.Address, c.ContainerId)))
                         break;
                 }
             }
             return restart;
-        });
-        RunOnUi(RefreshInputSources);
-        return result;
+        }
+        finally
+        {
+            lock (_wudfAutoRecoveryLock)
+            {
+                foreach (var item in claimed)
+                    _wudfAutoRecoveryInFlight.Remove(item.Address);
+            }
+            RunOnUi(RefreshInputSources);
+        }
     }
 
     private void OnWudfTapStatusChanged(WudfHidTapReceiver receiver, int hostPid, WudfTapStatus status, string reason) => RunOnUi(() =>
@@ -448,6 +479,7 @@ public partial class MainViewModel
         ReleaseWudfHogpHeldButtons(address);
         StopDirectPassthroughForDevice(address);
         _wudfUnavailableLogged.Remove(address);
+        WudfHostRecovery.ResetAutoRecoveryState(address);
         ClearObservedButtonSources(address, InputSource.WudfTap);
     }
 
@@ -459,6 +491,8 @@ public partial class MainViewModel
             receiver.ConsumerButtonEvent -= OnWudfConsumerButton;
             receiver.HogpReportReceived -= OnWudfHogpReport;
             receiver.HogpReleaseAllRequested -= OnWudfHogpReleaseAll;
+            if (_wudfStatusHandlers.Remove(pid, out var statusHandler))
+                receiver.StatusChanged -= statusHandler;
             receiver.Dispose();
             bool shouldDisarm;
             lock (_wudfArmedHostPids) shouldDisarm = _wudfArmedHostPids.Remove(pid);

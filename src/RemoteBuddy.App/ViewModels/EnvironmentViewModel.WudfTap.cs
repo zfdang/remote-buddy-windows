@@ -335,6 +335,8 @@ public partial class EnvironmentViewModel
                 return true;
             if (WudfDevices.Count == 0)
                 return false;
+            if (WudfDevices.Any(d => d.Status is WudfTapStatus.Failed or WudfTapStatus.Unavailable or WudfTapStatus.Disconnected))
+                return true;
             if (WudfDevices.Any(d => d.Status == WudfTapStatus.Connected))
                 return false;
             if (WudfDevices.All(d => d.Status == WudfTapStatus.Starting))
@@ -351,21 +353,42 @@ public partial class EnvironmentViewModel
 
     internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
 
+    private enum WudfRestartStatusKind { None, Running, Success, Failed }
+    private enum UnknownHogpUploadStatusKind { None, Running, HashMismatch, Ready, Error }
+
     private bool _isRestartingWudfHost;
-    private string? _wudfHostRestartStatusText;
+    private WudfRestartStatusKind _wudfHostRestartStatusKind;
+    private string? _wudfHostRestartStatusArg;
 
     public bool CanRestartWudfHost => IsAdministrator &&
         !_isRestartingWudfHost &&
-        _wudfGadgetAssetState is not (WudfGadgetAssetState.Missing or WudfGadgetAssetState.HashMismatch);
+        HasWudfDevices &&
+        _wudfGadgetAssetState is not (WudfGadgetAssetState.Missing or WudfGadgetAssetState.HashMismatch or WudfGadgetAssetState.UnsupportedArch);
 
-    public string WudfHostRestartStatusText => _wudfHostRestartStatusText ?? string.Empty;
+    public string WudfHostRestartStatusText => _wudfHostRestartStatusKind switch
+    {
+        WudfRestartStatusKind.Running => AppLocalization.Get("Env_Wudf_Restart_Running"),
+        WudfRestartStatusKind.Success => AppLocalization.Get("Env_Wudf_Restart_Success"),
+        WudfRestartStatusKind.Failed => AppLocalization.Format("Env_Wudf_Restart_Failed", _wudfHostRestartStatusArg ?? "unknown"),
+        _ => string.Empty
+    };
+
+    public string WudfHostRestartStatusColor => _wudfHostRestartStatusKind switch
+    {
+        WudfRestartStatusKind.Success => "#44FF88",
+        WudfRestartStatusKind.Failed => "#FF6666",
+        WudfRestartStatusKind.Running => "#88CCFF",
+        _ => "#AAB1BE"
+    };
+
     public bool HasWudfHostRestartStatus => !string.IsNullOrEmpty(WudfHostRestartStatusText);
 
     internal Func<IReadOnlyList<ulong>, Task<WudfHostRestartResult>>? RestartWudfHostHandler { get; set; }
 
     private UnknownHogpDllInfo? _unknownHogpDllInfo;
     private bool _isReportingUnknownHogpDll;
-    private string? _unknownHogpDllUploadStatusText;
+    private UnknownHogpUploadStatusKind _unknownHogpDllUploadStatusKind;
+    private string? _unknownHogpDllUploadStatusArg;
 
     /// <summary>Test seam for the DLL file picker; never set in production.</summary>
     internal Func<string?>? UnknownDllPickerOverride { get; set; }
@@ -379,7 +402,18 @@ public partial class EnvironmentViewModel
 
     public bool CanReportUnknownHogpDll => _unknownHogpDllInfo is not null && !_isReportingUnknownHogpDll;
 
-    public string UnknownHogpDllUploadStatusText => _unknownHogpDllUploadStatusText ?? string.Empty;
+    public string UnknownHogpDllUploadStatusText => _unknownHogpDllUploadStatusKind switch
+    {
+        UnknownHogpUploadStatusKind.Running => AppLocalization.Get("Env_Wudf_Hogp_Report_Running"),
+        UnknownHogpUploadStatusKind.HashMismatch => AppLocalization.Format(
+            "Env_Wudf_Hogp_Report_HashMismatch", UnknownHogpDllReporter.DllFileName),
+        UnknownHogpUploadStatusKind.Ready => AppLocalization.Format(
+            "Env_Wudf_Hogp_Report_Ready", _unknownHogpDllUploadStatusArg ?? string.Empty),
+        UnknownHogpUploadStatusKind.Error => AppLocalization.Format(
+            "Env_Wudf_Hogp_Report_Error", _unknownHogpDllUploadStatusArg ?? "unknown"),
+        _ => string.Empty
+    };
+
     public bool HasUnknownHogpDllUploadStatus => !string.IsNullOrEmpty(UnknownHogpDllUploadStatusText);
 
     [RelayCommand]
@@ -388,40 +422,45 @@ public partial class EnvironmentViewModel
     [RelayCommand]
     private void OpenFridaInternals() => OpenUrlAction(AppLinks.FridaInternalsDocUrl);
 
-    [RelayCommand]
-    private void ReportUnknownHogpDll()
+    [RelayCommand(CanExecute = nameof(CanReportUnknownHogpDll))]
+    private async Task ReportUnknownHogpDllAsync()
     {
         if (_unknownHogpDllInfo is not { } info || _isReportingUnknownHogpDll)
             return;
 
         _isReportingUnknownHogpDll = true;
-        _unknownHogpDllUploadStatusText = AppLocalization.Get("Env_Wudf_Hogp_Report_Running");
+        _unknownHogpDllUploadStatusKind = UnknownHogpUploadStatusKind.Running;
+        _unknownHogpDllUploadStatusArg = null;
         NotifyWudfSummaryChanged();
         try
         {
             string? picked = UnknownDllPickerOverride is { } picker ? picker() : PickUnknownDllFile();
             if (string.IsNullOrWhiteSpace(picked))
             {
-                _unknownHogpDllUploadStatusText = string.Empty;
+                _unknownHogpDllUploadStatusKind = UnknownHogpUploadStatusKind.None;
+                _unknownHogpDllUploadStatusArg = null;
                 return;
             }
 
-            string? prepared = UnknownHogpDllReporter.PrepareUploadCopy(picked, info.Sha256, UnknownDllUploadRootOverride);
+            string? prepared = await Task.Run(() =>
+                UnknownHogpDllReporter.PrepareUploadCopy(picked, info.Sha256, UnknownDllUploadRootOverride));
             if (prepared is null)
             {
-                _unknownHogpDllUploadStatusText = AppLocalization.Format(
-                    "Env_Wudf_Hogp_Report_HashMismatch", UnknownHogpDllReporter.DllFileName);
+                _unknownHogpDllUploadStatusKind = UnknownHogpUploadStatusKind.HashMismatch;
+                _unknownHogpDllUploadStatusArg = null;
                 return;
             }
 
             OpenUrlAction(UnknownHogpDllReporter.BuildIssueUrl(info));
-            _unknownHogpDllUploadStatusText = AppLocalization.Format("Env_Wudf_Hogp_Report_Ready", prepared);
+            _unknownHogpDllUploadStatusKind = UnknownHogpUploadStatusKind.Ready;
+            _unknownHogpDllUploadStatusArg = prepared;
             AppLogger.Info($"Prepared unknown hidovergatt.dll report (sha256={info.Sha256}, build={info.WindowsBuild})", "EnvironmentViewModel");
         }
         catch (Exception ex)
         {
             AppLogger.Warn($"Failed to prepare unknown hidovergatt.dll report: {ex}", "EnvironmentViewModel");
-            _unknownHogpDllUploadStatusText = AppLocalization.Format("Env_Wudf_Hogp_Report_Error", ex.Message);
+            _unknownHogpDllUploadStatusKind = UnknownHogpUploadStatusKind.Error;
+            _unknownHogpDllUploadStatusArg = ex.Message;
         }
         finally
         {
@@ -444,14 +483,15 @@ public partial class EnvironmentViewModel
         return dialog.ShowDialog() == true ? dialog.FileName : null;
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRestartWudfHost))]
     private async Task RestartWudfHostAsync()
     {
         if (!CanRestartWudfHost)
             return;
 
         _isRestartingWudfHost = true;
-        _wudfHostRestartStatusText = AppLocalization.Get("Env_Wudf_Restart_Running");
+        _wudfHostRestartStatusKind = WudfRestartStatusKind.Running;
+        _wudfHostRestartStatusArg = null;
         NotifyWudfSummaryChanged();
         try
         {
@@ -459,15 +499,23 @@ public partial class EnvironmentViewModel
             var result = RestartWudfHostHandler is { } handler
                 ? await handler(addresses)
                 : await Task.Run(() => WudfHostRecovery.RestartRemoteHidDevices(addresses));
-            _wudfHostRestartStatusText = result.Success
-                ? AppLocalization.Get("Env_Wudf_Restart_Success")
-                : AppLocalization.Format("Env_Wudf_Restart_Failed", result.Error ?? "unknown");
+            if (result.Success)
+            {
+                _wudfHostRestartStatusKind = WudfRestartStatusKind.Success;
+                _wudfHostRestartStatusArg = null;
+            }
+            else
+            {
+                _wudfHostRestartStatusKind = WudfRestartStatusKind.Failed;
+                _wudfHostRestartStatusArg = result.Error ?? "unknown";
+            }
             AppLogger.Info($"WUDFHost manual restart from Permissions page: success={result.Success}, count={result.RestartedInstanceIds.Count}, error={result.Error ?? "none"}", "EnvironmentViewModel");
         }
         catch (Exception ex)
         {
             AppLogger.Warn($"WUDFHost manual restart failed: {ex}", "EnvironmentViewModel");
-            _wudfHostRestartStatusText = AppLocalization.Format("Env_Wudf_Restart_Failed", ex.Message);
+            _wudfHostRestartStatusKind = WudfRestartStatusKind.Failed;
+            _wudfHostRestartStatusArg = ex.Message;
         }
         finally
         {
@@ -532,7 +580,8 @@ public partial class EnvironmentViewModel
     internal void UpdateUnknownHogpDllInfo(UnknownHogpDllInfo? info)
     {
         _unknownHogpDllInfo = info;
-        _unknownHogpDllUploadStatusText = null;
+        _unknownHogpDllUploadStatusKind = UnknownHogpUploadStatusKind.None;
+        _unknownHogpDllUploadStatusArg = null;
         NotifyWudfSummaryChanged();
     }
 
@@ -631,6 +680,7 @@ public partial class EnvironmentViewModel
         OnPropertyChanged(nameof(IncompleteInstallMessage));
         OnPropertyChanged(nameof(CanRestartWudfHost));
         OnPropertyChanged(nameof(WudfHostRestartStatusText));
+        OnPropertyChanged(nameof(WudfHostRestartStatusColor));
         OnPropertyChanged(nameof(HasWudfHostRestartStatus));
         OnPropertyChanged(nameof(ShowUnknownHogpDllSection));
         OnPropertyChanged(nameof(UnknownHogpDllSummaryText));
@@ -638,5 +688,7 @@ public partial class EnvironmentViewModel
         OnPropertyChanged(nameof(UnknownHogpDllUploadStatusText));
         OnPropertyChanged(nameof(HasUnknownHogpDllUploadStatus));
         OnPropertyChanged(nameof(WudfInjectionNeedsAttention));
+        RestartWudfHostCommand.NotifyCanExecuteChanged();
+        ReportUnknownHogpDllCommand.NotifyCanExecuteChanged();
     }
 }

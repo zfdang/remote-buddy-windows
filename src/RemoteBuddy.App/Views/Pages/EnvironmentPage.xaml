@@ -175,7 +175,7 @@
                     <TextBlock Text="{resources:Loc Env_Wudf_Restart_Hint}" Margin="0,8,0,0" FontSize="12"
                                Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding WudfHostRestartStatusText}" Margin="0,8,0,0" FontSize="12.5" TextWrapping="Wrap"
-                               Foreground="{Binding WudfStatusBadgeColor, Converter={StaticResource ThemeBrushConverter}}"
+                               Foreground="{Binding WudfHostRestartStatusColor, Converter={StaticResource ThemeBrushConverter}}"
                                Visibility="{Binding HasWudfHostRestartStatus, Converter={StaticResource BoolToVisibilityConverter}}"/>
                 </StackPanel>
             </Border>

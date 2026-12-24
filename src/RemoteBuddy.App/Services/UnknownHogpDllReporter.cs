@@ -36,18 +36,26 @@ public static class UnknownHogpDllReporter
         if (!OperatingSystem.IsWindows() || !File.Exists(path))
             return null;
 
-        if (HidOverGattLayouts.TryResolveFromFile(path, out _, out string sha256))
-            return null;
+        try
+        {
+            if (HidOverGattLayouts.TryResolveFromFile(path, out _, out string sha256) ||
+                string.IsNullOrWhiteSpace(sha256) || sha256.Length < 12)
+                return null;
 
-        var version = FileVersionInfo.GetVersionInfo(path);
-        string appVersion = Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "unknown";
-        return new UnknownHogpDllInfo(
-            path,
-            sha256,
-            string.IsNullOrWhiteSpace(version.FileVersion) ? "unknown" : version.FileVersion,
-            string.IsNullOrWhiteSpace(version.ProductVersion) ? "unknown" : version.ProductVersion,
-            ReadWindowsBuild(),
-            appVersion);
+            var version = FileVersionInfo.GetVersionInfo(path);
+            string appVersion = Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "unknown";
+            return new UnknownHogpDllInfo(
+                path,
+                sha256,
+                string.IsNullOrWhiteSpace(version.FileVersion) ? "unknown" : version.FileVersion,
+                string.IsNullOrWhiteSpace(version.ProductVersion) ? "unknown" : version.ProductVersion,
+                ReadWindowsBuild(),
+                appVersion);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public static bool TryComputeSha256(string path, out string sha256Hex)
@@ -76,6 +84,7 @@ public static class UnknownHogpDllReporter
     public static string? PrepareUploadCopy(string selectedPath, string expectedSha256, string? uploadRoot = null)
     {
         if (string.IsNullOrWhiteSpace(expectedSha256) ||
+            expectedSha256.Length < 12 ||
             !TryComputeSha256(selectedPath, out string actualSha256) ||
             !string.Equals(actualSha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
             return null;
