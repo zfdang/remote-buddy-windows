@@ -3,6 +3,7 @@
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -107,7 +108,10 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
     private System.Threading.Timer? _gainSaveTimer;
     private bool _hasPendingGainSave;
     private bool _isReloading;
-    private bool _disposed;
+    private volatile bool _disposed;
+    private readonly HashSet<ulong> _pendingHidLookups = [];
+    private readonly Dictionary<ulong, (HidDeviceInfo? Info, DateTimeOffset CheckedAt)> _hidLookupCache = [];
+    private readonly SemaphoreSlim _hidLookupGate = new(1, 1);
     private const int GainSaveDebounceMs = 300;
 
     [ObservableProperty]
@@ -146,19 +150,6 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
             dev.PropertyChanged += OnDevicePropertyChanged;
             dev.IsConnected = _bt.IsDeviceReady(dev.BluetoothAddress);
             dev.ConnectionDisplayState = _bt.GetDeviceConnectionState(dev.BluetoothAddress);
-
-            if (string.IsNullOrEmpty(dev.HidDevicePath) && dev.BluetoothAddress != 0)
-            {
-                var info = HidDeviceReader.FindBestDevice(dev.BluetoothAddress);
-                if (info != null)
-                {
-                    dev.HidDevicePath = info.Path;
-                    dev.HidUsagePage = info.UsagePage;
-                    dev.HidUsage = info.Usage;
-                    dev.HidReportLength = info.InputReportByteLength;
-                    dev.HidCaptureStatus = AppLocalization.Get("Devices_HidStatus_Ready");
-                }
-            }
         }
 
         foreach (var dev in RemoteDeviceNamePolicy.PrioritizeConnected(_config.Current.Devices, d => d.IsConnected))
@@ -280,19 +271,6 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
                 dev.PropertyChanged += OnDevicePropertyChanged;
                 dev.IsConnected = _bt.IsDeviceReady(dev.BluetoothAddress);
                 dev.ConnectionDisplayState = _bt.GetDeviceConnectionState(dev.BluetoothAddress);
-
-                if (string.IsNullOrEmpty(dev.HidDevicePath) && dev.BluetoothAddress != 0)
-                {
-                    var info = HidDeviceReader.FindBestDevice(dev.BluetoothAddress);
-                    if (info != null)
-                    {
-                        dev.HidDevicePath = info.Path;
-                        dev.HidUsagePage = info.UsagePage;
-                        dev.HidUsage = info.Usage;
-                        dev.HidReportLength = info.InputReportByteLength;
-                        dev.HidCaptureStatus = AppLocalization.Get("Devices_HidStatus_Ready");
-                    }
-                }
             }
 
             foreach (var dev in RemoteDeviceNamePolicy.PrioritizeConnected(_config.Current.Devices, d => d.IsConnected))
@@ -360,18 +338,22 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
             ulong address = device.BluetoothAddress;
             device.BatteryLevel = _bt.GetBatteryLevel(address);
             var bluetooth = _bt.GetDeviceInformation(address);
-            if (address == 0 || bluetooth is { PnpId: not null, ProductVersion: not null })
+            bool hasBluetoothIdentity = bluetooth is { PnpId: not null, ProductVersion: not null };
+            HidDeviceInfo? hid = null;
+            if (address != 0 && _hidLookupCache.TryGetValue(address, out var cached))
+                hid = cached.Info;
+
+            device.HardwareInformation = address == 0 || hasBluetoothIdentity
+                ? bluetooth
+                : AddHidIdentity(address, bluetooth, hid);
+
+            if (address != 0 && (string.IsNullOrEmpty(device.HidDevicePath) || !hasBluetoothIdentity))
             {
-                device.HardwareInformation = bluetooth;
-            }
-            else
-            {
-                string addressHex = address.ToString("X12");
-                var hid = device.HidDevicePath is { } path && path.Contains(addressHex, StringComparison.OrdinalIgnoreCase)
-                    ? HidDeviceReader.QueryDeviceInfo(path)
-                    : null;
-                hid ??= HidDeviceReader.FindBestDevice(address);
-                device.HardwareInformation = AddHidIdentity(address, bluetooth, hid);
+                // Device enumeration can block in Windows. Coalesce repeated connection and
+                // battery notifications and keep the lookup off the dispatcher.
+                var lifetime = hid == null ? TimeSpan.FromSeconds(10) : TimeSpan.FromSeconds(30);
+                if (!_hidLookupCache.TryGetValue(address, out cached) || DateTimeOffset.UtcNow - cached.CheckedAt >= lifetime)
+                    ScheduleHidLookup(address, device.HidDevicePath);
             }
 
             if (device.ApplyHardwareModelRefinement(device.HardwareInformation))
@@ -381,6 +363,75 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
         }
 
         return anyModelRefined;
+    }
+
+    private void ScheduleHidLookup(ulong address, string? path)
+    {
+        var dispatcher = App.Current?.Dispatcher;
+        if (_disposed || dispatcher == null || dispatcher.HasShutdownStarted || !_pendingHidLookups.Add(address)) return;
+        _ = ResolveHidDetailsAsync(address, path, dispatcher);
+    }
+
+    private async Task ResolveHidDetailsAsync(ulong address, string? path, System.Windows.Threading.Dispatcher dispatcher)
+    {
+        try
+        {
+            HidDeviceInfo? hid;
+            await _hidLookupGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_disposed) return;
+                hid = await Task.Run(() =>
+                {
+                    var elapsed = Stopwatch.StartNew();
+                    string addressHex = address.ToString("X12");
+                    var info = path != null && path.Contains(addressHex, StringComparison.OrdinalIgnoreCase)
+                        ? HidDeviceReader.QueryDeviceInfo(path)
+                        : null;
+                    info ??= HidDeviceReader.FindBestDevice(address);
+                    if (elapsed.ElapsedMilliseconds >= 100)
+                        AppLogger.Info($"HID details lookup: addr=0x{address:X12}, elapsedMs={elapsed.ElapsedMilliseconds}", "DevicesViewModel");
+                    return info;
+                }).ConfigureAwait(false);
+            }
+            finally
+            {
+                _hidLookupGate.Release();
+            }
+
+            if (dispatcher.HasShutdownStarted) return;
+            await dispatcher.InvokeAsync(() =>
+            {
+                _pendingHidLookups.Remove(address);
+                if (_disposed) return;
+                _hidLookupCache[address] = (hid, DateTimeOffset.UtcNow);
+                var device = DiscoveredDevices.FirstOrDefault(d => d.BluetoothAddress == address);
+                if (device == null) return;
+
+                if (hid != null && string.IsNullOrEmpty(device.HidDevicePath))
+                {
+                    device.HidDevicePath = hid.Path;
+                    device.HidUsagePage = hid.UsagePage;
+                    device.HidUsage = hid.Usage;
+                    device.HidReportLength = hid.InputReportByteLength;
+                    device.HidCaptureStatus = AppLocalization.Get("Devices_HidStatus_Ready");
+                }
+                var bluetooth = _bt.GetDeviceInformation(address);
+                device.HardwareInformation = bluetooth is { PnpId: not null, ProductVersion: not null }
+                    ? bluetooth : AddHidIdentity(address, bluetooth, hid);
+                if (device.ApplyHardwareModelRefinement(device.HardwareInformation))
+                {
+                    _config.Save();
+                    DevicesChanged?.Invoke();
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"HID details lookup failed for 0x{address:X12}: {ex.Message}", "DevicesViewModel");
+            if (!dispatcher.HasShutdownStarted)
+                await dispatcher.InvokeAsync(() => _pendingHidLookups.Remove(address));
+        }
     }
 
     internal static RemoteDeviceInformation? AddHidIdentity(

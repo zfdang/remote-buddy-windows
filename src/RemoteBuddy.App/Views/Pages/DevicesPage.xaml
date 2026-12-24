@@ -3,6 +3,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:converters="clr-namespace:RemoteBuddy.App.Converters"
              xmlns:resources="clr-namespace:RemoteBuddy.App.Resources">
+    <UserControl.Resources>
+        <converters:RemoteIllustrationConverter x:Key="RemoteIllustrationConverter"/>
+    </UserControl.Resources>
     <ScrollViewer Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="0,0,0,24">
             <!-- Page Header -->
@@ -78,7 +81,7 @@
                                 <StackPanel Grid.Column="0" Margin="0,0,20,0">
                                     <!-- Remote Photo Stage -->
                                     <Border Background="{DynamicResource Palette_1A1D20}" CornerRadius="12" BorderBrush="{DynamicResource Palette_333740}" BorderThickness="1" Height="156" Padding="12" Margin="0,0,0,12">
-                                        <Image Source="{Binding IllustrationSource}" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <Image Source="{Binding IllustrationSource, Converter={StaticResource RemoteIllustrationConverter}}" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
 
                                     <!-- Frameless Centered Identity Header -->

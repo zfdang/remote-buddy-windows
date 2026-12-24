@@ -212,10 +212,13 @@ public sealed class CommonPhraseStoreTests : IDisposable
         Assert.Equal(CommonPhraseRoutingAction.Consumed, release.Action);
         Assert.False(routing.Claims(RemoteButton.Ok, "hid:01"));
 
-        // Back and Power always dismiss even when Power is a phrase slot (G9N9N).
+        // G9N9N Power is a phrase slot and consumes its release after insertion.
         routing.Open("hid:g9", CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
         Assert.Contains(RemoteButton.Power, CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
-        Assert.Equal(CommonPhraseRoutingAction.Close, routing.Handle(RemoteButton.Power, true, "hid:g9").Action);
+        var power = routing.Handle(RemoteButton.Power, true, "hid:g9");
+        Assert.Equal(CommonPhraseRoutingAction.Insert, power.Action);
+        Assert.Equal(RemoteButton.Power, power.Button);
+        Assert.Equal(CommonPhraseRoutingAction.Consumed, routing.Handle(RemoteButton.Power, false, "hid:g9").Action);
         routing.Open("hid:g9", CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
         Assert.Equal(CommonPhraseRoutingAction.Close, routing.Handle(RemoteButton.Back, true, "hid:g9").Action);
 

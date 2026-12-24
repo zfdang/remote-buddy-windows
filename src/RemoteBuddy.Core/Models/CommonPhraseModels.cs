@@ -98,14 +98,12 @@ public readonly record struct CommonPhraseRoutingDecision(CommonPhraseRoutingAct
 
 /// <summary>
 /// Routes every button from the overlay's owning input source while the panel is open:
-/// panel phrase buttons insert, while Back/Power and any other key dismiss the overlay.
+/// panel phrase buttons insert, while Back and keys outside the panel dismiss the overlay.
 /// Held releases remain consumed after closing so dismiss keys never leak into the
 /// foreground application.
 /// </summary>
 public sealed class CommonPhraseRouting
 {
-    // Back/Power always dismiss, even on remotes whose phrase layout includes a Power slot.
-    private static readonly HashSet<RemoteButton> ExitButtons = [RemoteButton.Back, RemoteButton.Power];
     private readonly HashSet<(string Source, RemoteButton Button)> _held = new();
     private readonly HashSet<RemoteButton> _phraseButtons = new();
 
@@ -159,7 +157,7 @@ public sealed class CommonPhraseRouting
 
         _held.Add(input);
         Owner = null;
-        return ExitButtons.Contains(button) || !_phraseButtons.Contains(button)
+        return button == RemoteButton.Back || !_phraseButtons.Contains(button)
             ? new(CommonPhraseRoutingAction.Close, button)
             : new(CommonPhraseRoutingAction.Insert, button);
     }
