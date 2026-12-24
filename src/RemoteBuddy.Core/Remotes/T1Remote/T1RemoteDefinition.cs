@@ -75,6 +75,14 @@ public sealed class T1RemoteDefinition : RemoteDefinitionBase
     public override RemoteCommonPhraseLayout CommonPhraseLayout => SharedLayout;
     public override IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys => NativePolicies;
 
+    // T1's air mouse (Report 4 / HOGP 5-byte movement stream) is non-managed in this app,
+    // so the WUDFHost Hook leaves its reports untouched for native Windows mouse handling.
+    // 5-byte Consumer Control reports keep managed interception via HogpExcludedFirstBytes.
+    public override HidHookNonManagedSpec HookNonManaged { get; } = new(
+        CopyReportIds: [T1RemoteProtocol.MouseReportId],
+        HogpReportLengths: [5],
+        HogpExcludedFirstBytes: [T1RemoteProtocol.ConsumerReportId]);
+
     public override string GetDisplayName() => AppLocalization.Get("Device_Model_T1");
 
     public override bool MatchesBluetoothName(string? name) => T1RemoteProtocol.IsCandidate(name);

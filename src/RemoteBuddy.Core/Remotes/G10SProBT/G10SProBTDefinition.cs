@@ -100,7 +100,8 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
     // so the WUDFHost Hook leaves its reports untouched for native Windows handling.
     public override HidHookNonManagedSpec HookNonManaged { get; } = new(
         CopyReportIds: [G10SProBTProtocol.MouseReportId],
-        HogpReportLengths: [5]);
+        HogpReportLengths: [5],
+        HogpExcludedFirstBytes: [G10SProBTProtocol.ConsumerReportId]);
 
     public override string GetDisplayName() => AppLocalization.Get("Device_Model_G10S");
 

@@ -645,7 +645,9 @@ public sealed class WudfHidTapReceiver : IDisposable
                 observe_only = t.ObserveOnly,
                 // Serialize as int[] instead of byte[]: System.Text.Json encodes byte[] as Base64.
                 non_managed_report_ids = t.NonManaged is null ? [] : t.NonManaged.CopyReportIds.Select(v => (int)v).ToArray(),
-                non_managed_hogp_lengths = t.NonManaged?.HogpReportLengths.ToArray() ?? []
+                non_managed_hogp_lengths = t.NonManaged?.HogpReportLengths.ToArray() ?? [],
+                non_managed_hogp_excluded_first_bytes = t.NonManaged?.HogpExcludedFirstBytes is null
+                    ? [] : t.NonManaged.HogpExcludedFirstBytes.Select(v => (int)v).ToArray()
             }).ToArray()
         });
     }

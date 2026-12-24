@@ -16,7 +16,7 @@ public static class WudfGadgetScript
     public const int InterceptProtocolVersion = 2;
     public const uint UmdfCopyIoctl = 0x80018483;
     public const int MaxInterceptLeaseMs = 5000;
-    public const string ScriptBuildId = "rb-wudf-tap-4";
+    public const string ScriptBuildId = "rb-wudf-tap-5";
 
     public static string BuildConfigJson(int port, string sessionToken, long reloadNonce = 0)
     {
@@ -549,7 +549,9 @@ public static class WudfGadgetScript
               // replayed by the app through its default/configured mappings. Report classes
               // declared as non-managed by the device definition pass through untouched.
               // Probe capture uses observeOnly=true to inspect reports without swallowing input.
-              const nonManaged = !target.observeOnly && target.nonManagedHogpLengths.includes(len);
+              const nonManaged = !target.observeOnly &&
+                target.nonManagedHogpLengths.includes(len) &&
+                !target.nonManagedHogpExcludedFirstBytes.includes(bytes[0]);
               const intercepted = !target.observeOnly && !nonManaged;
               if (intercepted) {
                 const zeroed = new Uint8Array(len);
@@ -688,12 +690,16 @@ public static class WudfGadgetScript
               const nonManagedHogpLengths = Array.isArray(item.non_managed_hogp_lengths)
                 ? item.non_managed_hogp_lengths.filter(v => Number.isInteger(v) && v >= 1 && v <= 64)
                 : [];
+              const nonManagedHogpExcludedFirstBytes = Array.isArray(item.non_managed_hogp_excluded_first_bytes)
+                ? item.non_managed_hogp_excluded_first_bytes.filter(v => Number.isInteger(v) && v >= 0 && v <= 255)
+                : [];
               nextTargets.set(item.selected_key, {
                 key: item.selected_key,
                 macHex: item.mac_hex,
                 observeOnly: item.observe_only === true,
                 nonManagedReportIds,
-                nonManagedHogpLengths
+                nonManagedHogpLengths,
+                nonManagedHogpExcludedFirstBytes
               });
               macMap.set(item.mac_hex, item.selected_key);
             }

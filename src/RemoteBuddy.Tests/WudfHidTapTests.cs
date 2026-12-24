@@ -11,6 +11,7 @@ using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Remotes;
 using RemoteBuddy.Core.Remotes.G10SProBT;
 using RemoteBuddy.Core.Remotes.GoogleG9N9N;
+using RemoteBuddy.Core.Remotes.T1Remote;
 using RemoteBuddy.Core.Remotes.Xiaomi;
 using RemoteBuddy.Core.Protocols;
 using RemoteBuddy.Platform.Windows.Input;
@@ -255,7 +256,7 @@ public class WudfHidTapTests
         string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("11111111-2222-3333-4444-555555555555"));
         var layout = new HidOverGattLayout(0x12FCC, 24, "10.0.22621.1409");
         var target = new WudfTapTargetConfig(mac, sourceKey, true, layout,
-            NonManaged: new HidHookNonManagedSpec([4], [5]));
+            NonManaged: new HidHookNonManagedSpec([4], [5], [2]));
 
         using var receiver = new WudfHidTapReceiver();
         var kbdEvents = new List<(ulong Addr, RemoteButton Btn, bool Down, bool Intercepted)>();
@@ -338,6 +339,7 @@ public class WudfHidTapTests
                 Assert.False(enabledTarget.GetProperty("observe_only").GetBoolean());
                 Assert.Equal([4], enabledTarget.GetProperty("non_managed_report_ids").EnumerateArray().Select(v => v.GetInt32()).ToArray());
                 Assert.Equal([5], enabledTarget.GetProperty("non_managed_hogp_lengths").EnumerateArray().Select(v => v.GetInt32()).ToArray());
+                Assert.Equal([2], enabledTarget.GetProperty("non_managed_hogp_excluded_first_bytes").EnumerateArray().Select(v => v.GetInt32()).ToArray());
                 Assert.Equal(0x12FCC, root.GetProperty("hogp_layout").GetProperty("rva").GetInt32());
                 Assert.Equal(24, root.GetProperty("hogp_layout").GetProperty("address_offset").GetInt32());
             }
@@ -1013,7 +1015,8 @@ public class WudfHidTapTests
         Assert.Contains("ptrOut.writeByteArray(zeroed);", script);
         Assert.Contains("processRawCopy(args[8], outLen, target)", script);
         Assert.Contains("const nonManaged = !target.observeOnly && target.nonManagedReportIds.includes(original[0]);", script);
-        Assert.Contains("const nonManaged = !target.observeOnly && target.nonManagedHogpLengths.includes(len);", script);
+        Assert.Contains("target.nonManagedHogpLengths.includes(len) &&", script);
+        Assert.Contains("!target.nonManagedHogpExcludedFirstBytes.includes(bytes[0]);", script);
         Assert.Contains("non_managed: nonManaged", script);
         Assert.Contains("if (this.ownedEvent.non_managed) copyHealth.non_managed_reports++;", script);
     }
@@ -1133,22 +1136,37 @@ public class WudfHidTapTests
     }
 
     [Fact]
-    public void G10SProBTDefinition_BuiltInNonManagedAirMouse_IsNotIntercepted()
+    public void G10SProBTAndT1Remote_BuiltInNonManagedAirMouse_IsNotIntercepted()
     {
-        var spec = new G10SProBTDefinition().HookNonManaged;
-        Assert.Equal([G10SProBTProtocol.MouseReportId], spec.CopyReportIds);
-        Assert.Equal([5], spec.HogpReportLengths);
-        Assert.False(spec.IsEmpty);
-        Assert.Equal("4|5", spec.Signature);
+        var g10sSpec = new G10SProBTDefinition().HookNonManaged;
+        var t1Spec = new T1RemoteDefinition().HookNonManaged;
+        foreach (var spec in new[] { g10sSpec, t1Spec })
+        {
+            Assert.Equal([4], spec.CopyReportIds);
+            Assert.Equal([5], spec.HogpReportLengths);
+            // 5-byte Consumer Control reports must stay managed (voice search etc.).
+            Assert.Equal([2], spec.HogpExcludedFirstBytes);
+            Assert.False(spec.IsEmpty);
+            Assert.Equal("4|5|2", spec.Signature);
+        }
 
-        // Built-in non-managed report class has no RemoteButton in the protocol decoder.
+        // Both protocols ignore their non-managed air-mouse reports.
         Assert.False(G10SProBTProtocol.TryParseReport([0x04, 0x00, 0x00, 0x00, 0x00, 0x00], out _, out _));
         Assert.False(G10SProBTProtocol.TryParseReport([0x00, 0x00, 0xFE, 0x00, 0x00], out _, out _));
+        Assert.Equal(T1RemoteProtocol.DecodeStatus.Ignore,
+            T1RemoteProtocol.DecodeReport([0x04, 0x01, 0x00, 0x00, 0x00]).Status);
+        Assert.False(T1RemoteProtocol.TryParseReport([0x00, 0x00, 0xFE, 0x00, 0x00], out _, out _));
+        // 5-byte Consumer Control remains a managed report with a mapped button.
+        Assert.True(T1RemoteProtocol.TryParseReport([0x02, 0xE9, 0x00, 0x00, 0x00], out var consumerButtons, out _));
+        Assert.Contains(RemoteButton.VolumeUp, consumerButtons);
 
         // Built-in managed buttons cannot be switched to non-managed in the mapping picker.
         Assert.DoesNotContain(ButtonAction.Disabled,
             ButtonActionCatalog.GetPickerActions(new HashSet<PresetApplication>(), ButtonAction.ReturnKey, RemoteButton.Ok,
                 ButtonTrigger.SingleClick, RemoteModelType.G10SProBT));
+        Assert.DoesNotContain(ButtonAction.Disabled,
+            ButtonActionCatalog.GetPickerActions(new HashSet<PresetApplication>(), ButtonAction.ReturnKey, RemoteButton.Ok,
+                ButtonTrigger.SingleClick, RemoteModelType.T1Remote));
     }
 
     [Fact]
@@ -1157,7 +1175,7 @@ public class WudfHidTapTests
         ulong mac = 0x961B5CF862EB;
         string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("d8b5e6f2-2cf6-4f92-b1ab-2e2f0b8b8b3c"));
         var target = new WudfTapTargetConfig(mac, sourceKey, true,
-            NonManaged: new HidHookNonManagedSpec([G10SProBTProtocol.MouseReportId], [5]));
+            NonManaged: new HidHookNonManagedSpec([G10SProBTProtocol.MouseReportId], [5], [G10SProBTProtocol.ConsumerReportId]));
         using var receiver = new WudfHidTapReceiver();
         var rawEvents = new List<WudfTapRawEvent>();
         var hogpReports = new List<byte[]>();
