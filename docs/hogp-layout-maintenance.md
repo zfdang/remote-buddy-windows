@@ -2,13 +2,16 @@
 
 `src/RemoteBuddy.Platform.Windows/Input/HidOverGattLayouts.cs` 内置 `microsoft.bluetooth.profiles.hidovergatt.dll`（x64）的  
 `SHA-256 → (OnReportValueChanged RVA, this + AddressOffset, BuildVersion)` 映射。  
-表内条目按 **Windows 构建分支 → patch 版本** 分组排列，每组注释标明分支对应的 Windows 版本、patch 数、  
-RVA 集合与 MAC 偏移；有 Winbindex 记录的条目在行尾补充 Windows release 与 KB 线索。  
-运行时仍展平为 `Dictionary<string, HidOverGattLayout>`，按 SHA-256 O(1) 精确查表，不依赖注释。  
+表内条目按 **Windows release / 构建分支 → patch 版本** 分组排列，每组头注释标明对应的 Windows 版本、  
+已验证 patch 数、RVA 变化链与 MAC 偏移变化链；组内 `◀ layout change` 标出 RVA 或偏移首次发生变化的 patch，  
+有 Winbindex 记录的条目在行尾补充 Windows release 与 KB 线索。  
+组内的 `? … INFERRED …` 行是给 Winbindex 中尚未解析版本的**位置推断候选**（按同分支前后已验证 patch 推测，  
+标注 `SAME` / `DIFF` / `EDGE`），仅作阅读与排查参考，**不是运行时表项**：  
+运行时仍展平为 `Dictionary<string, HidOverGattLayout>`，按真实 SHA-256 O(1) 精确查表，绝不按推断值匹配。  
 WUDFHost 内的 Frida Gadget 在回调入口读取 `adapter + AddressOffset` 处的 6 字节蓝牙 MAC，  
 与目标遥控器 MAC（正序/反序）比对后清零并上报原始 HID 报告。未命中布局时仅保留 `UMDF_COPY_IOCTL` 兜底。
 
-新增 Windows 构建或收到 issue 报告的未知 DLL 时，按本文流程适配；**不要凭相邻版本猜测 RVA 或偏移**。
+新增 Windows 构建或收到 issue 报告的未知 DLL 时，按本文流程适配；**推断候选不能直接转为表项，必须拿到真实 DLL 并 probe 验证**。
 
 <https://winbindex.m417z.com/?file=microsoft.bluetooth.profiles.hidovergatt.dll>
 
@@ -53,9 +56,10 @@ python3 scripts/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
 3. **解析**：运行 `probe`（或对 Winbindex 中可下载的条目运行 `fetch`）。
 4. **确认 `AddressOffset`**：在 `OnReportValueChanged` 入口附近查看对 `this` 对象的访问，  
    6 字节 MAC 通常位于 `this + 0x18`（24）或 `this + 0x08`（8）。可用同分支已知布局与反汇编证据交叉验证。
-5. **写入布局表**：按「分支 → patch 版本」插入到 `HidOverGattLayouts.cs` 对应分组内，  
-   保持每组头的 patch 数 / RVA / MAC offset 摘要与行尾 release/KB 注释同步；再运行  
-   `dotnet test` 确认布局表相关测试通过（尤其是 SHA-256 唯一性与已知布局解析测试）。
+5. **写入布局表**：按「release / 分支 → patch 版本」插入到 `HidOverGattLayouts.cs` 对应分组内，  
+   若该 patch 的 `(RVA, MAC offset)` 与前一已验证 patch 不同，在行尾加 `◀ layout change`；  
+   同时更新组头的已验证 patch 数、RVA 链与 MAC 偏移链，并移除该版本对应的 `? … INFERRED` 注释行；  
+   再运行 `dotnet test` 确认布局表相关测试通过（尤其是 SHA-256 唯一性与已知布局解析测试）。
 6. **提交并发布**：布局表更新需要随新版本发布后，用户侧才会生效；在 issue 中告知对应版本。
 
 ## 3. 已知陷阱
@@ -68,7 +72,8 @@ python3 scripts/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
   校验其真实 SHA-256 后可直接 `probe` 并作为新布局收录。
 - **Winbindex 不是全集**：布局表目前有 111 条，与 Winbindex x64 的 69 条重叠 37 条（另有较新的 26100/28000/29591 构建）。  
   Winbindex 中剩余 32 条有 29 条因 MSDL 键冲突无法从符号服务器直接拿到精确 DLL（包括 issue #207 的 `68347e2a...`），  
-  只能由用户提供 DLL 本体或从 Microsoft Update Catalog 的 MSU/CAB 中提取；新增时以实际用户 issue 与可获取性确定优先级。
+  只能由用户提供 DLL 本体或从 Microsoft Update Catalog 的 MSU/CAB 中提取；其中 25 条已在布局表对应分支位置留下  
+  `? … INFERRED` 候选注释，方便定位缺口，但**未经真实 DLL 验证前不可作为运行时布局**。
 - **`.mui` 不是 DLL**：附件中只有语言资源文件（约 4KB）时无法分析，必须索取 DLL 本体。
 - **无公开 PDB 的兜底**：若微软符号服务器上没有对应 PDB，需用 Ghidra/IDA 在  
   `HogpGattAdapter::OnReportValueChanged`（含 `IGattClientCharacteristic`、`IBuffer`、`DateTime` 参数的成员函数）  
