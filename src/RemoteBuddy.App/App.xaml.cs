@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-using System.ComponentModel;
 using System.Windows;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
@@ -192,7 +191,6 @@ public partial class App : Application
             dispatcher: Dispatcher,
             canReleaseCaches: CanReleaseBackgroundUiCaches,
             keepRetryingAfterBackoff: true);
-        _mainViewModel.PropertyChanged += OnMainViewModelPropertyChanged;
 
         // Create a lightweight hidden Win32 window for tray notifications, RawInput,
         // clipboard ownership, and OS broadcasts without instantiating WPF MainWindow.
@@ -464,18 +462,6 @@ public partial class App : Application
         CanReleaseBackgroundUiCaches() &&
         _mainViewModel is { IsVoiceActive: false };
 
-    private void OnMainViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(MainViewModel.IsVoiceActive) &&
-            _mainViewModel is { IsVoiceActive: false } &&
-            CanReleaseBackgroundUiCaches())
-        {
-            // Voice just ended: retry the deferred compact/trim promptly instead of
-            // waiting for the next backoff tick.
-            _memoryManager?.ScheduleTrim(TimeSpan.FromSeconds(2));
-        }
-    }
-
     private void ReleaseBackgroundUiCaches()
     {
         _mainViewModel?.MappingVm.ReleaseUiCaches();
@@ -693,7 +679,6 @@ public partial class App : Application
         if (_mainViewModel != null)
         {
             _mainViewModel.GeneralVm.ColorModeChanged -= RefreshColorModeIfApplied;
-            _mainViewModel.PropertyChanged -= OnMainViewModelPropertyChanged;
         }
         _trayHost?.Dispose();
         _trayHost = null;

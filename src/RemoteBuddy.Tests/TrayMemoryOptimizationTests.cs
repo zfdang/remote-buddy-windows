@@ -855,6 +855,29 @@ public class TrayMemoryOptimizationTests
         Assert.Equal(1, Volatile.Read(ref trimCount));
     }
 
+    [Fact]
+    public void TrayMemoryManager_StopsRetryingAfterSuccessfulTrim()
+    {
+        int trimCount = 0;
+        using var trimmed = new ManualResetEventSlim(false);
+        using var manager = new TrayMemoryManager(
+            canTrimNow: () => true,
+            releaseUiCaches: () => { },
+            compactAndTrim: () =>
+            {
+                Interlocked.Increment(ref trimCount);
+                trimmed.Set();
+            },
+            retryDelays: [TimeSpan.FromMilliseconds(20)],
+            keepRetryingAfterBackoff: true);
+
+        manager.ScheduleTrim(TimeSpan.Zero);
+        Assert.True(trimmed.Wait(TimeSpan.FromSeconds(3)));
+        Thread.Sleep(150);
+
+        Assert.Equal(1, Volatile.Read(ref trimCount));
+    }
+
     private static T? FindVisualChild<T>(DependencyObject root) where T : DependencyObject
     {
         if (root is T match) return match;
