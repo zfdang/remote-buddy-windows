@@ -1465,7 +1465,7 @@ public class WudfHidTapTests
 
         vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Missing, null);
         Assert.True(vm.ShowIncompleteInstallSection);
-        Assert.Contains(@"native\RemoteBuddyHidTap.dll", vm.IncompleteInstallMessage);
+        Assert.Contains("RemoteBuddyHidTap.dll", vm.IncompleteInstallMessage);
         Assert.Contains("请从官网下载完整发布包", vm.IncompleteInstallMessage);
 
         vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.HashMismatch, new string('b', 64));
@@ -1481,13 +1481,31 @@ public class WudfHidTapTests
         {
             AppLocalization.SetLanguage("en-US");
             vm.RefreshLocalization();
-            Assert.Contains(@"native\RemoteBuddyHidTap.dll", vm.IncompleteInstallMessage);
+            Assert.Contains("RemoteBuddyHidTap.dll", vm.IncompleteInstallMessage);
             Assert.Contains("Download the complete release package", vm.IncompleteInstallMessage);
         }
         finally
         {
             AppLocalization.SetLanguage(previousLanguage);
             vm.RefreshLocalization();
+        }
+    }
+
+    [Fact]
+    public void FridaGadgetAssets_ResolvesDllBesideExecutable()
+    {
+        Assert.Equal("RemoteBuddyHidTap.dll", FridaGadgetAssets.RelativeDllPath);
+        string root = Path.Combine(Path.GetTempPath(), $"rb-gadget-root-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            Assert.Null(FridaGadgetAssets.FindBundledDllPath(root));
+            File.WriteAllText(Path.Combine(root, FridaGadgetAssets.DllFileName), "placeholder");
+            Assert.Equal(Path.Combine(root, FridaGadgetAssets.DllFileName), FridaGadgetAssets.FindBundledDllPath(root));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
         }
     }
 }

@@ -128,7 +128,7 @@ BLE 遥控器 (hidovergatt.dll)
 ### Remote Buddy 选型策略
 
 1. **当前采用的用户态驱动进程 Hook 路线（`WUDFHost.exe` + Frida Gadget）**：
-   - 使用随包分发的官方 `Frida Gadget 17.15.3`（Windows x64，`native/RemoteBuddyHidTap.dll`，固定哈希校验），管理员权限下按 PnP `ContainerID` / `HostPid` / 蓝牙 MAC 注入；
+   - 使用随包分发的官方 `Frida Gadget 17.15.3`（Windows x64，`RemoteBuddyHidTap.dll`（与 EXE 同目录），固定哈希校验），管理员权限下按 PnP `ContainerID` / `HostPid` / 蓝牙 MAC 注入；
    - **内置 `microsoft.bluetooth.profiles.hidovergatt.dll` SHA-256 布局表（无 PDB）**：104 个 Windows 10/11 版本的 `(OnReportValueChanged RVA, AddressOffset)` 映射，不联网下载也不解析 PDB；未命中时明确记录 DLL SHA-256 并保持 `UMDF_COPY_IOCTL` 兜底；
    - **一律清零 + Fail-Open 租约**：目标遥控器在 HOGP 回调与 `UMDF_COPY_IOCTL` 路径上的报告全部就地清零并上报原始报文，通过本地回环令牌认证与 `<= 5000 ms` 租约保活，应用退出或断开立即恢复系统原生输入；
    - **输出统一由 App 负责**：配置升 v2，忽略旧映射重建默认配置。非直通键执行映射；仅五键（Up/Down/Left/Right/Ok）支持直通，App 按可配置键码发送 `KeyDown`/`KeyUp` 与连发，Ok 默认 `Space`。管理员权限为完整功能必要形态，已彻底移除全局 `WH_KEYBOARD_LL` 钩子与 BthPort ETW 捕获，物理 PC 键盘完全不受影响。

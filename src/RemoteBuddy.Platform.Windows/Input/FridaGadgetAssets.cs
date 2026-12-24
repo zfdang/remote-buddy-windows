@@ -17,12 +17,12 @@ public static class FridaGadgetAssets
     public const string DllSha256 = "6fca4007b2284c765a6c15c967a741f536b5865bf83867326a54029a3b752748";
     public const string ConfigFileName = "RemoteBuddyHidTap.config";
     public const string ScriptFileName = "remote_buddy_hid_tap.js";
-    public const string RelativeDllPath = "native/RemoteBuddyHidTap.dll";
+    public const string RelativeDllPath = DllFileName;
 
     public static string? FindBundledDllPath(string? baseDirectory = null)
     {
         string root = string.IsNullOrWhiteSpace(baseDirectory) ? AppContext.BaseDirectory : baseDirectory;
-        string candidate = Path.Combine(root, "native", DllFileName);
+        string candidate = Path.Combine(root, DllFileName);
         return File.Exists(candidate) ? candidate : null;
     }
 

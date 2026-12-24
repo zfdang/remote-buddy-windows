@@ -21,7 +21,7 @@
     <Reference Include="HIDMaestro.Core" HintPath="$(HidMaestroDirectory)/HIDMaestro.Core.dll" />
     <None Include="$(HidMaestroDirectory)/LICENSE" Link="licenses/HIDMaestro-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="$(HidMaestroDirectory)/THIRD-PARTY-NOTICES.txt" Link="licenses/HIDMaestro-THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="$(FridaGadgetDirectory)/$(FridaGadgetDll)" Link="native/$(FridaGadgetDll)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="$(FridaGadgetDirectory)/$(FridaGadgetDll)" Link="$(FridaGadgetDll)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <None Include="$(MSBuildProjectDirectory)/../../licenses/Frida-17.15.3-COPYING.txt" Link="licenses/Frida-17.15.3-COPYING.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 

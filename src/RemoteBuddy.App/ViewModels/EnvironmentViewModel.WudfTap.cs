@@ -318,7 +318,7 @@ public partial class EnvironmentViewModel
 
     public string IncompleteInstallMessage => AppLocalization.Format(
         "Env_Install_Message",
-        FridaGadgetAssets.RelativeDllPath.Replace('/', '\\'));
+        FridaGadgetAssets.RelativeDllPath);
 
     internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
 

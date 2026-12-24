@@ -39,7 +39,7 @@ Remote Buddy 以 **Frida Gadget 注入 `WUDFHost.exe`** 的方式，在 Windows 
 
 一个 `WUDFHost.exe` PID 只能加载一个 Frida Gadget，因此 `MainViewModel` 按 `HostPid` 分组复用同一个 `WudfHidTapReceiver`（`MainViewModel.WudfTap.cs`）：
 
-- 内置 `Frida Gadget 17.15.3`（Windows x64，`native/RemoteBuddyHidTap.dll`），随发布包分发，固定 SHA-256 校验；
+- 内置 `Frida Gadget 17.15.3`（Windows x64，`RemoteBuddyHidTap.dll`（与 `RemoteBuddy.App.exe` 同目录）），随发布包分发，固定 SHA-256 校验；
 - 通过本地回环 TCP 建立控制通道，使用会话令牌认证，命令行参数含 `selected_key`；
 - `intercept_control / enable` 携带目标列表 `targets[]`（`selected_key`、`mac_hex`、`exclusive_source_verified`、`observe_only`、`non_managed_report_ids`、`non_managed_hogp_lengths`、`non_managed_hogp_excluded_first_bytes`、`managed_keyboard_usages`）与 `hogp_layout`；
 - 租约 `<= 5000 ms` 定期续期，应用退出、断开或租约过期时释放拦截状态与按住状态，恢复系统原生输入（`disable` 清空目标但不就地 detach HOGP 拦截器，避免回调永久失效）；
