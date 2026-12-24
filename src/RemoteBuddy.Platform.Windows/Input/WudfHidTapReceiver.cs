@@ -572,6 +572,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             _hogpHookState = hogpState;
             _sourceEntryStatus = sourceEntryStatus;
             _hostPid = remotePid;
+            _lastHogpHeartbeatSummary = string.Empty;
             targets = [.. _targets.Values];
             writer = _writer;
             SetStatusLocked(hookInstalled ? WudfTapStatus.Connected : WudfTapStatus.Failed, hookInstalled ? "ready" : "hook_not_installed");

@@ -693,6 +693,7 @@ public static class WudfGadgetScript
               installHogpHook(null, macMap);
             }
             lastHogpEnableMs = Date.now();
+            lastHogpCallbackMs = Date.now();
             hogpStallReported = false;
           }
           interceptLeaseDeadline = Date.now() + leaseMs;
