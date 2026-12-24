@@ -32,6 +32,7 @@ internal enum ClipboardRestoreStatus
 {
     Restored,
     Replaced,
+    Unavailable,
     Retry
 }
 
@@ -349,7 +350,11 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
             return false;
         }
 
-        if (!TryOpenClipboardWithRetry(ownerHwnd)) return false;
+        if (!TryOpenClipboardWithRetry(ownerHwnd))
+        {
+            LogClipboardFailure("open", Marshal.GetLastWin32Error());
+            return false;
+        }
         try
         {
             ClipboardSnapshot? snapshot;
@@ -357,15 +362,28 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
             {
                 snapshot = previousLease.OriginalSnapshot;
             }
-            else if (!TryCaptureSnapshotLocked(out snapshot))
+            else
             {
-                // Refuse to clear clipboard formats that cannot be completely preserved.
-                return false;
+                // A missing or partial snapshot must not prevent the paste.
+                try
+                {
+                    if (!TryCaptureSnapshotLocked(out snapshot)) snapshot = null;
+                }
+                catch (Exception ex) when (ex is ExternalException or InvalidOperationException or ArgumentException or OverflowException)
+                {
+                    LogClipboardFailure($"snapshot_exception type={ex.GetType().Name}");
+                    snapshot = null;
+                }
             }
 
-            if (!EmptyClipboard()) return false;
+            if (!EmptyClipboard())
+            {
+                LogClipboardFailure("empty", Marshal.GetLastWin32Error());
+                return false;
+            }
             if (!TrySetUnicodeText(text))
             {
+                LogClipboardFailure("set_unicode_text");
                 if (snapshot is { Entries.Count: > 0 } && !TryRestoreEntriesLocked(snapshot))
                 {
                     lease = new ClipboardPasteLease(snapshot, GetClipboardSequenceNumber());
@@ -387,6 +405,8 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
     {
         sequence = lease.Sequence;
         if (GetClipboardSequenceNumber() != sequence) return ClipboardRestoreStatus.Replaced;
+        // No snapshot was available. Leave the pasted text on the clipboard.
+        if (lease.OriginalSnapshot == null) return ClipboardRestoreStatus.Unavailable;
 
         // The paste already established an owner. A background restore must
         // never wait for the dispatcher while holding the paste lock.
@@ -473,7 +493,8 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
     internal static bool TryCaptureSnapshotFromFormats(
         IReadOnlyList<uint> formats,
         Func<uint, byte[]?> readFormatBytes,
-        out ClipboardSnapshot? snapshot)
+        out ClipboardSnapshot? snapshot,
+        Action<string>? onFailure = null)
     {
         snapshot = null;
         if (formats.Count == 0)
@@ -491,12 +512,14 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
             if (fmt is CF_BITMAP or CF_PALETTE)
             {
                 if (hasDib) continue; // Windows synthesizes CF_BITMAP/CF_PALETTE from CF_DIB/CF_DIBV5.
-                return false;
+                onFailure?.Invoke($"snapshot_unsupported_format format={fmt}");
+                continue;
             }
 
             if (IsUnsupportedHandleFormat(fmt))
             {
-                return false;
+                onFailure?.Invoke($"snapshot_unsupported_format format={fmt}");
+                continue;
             }
 
             if ((DataObjectFormat != 0 && fmt == DataObjectFormat) ||
@@ -505,10 +528,20 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
                 continue;
             }
 
-            byte[]? data = readFormatBytes(fmt);
+            byte[]? data;
+            try
+            {
+                data = readFormatBytes(fmt);
+            }
+            catch (Exception ex) when (ex is ExternalException or InvalidOperationException or ArgumentException or OverflowException)
+            {
+                onFailure?.Invoke($"snapshot_format_exception format={fmt} type={ex.GetType().Name}");
+                continue;
+            }
             if (data == null || data.Length == 0 || totalBytes + data.Length > MaxSnapshotBytes)
             {
-                return false;
+                onFailure?.Invoke($"snapshot_unreadable_or_too_large format={fmt}");
+                continue;
             }
 
             totalBytes += data.Length;
@@ -517,6 +550,7 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
 
         if (entries.Count == 0)
         {
+            onFailure?.Invoke("snapshot_no_copyable_formats");
             return false;
         }
 
@@ -534,14 +568,24 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
             fmt = EnumClipboardFormats(fmt);
             if (fmt == 0)
             {
-                if (Marshal.GetLastWin32Error() != 0) return false;
+                int error = Marshal.GetLastWin32Error();
+                if (error != 0)
+                {
+                    LogClipboardFailure("enumerate_formats", error);
+                    if (formats.Count == 0) return false;
+                }
                 break;
             }
             formats.Add(fmt);
         }
 
-        return TryCaptureSnapshotFromFormats(formats, ReadClipboardFormatBytesLocked, out snapshot);
+        return TryCaptureSnapshotFromFormats(formats, ReadClipboardFormatBytesLocked, out snapshot,
+            reason => LogClipboardFailure(reason));
     }
+
+    private static void LogClipboardFailure(string step, int? error = null) =>
+        AppLogger.Warn($"Common phrase clipboard: {step}" +
+            (error.HasValue ? $" win32_error={error.Value}" : string.Empty), "CommonPhraseInserter");
 
     private static bool IsUnsupportedHandleFormat(uint format) =>
         format is CF_METAFILEPICT or CF_ENHMETAFILE or CF_OWNERDISPLAY
@@ -551,13 +595,25 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
     private static byte[]? ReadClipboardFormatBytesLocked(uint format)
     {
         IntPtr handle = GetClipboardData(format);
-        if (handle == IntPtr.Zero) return null;
+        if (handle == IntPtr.Zero)
+        {
+            LogClipboardFailure($"get_format format={format}", Marshal.GetLastWin32Error());
+            return null;
+        }
 
         nuint size = GlobalSize(handle);
-        if (size == 0 || size > (nuint)MaxSnapshotBytes) return null;
+        if (size == 0 || size > (nuint)MaxSnapshotBytes)
+        {
+            LogClipboardFailure($"format_size format={format}");
+            return null;
+        }
 
         IntPtr ptr = GlobalLock(handle);
-        if (ptr == IntPtr.Zero) return null;
+        if (ptr == IntPtr.Zero)
+        {
+            LogClipboardFailure($"lock_format format={format}", Marshal.GetLastWin32Error());
+            return null;
+        }
         try
         {
             byte[] data = new byte[(int)size];
@@ -572,15 +628,19 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
 
     private static bool TryRestoreEntriesLocked(ClipboardSnapshot snapshot)
     {
-        bool allRestored = true;
+        bool restoredAny = false;
         foreach (var entry in snapshot.Entries)
         {
-            if (!TrySetClipboardBytes(entry.Format, entry.Data))
+            if (TrySetClipboardBytes(entry.Format, entry.Data))
             {
-                allRestored = false;
+                restoredAny = true;
+            }
+            else
+            {
+                LogClipboardFailure($"restore_format format={entry.Format}");
             }
         }
-        return allRestored;
+        return restoredAny;
     }
 
     private static bool TrySetUnicodeText(string text)

@@ -12,10 +12,10 @@
         ResizeMode="NoResize"
         SizeToContent="WidthAndHeight"
         WindowStartupLocation="CenterScreen">
-    <Border Width="348" CornerRadius="22" Background="{DynamicResource Palette_EE1B1D22}" BorderBrush="{DynamicResource Palette_38FFFFFF}" BorderThickness="1" Padding="14">
+    <Border Width="316" CornerRadius="20" Background="{DynamicResource Palette_EE1B1D22}" BorderBrush="{DynamicResource Palette_38FFFFFF}" BorderThickness="1" Padding="12">
         <StackPanel>
             <!-- Top Hint + Close -->
-            <Grid Margin="0,0,0,10">
+            <Grid Margin="0,0,0,8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="26"/>
                     <ColumnDefinition Width="*"/>
@@ -31,58 +31,58 @@
             </Grid>
 
             <!-- Circular D-Pad (aligned with macOS CommonPhrasePad) -->
-            <Border x:Name="DpadBorder" Width="272" Height="272" CornerRadius="136" Background="{DynamicResource Palette_FF24272D}" BorderBrush="{DynamicResource Palette_38FFFFFF}" BorderThickness="1" HorizontalAlignment="Center">
+            <Border x:Name="DpadBorder" Width="244" Height="244" CornerRadius="122" Background="{DynamicResource Palette_FF24272D}" BorderBrush="{DynamicResource Palette_38FFFFFF}" BorderThickness="1" HorizontalAlignment="Center">
                 <Grid>
-                    <Button x:Name="BtnUp" HorizontalAlignment="Center" VerticalAlignment="Top" Width="120" Height="66" Margin="0,8,0,0"
+                    <Button x:Name="BtnUp" HorizontalAlignment="Center" VerticalAlignment="Top" Width="108" Height="58" Margin="0,6,0,0"
                             Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource Palette_FFFFFF}" Click="OnButtonClick">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock Text="▲" FontSize="15" Foreground="{DynamicResource Palette_A6ADB9}" HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="LabelUp" Text="{resources:Loc CommonPhrases_Unassigned}" FontSize="12.5" TextTrimming="CharacterEllipsis" MaxWidth="106" HorizontalAlignment="Center"/>
+                            <ContentPresenter x:Name="IconUp" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="LabelUp" Text="{resources:Loc CommonPhrases_Unassigned}" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="100" HorizontalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 
-                    <Button x:Name="BtnDown" HorizontalAlignment="Center" VerticalAlignment="Bottom" Width="120" Height="66" Margin="0,0,0,8"
+                    <Button x:Name="BtnDown" HorizontalAlignment="Center" VerticalAlignment="Bottom" Width="108" Height="58" Margin="0,0,0,6"
                             Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource Palette_FFFFFF}" Click="OnButtonClick">
                         <StackPanel HorizontalAlignment="Center">
                             <TextBlock x:Name="LabelDown" Text="{resources:Loc CommonPhrases_Unassigned}" FontSize="12.5" TextTrimming="CharacterEllipsis" MaxWidth="106" HorizontalAlignment="Center"/>
-                            <TextBlock Text="▼" FontSize="15" Foreground="{DynamicResource Palette_A6ADB9}" HorizontalAlignment="Center"/>
+                            <ContentPresenter x:Name="IconDown" HorizontalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 
-                    <Button x:Name="BtnLeft" HorizontalAlignment="Left" VerticalAlignment="Center" Width="74" Height="96" Margin="8,0,0,0"
+                    <Button x:Name="BtnLeft" HorizontalAlignment="Left" VerticalAlignment="Center" Width="64" Height="80" Margin="6,0,0,0"
                             Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource Palette_FFFFFF}" Click="OnButtonClick">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock Text="◀" FontSize="15" Foreground="{DynamicResource Palette_A6ADB9}" HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="LabelLeft" Text="{resources:Loc CommonPhrases_Unassigned}" FontSize="11.5" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="62"/>
+                            <ContentPresenter x:Name="IconLeft" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="LabelLeft" Text="{resources:Loc CommonPhrases_Unassigned}" FontSize="11" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="56"/>
                         </StackPanel>
                     </Button>
 
-                    <Button x:Name="BtnRight" HorizontalAlignment="Right" VerticalAlignment="Center" Width="74" Height="96" Margin="0,0,8,0"
+                    <Button x:Name="BtnRight" HorizontalAlignment="Right" VerticalAlignment="Center" Width="64" Height="80" Margin="0,0,6,0"
                             Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource Palette_FFFFFF}" Click="OnButtonClick">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock Text="▶" FontSize="15" Foreground="{DynamicResource Palette_A6ADB9}" HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="LabelRight" Text="{resources:Loc CommonPhrases_Unassigned}" FontSize="11.5" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="62"/>
+                            <ContentPresenter x:Name="IconRight" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="LabelRight" Text="{resources:Loc CommonPhrases_Unassigned}" FontSize="11" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="56"/>
                         </StackPanel>
                     </Button>
 
-                    <Button x:Name="BtnOk" HorizontalAlignment="Center" VerticalAlignment="Center" Width="104" Height="104" Click="OnButtonClick">
+                    <Button x:Name="BtnOk" HorizontalAlignment="Center" VerticalAlignment="Center" Width="88" Height="88" Click="OnButtonClick">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
-                                <Border CornerRadius="52" Background="{DynamicResource Palette_FF2E323B}" BorderBrush="{DynamicResource Palette_38FFFFFF}" BorderThickness="1">
+                                <Border CornerRadius="44" Background="{DynamicResource Palette_FF2E323B}" BorderBrush="{DynamicResource Palette_38FFFFFF}" BorderThickness="1">
                                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
                             </ControlTemplate>
                         </Button.Template>
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock Text="OK" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Palette_FFFFFF}" HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="LabelOk" Text="{resources:Loc CommonPhrases_Unassigned}" FontSize="12" Foreground="{DynamicResource Palette_D9FFFFFF}" TextTrimming="CharacterEllipsis" MaxWidth="88" HorizontalAlignment="Center"/>
+                            <ContentPresenter x:Name="IconOk" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="LabelOk" Text="{resources:Loc CommonPhrases_Unassigned}" FontSize="11" Foreground="{DynamicResource Palette_D9FFFFFF}" TextTrimming="CharacterEllipsis" MaxWidth="76" HorizontalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                 </Grid>
             </Border>
 
             <!-- Extra Model Buttons -->
-            <StackPanel x:Name="ExtraRowsPanel" Margin="0,14,0,0"/>
+            <StackPanel x:Name="ExtraRowsPanel" Margin="0,10,0,0"/>
         </StackPanel>
     </Border>
 </Window>
