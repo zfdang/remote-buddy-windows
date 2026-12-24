@@ -181,6 +181,8 @@
   "Env_Install_Download": "Download from Website",
   "Env_Wudf_Title": "Frida Injection Button Interception",
   "Env_Wudf_Intro": "Shows bundled Frida Gadget verification, system hidovergatt.dll layout table match status, and per-remote Frida injection diagnostics.",
+  "Env_Wudf_FridaDocLink": "How Frida Works",
+  "Env_Wudf_FridaDocName": "Open the Frida internals documentation",
   "Env_Wudf_DevicesTitle": "Connected Remote Injection Status",
   "Env_Wudf_NoDevices": "No remotes are currently connected. Host PID, tap status, and raw diagnostic metadata will appear here once a remote connects.",
   "Env_Wudf_Badge_NeedAdmin": "Admin Required",

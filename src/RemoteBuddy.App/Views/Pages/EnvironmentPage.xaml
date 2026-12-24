@@ -95,6 +95,12 @@
                                        Foreground="{Binding WudfStatusBadgeColor, Converter={StaticResource ThemeBrushConverter}}"
                                        FontSize="12" FontWeight="Medium"/>
                         </Border>
+                        <Button Style="{StaticResource HeaderLinkButtonStyle}"
+                                Content="{resources:Loc Env_Wudf_FridaDocLink}"
+                                Command="{Binding OpenFridaInternalsCommand}"
+                                ToolTip="{Binding FridaInternalsDocUrl}"
+                                AutomationProperties.Name="{resources:Loc Env_Wudf_FridaDocName}"
+                                DockPanel.Dock="Right" Margin="0,0,12,0"/>
                     </DockPanel>
 
                     <TextBlock Text="{resources:Loc Env_Wudf_Intro}"

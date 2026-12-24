@@ -1751,4 +1751,19 @@ public class WudfHidTapTests
             AppLocalization.SetLanguage(previousLanguage);
         }
     }
+
+    [Fact]
+    public void EnvironmentViewModel_OpenFridaInternalsCommand_OpensProjectDoc()
+    {
+        var vm = new EnvironmentViewModel(() => true);
+        string? openedUrl = null;
+        vm.OpenUrlAction = url => openedUrl = url;
+
+        vm.OpenFridaInternalsCommand.Execute(null);
+
+        Assert.NotNull(openedUrl);
+        Assert.Equal(vm.FridaInternalsDocUrl, openedUrl);
+        Assert.Contains("github.com/zfdang/remote-buddy-windows/blob/", openedUrl);
+        Assert.EndsWith("/docs/frida-internals.md", openedUrl);
+    }
 }

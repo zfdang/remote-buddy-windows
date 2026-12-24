@@ -347,6 +347,8 @@ public partial class EnvironmentViewModel
         "Env_Install_Message",
         FridaGadgetAssets.RelativeDllPath);
 
+    public string FridaInternalsDocUrl => AppLinks.FridaInternalsDocUrl;
+
     internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
 
     private bool _isRestartingWudfHost;
@@ -382,6 +384,9 @@ public partial class EnvironmentViewModel
 
     [RelayCommand]
     private void DownloadFullPackage() => OpenUrlAction(AppLinks.WebsiteUrl);
+
+    [RelayCommand]
+    private void OpenFridaInternals() => OpenUrlAction(AppLinks.FridaInternalsDocUrl);
 
     [RelayCommand]
     private void ReportUnknownHogpDll()
