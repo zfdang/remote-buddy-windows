@@ -12,7 +12,7 @@ WUDFHost 内的 Frida Gadget 在回调入口读取 `adapter + AddressOffset` 处
 与目标遥控器 MAC（正序/反序）比对后清零并上报原始 HID 报告。未命中布局时仅保留 `UMDF_COPY_IOCTL` 兜底。
 
 新增 Windows 构建或收到 issue 报告的未知 DLL 时，按本文流程适配；**推断候选不能直接转为表项，必须拿到真实 DLL 并 probe 验证**。
-当前 Winbindex 缺口清单、PA30 还原状态与后续扩展步骤见 [hogp-layout-gaps.md](hogp-layout-gaps.md)。
+当前 Winbindex 缺口清单、PA30 还原状态与后续扩展步骤见 [gaps.md](gaps.md)。
 
 <https://winbindex.m417z.com/?file=microsoft.bluetooth.profiles.hidovergatt.dll>
 
@@ -75,8 +75,8 @@ python3 hogp-layout/hogp_pa30_match.py <source-dir> <patch-dir> [<patch-dir> ...
   手工下载时也必须校验，否则会把错误 RVA/偏移写入布局表。
   反过来，撞库实际返回的 DLL 本身可能也是尚未收录的版本（例如 `5207616c...` 撞库返回 `3680e91f...` / `10.0.22621.1578`），
   校验其真实 SHA-256 后可直接 `probe` 并作为新布局收录。
-- **Winbindex 不是全集**：布局表目前有 118 条，与 Winbindex x64 的 69 条重叠 44 条（另有较新的 26100/28000/29591 构建）。  
-  Winbindex 中剩余 25 条多数因 MSDL 键冲突无法从符号服务器直接拿到精确 DLL；其中 19 条已在布局表对应分支位置留下  
+- **Winbindex 不是全集**：布局表目前有 135 条，与 Winbindex x64 的 69 条重叠 61 条（另有较新的 26100/28000/29591 构建）。  
+  Winbindex 中剩余 8 条多数因 MSDL 键冲突或 KB 下架无法直接拿到精确 DLL；其中 5 条已在布局表对应分支位置留下  
   `? … INFERRED` 候选注释，方便定位缺口，但**未经真实 DLL 验证前不可作为运行时布局**。
 - **`.mui` 不是 DLL**：附件中只有语言资源文件（约 4KB）时无法分析，必须索取 DLL 本体。
 - **累积更新 MSU/CAB 里多为 PA30 增量，但可用同分支真实 DLL 还原**：对 Win10 19041/18362/17763 等多个 KB 的 MSU  

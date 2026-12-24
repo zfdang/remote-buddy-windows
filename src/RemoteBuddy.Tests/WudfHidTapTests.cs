@@ -25,13 +25,15 @@ public class WudfHidTapTests
     [Fact]
     public void HidOverGattLayouts_ContainsAllVerifiedEntriesWithoutPdbFallback()
     {
-        Assert.True(HidOverGattLayouts.Count >= 123, "Built-in layout table must not lose verified entries.");
+        Assert.True(HidOverGattLayouts.Count >= 135, "Built-in layout table must not lose verified entries.");
         foreach (var (sha, layout) in HidOverGattLayouts.All)
         {
             Assert.Equal(64, sha.Length);
             Assert.Matches("^[0-9a-f]{64}$", sha);
             Assert.True(layout.OnReportValueChangedRva > 0);
-            Assert.Contains(layout.AddressOffset, new[] { 8, 24 });
+            // 1703 (10.0.15063) stores the MAC-bearing object at this+0xC0 / this+0xC8;
+            // all later branches use 8 or 24.
+            Assert.Contains(layout.AddressOffset, new[] { 8, 24, 192, 200 });
         }
 
         Assert.True(HidOverGattLayouts.TryResolveBySha256(
@@ -118,6 +120,41 @@ public class WudfHidTapTests
         Assert.Equal(0x12C48u, hogp22621Rtm.OnReportValueChangedRva);
         Assert.Equal(24, hogp22621Rtm.AddressOffset);
         Assert.Equal("10.0.22621.1", hogp22621Rtm.BuildVersion);
+
+        // 1703 RTM original ISO (this+0xC0 / this+0xC8 verified against 16299.15 basic block)
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "5ec15392c44f0fe0c25f1e36913d0b5671cc8a11acc7e30cba54be43d9536f13",
+            out var hogp15063));
+        Assert.Equal(0x121D4u, hogp15063.OnReportValueChangedRva);
+        Assert.Equal(192, hogp15063.AddressOffset);
+        Assert.Equal("10.0.15063.0", hogp15063.BuildVersion);
+
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "67ac3125ed992f0cea155c1eaa3c75f3bd377f4b338a2b86fe8c0223b59a20aa",
+            out var hogp15063Later));
+        Assert.Equal(0x12340u, hogp15063Later.OnReportValueChangedRva);
+        Assert.Equal(192, hogp15063Later.AddressOffset);
+
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "c0b66927de04017e2fac7397d44574fb225243031e7d9a4f8bd8f65ee892fb3e",
+            out var hogp15063Latest));
+        Assert.Equal(0x1243Cu, hogp15063Latest.OnReportValueChangedRva);
+        Assert.Equal(200, hogp15063Latest.AddressOffset);
+
+        // Win11 LCU PA30 reconstructed from UUP PSTREAM (TargetHash MD5 + PDB RVA + this+0x18)
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "5b9d2af3b1c8170b46da67830a8cf012b9fac06f0c61b53b5d60f45c9215c39f",
+            out var hogp22621Lcu));
+        Assert.Equal(0x12C48u, hogp22621Lcu.OnReportValueChangedRva);
+        Assert.Equal(24, hogp22621Lcu.AddressOffset);
+        Assert.Equal("10.0.22621.2506", hogp22621Lcu.BuildVersion);
+
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "f1c9e7ccb5a6e0d0a6da23420d1e8e8560d68070cd897e68828d3f63ed3a6dd3",
+            out var hogp22621LcuLatest));
+        Assert.Equal(0x1312Cu, hogp22621LcuLatest.OnReportValueChangedRva);
+        Assert.Equal(24, hogp22621LcuLatest.AddressOffset);
+        Assert.Equal("10.0.22621.5415", hogp22621LcuLatest.BuildVersion);
 
         Assert.False(HidOverGattLayouts.TryResolveBySha256(new string('0', 64), out _));
         Assert.False(HidOverGattLayouts.TryResolveBySha256("", out _));
