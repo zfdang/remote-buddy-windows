@@ -716,4 +716,155 @@ public class ConfigServiceTests : IDisposable
         Assert.True(File.Exists(legacyBackupPath));
         Assert.Contains("Ctrl+Alt+B", File.ReadAllText(legacyBackupPath));
     }
+
+    [Fact]
+    public void FutureVersionConfig_IsLoadedReadOnlyAndNeverOverwritesMainOrBackup()
+    {
+        string path = Path.Combine(_tempDir, "future-config.json");
+        string backupPath = path + ".bak";
+        const string futureJson = """
+        {
+          "Version": 3,
+          "Language": "zh-CN",
+          "FutureOnlyField": "must-survive",
+          "Devices": []
+        }
+        """;
+        File.WriteAllText(path, futureJson);
+        File.WriteAllText(backupPath, futureJson);
+
+        var service = new ConfigService(path);
+        Assert.True(service.IsReadOnlyDueToFutureVersion);
+        Assert.True(service.HasSaveFailure);
+        Assert.Equal(3, service.Current.Version);
+
+        service.Update(cfg => cfg.Language = "en-US");
+        Assert.False(service.Save());
+        Assert.False(service.TrySaveOnboarding(new InputToolConfig(), new RemoteDevice(), true, out _));
+        Assert.Equal(3, service.Current.Version);
+
+        Assert.Equal(futureJson, File.ReadAllText(path));
+        Assert.Equal(futureJson, File.ReadAllText(backupPath));
+
+        var reloaded = new ConfigService(path);
+        Assert.True(reloaded.IsReadOnlyDueToFutureVersion);
+        Assert.Equal(futureJson, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void FutureVersionBackup_IsPreservedWhenMainFileIsCorrupt()
+    {
+        string path = Path.Combine(_tempDir, "future-backup-config.json");
+        string backupPath = path + ".bak";
+        const string futureJson = """
+        {
+          "Version": 4,
+          "FutureOnlyField": "backup-must-survive"
+        }
+        """;
+        File.WriteAllText(path, "{ corrupt");
+        File.WriteAllText(backupPath, futureJson);
+
+        var service = new ConfigService(path);
+        Assert.True(service.IsReadOnlyDueToFutureVersion);
+        Assert.Equal(4, service.Current.Version);
+        Assert.Equal(futureJson, File.ReadAllText(backupPath));
+        Assert.False(service.Save());
+    }
+
+    [Fact]
+    public void FutureVersionWithUnknownEnumValues_IsDetectedBeforeDeserialization()
+    {
+        string path = Path.Combine(_tempDir, "future-enum-config.json");
+        string backupPath = path + ".bak";
+        const string futureJson = """
+        {
+          "Version": 3,
+          "ColorMode": "FutureThemeMode",
+          "InputTool": { "Tool": "FutureVoiceTool" },
+          "Devices": [
+            {
+              "Id": "DEV_FUTURE",
+              "ModelType": "FutureRemoteModel",
+              "Mappings": [
+                {
+                  "Button": "FutureButton",
+                  "SingleClick": { "Action": "FutureAction" }
+                }
+              ]
+            }
+          ],
+          "FutureOnlyField": "must-survive"
+        }
+        """;
+        File.WriteAllText(path, futureJson);
+        File.WriteAllText(backupPath, futureJson);
+
+        var service = new ConfigService(path);
+
+        Assert.True(service.IsReadOnlyDueToFutureVersion);
+        Assert.True(service.HasSaveFailure);
+        Assert.Equal(3, service.Current.Version);
+        Assert.Equal(futureJson, File.ReadAllText(path));
+        Assert.Equal(futureJson, File.ReadAllText(backupPath));
+        Assert.Empty(Directory.GetFiles(_tempDir, "future-enum-config.json.corrupt.*"));
+        Assert.Empty(Directory.GetFiles(_tempDir, "future-enum-config.json.bak.corrupt.*"));
+
+        service.Update(cfg => cfg.Language = "en-US");
+        Assert.False(service.Save());
+        Assert.Equal(futureJson, File.ReadAllText(path));
+        Assert.Equal(futureJson, File.ReadAllText(backupPath));
+    }
+
+    [Fact]
+    public void FutureVersionBackupWithUnknownEnumValues_IsPreservedWhenMainFileIsCorrupt()
+    {
+        string path = Path.Combine(_tempDir, "future-enum-backup-config.json");
+        string backupPath = path + ".bak";
+        const string futureJson = """
+        {
+          "Version": 4,
+          "ColorMode": "FutureThemeMode",
+          "FutureOnlyField": "backup-must-survive"
+        }
+        """;
+        File.WriteAllText(path, "{ corrupt");
+        File.WriteAllText(backupPath, futureJson);
+
+        var service = new ConfigService(path);
+
+        Assert.True(service.IsReadOnlyDueToFutureVersion);
+        Assert.Equal(4, service.Current.Version);
+        Assert.Equal(futureJson, File.ReadAllText(backupPath));
+        Assert.False(service.Save());
+        Assert.Equal(futureJson, File.ReadAllText(backupPath));
+    }
+
+    [Theory]
+    [InlineData("{\"Version\":2,\"version\":3,\"ColorMode\":\"FutureThemeMode\"}")]
+    [InlineData("{\"version\":3,\"Version\":2,\"ColorMode\":\"FutureThemeMode\"}")]
+    [InlineData("{\"Version\":3,\"version\":2,\"ColorMode\":\"FutureThemeMode\"}")]
+    [InlineData("{\"Version\":2,\"Version\":3,\"ColorMode\":\"FutureThemeMode\"}")]
+    [InlineData("{\"Version\":3.0,\"ColorMode\":\"FutureThemeMode\"}")]
+    public void DuplicateOrNonIntegerVersionKeys_WithFutureVersion_AreTreatedAsFutureVersion(string futureJson)
+    {
+        string path = Path.Combine(_tempDir, $"dup-version-{Guid.NewGuid():N}.json");
+        string backupPath = path + ".bak";
+        const string backupJson = """{"Version":2,"Language":"zh-CN"}""";
+        File.WriteAllText(path, futureJson);
+        File.WriteAllText(backupPath, backupJson);
+
+        var service = new ConfigService(path);
+
+        Assert.True(service.IsReadOnlyDueToFutureVersion);
+        Assert.True(service.HasSaveFailure);
+        Assert.Equal(3, service.Current.Version);
+        Assert.Equal(futureJson, File.ReadAllText(path));
+        Assert.Equal(backupJson, File.ReadAllText(backupPath));
+        Assert.Empty(Directory.GetFiles(_tempDir, "*.corrupt.*"));
+
+        Assert.False(service.Save());
+        Assert.Equal(futureJson, File.ReadAllText(path));
+        Assert.Equal(backupJson, File.ReadAllText(backupPath));
+    }
 }

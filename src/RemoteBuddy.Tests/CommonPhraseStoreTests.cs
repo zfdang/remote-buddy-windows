@@ -412,4 +412,143 @@ public sealed class CommonPhraseStoreTests : IDisposable
         Assert.Equal("user-0", store.GetPhrase(RemoteButton.Ok)?.Id);
         Assert.Null(store.GetPhrase(RemoteButton.Power));
     }
+
+    [Fact]
+    public void ChangedSubscriberException_DoesNotFailSaveOrBlockOtherSubscribers()
+    {
+        string path = Path.Combine(_tempDir, "notify-error.json");
+        var store = new CommonPhraseStore(path);
+        long revisionBefore = store.Revision;
+        int secondNotifications = 0;
+        store.Changed += () => throw new InvalidOperationException("subscriber failure");
+        store.Changed += () => secondNotifications++;
+
+        string id = store.SavePhrase(new CommonPhrase { Label = "通知测试", Text = "内容" }, null);
+
+        Assert.Equal(1, secondNotifications);
+        Assert.Equal(revisionBefore + 1, store.Revision);
+        var reloaded = new CommonPhraseStore(path);
+        Assert.Contains(reloaded.Archive.Entries, e => e.Id == id && e.Text == "内容");
+    }
+
+    [Fact]
+    public async Task ImportFileAsync_CancelsWhenArchiveChangedDuringRead()
+    {
+        string path = Path.Combine(_tempDir, "import-conflict.json");
+        string exportPath = Path.Combine(_tempDir, "export.json");
+        var store = new CommonPhraseStore(path);
+        File.WriteAllText(exportPath, store.ExportJson());
+        long staleRevision = store.Revision;
+
+        string editedId = store.SavePhrase(new CommonPhrase { Label = "期间编辑", Text = "期间新增" }, null);
+        var vm = new RemoteBuddy.App.ViewModels.CommonPhrasesViewModel(store, () => null, () => { });
+
+        await vm.ImportFileAsync(exportPath, staleRevision);
+
+        Assert.Contains("取消", vm.StatusMessage);
+        Assert.True(vm.IsStatusError);
+        Assert.Contains(store.Archive.Entries, e => e.Id == editedId && e.Text == "期间新增");
+    }
+
+    [Fact]
+    public async Task ExportFileAsync_ReplacesExistingFileWithoutTempLeftovers()
+    {
+        string path = Path.Combine(_tempDir, "export.json");
+        File.WriteAllText(path, "old export");
+        var store = new CommonPhraseStore(Path.Combine(_tempDir, "phrases.json"));
+        var vm = new RemoteBuddy.App.ViewModels.CommonPhrasesViewModel(store, () => null, () => { });
+
+        await vm.ExportFileAsync(path);
+
+        Assert.Contains("\"schemaVersion\": 2", File.ReadAllText(path));
+        Assert.Empty(Directory.GetFiles(_tempDir, "*.tmp"));
+    }
+
+    [Fact]
+    public async Task ExportFileAsync_LeavesNoTempFileWhenTargetIsNotWritable()
+    {
+        string path = Path.Combine(_tempDir, "export-target-dir");
+        Directory.CreateDirectory(path);
+        var store = new CommonPhraseStore(Path.Combine(_tempDir, "phrases.json"));
+        var vm = new RemoteBuddy.App.ViewModels.CommonPhrasesViewModel(store, () => null, () => { });
+
+        await vm.ExportFileAsync(path);
+
+        Assert.True(vm.IsStatusError);
+        Assert.Empty(Directory.GetFiles(_tempDir, "*.tmp"));
+    }
+
+    [Fact]
+    public void TryImportJson_DistinguishesInvalidContentFromSaveFailure()
+    {
+        string blockedPath = Path.Combine(_tempDir, "blocked-phrases.json");
+        var store = new CommonPhraseStore(blockedPath);
+        var vm = new RemoteBuddy.App.ViewModels.CommonPhrasesViewModel(store, () => null, () => { });
+        string validJson = store.ExportJson();
+
+        Assert.False(vm.TryImportJson("{ invalid"));
+        Assert.Contains("检查 JSON", vm.StatusMessage);
+
+        Directory.CreateDirectory(blockedPath);
+        Assert.False(vm.TryImportJson(validJson));
+        Assert.Contains("保存失败", vm.StatusMessage);
+        Assert.Empty(Directory.GetFiles(_tempDir, "*.tmp"));
+    }
+
+    [Fact]
+    public void RebuildLibrary_IndexesBindingsAcrossMaxEntries()
+    {
+        string path = Path.Combine(_tempDir, "indexed-phrases.json");
+        var entries = Enumerable.Range(0, CommonPhraseStore.MaximumEntries)
+            .Select(i => new CommonPhrase { Id = $"user-{i}", Label = $"词条{i}", Text = $"正文{i}" }).ToList();
+        var archive = new CommonPhraseArchive
+        {
+            SchemaVersion = 2,
+            Entries = entries,
+            Bindings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ok"] = "user-499",
+                ["up"] = "user-499",
+                ["down"] = "user-499",
+                ["left"] = "user-0"
+            }
+        };
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(archive));
+
+        var store = new CommonPhraseStore(path);
+        var vm = new RemoteBuddy.App.ViewModels.CommonPhrasesViewModel(store, () => RemoteModelType.GoogleG9N9N, () => { });
+
+        Assert.Equal(CommonPhraseStore.MaximumEntries, vm.FilteredPhrases.Count);
+        Assert.Equal(3, vm.FilteredPhrases.Single(p => p.Id == "user-499").AssignedBadges.Count);
+        Assert.Single(vm.FilteredPhrases.Single(p => p.Id == "user-0").AssignedBadges);
+
+        vm.SearchText = "词条499";
+        Assert.Single(vm.FilteredPhrases);
+        Assert.Equal(3, vm.FilteredPhrases[0].AssignedBadges.Count);
+    }
+
+    [Fact]
+    public void RetryRead_IsolatesSubscriberExceptionAfterSuccessfulReload()
+    {
+        string path = Path.Combine(_tempDir, "retry-read-notify.json");
+        var original = new CommonPhraseStore(path);
+        original.SavePhrase(new CommonPhrase { Label = "恢复", Text = "重新读取成功" }, null);
+
+        CommonPhraseStore store;
+        using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            store = new CommonPhraseStore(path);
+            Assert.True(store.IsReadBlocked);
+        }
+
+        int secondNotifications = 0;
+        store.Changed += () => throw new InvalidOperationException("subscriber failure");
+        store.Changed += () => secondNotifications++;
+
+        Assert.True(store.RetryRead());
+
+        Assert.False(store.IsReadBlocked);
+        Assert.Equal(1, secondNotifications);
+        Assert.Contains(store.Archive.Entries, e => e.Text == "重新读取成功");
+    }
 }

@@ -605,6 +605,7 @@ public class MappingDeviceTests
             vm.ApplyCustomShortcut("LCtrl+F5", ButtonAction.TemporaryVoiceShortcut);
             Assert.True(vm.TemporaryVoiceShortcutMatchesDefault);
             vm.CustomShortcutInput = "Ctrl+Win";
+            vm.FlushPendingSaves();
             Assert.False(vm.TemporaryVoiceShortcutMatchesDefault);
             var alternate = new ConfigService(path).Current.Devices.Single().Mappings
                 .Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.SingleClick);
@@ -1137,6 +1138,7 @@ public class MappingDeviceTests
 
             // Typing arguments persists trimmed value to config
             vm.CustomApplicationArgumentsInput = "  /id AudioPlaybackDiagnostic  ";
+            vm.FlushPendingSaves();
             Assert.True(vm.HasCustomApplicationArgumentsInput);
             var reloaded = new ConfigService(path).Current.Devices.Single().Mappings
                 .Single(m => m.Button == RemoteButton.YouTube).GetConfiguredAction(ButtonTrigger.SingleClick);
@@ -1735,6 +1737,91 @@ public class MappingDeviceTests
             Assert.Equal((byte)0x28, new ConfigService(path).Current.Devices.Single()
                 .Mappings.Single(m => m.Button == RemoteButton.Ok)
                 .GetConfiguredAction(ButtonTrigger.SingleClick).PassthroughUsage);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void TextInputEdits_CoalesceIntoSingleSaveUntilFlushed()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-text-coalesce-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "g9",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            });
+            config.Current.SelectedDeviceId = "g9";
+            config.Save();
+
+            var vm = new MappingViewModel(config);
+            vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
+            vm.SelectAction(ButtonAction.TextSnippet);
+
+            string beforeEdit = File.ReadAllText(path);
+            string backupBeforeEdit = File.ReadAllText(path + ".bak");
+            for (int i = 1; i <= 8; i++)
+            {
+                vm.SnippetInput = new string('a', i);
+            }
+
+            Assert.Equal(beforeEdit, File.ReadAllText(path));
+            Assert.Equal(backupBeforeEdit, File.ReadAllText(path + ".bak"));
+
+            vm.FlushPendingSaves();
+
+            Assert.Equal(beforeEdit, File.ReadAllText(path + ".bak"));
+            var persisted = new ConfigService(path).Current.Devices.Single().Mappings
+                .Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.SingleClick);
+            Assert.Equal("aaaaaaaa", persisted.Text);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void RapidEditsAcrossAppMappings_PersistEveryButton()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-app-rapid-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "g9",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            });
+            config.Current.SelectedDeviceId = "g9";
+            config.Save();
+
+            var vm = new MappingViewModel(config);
+            vm.AddApplicationMapping(@"C:\Apps\chrome.exe");
+
+            vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
+            vm.SelectAction(ButtonAction.TextSnippet);
+            vm.SnippetInput = "first";
+
+            vm.BeginEdit(RemoteButton.Up, ButtonTrigger.SingleClick);
+            vm.SelectAction(ButtonAction.TextSnippet);
+            vm.SnippetInput = "second";
+            vm.FlushPendingSaves();
+
+            var profile = Assert.Single(new ConfigService(path).Current.Devices.Single().ApplicationButtonProfiles);
+            Assert.Equal("first", Assert.Single(profile.Overrides, o => o.Button == RemoteButton.Ok)
+                .GetConfiguredAction(ButtonTrigger.SingleClick).Text);
+            Assert.Equal("second", Assert.Single(profile.Overrides, o => o.Button == RemoteButton.Up)
+                .GetConfiguredAction(ButtonTrigger.SingleClick).Text);
         }
         finally
         {

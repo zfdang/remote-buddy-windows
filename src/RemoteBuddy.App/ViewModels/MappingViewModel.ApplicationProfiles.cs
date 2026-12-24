@@ -150,6 +150,7 @@ public partial class MappingViewModel
     {
         if (!_refreshingApplicationScopes)
         {
+            FlushPendingSaves();
             CloseEditor();
             NotifyApplicationScopeChanged();
             LoadMappings();
