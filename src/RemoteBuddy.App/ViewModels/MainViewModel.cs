@@ -122,9 +122,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ResetDeviceGestures(address);
     }
 
+    private void CancelActiveGestures()
+    {
+        StopAllDirectPassthrough();
+        foreach (var gestures in _gestures.Values) gestures.Reset();
+    }
+
     private void ResetGestures()
     {
-        foreach (var gestures in _gestures.Values) gestures.Reset();
+        // A later key-up can be ignored once the logical down state is cleared.
+        CancelActiveGestures();
         _gestures.Clear();
         _dedup.Clear();
         _buttonLogicalDown.Clear();
@@ -133,6 +140,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void ResetDeviceGestures(ulong address)
     {
+        StopDirectPassthroughForDevice(address);
         if (_gestures.Remove(address, out var gestures)) gestures.Reset();
         _dedup.Remove(address);
         foreach (var key in _buttonLogicalDown.Keys.Where(k => k.Address == address).ToArray())
@@ -310,7 +318,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public bool IsMainWindowActive { get; set; }
+    private bool _isMainWindowActive;
+    public bool IsMainWindowActive
+    {
+        get => _isMainWindowActive;
+        set
+        {
+            if (_isMainWindowActive == value) return;
+            _isMainWindowActive = value;
+            if (value && IsMappingPreviewSuppressed()) CancelActiveGestures();
+        }
+    }
 
     private bool _isModalConfirmationOpen;
     public bool IsModalConfirmationOpen
@@ -320,10 +338,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             if (_isModalConfirmationOpen == value) return;
             _isModalConfirmationOpen = value;
-            if (value)
-            {
-                foreach (var gestures in _gestures.Values) gestures.Reset();
-            }
+            if (value) CancelActiveGestures();
         }
     }
 

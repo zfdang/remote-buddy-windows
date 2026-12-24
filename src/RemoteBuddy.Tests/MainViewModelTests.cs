@@ -4343,6 +4343,32 @@ public class MainViewModelTests
         Assert.Equal([(ushort)0x20, (ushort)0x20], pair.Releases);
     }
 
+    [Theory]
+    [InlineData("modal")]
+    [InlineData("navigate")]
+    [InlineData("activate")]
+    public void Hogp_EnteringPreviewEndsSharedRepeatEvenIfReleasesAreSuppressed(string transition)
+    {
+        using var pair = new TwoHogpRemotes();
+        if (transition == "activate") pair.Vm.Navigate("Mapping");
+        pair.Vm.OnWudfHogpReport(TwoHogpRemotes.First, [7]);
+        pair.Vm.OnWudfHogpReport(TwoHogpRemotes.Second, [7]);
+        Assert.Empty(pair.Releases);
+
+        if (transition == "modal") pair.Vm.IsModalConfirmationOpen = true;
+        else
+        {
+            pair.Vm.IsMainWindowActive = true;
+            if (transition == "navigate") pair.Vm.Navigate("Mapping");
+        }
+
+        Assert.Equal([(ushort)0x20], pair.Releases);
+        pair.Vm.OnWudfHogpReport(TwoHogpRemotes.First, [0]);
+        pair.Vm.OnWudfHogpReport(TwoHogpRemotes.Second, [0]);
+        Assert.Single(pair.Releases);
+        Assert.Empty(pair.Actions);
+    }
+
     public static IEnumerable<object[]> WudfHogpHardwareVariantReports()
     {
         // G9N9N 8-byte indexed HOGP report (index 3 = Up) and 1-byte short report (index 7 = Ok).
