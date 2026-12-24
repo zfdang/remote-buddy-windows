@@ -230,6 +230,9 @@ public class G10SProBTProtocolTests
             Assert.Equal(expected, mapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         }
 
+        var deleteMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Delete);
+        Assert.Equal(ButtonAction.RepeatSingleClick, deleteMapping.GetEffectiveAction(ButtonTrigger.LongPress).Action);
+
         // Menu defaults to OpenCommonPhrases on single click with long press disabled (hardware toggles backlight).
         var menuMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Menu);
         Assert.Equal(ButtonAction.OpenCommonPhrases, menuMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);

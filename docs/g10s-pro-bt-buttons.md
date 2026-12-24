@@ -78,7 +78,7 @@ G10S Pro BT 语音走独立 ATVV GATT 路径，点按免提（再按一次停止
 | Home | TaskView (Win+Tab) | Disabled | Hook 清零后由 App 输出 |
 | Menu | 常用语 | Disabled | Hook 清零；长按由硬件切换背光 |
 | VolumeUp / VolumeDown / Mute | 音量加 / 减 / 静音 | 音量键连发 | Hook 清零后由 App 输出 |
-| ↑↓←→、OK、PageUp/Down、Delete | 对应方向键 / 回车 / 翻页 / 退格 | 方向键与 OK 长按连发 | Hook 清零后由 App 输出；其中五键可设为可配置键码直通 |
+| ↑↓←→、OK、PageUp/Down、Delete | 对应方向键 / 回车 / 翻页 / 退格 | 方向键与 Delete 长按连发 | Hook 清零后由 App 输出；其中五键可设为可配置键码直通 |
 | Voice | — | — | 固定用于遥控器麦克风 |
 
 ## 5. 真机验证记录

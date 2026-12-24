@@ -12,7 +12,7 @@ public sealed class RemoteButtonGesturesTests
     {
         public List<ButtonAction> Fired { get; } = new();
         public RemoteButtonGestures Gestures { get; }
-        public ButtonMapping Mapping { get; } = new()
+        public ButtonMapping Mapping { get; set; } = new()
         {
             Button = RemoteButton.Up,
             SingleClick = new ConfiguredButtonAction { Action = ButtonAction.ArrowUp }
@@ -58,6 +58,23 @@ public sealed class RemoteButtonGesturesTests
         fixture.Up();
         fixture.Tap();
         Assert.Equal([ButtonAction.ArrowUp, ButtonAction.ArrowUp], fixture.Fired);
+    }
+
+    [Fact]
+    public void G10SDeleteDefaultRepeatsWhileHeldAndStopsOnRelease()
+    {
+        var fixture = new Fixture
+        {
+            Mapping = RemoteDevice.CreateDefaultMappings(RemoteModelType.G10SProBT)
+                .Single(mapping => mapping.Button == RemoteButton.Delete)
+        };
+
+        fixture.Down();
+        fixture.Advance(450);
+        fixture.Up();
+        fixture.Advance(1000);
+
+        Assert.Equal([ButtonAction.DeleteBackward, ButtonAction.DeleteBackward, ButtonAction.DeleteBackward], fixture.Fired);
     }
 
     [Fact]

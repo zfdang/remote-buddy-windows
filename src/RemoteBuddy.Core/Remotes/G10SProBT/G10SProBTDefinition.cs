@@ -158,7 +158,7 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         AddDefaultMapping(list, RemoteButton.PageDown, ButtonAction.PageDown);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.VolumeDown, ButtonAction.VolumeDown);
-        AddDefaultMapping(list, RemoteButton.Delete, ButtonAction.DeleteBackward);
+        AddDefaultMapping(list, RemoteButton.Delete, ButtonAction.DeleteBackward, longPressOverride: ButtonAction.RepeatSingleClick);
         AddDefaultMapping(list, RemoteButton.Mute, ButtonAction.VolumeMute);
         return list;
     }
