@@ -191,7 +191,7 @@ dotnet test RemoteBuddy.sln -c Release
 .\scripts\test.ps1
 ```
 
-更新检查以官网清单为准，Windows 仓库的公开 Release 仅在官网清单不可用时作为兜底。当新版本提供可校验的下载直链与 SHA-256 时，可在「关于」页点击**「一键更新」**：优先从官网镜像下载，若官网下载或校验失败则自动回退到同版本的 GitHub Release；校验通过后优雅退出、仅替换 `RemoteBuddy.App.exe`，再按原启动参数重启；程序目录需要管理员写入权限时会请求一次 UAC 提权，校验或替换失败则回滚到旧版本并提示手动下载。发布后，Windows 工作流通过 `windows-release-published` 通知官网仓库刷新镜像。维护者可在 Windows 仓库的 Actions secrets 中设置 `WINDOWS_WEBSITE_DISPATCH_TOKEN`，使用限定到 `zfdang/remote-buddy` 且具有 Contents 写权限的凭据。未配置时，工作流会记录警告，应用仍可通过 GitHub 检查更新。
+更新检查以官网清单为准，Windows 仓库的公开 Release 仅在官网清单不可用时作为兜底。当新版本提供可校验的下载直链与 SHA-256 时，可在「关于」页点击**「一键更新」**：优先从官网镜像下载，若官网下载或校验失败则自动回退到同版本的 GitHub Release；校验通过后优雅退出、仅替换 `RemoteBuddy.App.exe`，再按原启动参数重启；程序目录需要管理员写入权限时会请求一次 UAC 提权，校验或替换失败则回滚到旧版本并提示手动下载。发布完成后，Windows 发布工作流在最后一步通过 `workflow_dispatch` 触发 `zfdang/remote-buddy` 的 `static.yml`（Deploy static content to Pages），把最新 Release 的 Windows 包与 `windows-latest.json` 镜像到官网。维护者需在 Windows 仓库的 Actions secrets 中配置 `TOKEN_TO_CALL_REMOTE_BUDDY`，使用限定到 `zfdang/remote-buddy` 且具有 Actions 写权限的凭据；未配置时工作流记录警告并跳过官网刷新，触发失败则报错，应用仍可通过 GitHub 检查更新。
 
 发布包通过 GitHub Actions 工作流使用 `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true` 生成免安装 `.zip` 压缩包（附带 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`）。同一 Release 的 `_source.zip` 包含应用、HIDMaestro SDK、usbip-win2 驱动及其固定 vcpkg 子模块的对应源码。包内清单记录对应提交、源码与二进制包的 SHA-256。发布工作流固定 .NET SDK 补丁版本，解压最终 ZIP 并验证 EXE 可启动和退出。同一标签只接受提交及附件摘要均一致的重跑。Windows 10 验收可在支持的实体机或虚拟机上运行 `scripts/Test-WindowsReleasePackage.ps1 -Package <ZIP> -ExtractTo <新目录>`。
 
