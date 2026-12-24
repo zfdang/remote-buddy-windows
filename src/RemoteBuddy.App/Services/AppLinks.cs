@@ -11,7 +11,7 @@ internal static class AppLinks
     private const string EnglishWebsiteUrl = "https://remote.zfdang.com/index.en.html";
     internal const string GitHubUrl = "https://github.com/zfdang/remote-buddy-windows";
     internal const string FridaInternalsDocUrl =
-        GitHubUrl + "/blob/feat/wudfhost-frida-interception/docs/frida-internals.md";
+        GitHubUrl + "/blob/main/docs/frida-internals.md";
 
     internal static string WebsiteUrl => AppLocalization.IsChinese ? ChineseWebsiteUrl : EnglishWebsiteUrl;
     internal static string DevicesFaqUrl => FaqSection("hardware");

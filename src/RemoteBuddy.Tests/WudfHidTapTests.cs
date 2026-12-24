@@ -1763,7 +1763,6 @@ public class WudfHidTapTests
 
         Assert.NotNull(openedUrl);
         Assert.Equal(vm.FridaInternalsDocUrl, openedUrl);
-        Assert.Contains("github.com/zfdang/remote-buddy-windows/blob/", openedUrl);
-        Assert.EndsWith("/docs/frida-internals.md", openedUrl);
+        Assert.EndsWith("/blob/main/docs/frida-internals.md", openedUrl);
     }
 }
