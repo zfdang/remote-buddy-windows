@@ -16,7 +16,7 @@ public static class WudfGadgetScript
     public const int InterceptProtocolVersion = 2;
     public const uint UmdfCopyIoctl = 0x80018483;
     public const int MaxInterceptLeaseMs = 5000;
-    public const string ScriptBuildId = "rb-wudf-tap-5";
+    public const string ScriptBuildId = "rb-wudf-tap-6";
 
     public static string BuildConfigJson(int port, string sessionToken, long reloadNonce = 0)
     {
