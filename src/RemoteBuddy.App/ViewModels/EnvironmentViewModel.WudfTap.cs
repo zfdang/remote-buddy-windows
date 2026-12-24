@@ -314,6 +314,10 @@ public partial class EnvironmentViewModel
             AppLocalization.Get("Env_Wudf_Hint_Reextract"),
         "create_remote_thread_failed" or "remote_load_timeout" =>
             AppLocalization.Get("Env_Wudf_Hint_SecuritySoftware"),
+        "elevation_required" or "not_administrator" =>
+            AppLocalization.Get("Env_Wudf_Hint_ElevationRequired"),
+        "debug_privilege_failed" =>
+            AppLocalization.Get("Env_Wudf_Hint_DebugPrivilege"),
         _ => string.Empty
     };
 

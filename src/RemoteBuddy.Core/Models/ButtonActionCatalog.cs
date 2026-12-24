@@ -136,7 +136,7 @@ public enum PresetApplication
 
 public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
 {
-    public ButtonAction Action { get; set; } = ButtonAction.DirectPassthrough;
+    public ButtonAction Action { get; set; } = ButtonAction.Disabled;
     public string? Shortcut { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ShortcutDeliveryMode DeliveryMode { get; set; } = ShortcutDeliveryMode.Standard;
@@ -871,6 +871,6 @@ public static class ButtonActionCatalog
         MediaCommand.Mute => ButtonAction.VolumeMute,
         MediaCommand.NextTrack => ButtonAction.NextTrack,
         MediaCommand.PreviousTrack => ButtonAction.PreviousTrack,
-        _ => ButtonAction.DirectPassthrough
+        _ => ButtonAction.Disabled
     };
 }

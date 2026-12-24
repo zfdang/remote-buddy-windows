@@ -179,7 +179,7 @@ public partial class MappingGestureViewModel : ObservableObject
     public void Clear()
     {
         ShortcutValidationError = string.Empty;
-        _configured = ConfiguredButtonAction.DirectPassthrough;
+        _configured = ConfiguredButtonAction.Disabled;
         Commit();
     }
 
@@ -410,12 +410,12 @@ public partial class MappingViewModel : ObservableObject
         (ActiveApplicationProfile is { } profile
             ? profile.OverridesTrigger(button, trigger)
             : trigger is ButtonTrigger.SingleClick or ButtonTrigger.LongPress);
-    // Direct passthrough is offered only on the five supported buttons' single click via the
-    // action picker; clearing secondary triggers just restores their "not set" state.
+    // Clearing any trigger sets it to Disabled ("Not Set"); hide when already Disabled.
     public bool CanClearEditingAction =>
         !IsNativeKeyboardLocked &&
         !IsDirectPassthroughLockActive &&
-        EditingTrigger is ButtonTrigger.DoubleClick or ButtonTrigger.LongPress;
+        EditingTrigger.HasValue &&
+        !IsEditingDisabled;
 
     public string ClearEditingActionLabel => AppLocalization.Get("Mapping_ClearAction");
 
@@ -447,7 +447,7 @@ public partial class MappingViewModel : ObservableObject
     };
 
     public ConfiguredButtonAction EditingConfiguredAction =>
-        GetEditingGesture()?.Configured ?? ConfiguredButtonAction.DirectPassthrough;
+        GetEditingGesture()?.Configured ?? ConfiguredButtonAction.Disabled;
 
     public bool IsEditingDisabled =>
         !IsNativeKeyboardLocked &&
@@ -932,7 +932,7 @@ public partial class MappingViewModel : ObservableObject
         if (GetEditingGesture() is not { } gesture) return;
 
         var def = IsApplicationMapping
-            ? SelectedDevice.ResolveButtonMapping(btn, null)?.GetConfiguredAction(trig) ?? ConfiguredButtonAction.DirectPassthrough
+            ? SelectedDevice.ResolveButtonMapping(btn, null)?.GetConfiguredAction(trig) ?? ConfiguredButtonAction.Disabled
             : RemoteDevice.GetDefaultAction(SelectedDevice.ModelType, btn, trig);
         gesture.SetConfigured(def);
         var visibleFilters = ButtonActionCatalog.GetVisibleCategories(btn, trig);
@@ -950,10 +950,10 @@ public partial class MappingViewModel : ObservableObject
     public void ClearEditingAction()
     {
         if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive ||
-            EditingTrigger is not (ButtonTrigger.DoubleClick or ButtonTrigger.LongPress) ||
+            !EditingTrigger.HasValue ||
             GetEditingGesture() is not { } gesture) return;
         gesture.Clear();
-        SyncSubEditorInputs(ConfiguredButtonAction.DirectPassthrough);
+        SyncSubEditorInputs(ConfiguredButtonAction.Disabled);
         RefreshEditorCollections();
         NotifyEditorProperties();
     }
@@ -1137,7 +1137,7 @@ public partial class MappingViewModel : ObservableObject
     public ConfiguredButtonAction GetConfiguredAction(RemoteButton button, ButtonTrigger trigger)
     {
         var item = CurrentMappings.FirstOrDefault(m => m.Button == button);
-        return item?.GetGesture(trigger).Configured ?? ConfiguredButtonAction.DirectPassthrough;
+        return item?.GetGesture(trigger).Configured ?? ConfiguredButtonAction.Disabled;
     }
 
     public string GetActionSummary(RemoteButton button, ButtonTrigger trigger, bool detailed = false)

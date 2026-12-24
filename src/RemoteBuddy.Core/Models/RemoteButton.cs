@@ -97,9 +97,9 @@ public class ButtonMapping
 
     public ConfiguredButtonAction GetConfiguredAction(ButtonTrigger trigger) => trigger switch
     {
-        ButtonTrigger.SingleClick => SingleClick ?? ConfiguredButtonAction.DirectPassthrough,
-        ButtonTrigger.DoubleClick => DoubleClick ?? ConfiguredButtonAction.DirectPassthrough,
-        ButtonTrigger.LongPress => LongPress ?? ConfiguredButtonAction.DirectPassthrough,
+        ButtonTrigger.SingleClick => SingleClick ?? ConfiguredButtonAction.Disabled,
+        ButtonTrigger.DoubleClick => DoubleClick ?? ConfiguredButtonAction.Disabled,
+        ButtonTrigger.LongPress => LongPress ?? ConfiguredButtonAction.Disabled,
         _ => throw new ArgumentOutOfRangeException(nameof(trigger))
     };
 
@@ -134,7 +134,7 @@ public class ButtonMapping
         if (configured.Action == ButtonAction.RepeatSingleClick &&
             (trigger != ButtonTrigger.LongPress || !ButtonActionCatalog.CanRepeatOnHold(single)))
         {
-            return ConfiguredButtonAction.DirectPassthrough;
+            return ConfiguredButtonAction.Disabled;
         }
 
         return configured;
@@ -157,9 +157,9 @@ public class ButtonMapping
             LongPress = ConvertLegacy(LongPressAction ?? ButtonActionType.None, LongPressShortcut, LongPressMedia ?? MediaCommand.None, LongPressText);
         }
 
-        SingleClick ??= ConfiguredButtonAction.DirectPassthrough;
-        DoubleClick ??= ConfiguredButtonAction.DirectPassthrough;
-        LongPress ??= ConfiguredButtonAction.DirectPassthrough;
+        SingleClick ??= ConfiguredButtonAction.Disabled;
+        DoubleClick ??= ConfiguredButtonAction.Disabled;
+        LongPress ??= ConfiguredButtonAction.Disabled;
 
         SingleClick.Normalize();
         DoubleClick.Normalize();
@@ -201,23 +201,23 @@ public class ButtonMapping
         switch (actionType)
         {
             case ButtonActionType.None:
-                return ConfiguredButtonAction.DirectPassthrough;
+                return ConfiguredButtonAction.Disabled;
             case ButtonActionType.ContinuousRepeat:
                 return new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick };
             case ButtonActionType.MediaControl:
                 return new ConfiguredButtonAction { Action = ButtonActionCatalog.FromLegacyMedia(media) };
             case ButtonActionType.TextSnippet:
                 return string.IsNullOrWhiteSpace(text)
-                    ? ConfiguredButtonAction.DirectPassthrough
+                    ? ConfiguredButtonAction.Disabled
                     : new ConfiguredButtonAction { Action = ButtonAction.TextSnippet, Text = text };
             case ButtonActionType.KeyboardShortcut:
-                if (string.IsNullOrWhiteSpace(shortcut)) return ConfiguredButtonAction.DirectPassthrough;
+                if (string.IsNullOrWhiteSpace(shortcut)) return ConfiguredButtonAction.Disabled;
                 var preset = ButtonActionCatalog.TryMatchPresetFromLegacyShortcut(shortcut);
                 return preset is { } matched
                     ? new ConfiguredButtonAction { Action = matched }
                     : new ConfiguredButtonAction { Action = ButtonAction.CustomShortcut, Shortcut = shortcut.Trim() };
             default:
-                return ConfiguredButtonAction.DirectPassthrough;
+                return ConfiguredButtonAction.Disabled;
         }
     }
 }

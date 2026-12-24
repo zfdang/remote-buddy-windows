@@ -137,8 +137,8 @@ public sealed class GoogleGY3LERemote : RemoteDefinitionBase
                 {
                     Button = RemoteButton.Custom,
                     SingleClick = new ConfiguredButtonAction { Action = ButtonAction.PlayPause },
-                    DoubleClick = ConfiguredButtonAction.DirectPassthrough,
-                    LongPress = ConfiguredButtonAction.DirectPassthrough
+                    DoubleClick = ConfiguredButtonAction.Disabled,
+                    LongPress = ConfiguredButtonAction.Disabled
                 });
             }
             replacementMappings = null;

@@ -237,7 +237,7 @@ public class G10SProBTProtocolTests
 
         // Power (COL03 System Control) is zeroed by the WUDFHost hook, so the app
         // owns it and replays SystemPower (sleep) by default; it stays fully configurable.
-        // Air mouse (Report 4) remains ignored by the protocol and Disabled by design.
+        // Air mouse (Report 4) is non-managed by the WUDFHost hook and ignored by the protocol so Windows keeps native mouse behavior.
         var powerMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Power);
         Assert.Equal(ButtonAction.SystemPower, powerMapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.Disabled, powerMapping.GetConfiguredAction(ButtonTrigger.LongPress).Action);

@@ -223,7 +223,7 @@ public sealed class ButtonActionCatalogTests
             SingleClick = withArgs,
             LongPress = new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick }
         };
-        Assert.Equal(ButtonAction.DirectPassthrough, mappingWithArgs.GetEffectiveAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.Disabled, mappingWithArgs.GetEffectiveAction(ButtonTrigger.LongPress).Action);
 
         var mappingWithoutArgs = new ButtonMapping
         {

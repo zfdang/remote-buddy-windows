@@ -832,11 +832,19 @@ public class WudfHidTapTests
             Assert.True(vm.HasWudfAssetGuidance);
             Assert.Contains("重新完整解压发布包", vm.WudfAssetGuidanceText);
 
+            // Elevation and debug privilege failures surface dedicated actionable guidance.
+            Assert.Contains("管理员", EnvironmentViewModel.ResolveWudfReasonGuidance("elevation_required"));
+            Assert.Contains("管理员", EnvironmentViewModel.ResolveWudfReasonGuidance("not_administrator"));
+            Assert.Contains("SeDebugPrivilege", EnvironmentViewModel.ResolveWudfReasonGuidance("debug_privilege_failed"));
+
             // English localization switches guidance and badges cleanly.
             AppLocalization.SetLanguage("en-US");
             vm.RefreshLocalization();
             Assert.Contains("Re-extract the complete release archive", item.GuidanceText);
             Assert.Contains("Re-extract the complete release archive", vm.WudfAssetGuidanceText);
+            Assert.Contains("administrator", EnvironmentViewModel.ResolveWudfReasonGuidance("elevation_required"), StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("administrator", EnvironmentViewModel.ResolveWudfReasonGuidance("not_administrator"), StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("SeDebugPrivilege", EnvironmentViewModel.ResolveWudfReasonGuidance("debug_privilege_failed"));
 
             vm.ReportWudfTapDeviceState(0x112233AABBCC, "G9N9N", 4200, WudfTapStatus.Failed, "remote_load_timeout", timestamp: ts);
             Assert.Contains("security software", item.GuidanceText, StringComparison.OrdinalIgnoreCase);

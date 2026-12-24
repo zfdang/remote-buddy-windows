@@ -718,7 +718,7 @@ public partial class RemoteDevice : ObservableObject
     {
         var defaults = CreateDefaultMappings(type);
         var match = defaults.FirstOrDefault(m => m.Button == button);
-        return match?.GetConfiguredAction(trigger).Clone() ?? ConfiguredButtonAction.DirectPassthrough;
+        return match?.GetConfiguredAction(trigger).Clone() ?? ConfiguredButtonAction.Disabled;
     }
 
     public static List<ButtonMapping> CreateDefaultMappings(RemoteModelType type) =>

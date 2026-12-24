@@ -151,11 +151,11 @@ public class MappingDeviceTests
 
             vm.BeginEdit(RemoteButton.Back, ButtonTrigger.LongPress);
             vm.ClearEditingAction();
-            Assert.Equal(ButtonAction.DirectPassthrough, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.LongPress).Action);
+            Assert.Equal(ButtonAction.Disabled, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.LongPress).Action);
 
             var reloaded = new ConfigService(path).Current.Devices.Single().Mappings
                 .Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress);
-            Assert.Equal(ButtonAction.DirectPassthrough, reloaded.Action);
+            Assert.Equal(ButtonAction.Disabled, reloaded.Action);
 
             vm.RestoreDefaultAction();
             Assert.Equal(ButtonAction.DeleteLine, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.LongPress).Action);
@@ -224,7 +224,7 @@ public class MappingDeviceTests
             vm.ClearSelectedMapping();
             reloaded = new ConfigService(configPath).Current.Devices.Single().Mappings.Single(m => m.Button == RemoteButton.Up);
             Assert.All(Enum.GetValues<ButtonTrigger>(), trigger =>
-                Assert.Equal(ButtonAction.DirectPassthrough, reloaded.GetConfiguredAction(trigger).Action));
+                Assert.Equal(ButtonAction.Disabled, reloaded.GetConfiguredAction(trigger).Action));
         }
         finally
         {
@@ -455,11 +455,11 @@ public class MappingDeviceTests
             vm.DeleteCustomApplication(vm.CustomApplications[0].Id);
             Assert.Empty(vm.CustomApplications);
 
-            // Single-click no longer offers "restore passthrough"; direct passthrough is only
-            // selectable from the action picker on the five supported buttons.
-            Assert.False(vm.CanClearEditingAction);
+            // Clearing any non-disabled trigger sets it to Disabled ("Not Set") and disables the button.
+            Assert.True(vm.CanClearEditingAction);
             vm.ClearEditingAction();
-            Assert.NotEqual(ButtonAction.DirectPassthrough, vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).Action);
+            Assert.Equal(ButtonAction.Disabled, vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).Action);
+            Assert.False(vm.CanClearEditingAction);
 
             // Reset all defaults
             vm.ResetToDefaults();
@@ -623,9 +623,9 @@ public class MappingDeviceTests
         var mapping = new ButtonMapping { Button = RemoteButton.Up };
         var item = new MappingItemViewModel(mapping);
 
-        Assert.Equal("按键直通", item.SingleClickSummary);
-        Assert.Equal("—", item.LongPressSummary);
-        Assert.Equal("—", item.DoubleClickSummary);
+        Assert.Equal("未设置", item.SingleClickSummary);
+        Assert.Equal("未设置", item.LongPressSummary);
+        Assert.Equal("未设置", item.DoubleClickSummary);
         Assert.False(item.SingleClick.IsConfigured);
 
         item.SingleClick.Action = ButtonAction.CustomShortcut;
@@ -642,9 +642,9 @@ public class MappingDeviceTests
         Assert.True(item.DoubleClick.IsConfigured);
 
         item.Clear();
-        Assert.Equal("按键直通", item.SingleClickSummary);
-        Assert.Equal("—", item.LongPressSummary);
-        Assert.Equal("—", item.DoubleClickSummary);
+        Assert.Equal("未设置", item.SingleClickSummary);
+        Assert.Equal("未设置", item.LongPressSummary);
+        Assert.Equal("未设置", item.DoubleClickSummary);
     }
 
     [Fact]
@@ -1615,7 +1615,7 @@ public class MappingDeviceTests
             };
             var globalUpB = devB.Mappings.Single(m => m.Button == RemoteButton.Up);
             globalUpB.SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction { Action = ButtonAction.ArrowUp });
-            globalUpB.SetConfiguredAction(ButtonTrigger.LongPress, ConfiguredButtonAction.DirectPassthrough);
+            globalUpB.SetConfiguredAction(ButtonTrigger.LongPress, ConfiguredButtonAction.Disabled);
 
             var profileB = new ApplicationButtonProfile { ExecutablePath = appExe };
             var appUpB = profileB.Resolve(globalUpB).Clone();
@@ -1645,7 +1645,7 @@ public class MappingDeviceTests
     }
 
     [Fact]
-    public void ClearEditingAction_OnlyAvailableForSecondaryTriggers()
+    public void ClearEditingAction_AvailableForAnyNonDisabledTrigger()
     {
         string path = Path.Combine(Path.GetTempPath(), $"rb-clear-label-{Guid.NewGuid():N}.json");
         string previousLanguage = AppLocalization.LanguageSetting;
@@ -1668,16 +1668,22 @@ public class MappingDeviceTests
                 AppLocalization.SetLanguage(lang);
                 vm.RefreshLocalization();
 
+                // SingleClick defaults to ArrowUp -> clearable
                 vm.BeginEdit(RemoteButton.Up, ButtonTrigger.SingleClick);
-                Assert.False(vm.CanClearEditingAction);
-                Assert.Equal(AppLocalization.Get("Mapping_ClearAction"), vm.ClearEditingActionLabel);
-                Assert.Equal(AppLocalization.Get("Mapping_ClearActionTip"), vm.ClearEditingActionToolTip);
-
-                vm.SwitchEditingTrigger(ButtonTrigger.DoubleClick);
                 Assert.True(vm.CanClearEditingAction);
                 Assert.Equal(AppLocalization.Get("Mapping_ClearAction"), vm.ClearEditingActionLabel);
                 Assert.Equal(AppLocalization.Get("Mapping_ClearActionTip"), vm.ClearEditingActionToolTip);
 
+                // DoubleClick defaults to Disabled -> not clearable until assigned
+                vm.SwitchEditingTrigger(ButtonTrigger.DoubleClick);
+                Assert.False(vm.CanClearEditingAction);
+                vm.SelectAction(ButtonAction.Copy);
+                Assert.True(vm.CanClearEditingAction);
+                vm.ClearEditingAction();
+                Assert.Equal(ButtonAction.Disabled, vm.GetConfiguredAction(RemoteButton.Up, ButtonTrigger.DoubleClick).Action);
+                Assert.False(vm.CanClearEditingAction);
+
+                // LongPress defaults to RepeatSingleClick -> clearable
                 vm.SwitchEditingTrigger(ButtonTrigger.LongPress);
                 Assert.True(vm.CanClearEditingAction);
                 Assert.Equal(AppLocalization.Get("Mapping_ClearAction"), vm.ClearEditingActionLabel);

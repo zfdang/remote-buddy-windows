@@ -178,8 +178,8 @@ public abstract class RemoteDefinitionBase : IRemoteDefinition
         bool repeats = singleAction is not (ButtonAction.Disabled or ButtonAction.DirectPassthrough) &&
             button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or
                 RemoteButton.Power or RemoteButton.VolumeUp or RemoteButton.VolumeDown;
-        var longPress = longPressOverride ?? (repeats ? ButtonAction.RepeatSingleClick : ButtonAction.DirectPassthrough);
-        var doubleClick = doubleClickOverride ?? (singleAction == ButtonAction.Disabled ? ButtonAction.Disabled : ButtonAction.DirectPassthrough);
+        var longPress = longPressOverride ?? (repeats ? ButtonAction.RepeatSingleClick : ButtonAction.Disabled);
+        var doubleClick = doubleClickOverride ?? ButtonAction.Disabled;
         list.Add(new ButtonMapping
         {
             Button = button,

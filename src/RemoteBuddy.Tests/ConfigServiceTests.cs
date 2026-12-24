@@ -415,8 +415,8 @@ public class ConfigServiceTests : IDisposable
         var home = dev.Mappings.Single(m => m.Button == RemoteButton.Home);
         Assert.Equal(2, service.Current.Version);
         Assert.Equal(ButtonAction.TaskView, home.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
-        Assert.Equal(ButtonAction.DirectPassthrough, home.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
-        Assert.Equal(ButtonAction.DirectPassthrough, home.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.Disabled, home.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+        Assert.Equal(ButtonAction.Disabled, home.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
         var power = dev.Mappings.Single(m => m.Button == RemoteButton.Power);
         Assert.Equal(ButtonAction.DeleteBackward, power.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
