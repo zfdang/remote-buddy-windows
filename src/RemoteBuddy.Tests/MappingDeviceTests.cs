@@ -115,13 +115,13 @@ public class MappingDeviceTests
     public void T1RemoteDefaults_CreateExpectedFrontButtons_WithoutInterceptingKeyboard()
     {
         var mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.T1Remote);
-        Assert.Equal(6, mappings.Count);
+        Assert.Equal(7, mappings.Count);
 
         Assert.Equal(ButtonAction.DeleteBackward, mappings.Single(m => m.Button == RemoteButton.Power).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.Escape, mappings.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.DeleteLine, mappings.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
         Assert.Equal(ButtonAction.TaskView, mappings.Single(m => m.Button == RemoteButton.Home).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
-        Assert.DoesNotContain(mappings, m => m.Button == RemoteButton.Menu);
+        Assert.Equal(ButtonAction.ContextMenu, mappings.Single(m => m.Button == RemoteButton.Menu).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.VolumeUp, mappings.Single(m => m.Button == RemoteButton.VolumeUp).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.VolumeDown, mappings.Single(m => m.Button == RemoteButton.VolumeDown).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.VolumeMute, mappings.Single(m => m.Button == RemoteButton.Mute).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
@@ -357,8 +357,8 @@ public class MappingDeviceTests
             Assert.Equal(expectedButtons.Order().ToArray(), vm.CurrentMappings.Select(m => m.Button).Order().ToArray());
             Assert.DoesNotContain(vm.CurrentMappings, m => m.Button is RemoteButton.Ok or RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right);
 
-            Assert.Equal("按键直通", vm.GetActionSummary(RemoteButton.Menu, ButtonTrigger.SingleClick));
-            Assert.Equal("—", vm.GetActionSummary(RemoteButton.Menu, ButtonTrigger.LongPress));
+            Assert.Equal(ButtonAction.ContextMenu, vm.GetConfiguredAction(RemoteButton.Menu, ButtonTrigger.SingleClick).Action);
+            Assert.True(vm.CanEditGesture(RemoteButton.Menu, ButtonTrigger.LongPress));
 
             vm.BeginEdit(RemoteButton.Menu, ButtonTrigger.SingleClick);
             Assert.False(vm.IsNativeKeyboardLocked);
@@ -370,6 +370,10 @@ public class MappingDeviceTests
 
             var reloaded = new ConfigService(path).Current.Devices.Single();
             Assert.Equal(ButtonAction.OpenCommonPhrases, reloaded.Mappings.Single(m => m.Button == RemoteButton.Menu).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+
+            vm.RestoreDefaultAction();
+            var restored = new ConfigService(path).Current.Devices.Single();
+            Assert.Equal(ButtonAction.ContextMenu, restored.ResolveButtonMapping(RemoteButton.Menu, null)!.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
         }
         finally
         {

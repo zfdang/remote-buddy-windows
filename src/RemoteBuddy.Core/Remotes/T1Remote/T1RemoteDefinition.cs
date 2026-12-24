@@ -129,10 +129,11 @@ public sealed class T1RemoteDefinition : RemoteDefinitionBase
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();
-        // T1 front-panel 6 customizable buttons (Menu/OK/arrows and rear keyboard stay native).
+        // OK, arrows and the rear keyboard are outside the seven configurable buttons.
         AddDefaultMapping(list, RemoteButton.Power, ButtonAction.DeleteBackward);
         AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, ButtonAction.DeleteLine);
         AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView);
+        AddDefaultMapping(list, RemoteButton.Menu, ButtonAction.ContextMenu);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.VolumeDown, ButtonAction.VolumeDown);
         AddDefaultMapping(list, RemoteButton.Mute, ButtonAction.VolumeMute);
