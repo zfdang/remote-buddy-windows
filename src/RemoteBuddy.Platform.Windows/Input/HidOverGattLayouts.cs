@@ -36,10 +36,10 @@ public static class HidOverGattLayouts
         {
 
             // ── Windows 10 1709 · 10.0.16299 ─────────────────────────────────────────────────────
-            //     2 verified patches · RVA chain: 0xF04C · MAC offset: 24
-            //     ? 10.0.16299.15 · 777855f4af15… · INFERRED 0xF04C, 24 (EDGE between None..16299.251) · unverified, not in lookup table
+            //     3 verified patches · RVA chain: 0xF038 → 0xF04C · MAC offset: 24
+            ["777855f4af15742eeb825b151ad87aaca57e3fdae80cfa6978dc76d1dd327137"] = new(0xF038, 24, "10.0.16299.15"), // 1709
             //     ? 10.0.16299.248 · 0f19180e29c1… · INFERRED 0xF04C, 24 (EDGE between None..16299.251) · unverified, not in lookup table · KB4074588
-            ["d484bf2d9e2860ac1056f3a47ee3d775c6620d5db30f306275f7e25085066dc1"] = new(0xF04C, 24, "10.0.16299.251"), // 1709 · KB4088776/KB4089848
+            ["d484bf2d9e2860ac1056f3a47ee3d775c6620d5db30f306275f7e25085066dc1"] = new(0xF04C, 24, "10.0.16299.251"), // ◀ layout change: RVA 0xF038 → 0xF04C; 1709 · KB4088776/KB4089848
             ["48f16ce75fe0d57322ddef6b8f3c1ca89f15e65ca7ba60828e85bd4bdebe3665"] = new(0xF04C, 24, "10.0.16299.1004"), // 1709 · KB4487021/KB4489886
 
             // ── Windows 10 1803 · 10.0.17134 ─────────────────────────────────────────────────────
@@ -58,10 +58,10 @@ public static class HidOverGattLayouts
             ["04cefb29306c5ba9ce81f249b1cd520cecf3c56dd9efe586b8748cab69ac3fdb"] = new(0xCD40, 24, "10.0.17763.9119"),
 
             // ── Windows 10 1903 / 1909 · 10.0.18362 ──────────────────────────────────────────────
-            //     1 verified patches · RVA chain: 0xEB64 · MAC offset: 24
-            //     ? 10.0.18362.1 · c2df20af8483… · INFERRED 0xEB64, 24 (EDGE between None..18362.329) · unverified, not in lookup table
-            ["26fb22876f5306ee96d0319671b6b55d722ac863bedb06a39ef5ab2dea39a698"] = new(0xEB64, 24, "10.0.18362.329"), // 1903, 1909 · KB4512941/KB4515384
-            //     ? 10.0.18362.1316 · 74cec06c599c… · INFERRED 0xEB64, 24 (EDGE between 18362.329..None) · unverified, not in lookup table · KB4598229/KB4598298
+            //     3 verified patches · RVA chain: 0xEBC4 → 0xEB64 · MAC offset: 24
+            ["c2df20af84831d4a11ed2223bbd5a3b2f0b6dfa5ce2b8125a5c14d6abb182e61"] = new(0xEBC4, 24, "10.0.18362.1"), // 1903
+            ["26fb22876f5306ee96d0319671b6b55d722ac863bedb06a39ef5ab2dea39a698"] = new(0xEB64, 24, "10.0.18362.329"), // ◀ layout change: RVA 0xEBC4 → 0xEB64; 1903, 1909 · KB4512941/KB4515384
+            ["74cec06c599ccea1d113efd8b29a9487f01099a7168de59f0a02a4bdeac2c5c4"] = new(0xEB64, 24, "10.0.18362.1316"), // 1909 · KB4598229/KB4598298
 
             // ── Windows 10 2004 / 20H2 / 21H1 / 21H2 / 22H2 · 10.0.19041 ─────────────────────────
             //     9 verified patches · RVA chain: 0xF1B8 → 0xF378 · MAC offset: 24
@@ -77,8 +77,8 @@ public static class HidOverGattLayouts
             ["c3ecffe0efcaf9b540d87d9e818c4742a79f6435fbb96ac2a6af937372bf7afe"] = new(0xF378, 24, "10.0.19041.7811"),
 
             // ── Windows 11 21H2 · 10.0.22000 ─────────────────────────────────────────────────────
-            //     2 verified patches · RVA chain: 0x135C4 · MAC offset: 24
-            //     ? 10.0.22000.1 · 7f8b32d7c987… · INFERRED 0x135C4, 24 (EDGE between None..22000.1696) · unverified, not in lookup table
+            //     3 verified patches · RVA chain: 0x135C4 · MAC offset: 24
+            ["7f8b32d7c9871957a6432f28cb7181c2cb72dbe84e49d7fb7966a340210fca3f"] = new(0x135C4, 24, "10.0.22000.1"), // 11-21H2
             //     ? 10.0.22000.653 · cf1a68e877f5… · INFERRED 0x135C4, 24 (EDGE between None..22000.1696) · unverified, not in lookup table · KB5013943/KB5014019
             ["c69e3628088f395d8395a51f470d126ca47e3cadcd182aa4d0a308ef967ddae9"] = new(0x135C4, 24, "10.0.22000.1696"),
             //     ? 10.0.22000.2600 · 15b4e485a0bb… · INFERRED 0x135C4, 24 (SAME between 22000.1696..22000.2836) · unverified, not in lookup table · KB5032192/KB5033369
@@ -89,8 +89,8 @@ public static class HidOverGattLayouts
             ["be831a14599c2584b4e2a7efb93ba089188f319b436dfd892f23857e65db44bd"] = new(0x135C4, 24, "10.0.22406.1000"),
 
             // ── Windows 11 22H2 / 23H2 · 10.0.22621 ──────────────────────────────────────────────
-            //     13 verified patches · RVA chain: 0x12C48 → 0x12FCC → 0x12C48 → 0x1760C → 0x12FCC → 0x1312C → 0x12FCC · MAC offset: 24
-            //     ? 10.0.22621.1 · 2e34a54990c8… · INFERRED 0x12C48, 24 (EDGE between None..22621.1078) · unverified, not in lookup table
+            //     14 verified patches · RVA chain: 0x12C48 → 0x12FCC → 0x12C48 → 0x1760C → 0x12FCC → 0x1312C → 0x12FCC · MAC offset: 24
+            ["2e34a54990c8be86e7cb4f8b490ad63fb6ffbeb0df1f2d86337a6cc9591ebcef"] = new(0x12C48, 24, "10.0.22621.1"), // 11-22H2
             ["617b31d23907545226cbdee01f1bb733b7ce690188e75f23841cdf2930ad5ca3"] = new(0x12C48, 24, "10.0.22621.1078"),
             ["a9f89ded60aebb0432c95350703f3ee0488a83fa8a2bc82cd9b4f7ee4606c574"] = new(0x12FCC, 24, "10.0.22621.1409"), // ◀ layout change: RVA 0x12C48 → 0x12FCC
             ["3680e91f000c18dad12d83189b2e7d30033439595e35f0ff04b7ab69d293911f"] = new(0x12FCC, 24, "10.0.22621.1578"),

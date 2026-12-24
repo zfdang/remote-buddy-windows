@@ -1,16 +1,6 @@
 [
  {
   "branch": 16299,
-  "sha256": "777855f4af15742eeb825b151ad87aaca57e3fdae80cfa6978dc76d1dd327137",
-  "version": "10.0.16299.15",
-  "guess": "0xF04C,24",
-  "confidence": "EDGE",
-  "before": null,
-  "after": "16299.251",
-  "kbs": []
- },
- {
-  "branch": 16299,
   "sha256": "0f19180e29c13789929d2a5728b6d98d01b45af5dd09e22c2e48dbbc0501d6d9",
   "version": "10.0.16299.248",
   "guess": "0xF04C,24",
@@ -19,58 +9,6 @@
   "after": "16299.251",
   "kbs": [
    "KB4074588"
-  ]
- },
- {
-  "branch": 18362,
-  "sha256": "c2df20af84831d4a11ed2223bbd5a3b2f0b6dfa5ce2b8125a5c14d6abb182e61",
-  "version": "10.0.18362.1",
-  "guess": "0xEB64,24",
-  "confidence": "EDGE",
-  "before": null,
-  "after": "18362.329",
-  "kbs": []
- },
- {
-  "branch": 18362,
-  "sha256": "74cec06c599ccea1d113efd8b29a9487f01099a7168de59f0a02a4bdeac2c5c4",
-  "version": "10.0.18362.1316",
-  "guess": "0xEB64,24",
-  "confidence": "EDGE",
-  "before": "18362.329",
-  "after": null,
-  "kbs": [
-   "KB4598229",
-   "KB4598298",
-   "KB4601315",
-   "KB4601380",
-   "KB5000808",
-   "KB5000850",
-   "KB5001028",
-   "KB5001337",
-   "KB5001396",
-   "KB5001566",
-   "KB5001648",
-   "KB5003169",
-   "KB5003212",
-   "KB5003635",
-   "KB5003698",
-   "KB5004245",
-   "KB5004293",
-   "KB5004946",
-   "KB5005031",
-   "KB5005103",
-   "KB5005566",
-   "KB5005624",
-   "KB5006667",
-   "KB5007189",
-   "KB5008206",
-   "KB5009545",
-   "KB5010345",
-   "KB5010792",
-   "KB5011485",
-   "KB5012591",
-   "KB5013945"
   ]
  },
  {
@@ -84,16 +22,6 @@
   "kbs": [
    "KB5031356"
   ]
- },
- {
-  "branch": 22000,
-  "sha256": "7f8b32d7c9871957a6432f28cb7181c2cb72dbe84e49d7fb7966a340210fca3f",
-  "version": "10.0.22000.1",
-  "guess": "0x135C4,24",
-  "confidence": "EDGE",
-  "before": null,
-  "after": "22000.1696",
-  "kbs": []
  },
  {
   "branch": 22000,
@@ -163,16 +91,6 @@
    "KB5043067",
    "KB5044280"
   ]
- },
- {
-  "branch": 22621,
-  "sha256": "2e34a54990c8be86e7cb4f8b490ad63fb6ffbeb0df1f2d86337a6cc9591ebcef",
-  "version": "10.0.22621.1",
-  "guess": "0x12C48,24",
-  "confidence": "EDGE",
-  "before": null,
-  "after": "22621.1078",
-  "kbs": []
  },
  {
   "branch": 22621,
