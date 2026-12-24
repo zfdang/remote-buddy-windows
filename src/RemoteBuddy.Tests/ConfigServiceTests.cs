@@ -678,4 +678,41 @@ public class ConfigServiceTests : IDisposable
         Assert.False(device.PreferredButtonChannels.ContainsKey(RemoteButton.Home));
         Assert.False(device.PreferredButtonChannels.ContainsKey(RemoteButton.Back));
     }
+
+    [Fact]
+    public void Load_UpgradesLegacyV1Backup_PreservingV1BackupFile()
+    {
+        string path = Path.Combine(_tempDir, "corrupt-main-config.json");
+        string bakPath = path + ".bak";
+        File.WriteAllText(path, "{ broken json");
+        File.WriteAllText(bakPath, """
+        {
+          "Version": 1,
+          "SelectedDeviceId": "DEV_BAK",
+          "Devices": [
+            {
+              "Id": "DEV_BAK",
+              "BluetoothAddress": 123456,
+              "Name": "Backup Remote",
+              "ModelType": "GoogleG9N9N",
+              "Mappings": [
+                {
+                  "Button": "Power",
+                  "ClickAction": "KeyboardShortcut",
+                  "ClickShortcut": "Ctrl+Alt+B"
+                }
+              ]
+            }
+          ]
+        }
+        """);
+
+        var service = new ConfigService(path);
+        Assert.Equal(2, service.Current.Version);
+        Assert.Single(service.Current.Devices);
+
+        string legacyBackupPath = path + ".v1.bak";
+        Assert.True(File.Exists(legacyBackupPath));
+        Assert.Contains("Ctrl+Alt+B", File.ReadAllText(legacyBackupPath));
+    }
 }

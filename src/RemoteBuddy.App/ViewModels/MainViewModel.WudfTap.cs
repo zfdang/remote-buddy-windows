@@ -16,6 +16,7 @@ public partial class MainViewModel
     private readonly Dictionary<int, WudfHidTapReceiver> _wudfTapReceivers = [];
     private readonly Dictionary<(ulong Address, byte ReportGroup), HashSet<RemoteButton>> _wudfHogpHeldButtons = [];
     private readonly Dictionary<ulong, int> _wudfReceiverHostPids = [];
+    private readonly HashSet<int> _wudfArmedHostPids = [];
     private readonly HashSet<ulong> _wudfUnavailableLogged = [];
     private string? _loggedHidOverGattSha256;
 
@@ -175,6 +176,10 @@ public partial class MainViewModel
             _ = Task.Run(() =>
             {
                 var result = receiver.StartAndInject(pid, configs);
+                if (result.Succeeded || string.Equals(result.Reason, "remote_load_timeout", StringComparison.Ordinal))
+                {
+                    lock (_wudfArmedHostPids) _wudfArmedHostPids.Add(pid);
+                }
                 string addresses = string.Join(",", configs.Select(c => $"0x{c.BluetoothAddress:X12}"));
                 AppLogger.Info($"WUDFHost tap start result: hostPid={pid}, addrs={addresses}, kind={result.Kind}, reason={result.Reason}, win32Error={result.Win32Error}, exclusive={configs.Count(c => c.ExclusiveSourceVerified)}, hogpLayout={cachedHogpLayout.HasValue}", "MainViewModel");
                 if (!result.Succeeded)
@@ -353,7 +358,9 @@ public partial class MainViewModel
             receiver.HogpReportReceived -= OnWudfHogpReport;
             receiver.HogpReleaseAllRequested -= OnWudfHogpReleaseAll;
             receiver.Dispose();
-            if (IsWudfTapSupportedHost())
+            bool shouldDisarm;
+            lock (_wudfArmedHostPids) shouldDisarm = _wudfArmedHostPids.Remove(pid);
+            if (shouldDisarm && IsWudfTapSupportedHost())
                 WudfHostInjector.TryDisarmRuntimeConfig(pid);
         }
         foreach (ulong address in _wudfReceiverHostPids.Where(pair => pair.Value == pid).Select(pair => pair.Key).ToArray())

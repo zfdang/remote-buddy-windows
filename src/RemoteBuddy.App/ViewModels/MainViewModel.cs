@@ -1312,8 +1312,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (!isDown)
         {
-            if (source is InputSource.WudfTap or InputSource.Direct &&
-                TryHandleDirectPassthrough(address, button, false, sourceDevice))
+            if (TryHandleDirectPassthrough(address, button, false, sourceDevice))
             {
                 LogButtonRoute("direct passthrough release");
                 return;
@@ -1328,8 +1327,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (wasDown) return;
 
         LogMappingResolution(sourceDevice, button, source, foreground, mapping, usesApplicationOverride);
-        if (source is InputSource.WudfTap or InputSource.Direct &&
-            TryHandleDirectPassthrough(address, button, true, sourceDevice))
+        if (CanUseDirectPassthrough(address, sourceDevice.ModelType, source) &&
+            TryHandleDirectPassthrough(address, button, true, sourceDevice, mapping, foreground, usesApplicationOverride))
         {
             if (_gestures.TryGetValue(address, out var pendingGestures)) pendingGestures.CancelButton(button);
             LogButtonRoute("direct passthrough");

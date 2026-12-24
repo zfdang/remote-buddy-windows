@@ -4513,4 +4513,135 @@ public class MainViewModelTests
             if (File.Exists(path)) File.Delete(path);
         }
     }
+
+    [Fact]
+    public async Task DirectPassthrough_StopsAutomaticallyOnWatchdogExpiryAndForegroundSwitch()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"passthrough-watchdog-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong addr = 0x4754514C6FCC;
+            const string chromeExe = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
+            const string notepadExe = @"C:\Windows\System32\notepad.exe";
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9_watchdog",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Right,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                    }
+                ],
+                ApplicationButtonProfiles =
+                [
+                    new ApplicationButtonProfile
+                    {
+                        ExecutablePath = chromeExe,
+                        Overrides =
+                        [
+                            new ButtonMapping
+                            {
+                                Button = RemoteButton.Right,
+                                SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Copy }
+                            }
+                        ]
+                    }
+                ]
+            };
+            config.Current.Devices.Add(dev);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            bt.ReadyAddresses.Add(addr);
+
+            long now = 1000;
+            ForegroundApplication? fg = new ForegroundApplication(100, notepadExe, null, 0x1001);
+            var keyUp = new TaskCompletionSource<ushort>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var events = new List<(ushort Vk, bool IsUp)>();
+            using var vm = new MainViewModel(config, bt, _ => { })
+            {
+                GetTickCount64ForTest = () => now,
+                CaptureForegroundApplicationForTest = () => fg,
+                DirectPassthroughInitialRepeatMsForTest = 20,
+                DirectPassthroughRepeatIntervalMsForTest = 20,
+                DirectPassthroughMaxHoldMsForTest = 100,
+                SendDirectPassthroughKeyForTest = (vk, isUp) =>
+                {
+                    lock (events) events.Add((vk, isUp));
+                    if (isUp) keyUp.TrySetResult(vk);
+                    return true;
+                }
+            };
+
+            // 1. Watchdog expiry automatically emits KeyUp even if physical release is lost.
+            vm.HandleDeviceButton(addr, RemoteButton.Right, true);
+            now += 150;
+            Assert.Equal((ushort)0x27, await keyUp.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+            vm.HandleDeviceButton(addr, RemoteButton.Right, false);
+
+            // 2. Switching foreground to an app where Right is mapped (not DirectPassthrough) stops repeat & emits KeyUp.
+            keyUp = new TaskCompletionSource<ushort>(TaskCreationOptions.RunContinuationsAsynchronously);
+            now += 100;
+            vm.HandleDeviceButton(addr, RemoteButton.Right, true);
+            fg = new ForegroundApplication(200, chromeExe, null, 0x2002);
+            Assert.Equal((ushort)0x27, await keyUp.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(RemoteModelType.GoogleG9N9N)]
+    [InlineData(RemoteModelType.GoogleGY3LE)]
+    [InlineData(RemoteModelType.GoogleZTKAIR57)]
+    public void DirectPassthrough_ConsumerPageRemotesWorkOnRawInputAndHidReaderFallback(RemoteModelType model)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"consumer-fallback-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong addr = 0x4754514C6FCC;
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "consumer_remote",
+                BluetoothAddress = addr,
+                Name = "Google TV Remote",
+                ModelType = model,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Right,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                    }
+                ]
+            };
+            config.Current.Devices.Add(dev);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            bt.ReadyAddresses.Add(addr);
+
+            var directKeys = new List<(ushort Vk, bool IsUp)>();
+            var executed = new List<ButtonAction>();
+            using var vm = new MainViewModel(config, bt, a => executed.Add(a.Action))
+            {
+                SendDirectPassthroughKeyForTest = (vk, isUp) => { directKeys.Add((vk, isUp)); return true; }
+            };
+
+            vm.HandleDeviceButton(addr, RemoteButton.Right, true, MainViewModel.InputSource.RawInput);
+            vm.HandleDeviceButton(addr, RemoteButton.Right, false, MainViewModel.InputSource.RawInput);
+
+            Assert.Equal([((ushort)0x27, false), ((ushort)0x27, true)], directKeys);
+            Assert.Empty(executed);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
 }

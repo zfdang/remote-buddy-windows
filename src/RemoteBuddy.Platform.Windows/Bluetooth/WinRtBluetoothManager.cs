@@ -1831,8 +1831,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             if (_sessionState == BluetoothSessionState.Opening)
             {
                 AppLogger.Info("StopVoiceSession requested during Opening, cancelling opening session immediately", "BluetoothManager");
-                _sessionGeneration++;
-                RememberCanceledVoiceOpen(_currentSessionId);
                 openTcs = _audioStartTcs;
                 byte? openingSessionId = AbortOpeningSessionLocked();
                 if (openingSessionId.HasValue)

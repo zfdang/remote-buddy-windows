@@ -164,19 +164,7 @@ public class ConfigService
         {
             if (upgraded)
             {
-                string legacyBackupPath = _configFilePath + ".v1.bak";
-                if (!File.Exists(legacyBackupPath))
-                {
-                    try
-                    {
-                        File.Copy(_configFilePath, legacyBackupPath, overwrite: false);
-                        AppLogger.Info($"Preserved pre-upgrade v1 configuration backup at {legacyBackupPath}", "ConfigService");
-                    }
-                    catch (Exception ex)
-                    {
-                        AppLogger.Warn($"Could not create pre-upgrade v1 configuration backup: {ex.Message}", "ConfigService");
-                    }
-                }
+                PreserveLegacyV1Backup(_configFilePath);
             }
             Current = config;
             if (upgraded) SaveLocked(out saveFailureChanged);
@@ -203,8 +191,12 @@ public class ConfigService
         // Fallback to backup if main file was corrupt or missing
         if (File.Exists(_backupFilePath))
         {
-            if (TryLoadFile(_backupFilePath, out var backupConfig, out _))
+            if (TryLoadFile(_backupFilePath, out var backupConfig, out bool backupUpgraded))
             {
+                if (backupUpgraded)
+                {
+                    PreserveLegacyV1Backup(_backupFilePath);
+                }
                 AppLogger.Warn($"Configuration restored from backup {_backupFilePath}", "ConfigService");
                 Current = backupConfig;
                 SaveLocked(out saveFailureChanged);
@@ -226,6 +218,21 @@ public class ConfigService
         Current = new AppConfig { Version = AppConfig.CurrentVersion };
         AppLogger.Info($"Initialized default configuration for {_configFilePath}", "ConfigService");
         return Current;
+    }
+
+    private void PreserveLegacyV1Backup(string sourcePath)
+    {
+        string legacyBackupPath = _configFilePath + ".v1.bak";
+        if (File.Exists(legacyBackupPath)) return;
+        try
+        {
+            File.Copy(sourcePath, legacyBackupPath, overwrite: false);
+            AppLogger.Info($"Preserved pre-upgrade v1 configuration backup at {legacyBackupPath}", "ConfigService");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"Could not create pre-upgrade v1 configuration backup: {ex.Message}", "ConfigService");
+        }
     }
 
     private static bool TryLoadFile(string path, out AppConfig config, out bool upgraded)
