@@ -3,6 +3,7 @@
 
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -10,6 +11,7 @@ using RemoteBuddy.App.Resources;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Remotes;
 
 namespace RemoteBuddy.App.Views;
 
@@ -96,11 +98,11 @@ public partial class CommonPhraseOverlayWindow : Window
         IconOk.Content = RemoteButtonIcons.Create(model, RemoteButton.Ok, 22, Brushes.White);
 
         string unassigned = AppLocalization.Get("CommonPhrases_Unassigned");
-        LabelUp.Text = store.GetPhrase(RemoteButton.Up)?.Label ?? unassigned;
-        LabelDown.Text = store.GetPhrase(RemoteButton.Down)?.Label ?? unassigned;
-        LabelLeft.Text = store.GetPhrase(RemoteButton.Left)?.Label ?? unassigned;
-        LabelRight.Text = store.GetPhrase(RemoteButton.Right)?.Label ?? unassigned;
-        LabelOk.Text = store.GetPhrase(RemoteButton.Ok)?.Label ?? unassigned;
+        LabelUp.Text = SetButtonAutomationName(BtnUp, RemoteButton.Up, store, unassigned);
+        LabelDown.Text = SetButtonAutomationName(BtnDown, RemoteButton.Down, store, unassigned);
+        LabelLeft.Text = SetButtonAutomationName(BtnLeft, RemoteButton.Left, store, unassigned);
+        LabelRight.Text = SetButtonAutomationName(BtnRight, RemoteButton.Right, store, unassigned);
+        LabelOk.Text = SetButtonAutomationName(BtnOk, RemoteButton.Ok, store, unassigned);
 
         ExtraRowsPanel.Children.Clear();
         foreach (var row in CommonPhraseStore.GetExtraButtonRows(model))
@@ -134,11 +136,12 @@ public partial class CommonPhraseOverlayWindow : Window
                     Child = RemoteButtonIcons.Create(model, btn, 20, Brushes.White)
                 };
 
+                string label = SetButtonAutomationName(button, btn, store, unassigned);
                 var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
                 stack.Children.Add(cap);
                 stack.Children.Add(new TextBlock
                 {
-                    Text = store.GetPhrase(btn)?.Label ?? unassigned,
+                    Text = label,
                     FontSize = 11.5,
                     Foreground = UiTheme.Brush("#D9FFFFFF"),
                     TextTrimming = TextTrimming.CharacterEllipsis,
@@ -153,6 +156,17 @@ public partial class CommonPhraseOverlayWindow : Window
 
             ExtraRowsPanel.Children.Add(grid);
         }
+    }
+
+    private static string SetButtonAutomationName(
+        Button button,
+        RemoteButton remoteButton,
+        CommonPhraseStore store,
+        string unassigned)
+    {
+        string label = store.GetPhrase(remoteButton)?.Label ?? unassigned;
+        AutomationProperties.SetName(button, $"{RemoteButtonMetadata.GetDisplayName(remoteButton)}: {label}");
+        return label;
     }
 
     private void OnButtonClick(object sender, RoutedEventArgs e)

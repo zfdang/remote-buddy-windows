@@ -3,9 +3,11 @@
 
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RemoteBuddy.Core.Config;
+using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Remotes;
@@ -340,9 +342,15 @@ public partial class CommonPhrasesViewModel : ObservableObject
             Refresh();
             return true;
         }
-        catch
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException)
         {
             SetStatus(AppLocalization.Get("CommonPhrases_ImportInvalid"), isError: true);
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLogger.Error("Failed to save imported common phrases.", ex, nameof(CommonPhrasesViewModel));
+            SetStatus(AppLocalization.Get("CommonPhrases_ImportSaveFailed"), isError: true);
             return false;
         }
     }
@@ -383,7 +391,24 @@ public partial class CommonPhrasesViewModel : ObservableObject
         try
         {
             string json = _store.ExportJson();
-            await Task.Run(() => File.WriteAllText(path, json));
+            await Task.Run(() =>
+            {
+                // Write to a sibling temporary file first so a failed write
+                // cannot truncate an existing export.
+                string temp = path + $".{Guid.NewGuid():N}.tmp";
+                try
+                {
+                    File.WriteAllText(temp, json);
+                    File.Move(temp, path, overwrite: true);
+                }
+                finally
+                {
+                    if (File.Exists(temp))
+                    {
+                        try { File.Delete(temp); } catch { }
+                    }
+                }
+            });
             SetStatus(AppLocalization.Get("CommonPhrases_Exported"), isError: false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -426,6 +451,21 @@ public partial class CommonPhrasesViewModel : ObservableObject
     {
         var buttons = CommonPhraseStore.GetButtons(_getRemoteModel());
         string query = SearchText.Trim();
+
+        // Build one phrase-id -> buttons index instead of scanning all entries
+        // for every button (which was O(entries * buttons * entries)).
+        var bindingsByPhraseId = new Dictionary<string, List<RemoteButton>>(StringComparer.Ordinal);
+        foreach (var button in buttons)
+        {
+            if (_store.GetPhrase(button) is not { } phrase) continue;
+            if (!bindingsByPhraseId.TryGetValue(phrase.Id, out var assigned))
+            {
+                assigned = [];
+                bindingsByPhraseId[phrase.Id] = assigned;
+            }
+            assigned.Add(button);
+        }
+
         FilteredPhrases.Clear();
 
         foreach (var entry in _store.Archive.Entries)
@@ -437,10 +477,9 @@ public partial class CommonPhrasesViewModel : ObservableObject
                 continue;
             }
 
-            var badges = buttons
-                .Where(btn => _store.GetPhrase(btn)?.Id == entry.Id)
-                .Select(btn => new CommonPhraseButtonBadge(btn, GetShortButtonGlyph(btn)))
-                .ToArray();
+            var badges = bindingsByPhraseId.TryGetValue(entry.Id, out var assignedButtons)
+                ? assignedButtons.Select(btn => new CommonPhraseButtonBadge(btn, GetShortButtonGlyph(btn))).ToArray()
+                : [];
 
             FilteredPhrases.Add(new CommonPhraseItemViewModel
             {
