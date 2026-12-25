@@ -24,17 +24,5 @@
   "kbs": [
    "KB4074588"
   ]
- },
- {
-  "branch": 19041,
-  "sha256": "e74b913a4603d8a52ad5e0046839c7937cff2d75cb7c03f8c0c92bd6941f3d03",
-  "version": "10.0.19041.3570",
-  "guess": "0xF1B8,24",
-  "confidence": "SAME",
-  "before": "19041.1001",
-  "after": "19041.3636",
-  "kbs": [
-   "KB5031356"
-  ]
  }
 ]

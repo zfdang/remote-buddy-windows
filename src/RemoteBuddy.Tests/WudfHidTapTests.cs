@@ -25,7 +25,7 @@ public class WudfHidTapTests
     [Fact]
     public void HidOverGattLayouts_ContainsAllVerifiedEntriesWithoutPdbFallback()
     {
-        Assert.True(HidOverGattLayouts.Count >= 140, "Built-in layout table must not lose verified entries.");
+        Assert.True(HidOverGattLayouts.Count >= 141, "Built-in layout table must not lose verified entries.");
         foreach (var (sha, layout) in HidOverGattLayouts.All)
         {
             Assert.Equal(64, sha.Length);
@@ -178,9 +178,16 @@ public class WudfHidTapTests
         Assert.Equal(24, hogp22621Lcu5840.AddressOffset);
         Assert.Equal("10.0.22621.5840", hogp22621Lcu5840.BuildVersion);
 
+        // 19041.3570 (KB5031356) reconstructed from nested KB CAB PA30 (TargetHash MD5 + PDB RVA);
         // 22000.652 (KB5012643) reconstructed from its own UUP PSTREAM PA30 (TargetHash MD5);
         // 28000.1896 (KB5083806/KB5089548) resolved from exact MSDL match and .pdata/byte
         // comparison with PDB-verified 28000.2179 (PDB 404 for 28000.1896).
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "e74b913a4603d8a52ad5e0046839c7937cff2d75cb7c03f8c0c92bd6941f3d03",
+            out var hogp19041Lcu));
+        Assert.Equal(0xF1B8u, hogp19041Lcu.OnReportValueChangedRva);
+        Assert.Equal(24, hogp19041Lcu.AddressOffset);
+        Assert.Equal("10.0.19041.3570", hogp19041Lcu.BuildVersion);
         Assert.True(HidOverGattLayouts.TryResolveBySha256(
             "e8e9af097de4f5665616aeda11d4a91e95836a6742da39a3d4bb6e94d1c811ed",
             out var hogp22000Preview));

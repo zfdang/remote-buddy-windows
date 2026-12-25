@@ -105,7 +105,7 @@
     "target_size": 207360,
     "winbindex_sha256": "74cec06c599ccea1d113efd8b29a9487f01099a7168de59f0a02a4bdeac2c5c4",
     "winbindex_version": "10.0.18362.1316",
-    "in_layout_table": false
+    "in_layout_table": true
   },
   {
     "sha256": "e7eb6c125595d33444f5a7af384df57d50b6d22673c9ed2665e56236b3832e58",
@@ -123,7 +123,7 @@
     "target_size": 207360,
     "winbindex_sha256": "c2df20af84831d4a11ed2223bbd5a3b2f0b6dfa5ce2b8125a5c14d6abb182e61",
     "winbindex_version": "10.0.18362.1",
-    "in_layout_table": false
+    "in_layout_table": true
   },
   {
     "sha256": "a539599a2480d16d653c3e8dc58874d3f2a8839aaa83941e18604c26a6f4032d",
@@ -159,6 +159,15 @@
     "target_size": 221184,
     "winbindex_sha256": "e8e9af097de4f5665616aeda11d4a91e95836a6742da39a3d4bb6e94d1c811ed",
     "winbindex_version": "10.0.22000.652",
+    "in_layout_table": true
+  },
+  {
+    "sha256": "4f2bb6bf2e2ec002dc482949e5e9db1b2e6b6048315b367fa7451fb4b9d9a9e3",
+    "size": 3273,
+    "target_md5": "aac468629d103fdd8e77574e3cc86feb",
+    "target_size": 194560,
+    "winbindex_sha256": "e74b913a4603d8a52ad5e0046839c7937cff2d75cb7c03f8c0c92bd6941f3d03",
+    "winbindex_version": "10.0.19041.3570",
     "in_layout_table": true
   }
 ]
