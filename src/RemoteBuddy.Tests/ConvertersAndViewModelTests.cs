@@ -1511,4 +1511,42 @@ public class ConvertersAndViewModelTests
         Assert.True(dev.ShowConnectionFailedGuidance);
         Assert.False(dev.ShowWaitingForWakeGuidance);
     }
+
+    [Fact]
+    public void GeneralViewModel_ConnectionStatusChanged_RefreshesRemoteOnlyWithoutAudioAudit()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-gen-conn-{Guid.NewGuid():N}.json");
+        var previousDriverOverride = VirtualAudioAuditor.StatusOverride;
+        var previousOutputOverride = VirtualAudioAuditor.CableOutputOverride;
+        try
+        {
+            VirtualAudioAuditor.StatusOverride = DriverReadinessStatus.Ready;
+            VirtualAudioAuditor.CableOutputOverride = CableOutputReadiness.Active;
+            var config = new ConfigService(path);
+            var bt = new DummyBluetoothManager();
+            var envVm = new EnvironmentViewModel(() => true);
+            using var genVm = new GeneralViewModel(config, bt, () => { }, _ => { });
+            genVm.ObservePermissionDetails(envVm);
+
+            Assert.Equal(DriverReadinessStatus.Ready, envVm.DriverStatus);
+            Assert.False(genVm.RemoteReady);
+
+            // Change the audio status override; a Bluetooth connection event must NOT call
+            // EnvironmentViewModel.RefreshStatus() or trigger a fresh audio audit.
+            VirtualAudioAuditor.StatusOverride = DriverReadinessStatus.NotInstalled;
+            bt.IsConnected = true;
+            bt.ConnectedDeviceName = "G10_REMOTE";
+            bt.RaiseConnectionStatusChanged(true, "G10_REMOTE", 0x961B5CF862EB);
+
+            Assert.True(genVm.RemoteReady);
+            Assert.Contains("G10_REMOTE", genVm.RemoteSummary);
+            Assert.Equal(DriverReadinessStatus.Ready, envVm.DriverStatus);
+        }
+        finally
+        {
+            VirtualAudioAuditor.StatusOverride = previousDriverOverride;
+            VirtualAudioAuditor.CableOutputOverride = previousOutputOverride;
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
 }

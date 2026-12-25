@@ -366,6 +366,7 @@ public partial class App : Application
         // already in flight: the active call will finish showing and activating MainWindow.
         if (_isRestoringMainWindow) return;
         _isRestoringMainWindow = true;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             _memoryManager?.CancelPendingTrim();
@@ -381,6 +382,7 @@ public partial class App : Application
             }
 
             _mainWindow.RestoreWindow();
+            AppLogger.Info($"Restored main window (page={_mainViewModel.ActivePageName}, elapsedMs={sw.ElapsedMilliseconds})", "App");
         }
         finally
         {

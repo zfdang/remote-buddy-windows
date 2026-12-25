@@ -1,0 +1,54 @@
+<Window x:Class="RemoteBuddy.App.Views.TrayContextMenuWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" Topmost="True" SizeToContent="WidthAndHeight" MinWidth="188">
+    <Window.Resources>
+        <Style x:Key="TrayMenuItemButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ItemBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource Palette_2D3036}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource Palette_1B3C5E}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Background="{DynamicResource CardBackgroundBrush}"
+            BorderBrush="{DynamicResource Palette_3C4048}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="5"
+            Margin="4">
+        <StackPanel>
+            <Button x:Name="ShowMenuButton" Style="{StaticResource TrayMenuItemButtonStyle}" Click="OnShowClicked"/>
+            <Button x:Name="ResetVoiceMenuButton" Style="{StaticResource TrayMenuItemButtonStyle}" Click="OnResetVoiceClicked"/>
+            <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="6,4"/>
+            <Button x:Name="ExitMenuButton" Style="{StaticResource TrayMenuItemButtonStyle}" Click="OnExitClicked"/>
+        </StackPanel>
+    </Border>
+</Window>

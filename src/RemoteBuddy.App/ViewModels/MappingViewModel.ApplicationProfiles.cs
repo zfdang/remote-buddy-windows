@@ -25,6 +25,7 @@ public partial class MappingViewModel
     private ObservableCollection<InstalledApplication> _availableApplications = new();
 
     private bool _applicationsLoaded;
+    private long _availableApplicationsLoadGeneration;
 
     /// <summary>
     /// Lazily populates the application dropdown. Called when the mapping page
@@ -44,6 +45,7 @@ public partial class MappingViewModel
     /// </summary>
     public void ReleaseUiCaches()
     {
+        Interlocked.Increment(ref _availableApplicationsLoadGeneration);
         CloseEditor();
         _applicationsLoaded = false;
         SelectedInstalledApplication = null;
@@ -69,13 +71,72 @@ public partial class MappingViewModel
         string? previous = SelectedInstalledApplication?.ExecutablePath;
         string? previousCustom = SelectedCustomApplicationCandidate?.ExecutablePath;
 
+        if (System.Windows.Application.Current?.Dispatcher is not { } dispatcher)
+        {
+            ApplyAvailableApplications(
+                InstalledApplicationCatalog.GetInstalledApplications(forceRefresh),
+                previous,
+                previousCustom);
+            return;
+        }
+
+        if (AvailableApplications.Count == 0)
+        {
+            var placeholder = new InstalledApplication(
+                AppLocalization.Get("Mapping_AppCandidate_Placeholder"),
+                string.Empty,
+                string.Empty);
+            AvailableApplications = new ObservableCollection<InstalledApplication>([placeholder]);
+            SelectedInstalledApplication = placeholder;
+            SelectedCustomApplicationCandidate = placeholder;
+        }
+
+        if (!forceRefresh && InstalledApplicationCatalog.TryGetCachedApplications(out var cached))
+        {
+            ApplyAvailableApplications(cached, previous, previousCustom);
+            return;
+        }
+
+        long loadGen = Interlocked.Increment(ref _availableApplicationsLoadGeneration);
+        _ = Task.Run(() =>
+        {
+            IReadOnlyList<InstalledApplication> discovered;
+            try
+            {
+                discovered = InstalledApplicationCatalog.GetInstalledApplications(forceRefresh);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"Background installed application scan failed: {ex.Message}", "MappingViewModel");
+                return;
+            }
+
+            if (dispatcher.HasShutdownStarted) return;
+            dispatcher.BeginInvoke(() =>
+            {
+                if (loadGen != Volatile.Read(ref _availableApplicationsLoadGeneration)) return;
+                string? currentSelected = SelectedInstalledApplication?.ExecutablePath;
+                string? currentCustom = SelectedCustomApplicationCandidate?.ExecutablePath;
+                ApplyAvailableApplications(
+                    discovered,
+                    string.IsNullOrEmpty(currentSelected) ? previous : currentSelected,
+                    string.IsNullOrEmpty(currentCustom) ? previousCustom : currentCustom);
+            });
+        });
+    }
+
+    private void ApplyAvailableApplications(
+        IReadOnlyList<InstalledApplication> discovered,
+        string? previous,
+        string? previousCustom)
+    {
         // Build the full list first, then replace the collection in one shot so
         // hundreds of entries do not raise hundreds of CollectionChanged events.
         var items = new List<InstalledApplication>
         {
             new(AppLocalization.Get("Mapping_AppCandidate_Placeholder"), string.Empty, string.Empty)
         };
-        items.AddRange(InstalledApplicationCatalog.GetInstalledApplications(forceRefresh));
+        items.AddRange(discovered);
         AvailableApplications = new ObservableCollection<InstalledApplication>(items);
 
         SelectedInstalledApplication = AvailableApplications.FirstOrDefault(app =>
