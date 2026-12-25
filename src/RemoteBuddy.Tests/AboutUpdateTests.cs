@@ -649,4 +649,32 @@ public class AboutUpdateTests
         Assert.Contains(nameof(AboutViewModel.HasAvailableReleaseNotes), changed);
         Assert.Contains(nameof(AboutViewModel.AvailableReleaseNotesCountText), changed);
     }
+
+    [Fact]
+    public void GetReleaseNotesSections_PrefersTopLevelReleaseNotesForMatchingTag()
+    {
+        string fullNotes = "- [修复] full latest notes " + new string('x', 2100);
+        string truncatedEntryNotes = "- [修复] truncated…";
+        var entryDate = DateTimeOffset.Parse("2026-12-25T10:00:00Z");
+        var topLevelDate = DateTimeOffset.Parse("2026-12-25T11:05:37Z");
+        var release = new WindowsRelease(
+            "v26-12-25.538",
+            82603741,
+            new Version(26, 12, 25, 538),
+            PublishedAt: topLevelDate,
+            ReleaseNotes: fullNotes,
+            RecentReleases:
+            [
+                new WindowsReleaseNoteEntry("v26-12-25.538", new Version(26, 12, 25, 538), entryDate, truncatedEntryNotes),
+                new WindowsReleaseNoteEntry("v26-12-25.531", new Version(26, 12, 25, 531), entryDate, "- [新增] earlier feat")
+            ]);
+
+        var sections = release.GetReleaseNotesSections("v26.12.25.527");
+        Assert.Equal(2, sections.Count);
+        Assert.Equal("v26-12-25.538", sections[0].Tag);
+        Assert.Equal(topLevelDate, sections[0].PublishedAt);
+        Assert.Equal(fullNotes, sections[0].Notes);
+        Assert.Equal("v26-12-25.531", sections[1].Tag);
+        Assert.Equal("- [新增] earlier feat", sections[1].Notes);
+    }
 }

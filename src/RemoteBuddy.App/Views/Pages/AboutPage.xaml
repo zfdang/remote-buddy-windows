@@ -107,7 +107,7 @@
                                 </Border>
                             </StackPanel>
 
-                            <Button Style="{StaticResource HeaderLinkButtonStyle}"
+                            <Button Style="{DynamicResource HeaderLinkButtonStyle}"
                                     Padding="0,2" Margin="0,8,0,0" FontSize="12.5"
                                     HorizontalAlignment="Left"
                                     Content="{resources:Loc About_Update_ViewChangelog}"

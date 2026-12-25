@@ -150,7 +150,16 @@ internal sealed record WindowsRelease(
                     (installed is null || entry.Version.CompareTo(installed) > 0) &&
                     !string.IsNullOrWhiteSpace(entry.Notes))
                 .OrderByDescending(entry => entry.Version)
-                .Select(entry => new WindowsReleaseNoteSection(entry.Tag, entry.PublishedAt, entry.Notes))
+                .Select(entry =>
+                {
+                    bool isCurrentTag = string.Equals(entry.Tag, Tag, StringComparison.OrdinalIgnoreCase);
+                    return isCurrentTag
+                        ? new WindowsReleaseNoteSection(
+                            entry.Tag,
+                            PublishedAt ?? entry.PublishedAt,
+                            !string.IsNullOrWhiteSpace(ReleaseNotes) ? ReleaseNotes : entry.Notes)
+                        : new WindowsReleaseNoteSection(entry.Tag, entry.PublishedAt, entry.Notes);
+                })
                 .ToList();
 
             if (!string.IsNullOrWhiteSpace(ReleaseNotes) &&
