@@ -1407,4 +1407,96 @@ public class BluetoothAutoReconnectTests
         await WaitUntilAsync(() => Volatile.Read(ref attempts) == 6);
         Assert.Equal(BluetoothAutoReconnectCoordinator.RetryDelaysMs, recordedRetryDelays.ToArray());
     }
+
+    [Fact]
+    public async Task RapidConcurrentResumeAndOsEvents_DoNotEmitUnobservedObjectDisposedExceptions()
+    {
+        const ulong addr = 0x4754514C6FCC;
+        var unobserved = new ConcurrentQueue<Exception>();
+        void OnUnobserved(object? sender, UnobservedTaskExceptionEventArgs e)
+        {
+            unobserved.Enqueue(e.Exception);
+            e.SetObserved();
+        }
+
+        TaskScheduler.UnobservedTaskException += OnUnobserved;
+        try
+        {
+            long clockMs = 10000;
+            using var coordinator = new BluetoothAutoReconnectCoordinator(
+                isDeviceReady: _ => false,
+                isDeviceOsConnectedAsync: _ => Task.FromResult(false),
+                connectImplAsync: _ => Task.FromResult(false),
+                delayAsync: (ms, ct) => Task.Delay(Math.Min(ms, 25), ct),
+                nowMs: () => Volatile.Read(ref clockMs));
+
+            coordinator.SetTargets([addr]);
+
+            var workers = Enumerable.Range(0, 6).Select(worker => Task.Run(() =>
+            {
+                for (int i = 0; i < 40; i++)
+                {
+                    Volatile.Write(ref clockMs, 10000 + (worker * 10) + i);
+                    switch ((worker + i) % 4)
+                    {
+                        case 0:
+                            coordinator.NotifySystemResume();
+                            break;
+                        case 1:
+                            coordinator.OnOsDeviceConnected(addr, "aep_updated");
+                            break;
+                        case 2:
+                            coordinator.OnConnectionStatusChanged(addr, (i & 1) == 0);
+                            break;
+                        default:
+                            coordinator.NotifyHidDeviceArrival(addr);
+                            break;
+                    }
+                }
+            })).ToArray();
+
+            await Task.WhenAll(workers);
+            await Task.Delay(100);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            Assert.Empty(unobserved);
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= OnUnobserved;
+        }
+    }
+
+    [Fact]
+    public void MainViewModel_HandleSystemResume_CoalescesDuplicatesWithinWindow()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"bt-resume-coalesce-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new RecordingBluetoothManager();
+            long tickMs = 5000;
+            using var vm = new MainViewModel(config, bt)
+            {
+                GetTickCount64ForTest = () => tickMs
+            };
+
+            vm.HandleSystemResume();
+            Assert.Equal(1, bt.SystemResumeCount);
+
+            tickMs += MainViewModel.SystemResumeCoalesceWindowMs - 1;
+            vm.HandleSystemResume();
+            Assert.Equal(1, bt.SystemResumeCount);
+
+            tickMs += 1;
+            vm.HandleSystemResume();
+            Assert.Equal(2, bt.SystemResumeCount);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
 }

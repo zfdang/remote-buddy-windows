@@ -21,6 +21,11 @@ public partial class MainViewModel
     private readonly HashSet<ulong> _wudfUnavailableLogged = [];
     private readonly HashSet<ulong> _wudfAutoRecoveryInFlight = [];
     private readonly object _wudfAutoRecoveryLock = new();
+    private readonly Dictionary<int, Task> _wudfHostOpChains = [];
+    private readonly object _wudfHostOpLock = new();
+    private readonly object _wudfHogpLayoutLock = new();
+    private (bool Resolved, bool Matched, HidOverGattLayout? Layout, string Sha256) _cachedHogpLayoutResult;
+    private long _wudfSyncGeneration;
     private string? _loggedHidOverGattSha256;
 
     internal Func<ulong, WudfHidTapReceiver?>? WudfTapReceiverOverrideForTest { get; set; }
@@ -41,6 +46,57 @@ public partial class MainViewModel
                !procName.Contains("xunit", StringComparison.OrdinalIgnoreCase);
     }
 
+    private readonly record struct WudfSyncDeviceSnapshot(
+        ulong BluetoothAddress,
+        string DisplayName,
+        Guid? ContainerId,
+        HidHookNonManagedSpec? NonManaged);
+
+    private readonly record struct WudfSyncScanResult(
+        bool HogpMatched,
+        HidOverGattLayout? HogpLayout,
+        string DllSha256,
+        List<(WudfSyncDeviceSnapshot Device, int? HostPid, string Reason)> UnavailableTargets,
+        List<(ulong Address, Guid? ContainerId)> MissingHostTargets,
+        Dictionary<int, List<WudfTapTargetConfig>> HostGroups);
+
+    private (bool Matched, HidOverGattLayout? Layout, string Sha256) ResolveCachedHidOverGattLayout()
+    {
+        lock (_wudfHogpLayoutLock)
+        {
+            if (_cachedHogpLayoutResult.Resolved)
+            {
+                return (_cachedHogpLayoutResult.Matched, _cachedHogpLayoutResult.Layout, _cachedHogpLayoutResult.Sha256);
+            }
+        }
+
+        bool matched = HidOverGattLayouts.TryResolveFromFile(HidOverGattLayouts.DefaultModulePath, out var resolvedLayout, out string dllSha256);
+        lock (_wudfHogpLayoutLock)
+        {
+            _cachedHogpLayoutResult = (true, matched, matched ? resolvedLayout : null, dllSha256);
+        }
+        return (matched, matched ? resolvedLayout : null, dllSha256);
+    }
+
+    private Task EnqueueWudfHostOperation(int pid, Action operation)
+    {
+        lock (_wudfHostOpLock)
+        {
+            Task previous = _wudfHostOpChains.TryGetValue(pid, out var existing) ? existing : Task.CompletedTask;
+            Task next = previous.ContinueWith(
+                _ =>
+                {
+                    try { operation(); }
+                    catch (Exception ex) { AppLogger.Warn($"WUDFHost background operation failed for PID {pid}: {ex.Message}", "MainViewModel"); }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default);
+            _wudfHostOpChains[pid] = next;
+            return next;
+        }
+    }
+
     private void SyncWudfTapReceivers(IReadOnlyList<RemoteDevice> ready)
     {
         var readyAddresses = ready.Select(d => d.BluetoothAddress).ToHashSet();
@@ -57,78 +113,143 @@ public partial class MainViewModel
         if (!IsWudfTapSupportedHost())
             return;
 
+        if (ready.Count == 0)
+        {
+            _wudfSyncGeneration++;
+            foreach (int stalePid in _wudfTapReceivers.Keys.ToArray())
+            {
+                DisposeWudfTapHost(stalePid);
+            }
+            return;
+        }
+
         EnvironmentVm.RefreshWudfTapAssetStatus();
 
         if (!IsAdministratorForTest() || FridaGadgetAssets.FindBundledDllPath() == null)
             return;
 
-        HidOverGattLayout? cachedHogpLayout = null;
-        bool hogpMatched = HidOverGattLayouts.TryResolveFromFile(HidOverGattLayouts.DefaultModulePath, out var resolvedLayout, out string dllSha256);
-        EnvironmentVm.UpdateWudfHidOverGattInfo(hogpMatched, dllSha256, hogpMatched ? resolvedLayout : null);
-        if (hogpMatched)
-        {
-            cachedHogpLayout = resolvedLayout;
-            if (!string.Equals(_loggedHidOverGattSha256, dllSha256, StringComparison.OrdinalIgnoreCase))
+        long syncGen = ++_wudfSyncGeneration;
+        var snapshots = ready
+            .Select(device =>
             {
-                _loggedHidOverGattSha256 = dllSha256;
-                AppLogger.Info($"Matched built-in hidovergatt.dll layout: sha256={dllSha256}, build={resolvedLayout.BuildVersion ?? "unknown"}, rva=0x{resolvedLayout.OnReportValueChangedRva:X}, addrOffset={resolvedLayout.AddressOffset}", "MainViewModel");
-            }
-        }
-        else if (!string.IsNullOrEmpty(dllSha256) && !string.Equals(_loggedHidOverGattSha256, dllSha256, StringComparison.OrdinalIgnoreCase))
-        {
-            _loggedHidOverGattSha256 = dllSha256;
-            AppLogger.Info($"hidovergatt.dll sha256={dllSha256} is not in built-in layout table (no PDB download); UMDF_COPY_IOCTL remains available", "MainViewModel");
-        }
+                var (_, definition) = ResolveEffectiveRemote(device);
+                return new WudfSyncDeviceSnapshot(
+                    device.BluetoothAddress,
+                    device.DisplayName,
+                    device.ContainerId,
+                    definition.HookNonManaged);
+            })
+            .ToArray();
 
-        var hostGroups = new Dictionary<int, List<WudfTapTargetConfig>>();
-        var missingHostTargets = new List<(ulong Address, Guid? ContainerId)>();
-        foreach (var device in ready)
+        _ = Task.Run(() =>
         {
-            ulong address = device.BluetoothAddress;
+            var (hogpMatched, cachedHogpLayout, dllSha256) = ResolveCachedHidOverGattLayout();
+            var hostGroups = new Dictionary<int, List<WudfTapTargetConfig>>();
+            var unavailableTargets = new List<(WudfSyncDeviceSnapshot Device, int? HostPid, string Reason)>();
+            var missingHostTargets = new List<(ulong Address, Guid? ContainerId)>();
 
-            if (!WudfHostLocator.TryFindHost(address, device.ContainerId, out var hostTarget, out string locateReason))
+            foreach (var device in snapshots)
             {
-                EnvironmentVm.ReportWudfTapDeviceState(address, device.DisplayName, null, WudfTapStatus.Unavailable, locateReason);
-                if (_wudfUnavailableLogged.Add(address))
+                ulong address = device.BluetoothAddress;
+                if (!WudfHostLocator.TryFindHost(address, device.ContainerId, out var hostTarget, out string locateReason))
                 {
-                    AppLogger.Info($"WUDFHost tap unavailable for addr=0x{address:X12}: reason={locateReason}; falling back to RawInput/HID", "MainViewModel");
+                    unavailableTargets.Add((device, null, locateReason));
+                    if (locateReason == "no_matching_host")
+                        missingHostTargets.Add((address, device.ContainerId));
+                    continue;
                 }
-                if (locateReason == "no_matching_host")
-                    missingHostTargets.Add((address, device.ContainerId));
-                continue;
-            }
-            WudfHostRecovery.ResetAutoRecoveryState(address);
 
-            if (string.IsNullOrEmpty(hostTarget.SourceKey))
-            {
-                EnvironmentVm.ReportWudfTapDeviceState(address, device.DisplayName, hostTarget.HostPid, WudfTapStatus.Unavailable, "missing_source_key");
-                continue;
+                if (string.IsNullOrEmpty(hostTarget.SourceKey))
+                {
+                    unavailableTargets.Add((device, hostTarget.HostPid, "missing_source_key"));
+                    continue;
+                }
+
+                bool exclusive = WudfHostLocator.IsHostExclusiveForDevice(hostTarget.HostPid, hostTarget.ContainerId);
+                var config = new WudfTapTargetConfig(
+                    address,
+                    hostTarget.SourceKey,
+                    exclusive,
+                    cachedHogpLayout,
+                    NonManaged: device.NonManaged);
+
+                if (!hostGroups.TryGetValue(hostTarget.HostPid, out var group))
+                {
+                    group = [];
+                    hostGroups[hostTarget.HostPid] = group;
+                }
+                group.Add(config);
             }
 
-            bool exclusive = WudfHostLocator.IsHostExclusiveForDevice(hostTarget.HostPid, hostTarget.ContainerId);
-            var (_, definition) = ResolveEffectiveRemote(device);
-            var config = new WudfTapTargetConfig(
-                address,
-                hostTarget.SourceKey,
-                exclusive,
+            var scanResult = new WudfSyncScanResult(
+                hogpMatched,
                 cachedHogpLayout,
-                NonManaged: definition.HookNonManaged);
+                dllSha256,
+                unavailableTargets,
+                missingHostTargets,
+                hostGroups);
 
-            if (!hostGroups.TryGetValue(hostTarget.HostPid, out var group))
+            RunOnUi(() => ApplyWudfTapSyncResult(syncGen, deviceNames, scanResult));
+        });
+    }
+
+    private void ApplyWudfTapSyncResult(
+        long syncGen,
+        Dictionary<ulong, string> deviceNames,
+        WudfSyncScanResult scanResult)
+    {
+        if (_disposed || _isNewRemoteProbeActive || syncGen != _wudfSyncGeneration)
+            return;
+
+        EnvironmentVm.UpdateWudfHidOverGattInfo(scanResult.HogpMatched, scanResult.DllSha256, scanResult.HogpLayout);
+        if (scanResult.HogpMatched && scanResult.HogpLayout is { } resolvedLayout)
+        {
+            if (!string.Equals(_loggedHidOverGattSha256, scanResult.DllSha256, StringComparison.OrdinalIgnoreCase))
             {
-                group = [];
-                hostGroups[hostTarget.HostPid] = group;
+                _loggedHidOverGattSha256 = scanResult.DllSha256;
+                AppLogger.Info($"Matched built-in hidovergatt.dll layout: sha256={scanResult.DllSha256}, build={resolvedLayout.BuildVersion ?? "unknown"}, rva=0x{resolvedLayout.OnReportValueChangedRva:X}, addrOffset={resolvedLayout.AddressOffset}", "MainViewModel");
             }
-            group.Add(config);
+        }
+        else if (!string.IsNullOrEmpty(scanResult.DllSha256) && !string.Equals(_loggedHidOverGattSha256, scanResult.DllSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            _loggedHidOverGattSha256 = scanResult.DllSha256;
+            AppLogger.Info($"hidovergatt.dll sha256={scanResult.DllSha256} is not in built-in layout table (no PDB download); UMDF_COPY_IOCTL remains available", "MainViewModel");
         }
 
-        foreach (int stalePid in _wudfTapReceivers.Keys.Where(pid => !hostGroups.ContainsKey(pid)).ToArray())
+        foreach (var (device, hostPid, reason) in scanResult.UnavailableTargets)
+        {
+            if (!_bluetoothManager.IsDeviceReady(device.BluetoothAddress))
+                continue;
+            EnvironmentVm.ReportWudfTapDeviceState(device.BluetoothAddress, device.DisplayName, hostPid, WudfTapStatus.Unavailable, reason);
+            if (hostPid == null && _wudfUnavailableLogged.Add(device.BluetoothAddress))
+            {
+                AppLogger.Info($"WUDFHost tap unavailable for addr=0x{device.BluetoothAddress:X12}: reason={reason}; falling back to RawInput/HID", "MainViewModel");
+            }
+        }
+
+        foreach (var group in scanResult.HostGroups.Values)
+        {
+            foreach (var config in group)
+            {
+                WudfHostRecovery.ResetAutoRecoveryState(config.BluetoothAddress);
+            }
+        }
+
+        foreach (int stalePid in _wudfTapReceivers.Keys.Where(pid => !scanResult.HostGroups.ContainsKey(pid)).ToArray())
         {
             DisposeWudfTapHost(stalePid);
         }
 
-        foreach (var (pid, configs) in hostGroups)
+        var cachedHogpLayout = scanResult.HogpLayout;
+        foreach (var (pid, configs) in scanResult.HostGroups)
         {
+            var readyConfigs = configs.Where(c => _bluetoothManager.IsDeviceReady(c.BluetoothAddress)).ToList();
+            if (readyConfigs.Count == 0)
+            {
+                DisposeWudfTapHost(pid);
+                continue;
+            }
+
             if (_wudfTapReceivers.TryGetValue(pid, out var existing))
             {
                 if (existing.Status is WudfTapStatus.Failed or WudfTapStatus.Idle)
@@ -137,7 +258,7 @@ public partial class MainViewModel
                 }
                 else
                 {
-                    foreach (var config in configs)
+                    foreach (var config in readyConfigs)
                     {
                         bool newlyAdded = !_wudfReceiverHostPids.ContainsKey(config.BluetoothAddress);
                         _wudfReceiverHostPids[config.BluetoothAddress] = pid;
@@ -152,7 +273,7 @@ public partial class MainViewModel
                                 sourceEntryStatus: existing.SourceEntryStatus);
                         }
                     }
-                    existing.UpdateTargets(configs);
+                    existing.UpdateTargets(readyConfigs);
                     continue;
                 }
             }
@@ -174,7 +295,7 @@ public partial class MainViewModel
 
             _wudfTapReceivers[pid] = receiver;
             _wudfStatusHandlers[pid] = statusHandler;
-            foreach (var config in configs)
+            foreach (var config in readyConfigs)
             {
                 _wudfReceiverHostPids[config.BluetoothAddress] = pid;
                 EnvironmentVm.ReportWudfTapDeviceState(
@@ -185,8 +306,8 @@ public partial class MainViewModel
                     "injecting");
             }
 
-            var targetConfigs = configs.ToArray();
-            _ = Task.Run(() =>
+            var targetConfigs = readyConfigs.ToArray();
+            _ = EnqueueWudfHostOperation(pid, () =>
             {
                 var result = receiver.StartAndInject(pid, targetConfigs);
                 if (result.Succeeded || string.Equals(result.Reason, "remote_load_timeout", StringComparison.Ordinal))
@@ -232,7 +353,7 @@ public partial class MainViewModel
             });
         }
 
-        ScheduleMissingWudfHostRecovery(missingHostTargets);
+        ScheduleMissingWudfHostRecovery(scanResult.MissingHostTargets);
     }
 
     private void ScheduleMissingWudfHostRecovery(IReadOnlyList<(ulong Address, Guid? ContainerId)> missingHostTargets)
@@ -457,11 +578,24 @@ public partial class MainViewModel
             receiver.HogpReleaseAllRequested -= OnWudfHogpReleaseAll;
             if (_wudfStatusHandlers.Remove(pid, out var statusHandler))
                 receiver.StatusChanged -= statusHandler;
-            receiver.Dispose();
-            bool shouldDisarm;
-            lock (_wudfArmedHostPids) shouldDisarm = _wudfArmedHostPids.Remove(pid);
-            if (shouldDisarm && IsWudfTapSupportedHost())
-                WudfHostInjector.TryDisarmRuntimeConfig(pid);
+
+            void Teardown()
+            {
+                receiver.Dispose();
+                bool shouldDisarm;
+                lock (_wudfArmedHostPids) shouldDisarm = _wudfArmedHostPids.Remove(pid);
+                if (shouldDisarm && IsWudfTapSupportedHost())
+                    WudfHostInjector.TryDisarmRuntimeConfig(pid);
+            }
+
+            if (_disposed)
+            {
+                Teardown();
+            }
+            else
+            {
+                _ = EnqueueWudfHostOperation(pid, Teardown);
+            }
         }
         foreach (ulong address in _wudfReceiverHostPids.Where(pair => pair.Value == pid).Select(pair => pair.Key).ToArray())
         {

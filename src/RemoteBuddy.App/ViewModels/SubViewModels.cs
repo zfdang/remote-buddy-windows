@@ -1694,22 +1694,22 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
         {
             if (System.Windows.Application.Current?.Dispatcher != null)
             {
-                System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(RefreshState));
+                System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(RefreshRemoteStatus));
             }
             else
             {
-                RefreshState();
+                RefreshRemoteStatus();
             }
         };
         _connectionDisplayStateChangedHandler = (_, _) =>
         {
             if (System.Windows.Application.Current?.Dispatcher != null)
             {
-                System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(RefreshState));
+                System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(RefreshRemoteStatus));
             }
             else
             {
-                RefreshState();
+                RefreshRemoteStatus();
             }
         };
         _bt.ConnectionStatusChanged += _connectionChangedHandler;
