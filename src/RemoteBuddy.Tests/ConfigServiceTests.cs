@@ -867,4 +867,110 @@ public class ConfigServiceTests : IDisposable
         Assert.Equal(futureJson, File.ReadAllText(path));
         Assert.Equal(backupJson, File.ReadAllText(backupPath));
     }
+
+    [Fact]
+    public void LockedConfigFile_IsNotQuarantinedOrOverwrittenAndRecoversOnReload()
+    {
+        string path = Path.Combine(_tempDir, "locked-config.json");
+        var initial = new ConfigService(path);
+        initial.Update(cfg =>
+        {
+            cfg.HasCompletedOnboarding = true;
+            cfg.SelectedDeviceId = "KEEP_ME";
+            cfg.VoiceAutoStopMinutes = 15;
+        });
+
+        ConfigService blocked;
+        using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            blocked = new ConfigService(path);
+            Assert.True(blocked.IsReadBlocked);
+            Assert.True(blocked.HasSaveFailure);
+            Assert.Empty(Directory.GetFiles(_tempDir, "locked-config.json.corrupt.*"));
+
+            blocked.Update(cfg => cfg.VoiceAutoStopMinutes = 30);
+            Assert.False(blocked.Save());
+        }
+
+        // Once the lock is released, Load() recovers the preserved original file and clears ReadBlocked.
+        blocked.Load();
+        Assert.False(blocked.IsReadBlocked);
+        Assert.False(blocked.HasSaveFailure);
+        Assert.True(blocked.Current.HasCompletedOnboarding);
+        Assert.Equal("KEEP_ME", blocked.Current.SelectedDeviceId);
+        Assert.Equal(15, blocked.Current.VoiceAutoStopMinutes);
+        Assert.Empty(Directory.GetFiles(_tempDir, "locked-config.json.corrupt.*"));
+    }
+
+    [Fact]
+    public void LockedBackupFile_ClearsReadBlockedAndRestoresMainConfigOnReload()
+    {
+        string path = Path.Combine(_tempDir, "locked-backup-config.json");
+        string backupPath = path + ".bak";
+
+        var initial = new ConfigService(path);
+        initial.Current.HasCompletedOnboarding = true;
+        initial.Current.SelectedDeviceId = "BAK_DEV";
+        initial.Current.Devices.Add(new RemoteDevice
+        {
+            Id = "BAK_DEV",
+            Name = "Backup Remote",
+            BluetoothAddress = 0x112233445566,
+            ModelType = RemoteModelType.GoogleG9N9N
+        });
+        Assert.True(initial.Save());
+        // Second save ensures .bak contains the saved config.
+        Assert.True(initial.Save());
+        Assert.True(File.Exists(backupPath));
+
+        File.Delete(path);
+        Assert.False(File.Exists(path));
+
+        ConfigService blocked;
+        using (new FileStream(backupPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            blocked = new ConfigService(path);
+            Assert.True(blocked.IsReadBlocked);
+            Assert.True(blocked.HasSaveFailure);
+            Assert.False(blocked.Save());
+        }
+
+        blocked.Load();
+        Assert.False(blocked.IsReadBlocked);
+        Assert.False(blocked.HasSaveFailure);
+        Assert.True(blocked.Current.HasCompletedOnboarding);
+        Assert.Equal("BAK_DEV", blocked.Current.SelectedDeviceId);
+        Assert.Single(blocked.Current.Devices);
+        Assert.True(File.Exists(path));
+        Assert.True(blocked.Save());
+    }
+
+    [Fact]
+    public void ReadBlockedAfterPriorSaveFailure_RaisesSaveFailureChanged()
+    {
+        string path = Path.Combine(_tempDir, "save-then-read-blocked.json");
+        var service = new ConfigService(path);
+        service.Update(cfg => cfg.VoiceAutoStopMinutes = 15);
+        Assert.False(service.HasSaveFailure);
+        Assert.False(service.IsReadBlocked);
+
+        int notifications = 0;
+        service.SaveFailureChanged += () => notifications++;
+
+        // Trigger a write failure first while config.json is locked (HasSaveFailure becomes true, IsReadBlocked stays false).
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.False(service.Save());
+            Assert.True(service.HasSaveFailure);
+            Assert.False(service.IsReadBlocked);
+            Assert.Equal(1, notifications);
+
+            // Now Load() encounters the lock and transitions IsReadBlocked false -> true;
+            // SaveFailureChanged must still fire so UI banners switch to read-blocked.
+            service.Load();
+            Assert.True(service.HasSaveFailure);
+            Assert.True(service.IsReadBlocked);
+            Assert.Equal(2, notifications);
+        }
+    }
 }

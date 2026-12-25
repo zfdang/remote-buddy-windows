@@ -22,6 +22,7 @@ public class ConfigService
     private enum LoadOutcome
     {
         Failed,
+        ReadBlocked,
         Loaded,
         Upgraded,
         FutureVersion
@@ -32,6 +33,7 @@ public class ConfigService
     private readonly string _backupFilePath;
     private bool _hasSaveFailure;
     private bool _isReadOnlyDueToFutureVersion;
+    private bool _isReadBlocked;
     private AppConfig _current = new();
 
     public string ConfigFilePath => _configFilePath;
@@ -42,6 +44,12 @@ public class ConfigService
     /// never silently discarded by an older build.
     /// </summary>
     public bool IsReadOnlyDueToFutureVersion => Volatile.Read(ref _isReadOnlyDueToFutureVersion);
+
+    /// <summary>
+    /// True when the on-disk configuration could not be read due to an I/O or permission error.
+    /// Writes are blocked until a subsequent Load() succeeds so the existing file is never overwritten.
+    /// </summary>
+    public bool IsReadBlocked => Volatile.Read(ref _isReadBlocked);
 
     public AppConfig Current
     {
@@ -181,20 +189,56 @@ public class ConfigService
             var outcome = TryLoadFile(_configFilePath, out var config, out bool upgraded);
             if (outcome == LoadOutcome.FutureVersion)
             {
+                Volatile.Write(ref _isReadBlocked, false);
                 EnterFutureVersionReadOnly(config!, _configFilePath);
                 saveFailureChanged = true;
                 return Current;
             }
+            if (outcome == LoadOutcome.ReadBlocked)
+            {
+                // Do not quarantine or overwrite an unreadable file (e.g. transient AV/backup lock).
+                // Load backup read-only if available so the session stays usable without data loss.
+                if (File.Exists(_backupFilePath))
+                {
+                    var backupReadOutcome = TryLoadFile(_backupFilePath, out var backupReadConfig, out _);
+                    if (backupReadOutcome == LoadOutcome.FutureVersion)
+                    {
+                        Volatile.Write(ref _isReadBlocked, false);
+                        EnterFutureVersionReadOnly(backupReadConfig!, _backupFilePath);
+                        saveFailureChanged = true;
+                        return Current;
+                    }
+                    if (backupReadOutcome is LoadOutcome.Loaded or LoadOutcome.Upgraded && backupReadConfig != null)
+                    {
+                        Current = backupReadConfig;
+                    }
+                    else
+                    {
+                        Current = new AppConfig { Version = AppConfig.CurrentVersion };
+                    }
+                }
+                else
+                {
+                    Current = new AppConfig { Version = AppConfig.CurrentVersion };
+                }
+
+                bool wasReadBlocked = Volatile.Read(ref _isReadBlocked);
+                bool wasSaveFailure = Volatile.Read(ref _hasSaveFailure);
+                Volatile.Write(ref _isReadBlocked, true);
+                Volatile.Write(ref _hasSaveFailure, true);
+                saveFailureChanged = !wasReadBlocked || !wasSaveFailure;
+                return Current;
+            }
             if (outcome != LoadOutcome.Failed)
             {
-                if (upgraded)
-                {
-                    PreserveLegacyV1Backup(_configFilePath);
-                }
-                Current = config!;
-                if (upgraded) SaveLocked(out saveFailureChanged);
+                var loadedConfig = CompleteLoadedConfigLocked(
+                    config!,
+                    upgraded,
+                    _configFilePath,
+                    persistAfterLoad: upgraded,
+                    out saveFailureChanged);
                 AppLogger.Info($"Configuration loaded from {_configFilePath}. Devices: {Current.Devices.Count}, Selected: {Current.SelectedDeviceId ?? "none"}", "ConfigService");
-                return Current;
+                return loadedConfig;
             }
         }
 
@@ -220,20 +264,30 @@ public class ConfigService
             var backupOutcome = TryLoadFile(_backupFilePath, out var backupConfig, out bool backupUpgraded);
             if (backupOutcome == LoadOutcome.FutureVersion)
             {
+                Volatile.Write(ref _isReadBlocked, false);
                 EnterFutureVersionReadOnly(backupConfig!, _backupFilePath);
                 saveFailureChanged = true;
                 return Current;
             }
+            if (backupOutcome == LoadOutcome.ReadBlocked)
+            {
+                bool wasReadBlocked = Volatile.Read(ref _isReadBlocked);
+                bool wasSaveFailure = Volatile.Read(ref _hasSaveFailure);
+                Volatile.Write(ref _isReadBlocked, true);
+                Volatile.Write(ref _hasSaveFailure, true);
+                saveFailureChanged = !wasReadBlocked || !wasSaveFailure;
+                Current = new AppConfig { Version = AppConfig.CurrentVersion };
+                return Current;
+            }
             if (backupOutcome != LoadOutcome.Failed)
             {
-                if (backupUpgraded)
-                {
-                    PreserveLegacyV1Backup(_backupFilePath);
-                }
                 AppLogger.Warn($"Configuration restored from backup {_backupFilePath}", "ConfigService");
-                Current = backupConfig!;
-                SaveLocked(out saveFailureChanged);
-                return Current;
+                return CompleteLoadedConfigLocked(
+                    backupConfig!,
+                    backupUpgraded,
+                    _backupFilePath,
+                    persistAfterLoad: true,
+                    out saveFailureChanged);
             }
 
             string corruptBackup = _backupFilePath + $".corrupt.{DateTime.UtcNow:yyyyMMddHHmmss}";
@@ -248,8 +302,47 @@ public class ConfigService
             }
         }
 
-        Current = new AppConfig { Version = AppConfig.CurrentVersion };
+        var defaultConfig = CompleteLoadedConfigLocked(
+            new AppConfig { Version = AppConfig.CurrentVersion },
+            upgraded: false,
+            legacyBackupSourcePath: null,
+            persistAfterLoad: false,
+            out saveFailureChanged);
         AppLogger.Info($"Initialized default configuration for {_configFilePath}", "ConfigService");
+        return defaultConfig;
+    }
+
+    private AppConfig CompleteLoadedConfigLocked(
+        AppConfig loaded,
+        bool upgraded,
+        string? legacyBackupSourcePath,
+        bool persistAfterLoad,
+        out bool saveFailureChanged)
+    {
+        bool wasReadBlocked = Volatile.Read(ref _isReadBlocked);
+        Volatile.Write(ref _isReadBlocked, false);
+        if (upgraded && !string.IsNullOrEmpty(legacyBackupSourcePath))
+        {
+            PreserveLegacyV1Backup(legacyBackupSourcePath);
+        }
+        Current = loaded;
+        if (persistAfterLoad)
+        {
+            SaveLocked(out saveFailureChanged);
+            if (wasReadBlocked)
+            {
+                saveFailureChanged = true;
+            }
+        }
+        else if (wasReadBlocked && _hasSaveFailure)
+        {
+            Volatile.Write(ref _hasSaveFailure, false);
+            saveFailureChanged = true;
+        }
+        else
+        {
+            saveFailureChanged = false;
+        }
         return Current;
     }
 
@@ -283,9 +376,19 @@ public class ConfigService
     {
         upgraded = false;
         config = null;
+        string json;
         try
         {
-            string json = File.ReadAllText(path);
+            json = File.ReadAllText(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLogger.Warn($"Could not read config file at {path}; preserving existing file without quarantining: {ex.Message}", "ConfigService");
+            return LoadOutcome.ReadBlocked;
+        }
+
+        try
+        {
             if (string.IsNullOrWhiteSpace(json))
             {
                 return LoadOutcome.Failed;
@@ -742,6 +845,11 @@ public class ConfigService
         if (IsReadOnlyDueToFutureVersion)
         {
             AppLogger.Warn("Refusing to save a configuration written by a newer app version.", "ConfigService");
+            return false;
+        }
+        if (IsReadBlocked)
+        {
+            AppLogger.Warn("Refusing to save configuration while existing config file could not be read.", "ConfigService");
             return false;
         }
 

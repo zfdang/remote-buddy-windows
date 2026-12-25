@@ -16,7 +16,7 @@ public static class WudfGadgetScript
     public const int InterceptProtocolVersion = 2;
     public const uint UmdfCopyIoctl = 0x80018483;
     public const int MaxInterceptLeaseMs = 5000;
-    public const string ScriptBuildId = "rb-wudf-tap-7";
+    public const string ScriptBuildId = "rb-wudf-tap-8";
 
     public static string BuildConfigJson(int port, string sessionToken, long reloadNonce = 0)
     {
@@ -186,6 +186,7 @@ public static class WudfGadgetScript
               query: new NativeFunction(registry.getExportByName("RegQueryValueExW"), "long", ["pointer", "pointer", "pointer", "pointer", "pointer", "pointer"]),
               lookup: new NativeFunction(Process.getModuleByName("ntdll.dll").getExportByName("RtlLookupFunctionEntry"), "pointer", ["pointer", "pointer", "pointer"]),
               hash: new NativeFunction(crypto.getExportByName("BCryptHash"), "int", ["pointer", "pointer", "uint", "pointer", "uint", "pointer", "uint"]),
+              closeAlgorithm: new NativeFunction(crypto.getExportByName("BCryptCloseAlgorithmProvider"), "int", ["pointer", "uint"]),
               containerName: Memory.allocUtf16String("ContainerID"),
               algorithm: ptr(0)
             };
@@ -563,6 +564,11 @@ public static class WudfGadgetScript
           hogpAddressOffset = addrOffset;
           hogpDiag = { calls: 0, mac_matches: 0, mac_mismatches: 0, buffer_failures: 0, reports_emitted: 0, non_managed_reports: 0, first_mac: "", first_raw: "", first_error: "" };
           const callback = mod.base.add(rva);
+          if (!insideModule(mod, callback)) {
+            hogpHookState = "rva_out_of_bounds";
+            hogpTargetMacs.clear();
+            return;
+          }
           const iidBytes = new Uint8Array([0xef, 0x0f, 0x5a, 0x90, 0x53, 0xbc, 0xdf, 0x11, 0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda]);
           const iid = Memory.alloc(16);
           iid.writeByteArray(iidBytes);
@@ -1195,6 +1201,10 @@ public static class WudfGadgetScript
             if (hogpInterceptor !== null) {
               try { hogpInterceptor.detach(); } catch (_err) {}
               hogpInterceptor = null;
+            }
+            if (sourceApi !== null && sourceApi.algorithm && !sourceApi.algorithm.isNull()) {
+              try { sourceApi.closeAlgorithm(sourceApi.algorithm, 0); } catch (_err) {}
+              sourceApi.algorithm = ptr(0);
             }
             clearInterval(heartbeatTimer);
             if (reconnectTimer !== null) clearTimeout(reconnectTimer);

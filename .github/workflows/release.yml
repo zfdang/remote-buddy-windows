@@ -271,6 +271,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [build, publish]
     runs-on: ubuntu-latest
+    permissions: {}
     env:
       GH_TOKEN: ${{ secrets.TOKEN_TO_CALL_REMOTE_BUDDY }}
       RELEASE_TAG: ${{ needs.build.outputs.tag }}

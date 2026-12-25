@@ -2092,6 +2092,39 @@ public class MainViewModelTests
         Assert.Equal(expected, RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.IsValidPnpInstanceId(instanceId));
     }
 
+    [Fact]
+    public void BluetoothAdapterHelper_BuildElevationRelaunchStartInfo_SetsQuotedArgumentsForRunAs()
+    {
+        const string exePath = @"C:\Program Files\Remote Buddy\RemoteBuddy.App.exe";
+        var draftId = Guid.Parse("11223344-5566-7788-99aa-bbccddeeff00");
+
+        var psi = RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.BuildElevationRelaunchStartInfo(
+            exePath,
+            draftId,
+            ["--minimized", "--elevation-relaunch", "--path=C:\\My Folder\\file.txt"]);
+
+        Assert.Equal(exePath, psi.FileName);
+        Assert.True(psi.UseShellExecute);
+        Assert.Equal("runas", psi.Verb);
+        Assert.Empty(psi.ArgumentList);
+        Assert.Equal(
+            "\"--elevation-relaunch\" \"--minimized\" \"--path=C:\\My Folder\\file.txt\" \"--onboarding-resume=112233445566778899aabbccddeeff00\"",
+            psi.Arguments);
+
+        string pnputil = RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.ResolveSystemExecutable("pnputil.exe");
+        Assert.EndsWith("pnputil.exe", pnputil, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("", "\"\"")]
+    [InlineData("a\"b", "\"a\\\"b\"")]
+    [InlineData("C:\\Folder\\", "\"C:\\Folder\\\\\"")]
+    [InlineData("a\\\"b", "\"a\\\\\\\"b\"")]
+    public void BluetoothAdapterHelper_QuoteWindowsArgument_EscapesQuotesAndTrailingBackslashes(string input, string expected)
+    {
+        Assert.Equal(expected, RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.QuoteWindowsArgument(input));
+    }
+
     [Theory]
     [InlineData("\"C:\\Program Files\\Remote Buddy\\RemoteBuddy.App.exe\" --minimized", @"C:\Program Files\Remote Buddy\RemoteBuddy.App.exe")]
     [InlineData("C:\\Tools\\RemoteBuddy.App.exe --minimized", @"C:\Tools\RemoteBuddy.App.exe")]
@@ -2367,6 +2400,56 @@ public class MainViewModelTests
             Assert.Equal([true, false], observed);
             Assert.Equal("Existing runtime warning", vm.WarningBannerMessage);
             Assert.Equal(15, new ConfigService(path).Current.VoiceAutoStopMinutes);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ConfigReadBlockedBanner_RecoversViaRetryAndReloadCommands()
+    {
+        string directory = Directory.CreateTempSubdirectory("rb-read-blocked-").FullName;
+        try
+        {
+            string path = Path.Combine(directory, "config.json");
+            var initial = new ConfigService(path);
+            initial.Current.HasCompletedOnboarding = true;
+            initial.Current.SelectedDeviceId = "KEEP_DEV";
+            initial.Current.VoiceAutoStopMinutes = 15;
+            initial.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "KEEP_DEV",
+                Name = "Saved Remote",
+                BluetoothAddress = 0x112233445566,
+                ModelType = RemoteModelType.GoogleG9N9N
+            });
+            Assert.True(initial.Save());
+
+            ConfigService blockedConfig;
+            MainViewModel vm;
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                blockedConfig = new ConfigService(path);
+                vm = new MainViewModel(blockedConfig, new TestBluetoothManager());
+                Assert.True(vm.HasConfigReadBlocked);
+                Assert.False(vm.HasSettingsSaveFailure);
+
+                vm.RetrySettingsSaveCommand.Execute(null);
+                Assert.True(vm.HasConfigReadBlocked);
+            }
+
+            using (vm)
+            {
+                vm.RetrySettingsSaveCommand.Execute(null);
+                Assert.False(vm.HasConfigReadBlocked);
+                Assert.False(vm.HasSettingsSaveFailure);
+                Assert.False(blockedConfig.IsReadBlocked);
+                Assert.Contains(vm.DevicesVm.DiscoveredDevices, d => d.Id == "KEEP_DEV");
+                Assert.Equal(15, vm.GeneralVm.VoiceAutoStopMinutes);
+                Assert.True(blockedConfig.Save());
+            }
         }
         finally
         {

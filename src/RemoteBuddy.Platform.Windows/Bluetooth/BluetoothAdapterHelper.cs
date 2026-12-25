@@ -53,6 +53,72 @@ public static class BluetoothAdapterHelper
     public static bool RestartAppAsAdministrator(Guid? onboardingDraftId) =>
         RestartAppAsAdministrator(onboardingDraftId, null);
 
+    internal static ProcessStartInfo BuildElevationRelaunchStartInfo(
+        string exePath,
+        Guid? onboardingDraftId,
+        IEnumerable<string>? launchArgs)
+    {
+        var args = new List<string> { ElevationRelaunchArgument };
+        foreach (string arg in launchArgs ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(arg) ||
+                string.Equals(arg, ElevationRelaunchArgument, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            args.Add(arg);
+        }
+        if (onboardingDraftId is { } id)
+            args.Add(OnboardingResumeArgumentPrefix + id.ToString("N"));
+
+        // ProcessStartInfo.ArgumentList is silently ignored when UseShellExecute is true.
+        return new ProcessStartInfo
+        {
+            FileName = exePath,
+            Arguments = string.Join(" ", args.Select(QuoteWindowsArgument)),
+            UseShellExecute = true,
+            Verb = "runas"
+        };
+    }
+
+    internal static string QuoteWindowsArgument(string value)
+    {
+        if (value.Length == 0) return "\"\"";
+        var sb = new System.Text.StringBuilder(value.Length + 2);
+        sb.Append('"');
+        int backslashes = 0;
+        foreach (char c in value)
+        {
+            if (c == '\\')
+            {
+                backslashes++;
+                sb.Append('\\');
+            }
+            else if (c == '"')
+            {
+                sb.Append('\\', backslashes + 1);
+                sb.Append('"');
+                backslashes = 0;
+            }
+            else
+            {
+                backslashes = 0;
+                sb.Append(c);
+            }
+        }
+        sb.Append('\\', backslashes);
+        sb.Append('"');
+        return sb.ToString();
+    }
+
+    internal static string ResolveSystemExecutable(string relativePath)
+    {
+        string systemDir = Environment.SystemDirectory;
+        return string.IsNullOrWhiteSpace(systemDir)
+            ? Path.GetFileName(relativePath)
+            : Path.Combine(systemDir, relativePath);
+    }
+
     public static bool RestartAppAsAdministrator(Guid? onboardingDraftId, IEnumerable<string>? launchArgs)
     {
         try
@@ -60,25 +126,7 @@ public static class BluetoothAdapterHelper
             string exePath = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName ?? "";
             if (string.IsNullOrEmpty(exePath)) return false;
 
-            var psi = new ProcessStartInfo
-            {
-                FileName = exePath,
-                UseShellExecute = true,
-                Verb = "runas"
-            };
-
-            psi.ArgumentList.Add(ElevationRelaunchArgument);
-            foreach (string arg in launchArgs ?? [])
-            {
-                if (string.IsNullOrWhiteSpace(arg) ||
-                    string.Equals(arg, ElevationRelaunchArgument, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-                psi.ArgumentList.Add(arg);
-            }
-            if (onboardingDraftId is { } id)
-                psi.ArgumentList.Add(OnboardingResumeArgumentPrefix + id.ToString("N"));
+            var psi = BuildElevationRelaunchStartInfo(exePath, onboardingDraftId, launchArgs);
             return Process.Start(psi) != null;
         }
         catch (Exception ex)
@@ -139,7 +187,7 @@ public static class BluetoothAdapterHelper
             {
                 var psi = new ProcessStartInfo
                 {
-                    FileName = "powershell.exe",
+                    FileName = ResolveSystemExecutable(Path.Combine("WindowsPowerShell", "v1.0", "powershell.exe")),
                     Arguments = "-NoProfile -Command \"(Get-PnpDevice -Class Bluetooth | Where-Object { $_.InstanceId -match '^(USB|PCI)' }).InstanceId\"",
                     UseShellExecute = false,
                     CreateNoWindow = true,
@@ -246,27 +294,30 @@ public static class BluetoothAdapterHelper
             return false;
         }
 
+        string pnputilPath = ResolveSystemExecutable("pnputil.exe");
+        string powershellPath = ResolveSystemExecutable(Path.Combine("WindowsPowerShell", "v1.0", "powershell.exe"));
+
         // 1. Try pnputil /restart-device
-        int code = await RunCommandAsync("pnputil.exe", $"/restart-device \"{id}\"", isAdmin);
+        int code = await RunCommandAsync(pnputilPath, $"/restart-device \"{id}\"", isAdmin);
         if (code == 0) return true;
 
         AppLogger.Info($"pnputil /restart-device returned exit code {code}. Trying disable-device then enable-device...", "BluetoothAdapterHelper");
 
         // 2. Try pnputil /disable-device then /enable-device
-        int disableCode = await RunCommandAsync("pnputil.exe", $"/disable-device \"{id}\"", isAdmin);
+        int disableCode = await RunCommandAsync(pnputilPath, $"/disable-device \"{id}\"", isAdmin);
         await Task.Delay(800);
-        int enableCode = await RunCommandAsync("pnputil.exe", $"/enable-device \"{id}\"", isAdmin);
+        int enableCode = await RunCommandAsync(pnputilPath, $"/enable-device \"{id}\"", isAdmin);
         if (enableCode == 0) return true;
 
         AppLogger.Info($"pnputil disable/enable returned ({disableCode}, {enableCode}). Trying PowerShell PnP cmdlets...", "BluetoothAdapterHelper");
 
         // 3. Try PowerShell Disable-PnpDevice / Enable-PnpDevice
         string psScript = $"Disable-PnpDevice -InstanceId '{id}' -Confirm:$false -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 800; Enable-PnpDevice -InstanceId '{id}' -Confirm:$false -ErrorAction SilentlyContinue; Restart-Service bthserv -Force -ErrorAction SilentlyContinue";
-        int psCode = await RunCommandAsync("powershell.exe", $"-NoProfile -Command \"{psScript}\"", isAdmin);
+        int psCode = await RunCommandAsync(powershellPath, $"-NoProfile -Command \"{psScript}\"", isAdmin);
         if (psCode == 0) return true;
 
         // 4. Try restarting bthserv service directly
-        int svcCode = await RunCommandAsync("powershell.exe", "-NoProfile -Command \"Restart-Service bthserv -Force\"", isAdmin);
+        int svcCode = await RunCommandAsync(powershellPath, "-NoProfile -Command \"Restart-Service bthserv -Force\"", isAdmin);
         return svcCode == 0;
     }
 

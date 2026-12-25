@@ -229,6 +229,12 @@ public static class HidOverGattLayouts
         return KnownLayouts.TryGetValue(sha256Hex.Trim(), out layout);
     }
 
+    private static readonly object FileCacheLock = new();
+    private static string? _cachedModulePath;
+    private static DateTime _cachedLastWriteUtc;
+    private static long _cachedFileLength = -1;
+    private static string _cachedSha256 = string.Empty;
+
     public static bool TryResolveFromFile(string modulePath, out HidOverGattLayout layout, out string sha256Hex)
     {
         layout = default;
@@ -236,8 +242,34 @@ public static class HidOverGattLayouts
         if (string.IsNullOrWhiteSpace(modulePath) || !File.Exists(modulePath))
             return false;
 
-        using var stream = File.OpenRead(modulePath);
+        string fullPath = Path.GetFullPath(modulePath);
+        var info = new FileInfo(fullPath);
+        DateTime lastWriteUtc = info.LastWriteTimeUtc;
+        long length = info.Length;
+
+        lock (FileCacheLock)
+        {
+            if (string.Equals(_cachedModulePath, fullPath, StringComparison.OrdinalIgnoreCase) &&
+                _cachedLastWriteUtc == lastWriteUtc &&
+                _cachedFileLength == length &&
+                !string.IsNullOrEmpty(_cachedSha256))
+            {
+                sha256Hex = _cachedSha256;
+                return KnownLayouts.TryGetValue(sha256Hex, out layout);
+            }
+        }
+
+        using var stream = File.OpenRead(fullPath);
         sha256Hex = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+
+        lock (FileCacheLock)
+        {
+            _cachedModulePath = fullPath;
+            _cachedLastWriteUtc = lastWriteUtc;
+            _cachedFileLength = length;
+            _cachedSha256 = sha256Hex;
+        }
+
         return KnownLayouts.TryGetValue(sha256Hex, out layout);
     }
 }

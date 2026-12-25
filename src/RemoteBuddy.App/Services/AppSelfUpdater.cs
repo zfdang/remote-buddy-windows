@@ -359,10 +359,12 @@ internal sealed class AppSelfUpdater
             // Newer packages ship the Gadget DLL beside the executable so self-update
             // replaces both; older packages omit it and leave the DLL absent (the updated
             // app then reports an incomplete installation with manual-download guidance).
+            // The release ZIP's SHA-256 was already verified above; do not check the extracted
+            // DLL against the old updater binary's pinned FridaGadgetAssets.DllSha256, or
+            // future releases that upgrade Frida Gadget would fail to self-update. The newly
+            // launched executable verifies its own pinned DLL hash at runtime.
             string newDll = Path.Combine(tempDirectory, FridaGadgetAssets.DllFileName);
             bool hasDll = UpdatePackageApplier.TryExtractFile(job.ZipPath, FridaGadgetAssets.DllFileName, newDll);
-            if (hasDll && !FridaGadgetAssets.VerifyDllHash(newDll, out string dllHash))
-                throw new InvalidDataException($"Gadget DLL SHA-256 mismatch (actual={dllHash}).");
 
             string targetExe = Path.Combine(installDirectory, exeFileName);
             if (!File.Exists(targetExe) ||

@@ -29,6 +29,8 @@ public sealed record InstalledApplication(
 internal static class InstalledApplicationCatalog
 {
     private static readonly object CacheLock = new();
+    internal static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(5);
+    internal static Func<DateTime> UtcNowProvider { get; set; } = static () => DateTime.UtcNow;
     private static IReadOnlyList<InstalledApplication>? _cached;
     private static DateTime _cachedAtUtc;
 
@@ -41,24 +43,36 @@ internal static class InstalledApplicationCatalog
         }
     }
 
-    internal static bool HasCachedEntries
+    internal static void SetCacheForTest(IReadOnlyList<InstalledApplication> apps, DateTime cachedAtUtc)
     {
-        get
+        lock (CacheLock)
         {
-            lock (CacheLock)
+            _cached = apps;
+            _cachedAtUtc = cachedAtUtc;
+        }
+    }
+
+    internal static bool HasCachedEntries => TryGetCachedApplications(out _);
+
+    internal static bool TryGetCachedApplications(out IReadOnlyList<InstalledApplication> applications)
+    {
+        lock (CacheLock)
+        {
+            if (_cached != null && (UtcNowProvider() - _cachedAtUtc) < CacheTtl)
             {
-                return _cached != null;
+                applications = _cached;
+                return true;
             }
         }
+
+        applications = [];
+        return false;
     }
 
     public static IReadOnlyList<InstalledApplication> GetInstalledApplications(bool forceRefresh = false)
     {
-        lock (CacheLock)
-        {
-            if (!forceRefresh && _cached != null && (DateTime.UtcNow - _cachedAtUtc) < TimeSpan.FromMinutes(5))
-                return _cached;
-        }
+        if (!forceRefresh && TryGetCachedApplications(out var cached))
+            return cached;
 
         var byPath = new Dictionary<string, InstalledApplication>(StringComparer.OrdinalIgnoreCase);
 
@@ -79,7 +93,7 @@ internal static class InstalledApplicationCatalog
         lock (CacheLock)
         {
             _cached = result;
-            _cachedAtUtc = DateTime.UtcNow;
+            _cachedAtUtc = UtcNowProvider();
             return result;
         }
     }
