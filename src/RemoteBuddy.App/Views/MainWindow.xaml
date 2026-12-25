@@ -158,6 +158,16 @@
                            VerticalAlignment="Center" TextWrapping="Wrap"/>
             </Border>
             <Border DockPanel.Dock="Top" Style="{StaticResource WarningBannerStyle}"
+                    Visibility="{Binding HasConfigReadBlocked, Converter={StaticResource BoolToVisibilityConverter}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="{resources:Loc Banner_ReloadConfig}" Padding="10,4" VerticalAlignment="Center"
+                            Background="{DynamicResource Palette_8A5A1A}" BorderBrush="{DynamicResource Palette_B87A28}" Foreground="White"
+                            Command="{Binding ReloadConfigCommand}"/>
+                    <TextBlock Text="{resources:Loc Banner_ConfigReadBlocked}" Foreground="{DynamicResource Palette_FFD480}" FontSize="13"
+                               VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                </DockPanel>
+            </Border>
+            <Border DockPanel.Dock="Top" Style="{StaticResource WarningBannerStyle}"
                     Visibility="{Binding HasSettingsSaveFailure, Converter={StaticResource BoolToVisibilityConverter}}">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Content="{resources:Loc Banner_RetrySave}" Padding="10,4" VerticalAlignment="Center"

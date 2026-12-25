@@ -201,10 +201,15 @@ public partial class MainViewModel
                 {
                     RunOnUi(() =>
                     {
+                        if (!_wudfTapReceivers.TryGetValue(pid, out var current) || !ReferenceEquals(current, receiver))
+                        {
+                            return;
+                        }
+
                         var failStatus = result.Kind == WudfInjectResultKind.Skipped ? WudfTapStatus.Unavailable : WudfTapStatus.Failed;
-                        var failAddresses = reportedTargets.Select(c => c.BluetoothAddress)
-                            .Concat(_wudfReceiverHostPids.Where(pair => pair.Value == pid).Select(pair => pair.Key))
-                            .Distinct()
+                        var failAddresses = _wudfReceiverHostPids
+                            .Where(pair => pair.Value == pid)
+                            .Select(pair => pair.Key)
                             .ToArray();
                         foreach (ulong address in failAddresses)
                         {
@@ -221,10 +226,7 @@ public partial class MainViewModel
                                 win32Error: result.Win32Error,
                                 actualHash: result.ActualHash);
                         }
-                        if (_wudfTapReceivers.TryGetValue(pid, out var current) && ReferenceEquals(current, receiver))
-                        {
-                            DisposeWudfTapHost(pid);
-                        }
+                        DisposeWudfTapHost(pid);
                     });
                 }
             });

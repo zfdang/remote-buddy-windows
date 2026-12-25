@@ -65,9 +65,9 @@ public partial class AppIntegrationPage : UserControl
             return;
 
         IReadOnlyList<InstalledApplication> installed;
-        if (InstalledApplicationCatalog.HasCachedEntries)
+        if (InstalledApplicationCatalog.TryGetCachedApplications(out var cached))
         {
-            installed = InstalledApplicationCatalog.GetInstalledApplications();
+            installed = cached;
         }
         else
         {
@@ -176,9 +176,9 @@ public partial class AppIntegrationPage : UserControl
 
     private static string? TryResolvePackagedAumid(string executablePath, string pfn)
     {
-        if (InstalledApplicationCatalog.HasCachedEntries)
+        if (InstalledApplicationCatalog.TryGetCachedApplications(out var cached))
         {
-            var match = InstalledApplicationCatalog.GetInstalledApplications().FirstOrDefault(app =>
+            var match = cached.FirstOrDefault(app =>
                 !string.IsNullOrEmpty(app.ApplicationUserModelId) &&
                 (string.Equals(app.ExecutablePath, executablePath, StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(app.PackageFamilyName, pfn, StringComparison.OrdinalIgnoreCase)));

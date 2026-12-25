@@ -81,7 +81,7 @@ public static class BluetoothAdapterHelper
         };
     }
 
-    private static string QuoteWindowsArgument(string value)
+    internal static string QuoteWindowsArgument(string value)
     {
         if (value.Length == 0) return "\"\"";
         var sb = new System.Text.StringBuilder(value.Length + 2);

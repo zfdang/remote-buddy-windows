@@ -1865,6 +1865,8 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
         SetProperty(ref _minimizeToTrayOnClose, _config.Current.MinimizeToTrayOnClose, nameof(MinimizeToTrayOnClose));
         ActionFeedbackSyncHelper.SyncFromConfig(ref _hideAllActionFeedback, ref _hideSuccessActionFeedback, _config, OnPropertyChanged);
         OnPropertyChanged(nameof(AppLanguage));
+        OnPropertyChanged(nameof(ColorMode));
+        OnPropertyChanged(nameof(VoiceAutoStopMinutes));
     }
 
     public void Dispose()

@@ -33,6 +33,8 @@
   "Banner_SaveFailed": "设置保存失败。更改目前只在本次运行中生效。",
   "Banner_FutureConfigReadOnly": "配置文件由更新版本的应用创建，当前以只读方式加载以保护原配置。请升级应用后再修改设置。",
   "Banner_RetrySave": "重试保存",
+  "Banner_ConfigReadBlocked": "配置文件当前无法读取（可能被其他程序占用），已暂停写入以保护原配置。解除占用后可点击“重新加载配置”（将从磁盘重新读取并覆盖当前未保存的会话修改）。",
+  "Banner_ReloadConfig": "重新加载配置",
   "Warning_UsbKeyboardAdmin": "当前以普通用户权限运行，无法保证程序功能正常。请以管理员身份重启 Remote Buddy 以获得完整功能并自动加载虚拟键盘驱动。",
   "Warning_UsbKeyboardAdmin_CustomShortcut": "当前以普通用户权限运行，无法保证程序功能正常。请以管理员身份重启 Remote Buddy 以加载虚拟键盘驱动并启用完整功能。",
   "Warning_AdminRequired": "当前以普通用户权限运行，程序无法正常运行。请以管理员身份重启 Remote Buddy。",

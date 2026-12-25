@@ -33,6 +33,8 @@
   "Banner_SaveFailed": "Failed to save settings. Changes only apply to this session.",
   "Banner_FutureConfigReadOnly": "This configuration was created by a newer version of the app and is loaded read-only to preserve it. Update the app before changing settings.",
   "Banner_RetrySave": "Retry Save",
+  "Banner_ConfigReadBlocked": "Could not read the configuration file (it may be in use by another process). Saving is paused to protect your existing settings. Once unlocked, click Reload Config to load the file from disk (unsaved session changes will be discarded).",
+  "Banner_ReloadConfig": "Reload Config",
   "Warning_UsbKeyboardAdmin": "Running as standard user; normal operation cannot be guaranteed. Restart Remote Buddy as administrator for full functionality and automatic virtual keyboard driver loading.",
   "Warning_UsbKeyboardAdmin_CustomShortcut": "Running as standard user; normal operation cannot be guaranteed. Restart Remote Buddy as administrator to load the virtual keyboard driver and enable full functionality.",
   "Warning_AdminRequired": "Running as standard user; Remote Buddy cannot run normally. Please restart Remote Buddy as administrator.",

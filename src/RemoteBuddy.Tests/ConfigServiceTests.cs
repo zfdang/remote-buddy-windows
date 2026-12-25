@@ -901,4 +901,47 @@ public class ConfigServiceTests : IDisposable
         Assert.Equal(15, blocked.Current.VoiceAutoStopMinutes);
         Assert.Empty(Directory.GetFiles(_tempDir, "locked-config.json.corrupt.*"));
     }
+
+    [Fact]
+    public void LockedBackupFile_ClearsReadBlockedAndRestoresMainConfigOnReload()
+    {
+        string path = Path.Combine(_tempDir, "locked-backup-config.json");
+        string backupPath = path + ".bak";
+
+        var initial = new ConfigService(path);
+        initial.Current.HasCompletedOnboarding = true;
+        initial.Current.SelectedDeviceId = "BAK_DEV";
+        initial.Current.Devices.Add(new RemoteDevice
+        {
+            Id = "BAK_DEV",
+            Name = "Backup Remote",
+            BluetoothAddress = 0x112233445566,
+            ModelType = RemoteModelType.GoogleG9N9N
+        });
+        Assert.True(initial.Save());
+        // Second save ensures .bak contains the saved config.
+        Assert.True(initial.Save());
+        Assert.True(File.Exists(backupPath));
+
+        File.Delete(path);
+        Assert.False(File.Exists(path));
+
+        ConfigService blocked;
+        using (new FileStream(backupPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            blocked = new ConfigService(path);
+            Assert.True(blocked.IsReadBlocked);
+            Assert.True(blocked.HasSaveFailure);
+            Assert.False(blocked.Save());
+        }
+
+        blocked.Load();
+        Assert.False(blocked.IsReadBlocked);
+        Assert.False(blocked.HasSaveFailure);
+        Assert.True(blocked.Current.HasCompletedOnboarding);
+        Assert.Equal("BAK_DEV", blocked.Current.SelectedDeviceId);
+        Assert.Single(blocked.Current.Devices);
+        Assert.True(File.Exists(path));
+        Assert.True(blocked.Save());
+    }
 }

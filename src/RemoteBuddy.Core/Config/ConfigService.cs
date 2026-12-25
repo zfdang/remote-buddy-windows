@@ -229,24 +229,14 @@ public class ConfigService
             }
             if (outcome != LoadOutcome.Failed)
             {
-                bool wasReadBlocked = Volatile.Read(ref _isReadBlocked);
-                Volatile.Write(ref _isReadBlocked, false);
-                if (upgraded)
-                {
-                    PreserveLegacyV1Backup(_configFilePath);
-                }
-                Current = config!;
-                if (upgraded)
-                {
-                    SaveLocked(out saveFailureChanged);
-                }
-                else if (wasReadBlocked && _hasSaveFailure)
-                {
-                    Volatile.Write(ref _hasSaveFailure, false);
-                    saveFailureChanged = true;
-                }
+                var loadedConfig = CompleteLoadedConfigLocked(
+                    config!,
+                    upgraded,
+                    _configFilePath,
+                    persistAfterLoad: upgraded,
+                    out saveFailureChanged);
                 AppLogger.Info($"Configuration loaded from {_configFilePath}. Devices: {Current.Devices.Count}, Selected: {Current.SelectedDeviceId ?? "none"}", "ConfigService");
-                return Current;
+                return loadedConfig;
             }
         }
 
@@ -287,14 +277,13 @@ public class ConfigService
             }
             if (backupOutcome != LoadOutcome.Failed)
             {
-                if (backupUpgraded)
-                {
-                    PreserveLegacyV1Backup(_backupFilePath);
-                }
                 AppLogger.Warn($"Configuration restored from backup {_backupFilePath}", "ConfigService");
-                Current = backupConfig!;
-                SaveLocked(out saveFailureChanged);
-                return Current;
+                return CompleteLoadedConfigLocked(
+                    backupConfig!,
+                    backupUpgraded,
+                    _backupFilePath,
+                    persistAfterLoad: true,
+                    out saveFailureChanged);
             }
 
             string corruptBackup = _backupFilePath + $".corrupt.{DateTime.UtcNow:yyyyMMddHHmmss}";
@@ -309,8 +298,47 @@ public class ConfigService
             }
         }
 
-        Current = new AppConfig { Version = AppConfig.CurrentVersion };
+        var defaultConfig = CompleteLoadedConfigLocked(
+            new AppConfig { Version = AppConfig.CurrentVersion },
+            upgraded: false,
+            legacyBackupSourcePath: null,
+            persistAfterLoad: false,
+            out saveFailureChanged);
         AppLogger.Info($"Initialized default configuration for {_configFilePath}", "ConfigService");
+        return defaultConfig;
+    }
+
+    private AppConfig CompleteLoadedConfigLocked(
+        AppConfig loaded,
+        bool upgraded,
+        string? legacyBackupSourcePath,
+        bool persistAfterLoad,
+        out bool saveFailureChanged)
+    {
+        bool wasReadBlocked = Volatile.Read(ref _isReadBlocked);
+        Volatile.Write(ref _isReadBlocked, false);
+        if (upgraded && !string.IsNullOrEmpty(legacyBackupSourcePath))
+        {
+            PreserveLegacyV1Backup(legacyBackupSourcePath);
+        }
+        Current = loaded;
+        if (persistAfterLoad)
+        {
+            SaveLocked(out saveFailureChanged);
+            if (wasReadBlocked)
+            {
+                saveFailureChanged = true;
+            }
+        }
+        else if (wasReadBlocked && _hasSaveFailure)
+        {
+            Volatile.Write(ref _hasSaveFailure, false);
+            saveFailureChanged = true;
+        }
+        else
+        {
+            saveFailureChanged = false;
+        }
         return Current;
     }
 

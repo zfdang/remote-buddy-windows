@@ -188,7 +188,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private string _warningBannerActionText = string.Empty;
 
     public bool HasWarningBanner => !string.IsNullOrEmpty(WarningBannerMessage);
-    public bool HasSettingsSaveFailure => _configService.HasSaveFailure && !_configService.IsReadOnlyDueToFutureVersion;
+    public bool HasConfigReadBlocked => _configService.IsReadBlocked && !_configService.IsReadOnlyDueToFutureVersion;
+    public bool HasSettingsSaveFailure => _configService.HasSaveFailure && !_configService.IsReadOnlyDueToFutureVersion && !_configService.IsReadBlocked;
     public bool HasFutureVersionConfig => _configService.IsReadOnlyDueToFutureVersion;
 
     private enum WarningKind { None, Audio, UsbKeyboard, AdminRequired }
@@ -478,12 +479,48 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnSettingsSaveFailureChanged() => RunOnUi(() =>
     {
+        OnPropertyChanged(nameof(HasConfigReadBlocked));
         OnPropertyChanged(nameof(HasSettingsSaveFailure));
         OnPropertyChanged(nameof(HasFutureVersionConfig));
     });
 
     [RelayCommand]
-    private void RetrySettingsSave() => _configService.Save();
+    private void ReloadConfig()
+    {
+        _configService.Load();
+        OnPropertyChanged(nameof(HasConfigReadBlocked));
+        OnPropertyChanged(nameof(HasSettingsSaveFailure));
+        OnPropertyChanged(nameof(HasFutureVersionConfig));
+        if (_configService.IsReadBlocked)
+        {
+            return;
+        }
+
+        GeneralVm.SyncFromConfig();
+        SettingsVm.SyncFromConfig();
+        AboutVm.SyncFromConfig();
+        DevicesVm.Reload();
+        MappingVm.SyncWithDevices();
+        IntegrationsVm.Reload();
+        AppIntegrationVm.LoadIntegrations();
+        _bluetoothManager.SetAutoReconnectTargets(_configService.Current.Devices.Select(d => d.BluetoothAddress));
+        UpdateUsbKeyboardRequirement();
+        RefreshInputSources();
+        RefreshConnectedDeviceName();
+        GeneralVm.RefreshRemoteStatus();
+        SyncActionFeedbackVisibility();
+    }
+
+    [RelayCommand]
+    private void RetrySettingsSave()
+    {
+        if (_configService.IsReadBlocked)
+        {
+            ReloadConfig();
+            return;
+        }
+        _configService.Save();
+    }
 
     private void OnDevicesChanged()
     {

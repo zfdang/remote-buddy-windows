@@ -107,4 +107,36 @@ public class InstalledApplicationCatalogTests
 
         Assert.Empty(apps);
     }
+
+    [Fact]
+    public void TryGetCachedApplications_AndHasCachedEntries_RespectCacheExpiration()
+    {
+        var originalNow = InstalledApplicationCatalog.UtcNowProvider;
+        var baseTime = new DateTime(2026, 12, 24, 12, 0, 0, DateTimeKind.Utc);
+        var seeded = new[]
+        {
+            new InstalledApplication("Sample App", @"C:\Apps\Sample.exe", "注册表")
+        };
+
+        try
+        {
+            InstalledApplicationCatalog.ClearCache();
+            InstalledApplicationCatalog.SetCacheForTest(seeded, baseTime);
+
+            InstalledApplicationCatalog.UtcNowProvider = () => baseTime + InstalledApplicationCatalog.CacheTtl - TimeSpan.FromSeconds(1);
+            Assert.True(InstalledApplicationCatalog.HasCachedEntries);
+            Assert.True(InstalledApplicationCatalog.TryGetCachedApplications(out var fresh));
+            Assert.Same(seeded, fresh);
+
+            InstalledApplicationCatalog.UtcNowProvider = () => baseTime + InstalledApplicationCatalog.CacheTtl;
+            Assert.False(InstalledApplicationCatalog.HasCachedEntries);
+            Assert.False(InstalledApplicationCatalog.TryGetCachedApplications(out var expired));
+            Assert.Empty(expired);
+        }
+        finally
+        {
+            InstalledApplicationCatalog.UtcNowProvider = originalNow;
+            InstalledApplicationCatalog.ClearCache();
+        }
+    }
 }
