@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -21,6 +22,13 @@ public sealed class CategoryFilterItemViewModel
 {
     public ButtonActionCategory Category { get; init; }
     public string Title { get; init; } = string.Empty;
+    public bool IsSelected { get; init; }
+}
+
+public sealed class DelayPresetItemViewModel
+{
+    public int DelayMs { get; init; }
+    public string Label => $"{DelayMs} ms";
     public bool IsSelected { get; init; }
 }
 
@@ -150,6 +158,7 @@ public partial class MappingGestureViewModel : ObservableObject
     {
         ButtonAction.Disabled or ButtonAction.DirectPassthrough => false,
         ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut => !string.IsNullOrWhiteSpace(_configured.Shortcut),
+        ButtonAction.CustomShortcutSequence => !string.IsNullOrWhiteSpace(_configured.Shortcut) && !string.IsNullOrWhiteSpace(_configured.SecondaryShortcut),
         ButtonAction.OpenUrl => !string.IsNullOrWhiteSpace(_configured.Url),
         ButtonAction.OpenCustomApplication => !string.IsNullOrWhiteSpace(_configured.ApplicationProfileId),
         ButtonAction.TextSnippet => !string.IsNullOrWhiteSpace(_configured.Text),
@@ -343,6 +352,8 @@ public partial class MappingViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsEditingDoubleClick))]
     [NotifyPropertyChangedFor(nameof(IsEditingLongPress))]
     [NotifyPropertyChangedFor(nameof(CanRestoreEditingDefault))]
+    [NotifyPropertyChangedFor(nameof(ShowClearEditingAction))]
+    [NotifyPropertyChangedFor(nameof(CanClearEditingAction))]
     [NotifyPropertyChangedFor(nameof(ClearEditingActionLabel))]
     [NotifyPropertyChangedFor(nameof(ClearEditingActionToolTip))]
     private ButtonTrigger? _editingTrigger;
@@ -377,9 +388,19 @@ public partial class MappingViewModel : ObservableObject
     [ObservableProperty]
     private bool _isCustomApplicationArgumentsExpanded;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSequenceDelayHighlighted))]
+    private bool _isSequenceDelayExpanded;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanApplySequenceCustomDelay))]
+    [NotifyPropertyChangedFor(nameof(IsSequenceCustomDelayInvalid))]
+    private string _sequenceCustomDelayInput = "0";
+
     public ObservableCollection<CategoryFilterItemViewModel> VisibleCategories { get; } = new();
     public ObservableCollection<ActionOptionViewModel> VisibleActionOptions { get; } = new();
     public ObservableCollection<CustomApplicationItemViewModel> CustomApplications { get; } = new();
+    public ObservableCollection<DelayPresetItemViewModel> SequenceDelayPresets { get; } = new();
 
     // Rebuilding the ComboBox ItemsSource on every setter call re-triggers TwoWay SelectedValue
     // binding and caused an infinite save loop / crash. Cache until the edited button or language changes.
@@ -400,7 +421,7 @@ public partial class MappingViewModel : ObservableObject
 
     internal event Action<RemoteButton>? HardwareButtonPressed;
     internal event Action? CanvasStateChanged;
-    internal event Action<ButtonAction, string?>? RequestOpenShortcutPicker;
+    internal event Action<ButtonAction, string?, bool>? RequestOpenShortcutPicker;
     internal event Action? RequestScrollEditorIntoView;
     internal event Action? UsbKeyboardRequirementChanged;
 
@@ -429,11 +450,15 @@ public partial class MappingViewModel : ObservableObject
         (ActiveApplicationProfile is { } profile
             ? profile.OverridesTrigger(button, trigger)
             : trigger is ButtonTrigger.SingleClick or ButtonTrigger.LongPress);
-    // Clearing any trigger sets it to Disabled ("Not Set"); hide when already Disabled.
-    public bool CanClearEditingAction =>
+    // Always show the Clear button when editing a trigger that is not locked by DirectPassthrough,
+    // matching macOS; visually mark it checked when the trigger is already Disabled.
+    public bool ShowClearEditingAction =>
         !IsNativeKeyboardLocked &&
         !IsDirectPassthroughLockActive &&
-        EditingTrigger.HasValue &&
+        EditingTrigger.HasValue;
+
+    public bool CanClearEditingAction =>
+        ShowClearEditingAction &&
         !IsEditingDisabled;
 
     public string ClearEditingActionLabel => AppLocalization.Get("Mapping_ClearAction");
@@ -559,7 +584,16 @@ public partial class MappingViewModel : ObservableObject
     }
     public bool ShowGenericActionGrid => ShowCategoryGrid && SelectedCategory != ButtonActionCategory.CommonPhrases;
     public bool ShowPhraseActionRow => ShowCategoryGrid && SelectedCategory == ButtonActionCategory.CommonPhrases;
-    public bool ShowCustomShortcutEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Custom && ButtonActionCatalog.UsesShortcut(EditingConfiguredAction.Action);
+    public bool ShowCustomShortcutEditor =>
+        !IsDirectPassthroughLockActive &&
+        !IsNativeKeyboardLocked &&
+        SelectedCategory == ButtonActionCategory.Custom &&
+        EditingConfiguredAction.Action is ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut;
+    public bool ShowCustomShortcutSequenceEditor =>
+        !IsDirectPassthroughLockActive &&
+        !IsNativeKeyboardLocked &&
+        SelectedCategory == ButtonActionCategory.Custom &&
+        EditingConfiguredAction.Action == ButtonAction.CustomShortcutSequence;
     public bool ShowCustomShortcutDeliveryMode => ShowCustomShortcutEditor && EditingConfiguredAction.Action == ButtonAction.CustomShortcut;
     public bool IsCustomShortcutUsbIpSupported =>
         !string.IsNullOrWhiteSpace(EditingConfiguredAction.Shortcut) &&
@@ -600,6 +634,47 @@ public partial class MappingViewModel : ObservableObject
             : EditingConfiguredAction.Shortcut!;
 
     public bool HasCustomShortcutValue => !string.IsNullOrWhiteSpace(EditingConfiguredAction.Shortcut);
+
+    public bool HasSequenceFirstShortcut => !string.IsNullOrWhiteSpace(EditingConfiguredAction.Shortcut);
+    public string SequenceFirstShortcutDisplay =>
+        HasSequenceFirstShortcut
+            ? EditingConfiguredAction.Shortcut!.Trim()
+            : AppLocalization.Get("Mapping_CustomShortcut_None");
+
+    public bool HasSequenceSecondShortcut => !string.IsNullOrWhiteSpace(EditingConfiguredAction.SecondaryShortcut);
+    public string SequenceSecondShortcutDisplay =>
+        HasSequenceSecondShortcut
+            ? EditingConfiguredAction.SecondaryShortcut!.Trim()
+            : AppLocalization.Get("Mapping_CustomShortcut_None");
+
+    public bool ShowSequenceIncompleteHint =>
+        ShowCustomShortcutSequenceEditor && (!HasSequenceFirstShortcut || !HasSequenceSecondShortcut);
+
+    public int SequenceEffectiveDelayMs => EditingConfiguredAction.EffectiveSecondaryShortcutDelayMs;
+
+    public bool IsSequenceDelayHighlighted => IsSequenceDelayExpanded || SequenceEffectiveDelayMs > 0;
+
+    public string SequenceDelaySummaryText =>
+        SequenceEffectiveDelayMs == 0
+            ? AppLocalization.Get("Mapping_ShortcutSequence_DelayNone")
+            : AppLocalization.Format("Mapping_ShortcutSequence_DelayLabel", SequenceEffectiveDelayMs);
+
+    public bool CanApplySequenceCustomDelay => TryParseValidSequenceCustomDelay(out _);
+
+    public bool IsSequenceCustomDelayInvalid =>
+        !string.IsNullOrWhiteSpace(SequenceCustomDelayInput) && !CanApplySequenceCustomDelay;
+
+    private bool TryParseValidSequenceCustomDelay(out int value)
+    {
+        value = 0;
+        string trimmed = SequenceCustomDelayInput?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0) return false;
+        if (!int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)) return false;
+        if (parsed < ShortcutSequenceDelayPolicy.MinimumDelayMs || parsed > ShortcutSequenceDelayPolicy.MaximumDelayMs)
+            return false;
+        value = parsed;
+        return true;
+    }
 
     public bool HasUrlInput => !string.IsNullOrWhiteSpace(UrlInput);
     public bool IsUrlValid => CustomActionUrlPolicy.TryValidateUrl(UrlInput, out _);
@@ -764,7 +839,8 @@ public partial class MappingViewModel : ObservableObject
 
     partial void OnCustomShortcutInputChanged(string value)
     {
-        if (_isSyncingSubEditorInputs || !ButtonActionCatalog.UsesShortcut(EditingConfiguredAction.Action)) return;
+        if (_isSyncingSubEditorInputs ||
+            EditingConfiguredAction.Action is not (ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut)) return;
         string trimmed = value?.Trim() ?? string.Empty;
         if (!string.IsNullOrEmpty(trimmed) && !NativeInputSender.TryParseShortcut(trimmed, out _, out _))
         {
@@ -973,13 +1049,29 @@ public partial class MappingViewModel : ObservableObject
     {
         if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
 
+        if (action == ButtonAction.CustomShortcutSequence)
+        {
+            var nextSequence = gesture.Configured.Clone();
+            if (gesture.Action == ButtonAction.TemporaryVoiceShortcut)
+            {
+                nextSequence.Shortcut = null;
+            }
+            nextSequence.Action = ButtonAction.CustomShortcutSequence;
+            nextSequence.DeliveryMode = ShortcutDeliveryMode.Standard;
+            gesture.SetConfigured(nextSequence);
+            SyncSubEditorInputs(nextSequence, collapseDelayPicker: false);
+            RefreshEditorCollections();
+            NotifyEditorProperties();
+            return;
+        }
+
         if (ButtonActionCatalog.UsesShortcut(action))
         {
             if (gesture.Action == action && !string.IsNullOrWhiteSpace(gesture.Configured.Shortcut))
             {
                 return;
             }
-            RequestOpenShortcutPicker?.Invoke(action, null);
+            RequestOpenShortcutPicker?.Invoke(action, null, false);
             return;
         }
 
@@ -1026,6 +1118,7 @@ public partial class MappingViewModel : ObservableObject
         if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive ||
             !EditingTrigger.HasValue ||
             GetEditingGesture() is not { } gesture) return;
+        if (gesture.Configured.Equals(ConfiguredButtonAction.Disabled)) return;
         gesture.Clear();
         SyncSubEditorInputs(ConfiguredButtonAction.Disabled);
         RefreshEditorCollections();
@@ -1037,10 +1130,76 @@ public partial class MappingViewModel : ObservableObject
     {
         if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive) return;
         var current = EditingConfiguredAction;
-        if (ButtonActionCatalog.UsesShortcut(current.Action)) RequestOpenShortcutPicker?.Invoke(current.Action, current.Shortcut);
+        if (current.Action is ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut)
+            RequestOpenShortcutPicker?.Invoke(current.Action, current.Shortcut, false);
     }
 
-    public void ApplyCustomShortcut(string? shortcut, ButtonAction? action = null, ShortcutDeliveryMode? deliveryMode = null)
+    [RelayCommand]
+    public void OpenSequenceFirstShortcutPicker()
+    {
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive) return;
+        RequestOpenShortcutPicker?.Invoke(ButtonAction.CustomShortcutSequence, EditingConfiguredAction.Shortcut, false);
+    }
+
+    [RelayCommand]
+    public void OpenSequenceSecondShortcutPicker()
+    {
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive) return;
+        RequestOpenShortcutPicker?.Invoke(ButtonAction.CustomShortcutSequence, EditingConfiguredAction.SecondaryShortcut, true);
+    }
+
+    [RelayCommand]
+    public void ClearSequenceFirstShortcut()
+    {
+        ApplyCustomShortcut(null, ButtonAction.CustomShortcutSequence, secondaryStep: false);
+    }
+
+    [RelayCommand]
+    public void ClearSequenceSecondShortcut()
+    {
+        ApplyCustomShortcut(null, ButtonAction.CustomShortcutSequence, secondaryStep: true);
+    }
+
+    [RelayCommand]
+    public void ToggleSequenceDelayEditor()
+    {
+        SequenceCustomDelayInput = SequenceEffectiveDelayMs.ToString(CultureInfo.InvariantCulture);
+        IsSequenceDelayExpanded = !IsSequenceDelayExpanded;
+    }
+
+    [RelayCommand]
+    public void SelectSequenceDelayPreset(int delayMs) => SetSequenceDelayMs(delayMs);
+
+    [RelayCommand]
+    public void ApplySequenceCustomDelay()
+    {
+        if (TryParseValidSequenceCustomDelay(out int parsed))
+        {
+            SetSequenceDelayMs(parsed);
+        }
+    }
+
+    public void SetSequenceDelayMs(int delayMs)
+    {
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
+        int clamped = ShortcutSequenceDelayPolicy.Clamped(delayMs);
+        var next = gesture.Action == ButtonAction.CustomShortcutSequence
+            ? gesture.Configured.Clone()
+            : new ConfiguredButtonAction { Action = ButtonAction.CustomShortcutSequence };
+        next.Action = ButtonAction.CustomShortcutSequence;
+        next.DeliveryMode = ShortcutDeliveryMode.Standard;
+        next.SecondaryShortcutDelayMs = ShortcutSequenceDelayPolicy.StoredValue(clamped, ButtonAction.CustomShortcutSequence);
+        gesture.SetConfigured(next);
+        SequenceCustomDelayInput = clamped.ToString(CultureInfo.InvariantCulture);
+        RefreshSequenceDelayPresets();
+        NotifyEditorProperties();
+    }
+
+    public void ApplyCustomShortcut(
+        string? shortcut,
+        ButtonAction? action = null,
+        ShortcutDeliveryMode? deliveryMode = null,
+        bool secondaryStep = false)
     {
         if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
         var targetAction = action ?? (ButtonActionCatalog.UsesShortcut(gesture.Action) ? gesture.Action : ButtonAction.CustomShortcut);
@@ -1053,6 +1212,29 @@ public partial class MappingViewModel : ObservableObject
         }
         ShortcutValidationError = string.Empty;
         SelectedCategory = ButtonActionCategory.Custom;
+
+        if (targetAction == ButtonAction.CustomShortcutSequence)
+        {
+            var nextSequence = gesture.Action == ButtonAction.CustomShortcutSequence
+                ? gesture.Configured.Clone()
+                : new ConfiguredButtonAction { Action = ButtonAction.CustomShortcutSequence };
+            nextSequence.Action = ButtonAction.CustomShortcutSequence;
+            nextSequence.DeliveryMode = ShortcutDeliveryMode.Standard;
+            if (secondaryStep)
+            {
+                nextSequence.SecondaryShortcut = normalized;
+            }
+            else
+            {
+                nextSequence.Shortcut = normalized;
+            }
+            gesture.SetConfigured(nextSequence);
+            SyncSubEditorInputs(nextSequence, collapseDelayPicker: false);
+            RefreshEditorCollections();
+            NotifyEditorProperties();
+            return;
+        }
+
         var candidateMode = deliveryMode ?? (gesture.Action == ButtonAction.CustomShortcut
             ? gesture.Configured.DeliveryMode
             : ShortcutDeliveryMode.Standard);
@@ -1563,13 +1745,20 @@ public partial class MappingViewModel : ObservableObject
         return CurrentMappings.FirstOrDefault(m => m.Button == btn)?.GetGesture(trig);
     }
 
-    private void SyncSubEditorInputs(ConfiguredButtonAction configured)
+    private void SyncSubEditorInputs(ConfiguredButtonAction configured, bool collapseDelayPicker = true)
     {
         _isSyncingSubEditorInputs = true;
         try
         {
             CustomShortcutInput = configured.Shortcut ?? string.Empty;
             ShortcutValidationError = string.Empty;
+
+            SequenceCustomDelayInput = configured.EffectiveSecondaryShortcutDelayMs.ToString(CultureInfo.InvariantCulture);
+            if (collapseDelayPicker)
+            {
+                IsSequenceDelayExpanded = false;
+            }
+            RefreshSequenceDelayPresets(configured.EffectiveSecondaryShortcutDelayMs);
 
             UrlInput = configured.Url ?? string.Empty;
             UrlTestFeedback = string.Empty;
@@ -1586,6 +1775,20 @@ public partial class MappingViewModel : ObservableObject
         finally
         {
             _isSyncingSubEditorInputs = false;
+        }
+    }
+
+    private void RefreshSequenceDelayPresets(int? effectiveDelayMs = null)
+    {
+        int active = effectiveDelayMs ?? SequenceEffectiveDelayMs;
+        SequenceDelayPresets.Clear();
+        foreach (int preset in ShortcutSequenceDelayPolicy.PresetDelaysMs)
+        {
+            SequenceDelayPresets.Add(new DelayPresetItemViewModel
+            {
+                DelayMs = preset,
+                IsSelected = active == preset
+            });
         }
     }
 
@@ -1670,6 +1873,7 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowSecondaryTriggerTabs));
         OnPropertyChanged(nameof(CanSelectDoubleClick));
         OnPropertyChanged(nameof(CanSelectLongPress));
+        OnPropertyChanged(nameof(ShowClearEditingAction));
         OnPropertyChanged(nameof(CanClearEditingAction));
         OnPropertyChanged(nameof(ClearEditingActionLabel));
         OnPropertyChanged(nameof(ClearEditingActionToolTip));
@@ -1692,6 +1896,7 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(HasPhraseOpenOption));
         OnPropertyChanged(nameof(HasPhraseSnippetOption));
         OnPropertyChanged(nameof(ShowCustomShortcutEditor));
+        OnPropertyChanged(nameof(ShowCustomShortcutSequenceEditor));
         OnPropertyChanged(nameof(ShowCustomShortcutDeliveryMode));
         OnPropertyChanged(nameof(IsCustomShortcutUsbIpSupported));
         OnPropertyChanged(nameof(UseUsbIpForCustomShortcut));
@@ -1704,6 +1909,16 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowCustomApplicationEditor));
         OnPropertyChanged(nameof(CustomShortcutDisplay));
         OnPropertyChanged(nameof(HasCustomShortcutValue));
+        OnPropertyChanged(nameof(HasSequenceFirstShortcut));
+        OnPropertyChanged(nameof(SequenceFirstShortcutDisplay));
+        OnPropertyChanged(nameof(HasSequenceSecondShortcut));
+        OnPropertyChanged(nameof(SequenceSecondShortcutDisplay));
+        OnPropertyChanged(nameof(ShowSequenceIncompleteHint));
+        OnPropertyChanged(nameof(SequenceEffectiveDelayMs));
+        OnPropertyChanged(nameof(IsSequenceDelayHighlighted));
+        OnPropertyChanged(nameof(SequenceDelaySummaryText));
+        OnPropertyChanged(nameof(CanApplySequenceCustomDelay));
+        OnPropertyChanged(nameof(IsSequenceCustomDelayInvalid));
         OnPropertyChanged(nameof(SelectedCustomApplication));
         OnPropertyChanged(nameof(HasSelectedCustomApplication));
         OnPropertyChanged(nameof(CanEditCustomApplicationArguments));

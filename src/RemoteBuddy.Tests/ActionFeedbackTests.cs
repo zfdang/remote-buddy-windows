@@ -141,6 +141,7 @@ public class ActionFeedbackTests
         Assert.True(ButtonActionCatalog.ShowsSuccessFeedback(ButtonAction.Screenshot));
         Assert.True(ButtonActionCatalog.ShowsSuccessFeedback(ButtonAction.Copy));
         Assert.True(ButtonActionCatalog.ShowsSuccessFeedback(ButtonAction.CustomShortcut));
+        Assert.True(ButtonActionCatalog.ShowsSuccessFeedback(ButtonAction.CustomShortcutSequence));
         Assert.True(ButtonActionCatalog.ShowsSuccessFeedback(ButtonAction.OpenChrome));
         Assert.True(ButtonActionCatalog.ShowsSuccessFeedback(ButtonAction.TextSnippet));
 
@@ -157,6 +158,28 @@ public class ActionFeedbackTests
 
         Assert.Equal("Ctrl+Shift+P", ButtonActionCatalog.FormatFeedbackActionName(
             new ConfiguredButtonAction { Action = ButtonAction.CustomShortcut, Shortcut = " Ctrl+Shift+P " }));
+        Assert.Equal("Ctrl+Shift+D → RAlt", ButtonActionCatalog.FormatFeedbackActionName(
+            new ConfiguredButtonAction
+            {
+                Action = ButtonAction.CustomShortcutSequence,
+                Shortcut = "Ctrl+Shift+D",
+                SecondaryShortcut = "RAlt",
+                SecondaryShortcutDelayMs = 0
+            }));
+        Assert.Equal("Ctrl+Shift+D → 50ms → RAlt", ButtonActionCatalog.FormatFeedbackActionName(
+            new ConfiguredButtonAction
+            {
+                Action = ButtonAction.CustomShortcutSequence,
+                Shortcut = "Ctrl+Shift+D",
+                SecondaryShortcut = "RAlt",
+                SecondaryShortcutDelayMs = 50
+            }));
+        Assert.Equal(ButtonActionCatalog.GetDisplayName(ButtonAction.CustomShortcutSequence),
+            ButtonActionCatalog.FormatFeedbackActionName(new ConfiguredButtonAction
+            {
+                Action = ButtonAction.CustomShortcutSequence,
+                Shortcut = "Ctrl+Shift+D"
+            }));
         Assert.Equal("我的终端", ButtonActionCatalog.FormatFeedbackActionName(
             new ConfiguredButtonAction { Action = ButtonAction.OpenCustomApplication, ApplicationProfileId = "id-1" },
             _ => "我的终端"));

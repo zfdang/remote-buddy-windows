@@ -47,6 +47,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private Task _pendingUsbIpShortcutTask = Task.CompletedTask;
     private Task _pendingVoiceShortcutTask = Task.CompletedTask;
     private Task _pendingVoiceEndTask = Task.CompletedTask;
+    private long _shortcutSequenceGeneration;
+    private long _pendingShortcutSequenceAddress;
+    private Action? _cancelPendingShortcutSequence;
     private volatile bool _disposed;
     private readonly object _voiceLifecycleLock = new();
     private ActiveVoiceSession? _activeVoiceSession;
@@ -100,6 +103,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<(ulong Address, RemoteButton Button), InputSource> _activePressSource = new();
     internal Func<long> GetTickCount64ForTest { get; set; } = static () => Environment.TickCount64;
     internal Func<int, Action, Action> ScheduleButtonGestureForTest { get; set; } = ScheduleButtonGesture;
+    internal Func<int, Action, Action> ScheduleShortcutSequenceForTest { get; set; } = ScheduleButtonGesture;
     private readonly CommonPhraseStore _commonPhraseStore;
     private readonly CommonPhraseRouting _commonPhraseRouting = new();
     private bool _isCommonPhraseOverlayOpen;
@@ -124,6 +128,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void CancelActiveGestures()
     {
+        CancelPendingShortcutSequence();
         StopAllDirectPassthrough();
         foreach (var gestures in _gestures.Values) gestures.Reset();
     }
@@ -140,6 +145,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void ResetDeviceGestures(ulong address)
     {
+        CancelPendingShortcutSequence(address);
         StopDirectPassthroughForDevice(address);
         if (_gestures.Remove(address, out var gestures)) gestures.Reset();
         _dedup.Remove(address);
@@ -741,6 +747,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 {
                     string deliverySuffix = assignment.DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard ? " [USB/IP]" : string.Empty;
                     shortcuts.Add($"{mapping.Button}/{trigger}={assignment.Shortcut}{deliverySuffix}");
+                }
+                else if (assignment.Action == ButtonAction.CustomShortcutSequence &&
+                         ButtonActionCatalog.FormatShortcutSequenceDisplay(assignment, includeDelay: true) is { } sequenceSummary)
+                {
+                    shortcuts.Add($"{mapping.Button}/{trigger}={sequenceSummary}");
                 }
                 else if (ButtonActionCatalog.GetExecutionShortcut(assignment.Action) is { } presetShortcut)
                 {
@@ -2192,6 +2203,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 }
                 break;
 
+            case ButtonAction.CustomShortcutSequence:
+                DispatchCustomShortcutSequence(address, button, assignment, feedbackActionId, feedbackActionName);
+                break;
+
             case ButtonAction.TemporaryVoiceShortcut:
                 ToggleTemporaryVoiceShortcut(assignment.Shortcut);
                 break;
@@ -2313,14 +2328,175 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             if (failureReported) return;
 
-            bool isAdmin = IsAdministratorForTest();
-            string reason = AppLocalization.Get(isAdmin ? "Feedback_Action_AdminRejected" : "Feedback_Action_NeedAdminRejected");
-            ActionFeedbackCenter.RecordFailure(
-                feedbackActionId,
-                feedbackActionName,
-                reason,
-                isAdmin ? null : AppLocalization.Get("Warning_Action_RestartAdmin"),
-                isAdmin ? null : RestartAsAdministrator);
+            ReportMappedActionSendFailure(feedbackActionId, feedbackActionName);
+        }
+    }
+
+    private string GetLastDownSourceLabel(ulong address, RemoteButton button) =>
+        _dedup.TryGetValue(address, out var deviceDedup) &&
+        deviceDedup.TryGetValue((button, true), out var lastDown)
+            ? lastDown.Source.ToString()
+            : "unknown";
+
+    private void ReportMappedActionSendFailure(string feedbackActionId, string feedbackActionName)
+    {
+        bool isAdmin = IsAdministratorForTest();
+        string reason = AppLocalization.Get(isAdmin ? "Feedback_Action_AdminRejected" : "Feedback_Action_NeedAdminRejected");
+        ActionFeedbackCenter.RecordFailure(
+            feedbackActionId,
+            feedbackActionName,
+            reason,
+            isAdmin ? null : AppLocalization.Get("Warning_Action_RestartAdmin"),
+            isAdmin ? null : RestartAsAdministrator);
+    }
+
+    private long BeginNextShortcutSequence(ulong address)
+    {
+        long generation = Interlocked.Increment(ref _shortcutSequenceGeneration);
+        Interlocked.Exchange(ref _pendingShortcutSequenceAddress, unchecked((long)address));
+        Interlocked.Exchange(ref _cancelPendingShortcutSequence, null)?.Invoke();
+        return generation;
+    }
+
+    private void CancelPendingShortcutSequence(ulong? address = null)
+    {
+        if (address is { } targetAddress &&
+            Volatile.Read(ref _pendingShortcutSequenceAddress) != unchecked((long)targetAddress))
+        {
+            return;
+        }
+        Interlocked.Increment(ref _shortcutSequenceGeneration);
+        Interlocked.Exchange(ref _pendingShortcutSequenceAddress, 0);
+        Interlocked.Exchange(ref _cancelPendingShortcutSequence, null)?.Invoke();
+    }
+
+    private void DispatchCustomShortcutSequence(
+        ulong address,
+        RemoteButton button,
+        ConfiguredButtonAction assignment,
+        string feedbackActionId,
+        string feedbackActionName)
+    {
+        string lastDownSource = GetLastDownSourceLabel(address, button);
+        if (string.IsNullOrWhiteSpace(assignment.Shortcut))
+        {
+            AppLogger.Info(
+                $"Mapped custom shortcut sequence ignored: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}, reason=first_not_configured",
+                "MainViewModel");
+            ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName, AppLocalization.Get("Feedback_ShortcutSequence_Unconfigured"));
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(assignment.SecondaryShortcut))
+        {
+            AppLogger.Info(
+                $"Mapped custom shortcut sequence ignored: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}, reason=second_not_configured",
+                "MainViewModel");
+            ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName, AppLocalization.Get("Feedback_ShortcutSequence_Unconfigured"));
+            return;
+        }
+
+        string first = assignment.Shortcut.Trim();
+        string second = assignment.SecondaryShortcut.Trim();
+        if (!ShortcutKeyParser.IsValid(first))
+        {
+            AppLogger.Info(
+                $"Mapped custom shortcut sequence ignored: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}, reason=first_invalid, shortcut='{first}'",
+                "MainViewModel");
+            ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName, AppLocalization.Format("Mapping_ShortcutUnrecognized", first));
+            return;
+        }
+        if (!ShortcutKeyParser.IsValid(second))
+        {
+            AppLogger.Info(
+                $"Mapped custom shortcut sequence ignored: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}, reason=second_invalid, shortcut='{second}'",
+                "MainViewModel");
+            ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName, AppLocalization.Format("Mapping_ShortcutUnrecognized", second));
+            return;
+        }
+
+        // Standard delivery only so Step 1 and its modifiers are released before Step 2 begins.
+        int delayMs = assignment.EffectiveSecondaryShortcutDelayMs;
+        long generation = BeginNextShortcutSequence(address);
+        bool firstSent = SendShortcutClickForTest(first);
+        if (!firstSent)
+        {
+            AppLogger.Info(
+                $"Mapped custom shortcut sequence failed: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}, step=1, delay_ms={delayMs}, shortcut='{first}'",
+                "MainViewModel");
+            ReportMappedActionSendFailure(feedbackActionId, feedbackActionName);
+            return;
+        }
+
+        if (delayMs == 0)
+        {
+            bool secondSent = SendShortcutClickForTest(second);
+            AppLogger.Info(
+                $"Mapped custom shortcut sequence completed: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}, delay_ms=0, step1_success=True, step2_success={secondSent}, first='{first}', second='{second}'",
+                "MainViewModel");
+            if (secondSent)
+            {
+                if (ButtonActionCatalog.ShowsSuccessFeedback(assignment.Action))
+                {
+                    ActionFeedbackCenter.RecordSuccess(feedbackActionId, feedbackActionName);
+                }
+            }
+            else
+            {
+                ReportMappedActionSendFailure(feedbackActionId, feedbackActionName);
+            }
+            return;
+        }
+
+        AppLogger.Info(
+            $"Mapped custom shortcut sequence scheduled: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}, step=2, delay_ms={delayMs}, first='{first}', second='{second}'",
+            "MainViewModel");
+        Action? scheduledCancel = null;
+        scheduledCancel = ScheduleShortcutSequenceForTest(delayMs, () =>
+        {
+            if (_disposed || Volatile.Read(ref _shortcutSequenceGeneration) != generation)
+            {
+                AppLogger.Info(
+                    $"Mapped custom shortcut sequence superseded: addr=0x{address:X12}, button={button}, step=2, delay_ms={delayMs}",
+                    "MainViewModel");
+                return;
+            }
+            Interlocked.CompareExchange(ref _cancelPendingShortcutSequence, null, scheduledCancel);
+            Interlocked.CompareExchange(ref _pendingShortcutSequenceAddress, 0, unchecked((long)address));
+            if (!_bluetoothManager.IsConnected || ActiveOnboardingVm != null || IsMappingPreviewSuppressed())
+            {
+                AppLogger.Info(
+                    $"Mapped custom shortcut sequence cancelled: addr=0x{address:X12}, button={button}, step=2, delay_ms={delayMs}",
+                    "MainViewModel");
+                return;
+            }
+
+            bool secondSent = SendShortcutClickForTest(second);
+            AppLogger.Info(
+                $"Mapped custom shortcut sequence completed: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}, delay_ms={delayMs}, step1_success=True, step2_success={secondSent}, first='{first}', second='{second}'",
+                "MainViewModel");
+            if (secondSent)
+            {
+                if (ButtonActionCatalog.ShowsSuccessFeedback(assignment.Action))
+                {
+                    ActionFeedbackCenter.RecordSuccess(feedbackActionId, feedbackActionName);
+                }
+            }
+            else
+            {
+                ReportMappedActionSendFailure(feedbackActionId, feedbackActionName);
+            }
+        });
+        if (Volatile.Read(ref _shortcutSequenceGeneration) == generation && !_disposed)
+        {
+            var previous = Interlocked.Exchange(ref _cancelPendingShortcutSequence, scheduledCancel);
+            if (previous != null && !ReferenceEquals(previous, scheduledCancel))
+            {
+                previous();
+            }
+        }
+        else
+        {
+            scheduledCancel?.Invoke();
         }
     }
 
@@ -2655,6 +2831,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        CancelPendingShortcutSequence();
         StopAllDirectPassthrough();
         AppLocalization.LanguageChanged -= OnAppLocalizationChanged;
         _configService.SaveFailureChanged -= OnSettingsSaveFailureChanged;

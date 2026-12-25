@@ -233,4 +233,104 @@ public sealed class ButtonActionCatalogTests
         };
         Assert.Equal(ButtonAction.RepeatSingleClick, mappingWithoutArgs.GetEffectiveAction(ButtonTrigger.LongPress).Action);
     }
+
+    [Fact]
+    public void ShortcutSequenceDelayPolicy_ClampsAndStoresPositiveOnlyForSequence()
+    {
+        Assert.Equal(0, ShortcutSequenceDelayPolicy.Clamped(null));
+        Assert.Equal(0, ShortcutSequenceDelayPolicy.Clamped(-10));
+        Assert.Equal(50, ShortcutSequenceDelayPolicy.Clamped(50));
+        Assert.Equal(ShortcutSequenceDelayPolicy.MaximumDelayMs, ShortcutSequenceDelayPolicy.Clamped(9_999));
+
+        Assert.Null(ShortcutSequenceDelayPolicy.StoredValue(0, ButtonAction.CustomShortcutSequence));
+        Assert.Null(ShortcutSequenceDelayPolicy.StoredValue(-5, ButtonAction.CustomShortcutSequence));
+        Assert.Equal(50, ShortcutSequenceDelayPolicy.StoredValue(50, ButtonAction.CustomShortcutSequence));
+        Assert.Equal(ShortcutSequenceDelayPolicy.MaximumDelayMs,
+            ShortcutSequenceDelayPolicy.StoredValue(9_999, ButtonAction.CustomShortcutSequence));
+        Assert.Null(ShortcutSequenceDelayPolicy.StoredValue(50, ButtonAction.CustomShortcut));
+    }
+
+    [Fact]
+    public void CustomShortcutSequence_CatalogPlacementNormalizationAndSummaries()
+    {
+        var actions = ButtonActionCatalog.GetPickerActions(
+            new HashSet<PresetApplication>(),
+            currentAction: ButtonAction.Disabled,
+            button: RemoteButton.Ok,
+            trigger: ButtonTrigger.SingleClick);
+        int singleIdx = actions.ToList().IndexOf(ButtonAction.CustomShortcut);
+        int seqIdx = actions.ToList().IndexOf(ButtonAction.CustomShortcutSequence);
+        Assert.True(singleIdx >= 0);
+        Assert.Equal(singleIdx + 1, seqIdx);
+        Assert.Equal(ButtonActionCategory.Custom, ButtonActionCatalog.GetCategory(ButtonAction.CustomShortcutSequence));
+        Assert.True(ButtonActionCatalog.UsesShortcut(ButtonAction.CustomShortcutSequence));
+        Assert.False(ButtonActionCatalog.CanRepeatOnHold(ButtonAction.CustomShortcutSequence));
+        Assert.Equal("1 → 2", ButtonActionCatalog.GetShortcutBadge(ButtonAction.CustomShortcutSequence));
+        Assert.Null(ButtonActionCatalog.GetExecutionShortcut(ButtonAction.CustomShortcutSequence));
+
+        var sequence = new ConfiguredButtonAction
+        {
+            Action = ButtonAction.CustomShortcutSequence,
+            Shortcut = "  Ctrl+Shift+D  ",
+            SecondaryShortcut = "  RAlt  ",
+            SecondaryShortcutDelayMs = 9_999,
+            DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+        };
+        sequence.Normalize();
+        Assert.Equal("Ctrl+Shift+D", sequence.Shortcut);
+        Assert.Equal("RAlt", sequence.SecondaryShortcut);
+        Assert.Equal(ShortcutSequenceDelayPolicy.MaximumDelayMs, sequence.SecondaryShortcutDelayMs);
+        Assert.Equal(ShortcutSequenceDelayPolicy.MaximumDelayMs, sequence.EffectiveSecondaryShortcutDelayMs);
+        Assert.Equal(ShortcutDeliveryMode.Standard, sequence.DeliveryMode);
+        Assert.False(sequence.UsesUsbIpKeyboard);
+
+        var cloned = sequence.Clone();
+        Assert.Equal(sequence, cloned);
+        Assert.Equal(sequence.GetHashCode(), cloned.GetHashCode());
+
+        var differentDelay = sequence.Clone();
+        differentDelay.SecondaryShortcutDelayMs = 50;
+        Assert.NotEqual(sequence, differentDelay);
+
+        var switched = sequence.Clone();
+        switched.Action = ButtonAction.Escape;
+        switched.Normalize();
+        Assert.Null(switched.SecondaryShortcut);
+        Assert.Null(switched.SecondaryShortcutDelayMs);
+        Assert.Equal(0, switched.EffectiveSecondaryShortcutDelayMs);
+
+        var bothImmediate = new ConfiguredButtonAction
+        {
+            Action = ButtonAction.CustomShortcutSequence,
+            Shortcut = "Ctrl+Shift+D",
+            SecondaryShortcut = "RAlt",
+            SecondaryShortcutDelayMs = 0
+        };
+        Assert.Equal("Ctrl+Shift+D → RAlt",
+            ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, bothImmediate, bothImmediate, detailed: true));
+
+        var bothDelayed = new ConfiguredButtonAction
+        {
+            Action = ButtonAction.CustomShortcutSequence,
+            Shortcut = "Ctrl+Shift+D",
+            SecondaryShortcut = "RAlt",
+            SecondaryShortcutDelayMs = 50
+        };
+        Assert.Equal("Ctrl+Shift+D → RAlt",
+            ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, bothDelayed, bothDelayed, detailed: false));
+        Assert.Equal("Ctrl+Shift+D → 50ms → RAlt",
+            ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, bothDelayed, bothDelayed, detailed: true));
+
+        var onlyFirst = new ConfiguredButtonAction { Action = ButtonAction.CustomShortcutSequence, Shortcut = "Ctrl+C" };
+        Assert.Equal("Ctrl+C → ?",
+            ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, onlyFirst, onlyFirst));
+
+        var onlySecond = new ConfiguredButtonAction { Action = ButtonAction.CustomShortcutSequence, SecondaryShortcut = "RAlt" };
+        Assert.Equal("? → RAlt",
+            ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, onlySecond, onlySecond));
+
+        var empty = new ConfiguredButtonAction { Action = ButtonAction.CustomShortcutSequence };
+        Assert.Equal("未设置快捷键",
+            ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, empty, empty));
+    }
 }

@@ -4727,4 +4727,169 @@ public class MainViewModelTests
             if (File.Exists(path)) File.Delete(path);
         }
     }
+
+    [Fact]
+    public void CustomShortcutSequence_ExecutesBothStepsAbortsOnFailureAndSupersedesPendingDelay()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"shortcut-seq-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            var sentShortcuts = new List<string>();
+            var scheduled = new List<(int DelayMs, Action Callback, bool Cancelled)>();
+            using var vm = new MainViewModel(config, bt)
+            {
+                IsAdministratorForTest = () => true,
+                SendShortcutClickForTest = shortcut =>
+                {
+                    sentShortcuts.Add(shortcut);
+                    return true;
+                },
+                ScheduleShortcutSequenceForTest = (delayMs, callback) =>
+                {
+                    int index = scheduled.Count;
+                    scheduled.Add((delayMs, callback, false));
+                    return () =>
+                    {
+                        var entry = scheduled[index];
+                        scheduled[index] = (entry.DelayMs, entry.Callback, true);
+                    };
+                }
+            };
+            vm.GeneralVm.HideAllActionFeedback = false;
+            vm.GeneralVm.HideSuccessActionFeedback = false;
+
+            // Missing Step 2 fails synchronously without sending Step 1.
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Right, new ConfiguredButtonAction
+            {
+                Action = ButtonAction.CustomShortcutSequence,
+                Shortcut = "Ctrl+Shift+D"
+            });
+            Assert.Empty(sentShortcuts);
+            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            Assert.Equal(AppLocalization.Get("Feedback_ShortcutSequence_Unconfigured"),
+                vm.ActionFeedbackCenter.CurrentPresentation?.Message);
+            vm.ActionFeedbackCenter.Dismiss();
+
+            // Zero delay runs both steps synchronously, ignores UsbIpKeyboard delivery, and omits "0ms" from HUD.
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Right, new ConfiguredButtonAction
+            {
+                Action = ButtonAction.CustomShortcutSequence,
+                Shortcut = "Ctrl+Shift+D",
+                SecondaryShortcut = "RAlt",
+                SecondaryShortcutDelayMs = 0,
+                DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+            });
+            Assert.Equal(["Ctrl+Shift+D", "RAlt"], sentShortcuts);
+            Assert.Equal(ActionFeedbackKind.Success, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            Assert.DoesNotContain("0ms", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
+            vm.ActionFeedbackCenter.Dismiss();
+
+            // Step 1 failure aborts before running or scheduling Step 2.
+            sentShortcuts.Clear();
+            vm.SendShortcutClickForTest = shortcut =>
+            {
+                sentShortcuts.Add(shortcut);
+                return false;
+            };
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Right, new ConfiguredButtonAction
+            {
+                Action = ButtonAction.CustomShortcutSequence,
+                Shortcut = "Ctrl+Shift+D",
+                SecondaryShortcut = "RAlt",
+                SecondaryShortcutDelayMs = 50
+            });
+            Assert.Equal(["Ctrl+Shift+D"], sentShortcuts);
+            Assert.Empty(scheduled);
+            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            vm.ActionFeedbackCenter.Dismiss();
+
+            // Positive delay sends Step 1 immediately, defers HUD until Step 2 completes, and includes delay in title.
+            sentShortcuts.Clear();
+            vm.SendShortcutClickForTest = shortcut =>
+            {
+                sentShortcuts.Add(shortcut);
+                return true;
+            };
+            var delayed = new ConfiguredButtonAction
+            {
+                Action = ButtonAction.CustomShortcutSequence,
+                Shortcut = "Ctrl+Shift+D",
+                SecondaryShortcut = "RAlt",
+                SecondaryShortcutDelayMs = 50
+            };
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Right, delayed);
+            Assert.Equal(["Ctrl+Shift+D"], sentShortcuts);
+            Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
+            var firstScheduled = Assert.Single(scheduled);
+            Assert.Equal(50, firstScheduled.DelayMs);
+            firstScheduled.Callback();
+            Assert.Equal(["Ctrl+Shift+D", "RAlt"], sentShortcuts);
+            Assert.Equal(ActionFeedbackKind.Success, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            Assert.Contains("50ms", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
+            vm.ActionFeedbackCenter.Dismiss();
+
+            // Retriggering cancels/supersedes the prior pending Step 2 without showing a false failure banner.
+            sentShortcuts.Clear();
+            scheduled.Clear();
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Right, delayed);
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Right, delayed);
+            Assert.Equal(2, scheduled.Count);
+            Assert.True(scheduled[0].Cancelled);
+            Assert.False(scheduled[1].Cancelled);
+            Assert.Equal(["Ctrl+Shift+D", "Ctrl+Shift+D"], sentShortcuts);
+            scheduled[0].Callback();
+            Assert.Equal(["Ctrl+Shift+D", "Ctrl+Shift+D"], sentShortcuts);
+            Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
+            scheduled[1].Callback();
+            Assert.Equal(["Ctrl+Shift+D", "Ctrl+Shift+D", "RAlt"], sentShortcuts);
+            Assert.Equal(ActionFeedbackKind.Success, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            vm.ActionFeedbackCenter.Dismiss();
+
+            // Step 2 failure surfaces failure HUD.
+            sentShortcuts.Clear();
+            scheduled.Clear();
+            vm.SendShortcutClickForTest = shortcut =>
+            {
+                sentShortcuts.Add(shortcut);
+                return shortcut != "RAlt";
+            };
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Right, delayed);
+            scheduled[0].Callback();
+            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            vm.ActionFeedbackCenter.Dismiss();
+
+            // Entering Mapping preview or opening a modal cancels pending Step 2 immediately.
+            sentShortcuts.Clear();
+            scheduled.Clear();
+            vm.SendShortcutClickForTest = shortcut =>
+            {
+                sentShortcuts.Add(shortcut);
+                return true;
+            };
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Right, delayed);
+            Assert.Single(scheduled);
+            Assert.False(scheduled[0].Cancelled);
+            vm.IsModalConfirmationOpen = true;
+            Assert.True(scheduled[0].Cancelled);
+            scheduled[0].Callback();
+            Assert.Equal(["Ctrl+Shift+D"], sentShortcuts);
+            Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
+            vm.IsModalConfirmationOpen = false;
+
+            // Disconnect before Step 2 runs cancels Step 2 cleanly.
+            sentShortcuts.Clear();
+            scheduled.Clear();
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Right, delayed);
+            bt.IsConnected = false;
+            scheduled[0].Callback();
+            Assert.Equal(["Ctrl+Shift+D"], sentShortcuts);
+            Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
 }
