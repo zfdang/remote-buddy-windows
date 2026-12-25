@@ -483,4 +483,198 @@ public class AboutUpdateTests
         Assert.True(vm.CheckForUpdatesCommand.CanExecute(null));
         Assert.False(string.IsNullOrEmpty(vm.UpdateErrorText));
     }
+
+    [Fact]
+    public void NormalizeReleaseNotes_CleansStructuredAndLegacyFormatsAndTruncates()
+    {
+        string structured = """
+            - [修复] render \<input\> & \[value\] ([abc1234](https://github.com/zfdang/remote-buddy-windows/commit/abc1234))
+            - [新增] support \*wildcard\* notes ([def5678](https://github.com/zfdang/remote-buddy-windows/commit/def5678))
+
+            [查看完整变化](https://github.com/zfdang/remote-buddy-windows/compare/v26-12-25.531...v26-12-25.538)
+            """;
+        Assert.Equal(
+            "- [修复] render <input> & [value] (abc1234)\n- [新增] support *wildcard* notes (def5678)",
+            WindowsRelease.NormalizeReleaseNotes(structured));
+
+        string legacy = """
+            Remote Buddy for Windows automated release v26-12-25.538.
+
+            ## What's Changed
+            * fix(app): prevent resume UI stalls by @zfdang in https://github.com/zfdang/remote-buddy-windows/pull/217
+
+
+            **Full Changelog**: https://github.com/zfdang/remote-buddy-windows/compare/v26-12-25.531...v26-12-25.538
+            """;
+        Assert.Equal(
+            "- fix(app): prevent resume UI stalls (#217)",
+            WindowsRelease.NormalizeReleaseNotes(legacy));
+
+        string boilerplateOnly = """
+            Remote Buddy for Windows automated release v26-12-25.538.
+
+            ## What's Changed
+            **Full Changelog**: https://github.com/zfdang/remote-buddy-windows/compare/v26-12-25.531...v26-12-25.538
+            """;
+        Assert.Null(WindowsRelease.NormalizeReleaseNotes(boilerplateOnly));
+        Assert.Null(WindowsRelease.NormalizeReleaseNotes("   \r\n\t  "));
+
+        string controlChars = "- [修复] ok\u0007text\r\n\r\n\r\n- [新增] second";
+        Assert.Equal("- [修复] oktext\n\n- [新增] second", WindowsRelease.NormalizeReleaseNotes(controlChars));
+
+        string longText = "- " + new string('a', 50);
+        string? truncated = WindowsRelease.NormalizeReleaseNotes(longText, maxChars: 20);
+        Assert.NotNull(truncated);
+        Assert.True(truncated!.Length <= 20);
+        Assert.EndsWith("…", truncated);
+    }
+
+    [Fact]
+    public void ParseManifestAndGitHubRelease_ReadNotesDatesAndFilterInvalidMetadata()
+    {
+        using var manifest = JsonDocument.Parse("""
+            {
+              "tag": "v26-12-25.538",
+              "publishedAt": "2026-12-25T11:05:37Z",
+              "releasesUrl": "https://evil.example/zfdang/remote-buddy-windows/releases/tag/v26-12-25.538",
+              "notes": "- [修复] latest fix (1111111)",
+              "recentReleases": [
+                { "tag": "bad-tag", "notes": "- ignored" },
+                { "tag": "v26-12-25.531", "publishedAt": "2026-12-25T05:04:02Z", "notes": "- [新增] previous feat (2222222)" },
+                { "tag": "v26-12-25.538", "publishedAt": "2026-12-25T11:05:37Z", "notes": "- [修复] latest fix (1111111)" },
+                { "tag": "v26-12-25.531", "notes": "- duplicate tag ignored" },
+                { "tag": "v26-12-25.527", "publishedAt": "2026-12-25T04:24:54Z", "notes": "- [修复] older fix (3333333)" }
+              ],
+              "packages": {
+                "x64": { "name": "Remote_Buddy_Windows_v26-12-25.538_x64.zip", "size": 82603741 }
+              }
+            }
+            """);
+        var site = WindowsRelease.Parse(manifest.RootElement);
+        Assert.Equal(DateTimeOffset.Parse("2026-12-25T11:05:37Z"), site.PublishedAt);
+        Assert.Equal("- [修复] latest fix (1111111)", site.ReleaseNotes);
+        Assert.Null(site.ReleasesUrl);
+        Assert.NotNull(site.RecentReleases);
+        Assert.Equal(new[] { "v26-12-25.538", "v26-12-25.531", "v26-12-25.527" }, site.RecentReleases!.Select(r => r.Tag));
+
+        var multiSections = site.GetReleaseNotesSections("v26.12.25.527");
+        Assert.Equal(new[] { "v26-12-25.538", "v26-12-25.531" }, multiSections.Select(s => s.Tag));
+
+        var singleSection = site.GetReleaseNotesSections("v26.12.25.531");
+        Assert.Single(singleSection);
+        Assert.Equal("v26-12-25.538", singleSection[0].Tag);
+
+        Assert.Equal(
+            "https://github.com/zfdang/remote-buddy-windows/compare/v26-12-25.527...v26-12-25.538",
+            site.GetChangelogUrl("v26.12.25.527"));
+        Assert.Equal(
+            "https://github.com/zfdang/remote-buddy-windows/releases/tag/v26-12-25.538",
+            site.GetChangelogUrl("v1.0.0"));
+
+        using var gh = JsonDocument.Parse($$"""
+            {
+              "tag_name": "v26-12-25.538",
+              "draft": false,
+              "prerelease": false,
+              "published_at": "2026-12-25T11:05:37Z",
+              "html_url": "https://github.com/zfdang/remote-buddy-windows/releases/tag/v26-12-25.538",
+              "body": "Remote Buddy for Windows automated release v26-12-25.538.\n\n## What's Changed\n* fix: stall by @zfdang in https://github.com/zfdang/remote-buddy-windows/pull/217",
+              "assets": [
+                {
+                  "name": "Remote_Buddy_Windows_v26-12-25.538_x64.zip",
+                  "size": 82603741,
+                  "browser_download_url": "https://github.com/zfdang/remote-buddy-windows/releases/download/v26-12-25.538/Remote_Buddy_Windows_v26-12-25.538_x64.zip",
+                  "digest": "sha256:{{SampleSha256}}"
+                }
+              ]
+            }
+            """);
+        var github = WindowsRelease.ParseGitHubRelease(gh.RootElement);
+        Assert.Equal(DateTimeOffset.Parse("2026-12-25T11:05:37Z"), github.PublishedAt);
+        Assert.Equal("- fix: stall (#217)", github.ReleaseNotes);
+        Assert.Equal("https://github.com/zfdang/remote-buddy-windows/releases/tag/v26-12-25.538", github.ReleasesUrl);
+
+        var siteWithoutNotes = site with { PublishedAt = null, ReleaseNotes = null, RecentReleases = null, ReleasesUrl = null };
+        var merged = WindowsRelease.MergeOfficialWithGitHubBackup(siteWithoutNotes, github);
+        Assert.Equal(github.PublishedAt, merged!.PublishedAt);
+        Assert.Equal(github.ReleaseNotes, merged.ReleaseNotes);
+        Assert.Equal(github.ReleasesUrl, merged.ReleasesUrl);
+    }
+
+    [Fact]
+    public async Task AboutViewModel_ExposesReleaseNotesDateAndChangelogUrlAcrossVersionUpgrade()
+    {
+        var release = new WindowsRelease(
+            "v26-12-25.538",
+            82603741,
+            new Version(26, 12, 25, 538),
+            PublishedAt: DateTimeOffset.Parse("2026-12-25T11:05:37Z"),
+            ReleaseNotes: "- [修复] latest fix (1111111)",
+            RecentReleases:
+            [
+                new WindowsReleaseNoteEntry(
+                    "v26-12-25.531",
+                    new Version(26, 12, 25, 531),
+                    DateTimeOffset.Parse("2026-12-25T05:04:02Z"),
+                    "- [新增] previous feat (2222222)")
+            ]);
+
+        var vm = new AboutViewModel(null, _ => Task.FromResult(release)) { AppVersion = "v26.12.25.527" };
+        await vm.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        Assert.Contains(release.PublishedAt!.Value.ToLocalTime().ToString("yyyy-MM-dd"), vm.AvailablePackageText);
+        Assert.True(vm.HasAvailableReleaseNotes);
+        Assert.Equal(2, vm.AvailableReleaseNotes.Count);
+        Assert.All(vm.AvailableReleaseNotes, item => Assert.True(item.ShowHeader));
+        Assert.StartsWith("v26-12-25.538", vm.AvailableReleaseNotes[0].Header);
+        Assert.StartsWith("v26-12-25.531", vm.AvailableReleaseNotes[1].Header);
+        Assert.Equal("包含 2 个版本的更新", vm.AvailableReleaseNotesCountText);
+        Assert.Equal(
+            "https://github.com/zfdang/remote-buddy-windows/compare/v26-12-25.527...v26-12-25.538",
+            vm.AvailableChangelogUrl);
+
+        var changed = new List<string>();
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName != null) changed.Add(e.PropertyName); };
+        vm.AppVersion = "v26.12.25.531";
+        Assert.Contains(nameof(AboutViewModel.AvailableReleaseNotes), changed);
+        Assert.Contains(nameof(AboutViewModel.AvailableChangelogUrl), changed);
+        Assert.Single(vm.AvailableReleaseNotes);
+        Assert.False(vm.AvailableReleaseNotes[0].ShowHeader);
+        Assert.Equal(string.Empty, vm.AvailableReleaseNotesCountText);
+
+        changed.Clear();
+        vm.RefreshLocalization();
+        Assert.Contains(nameof(AboutViewModel.AvailablePackageText), changed);
+        Assert.Contains(nameof(AboutViewModel.AvailableReleaseNotes), changed);
+        Assert.Contains(nameof(AboutViewModel.HasAvailableReleaseNotes), changed);
+        Assert.Contains(nameof(AboutViewModel.AvailableReleaseNotesCountText), changed);
+    }
+
+    [Fact]
+    public void GetReleaseNotesSections_PrefersTopLevelReleaseNotesForMatchingTag()
+    {
+        string fullNotes = "- [修复] full latest notes " + new string('x', 2100);
+        string truncatedEntryNotes = "- [修复] truncated…";
+        var entryDate = DateTimeOffset.Parse("2026-12-25T10:00:00Z");
+        var topLevelDate = DateTimeOffset.Parse("2026-12-25T11:05:37Z");
+        var release = new WindowsRelease(
+            "v26-12-25.538",
+            82603741,
+            new Version(26, 12, 25, 538),
+            PublishedAt: topLevelDate,
+            ReleaseNotes: fullNotes,
+            RecentReleases:
+            [
+                new WindowsReleaseNoteEntry("v26-12-25.538", new Version(26, 12, 25, 538), entryDate, truncatedEntryNotes),
+                new WindowsReleaseNoteEntry("v26-12-25.531", new Version(26, 12, 25, 531), entryDate, "- [新增] earlier feat")
+            ]);
+
+        var sections = release.GetReleaseNotesSections("v26.12.25.527");
+        Assert.Equal(2, sections.Count);
+        Assert.Equal("v26-12-25.538", sections[0].Tag);
+        Assert.Equal(topLevelDate, sections[0].PublishedAt);
+        Assert.Equal(fullNotes, sections[0].Notes);
+        Assert.Equal("v26-12-25.531", sections[1].Tag);
+        Assert.Equal("- [新增] earlier feat", sections[1].Notes);
+    }
 }

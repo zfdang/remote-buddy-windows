@@ -2005,6 +2005,14 @@ public partial class AboutViewModel : ObservableObject
     [ObservableProperty]
     private string _appVersion;
 
+    partial void OnAppVersionChanged(string value)
+    {
+        OnPropertyChanged(nameof(AvailableReleaseNotes));
+        OnPropertyChanged(nameof(HasAvailableReleaseNotes));
+        OnPropertyChanged(nameof(AvailableReleaseNotesCountText));
+        OnPropertyChanged(nameof(AvailableChangelogUrl));
+    }
+
     public string Architecture => Environment.Is64BitProcess
         ? AppLocalization.Get("About_Arch_X64")
         : AppLocalization.Get("About_Arch_X86");
@@ -2094,6 +2102,10 @@ public partial class AboutViewModel : ObservableObject
         OnPropertyChanged(nameof(LogDirectoryDisplay));
         OnPropertyChanged(nameof(UpdateBadgeDescription));
         OnPropertyChanged(nameof(AvailableVersionText));
+        OnPropertyChanged(nameof(AvailablePackageText));
+        OnPropertyChanged(nameof(AvailableReleaseNotes));
+        OnPropertyChanged(nameof(HasAvailableReleaseNotes));
+        OnPropertyChanged(nameof(AvailableReleaseNotesCountText));
         if (_updateCheckState != UpdateCheckState.None)
             UpdateStatus = FormatUpdateState(_updateCheckState);
         if (_updateErrorState != UpdateErrorState.None)

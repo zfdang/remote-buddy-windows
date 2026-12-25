@@ -6,9 +6,21 @@ using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using RemoteBuddy.Core.Diagnostics;
 
 namespace RemoteBuddy.App.Services;
+
+internal sealed record WindowsReleaseNoteEntry(
+    string Tag,
+    Version Version,
+    DateTimeOffset? PublishedAt,
+    string Notes);
+
+internal sealed record WindowsReleaseNoteSection(
+    string Tag,
+    DateTimeOffset? PublishedAt,
+    string Notes);
 
 internal sealed record WindowsRelease(
     string Tag,
@@ -18,7 +30,11 @@ internal sealed record WindowsRelease(
     string? DownloadUrl = null,
     string? Sha256 = null,
     string? BackupDownloadUrl = null,
-    bool HasDigestConflict = false)
+    bool HasDigestConflict = false,
+    DateTimeOffset? PublishedAt = null,
+    string? ReleaseNotes = null,
+    IReadOnlyList<WindowsReleaseNoteEntry>? RecentReleases = null,
+    string? ReleasesUrl = null)
 {
     internal const string DownloadsBaseUrl = "https://remote.zfdang.com/downloads";
     internal const string DownloadsUrl = DownloadsBaseUrl + "/#platform-windows";
@@ -26,6 +42,20 @@ internal sealed record WindowsRelease(
     private const string GitHubReleaseUrl = "https://api.github.com/repos/zfdang/remote-buddy-windows/releases/latest";
     private const int MaxManifestBytes = 64 * 1024;
     private const long MaxDownloadBytes = 512L * 1024 * 1024;
+    private const int MaxRecentReleases = 10;
+    private const int MaxReleaseNotesChars = 4000;
+    private static readonly Regex StandaloneCompareLinkRegex = new(
+        @"^\[查看完整变化\]\(https?://[^)\s]+\)$",
+        RegexOptions.Compiled);
+    private static readonly Regex GitHubPrSuffixRegex = new(
+        @" by @[^\s]+ in https://github\.com/[^/\s]+/[^/\s]+/pull/(\d+)",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex MarkdownLinkRegex = new(
+        @"\[([^\]]+)\]\(https?://[^)\s]+\)",
+        RegexOptions.Compiled);
+    private static readonly Regex MarkdownEscapeRegex = new(
+        @"\\([\\`\*_\[\]<>])",
+        RegexOptions.Compiled);
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromSeconds(8)
@@ -109,6 +139,57 @@ internal sealed record WindowsRelease(
     internal static string GetGitHubPackageDownloadUrl(string tag) =>
         $"https://github.com/zfdang/remote-buddy-windows/releases/download/{tag}/Remote_Buddy_Windows_{tag}_x64.zip";
 
+    internal IReadOnlyList<WindowsReleaseNoteSection> GetReleaseNotesSections(string? installedVersion)
+    {
+        Version? installed = string.IsNullOrWhiteSpace(installedVersion) ? null : ParseVersion(installedVersion);
+
+        if (RecentReleases is { Count: > 0 })
+        {
+            var sections = RecentReleases
+                .Where(entry => entry.Version.CompareTo(Version) <= 0 &&
+                    (installed is null || entry.Version.CompareTo(installed) > 0) &&
+                    !string.IsNullOrWhiteSpace(entry.Notes))
+                .OrderByDescending(entry => entry.Version)
+                .Select(entry =>
+                {
+                    bool isCurrentTag = string.Equals(entry.Tag, Tag, StringComparison.OrdinalIgnoreCase);
+                    return isCurrentTag
+                        ? new WindowsReleaseNoteSection(
+                            entry.Tag,
+                            PublishedAt ?? entry.PublishedAt,
+                            !string.IsNullOrWhiteSpace(ReleaseNotes) ? ReleaseNotes : entry.Notes)
+                        : new WindowsReleaseNoteSection(entry.Tag, entry.PublishedAt, entry.Notes);
+                })
+                .ToList();
+
+            if (!string.IsNullOrWhiteSpace(ReleaseNotes) &&
+                !sections.Any(s => string.Equals(s.Tag, Tag, StringComparison.OrdinalIgnoreCase)))
+            {
+                sections.Insert(0, new WindowsReleaseNoteSection(Tag, PublishedAt, ReleaseNotes));
+            }
+
+            if (sections.Count > 0)
+                return sections;
+        }
+
+        if (!string.IsNullOrWhiteSpace(ReleaseNotes))
+            return [new WindowsReleaseNoteSection(Tag, PublishedAt, ReleaseNotes)];
+
+        return Array.Empty<WindowsReleaseNoteSection>();
+    }
+
+    internal string GetChangelogUrl(string? installedVersion)
+    {
+        if (!string.IsNullOrWhiteSpace(installedVersion) &&
+            ParseVersion(installedVersion) is { } installed &&
+            installed.CompareTo(Version) < 0)
+        {
+            return $"https://github.com/zfdang/remote-buddy-windows/compare/{FormatTag(installed)}...{Tag}";
+        }
+
+        return ReleasesUrl ?? $"https://github.com/zfdang/remote-buddy-windows/releases/tag/{Tag}";
+    }
+
     internal static WindowsRelease? MergeOfficialWithGitHubBackup(WindowsRelease? site, WindowsRelease? github)
     {
         if (site is null) return github;
@@ -125,7 +206,10 @@ internal sealed record WindowsRelease(
             return site with
             {
                 Sha256 = site.Sha256 ?? github.Sha256,
-                BackupDownloadUrl = site.BackupDownloadUrl ?? github.DownloadUrl
+                BackupDownloadUrl = site.BackupDownloadUrl ?? github.DownloadUrl,
+                PublishedAt = site.PublishedAt ?? github.PublishedAt,
+                ReleaseNotes = site.ReleaseNotes ?? github.ReleaseNotes,
+                ReleasesUrl = site.ReleasesUrl ?? github.ReleasesUrl
             };
         }
 
@@ -353,6 +437,10 @@ internal sealed record WindowsRelease(
         if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean())
             throw new InvalidDataException("The GitHub release is not a published stable version.");
 
+        DateTimeOffset? publishedAt = ParsePublishedAt(release, "published_at");
+        string? notes = NormalizeReleaseNotes(ReadString(release, "body"));
+        string? releasesUrl = TrustedReleasesUrl(ReadString(release, "html_url"));
+
         string name = $"Remote_Buddy_Windows_{tag}_x64.zip";
         foreach (var asset in release.GetProperty("assets").EnumerateArray())
         {
@@ -362,7 +450,11 @@ internal sealed record WindowsRelease(
 
             string? url = TrustedDownloadUrl(ReadString(asset, "browser_download_url"));
             string? sha = NormalizeSha256(ReadString(asset, "digest"));
-            return new WindowsRelease(tag!, size, version, FromGitHub: true, url, sha);
+            return new WindowsRelease(
+                tag!, size, version, FromGitHub: true, url, sha,
+                PublishedAt: publishedAt,
+                ReleaseNotes: notes,
+                ReleasesUrl: releasesUrl);
         }
         throw new InvalidDataException("The GitHub release has no matching Windows x64 package.");
     }
@@ -390,7 +482,135 @@ internal sealed record WindowsRelease(
         // forward/backward compatibility, and refuse conflicting values.
         bool hasConflict = sha256 is not null && digest is not null && sha256 != digest;
         string? sha = hasConflict ? null : (sha256 ?? digest);
-        return new WindowsRelease(tag!, size, version, FromGitHub: false, url, sha, HasDigestConflict: hasConflict);
+        DateTimeOffset? publishedAt = ParsePublishedAt(manifest, "publishedAt");
+        string? notes = NormalizeReleaseNotes(ReadString(manifest, "notes"));
+        var recentReleases = ParseRecentReleases(manifest);
+        string? releasesUrl = TrustedReleasesUrl(ReadString(manifest, "releasesUrl"));
+        return new WindowsRelease(
+            tag!, size, version, FromGitHub: false, url, sha, HasDigestConflict: hasConflict,
+            PublishedAt: publishedAt,
+            ReleaseNotes: notes,
+            RecentReleases: recentReleases,
+            ReleasesUrl: releasesUrl);
+    }
+
+    internal static string? NormalizeReleaseNotes(string? raw, int maxChars = MaxReleaseNotesChars)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || maxChars <= 0) return null;
+
+        string normalized = raw.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var lines = normalized.Split('\n');
+        var cleaned = new List<string>(lines.Length);
+        bool previousBlank = true;
+
+        foreach (string rawLine in lines)
+        {
+            string filtered = new(rawLine.Where(static c => c == '\t' || (c >= ' ' && c != '\u007F')).ToArray());
+            string trimmed = filtered.Trim();
+
+            if (trimmed.Length == 0)
+            {
+                if (!previousBlank)
+                {
+                    cleaned.Add(string.Empty);
+                    previousBlank = true;
+                }
+                continue;
+            }
+
+            if (trimmed.StartsWith("Remote Buddy for Windows automated release ", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "## What's Changed", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("**Full Changelog**:", StringComparison.OrdinalIgnoreCase) ||
+                StandaloneCompareLinkRegex.IsMatch(trimmed))
+            {
+                continue;
+            }
+
+            string line = filtered.TrimEnd();
+            if (trimmed.StartsWith("* ", StringComparison.Ordinal))
+            {
+                int index = line.IndexOf('*');
+                if (index >= 0)
+                    line = string.Concat(line.AsSpan(0, index), "-", line.AsSpan(index + 1));
+            }
+
+            line = GitHubPrSuffixRegex.Replace(line, " (#$1)");
+            line = MarkdownLinkRegex.Replace(line, "$1");
+            line = MarkdownEscapeRegex.Replace(line, "$1");
+            line = line.TrimEnd();
+            if (line.Length == 0) continue;
+
+            cleaned.Add(line);
+            previousBlank = false;
+        }
+
+        while (cleaned.Count > 0 && cleaned[^1].Length == 0)
+            cleaned.RemoveAt(cleaned.Count - 1);
+
+        if (cleaned.Count == 0) return null;
+
+        string result = string.Join('\n', cleaned).Trim();
+        if (result.Length == 0) return null;
+        if (result.Length > maxChars)
+            result = result[..Math.Max(1, maxChars - 1)].TrimEnd() + "…";
+        return result;
+    }
+
+    private static DateTimeOffset? ParsePublishedAt(JsonElement element, string propertyName)
+    {
+        string? raw = ReadString(element, propertyName);
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        return DateTimeOffset.TryParse(
+            raw.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var value)
+            ? value
+            : null;
+    }
+
+    private static string? TrustedReleasesUrl(string? url)
+    {
+        if (url is null || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || !IsTrustedUpdateUri(uri))
+            return null;
+        if (!string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return uri.AbsolutePath.StartsWith("/zfdang/remote-buddy-windows/releases/", StringComparison.OrdinalIgnoreCase)
+            ? url
+            : null;
+    }
+
+    private static IReadOnlyList<WindowsReleaseNoteEntry>? ParseRecentReleases(JsonElement manifest)
+    {
+        if (!manifest.TryGetProperty("recentReleases", out var array) || array.ValueKind != JsonValueKind.Array)
+            return null;
+
+        var entries = new List<WindowsReleaseNoteEntry>();
+        var seenTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in array.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) continue;
+            string? tag = ReadString(item, "tag");
+            if (!TryParseCanonicalTag(tag, out var version) || !seenTags.Add(tag!)) continue;
+            string? notes = NormalizeReleaseNotes(ReadString(item, "notes"));
+            if (notes is null) continue;
+            DateTimeOffset? publishedAt = ParsePublishedAt(item, "publishedAt");
+            entries.Add(new WindowsReleaseNoteEntry(tag!, version, publishedAt, notes));
+            if (entries.Count >= MaxRecentReleases) break;
+        }
+
+        if (entries.Count == 0) return null;
+        entries.Sort(static (a, b) => b.Version.CompareTo(a.Version));
+        return entries;
+    }
+
+    private static bool TryParseCanonicalTag(string? tag, out Version version)
+    {
+        if (tag is { Length: 13 } && ParseVersion(tag) is { } parsed &&
+            string.Equals(FormatTag(parsed), tag, StringComparison.OrdinalIgnoreCase))
+        {
+            version = parsed;
+            return true;
+        }
+        version = null!;
+        return false;
     }
 
     private static string? TrustedDownloadUrl(string? url) =>
