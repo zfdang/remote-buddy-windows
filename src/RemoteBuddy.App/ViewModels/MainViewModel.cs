@@ -731,7 +731,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             catch (Exception ex)
             {
-                AppLogger.Debug($"Background HID input collection lookup failed: addr=0x{address:X12}, error={ex.Message}", "MainViewModel");
+                AppLogger.Warn($"Background HID input collection lookup failed: addr=0x{address:X12}, error={ex.Message}", "MainViewModel");
             }
 
             RunOnUi(() =>
@@ -2205,7 +2205,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            AppLogger.Debug($"Background HID arrival classification failed: {ex.Message}", "MainViewModel");
+            AppLogger.Warn($"Background HID arrival classification failed: {ex.Message}", "MainViewModel");
         }
     }
 

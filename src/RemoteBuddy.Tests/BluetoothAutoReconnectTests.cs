@@ -1423,39 +1423,69 @@ public class BluetoothAutoReconnectTests
         try
         {
             long clockMs = 10000;
-            using var coordinator = new BluetoothAutoReconnectCoordinator(
+            var coordinator = new BluetoothAutoReconnectCoordinator(
                 isDeviceReady: _ => false,
                 isDeviceOsConnectedAsync: _ => Task.FromResult(false),
                 connectImplAsync: _ => Task.FromResult(false),
                 delayAsync: (ms, ct) => Task.Delay(Math.Min(ms, 25), ct),
                 nowMs: () => Volatile.Read(ref clockMs));
 
-            coordinator.SetTargets([addr]);
-
-            var workers = Enumerable.Range(0, 6).Select(worker => Task.Run(() =>
+            try
             {
-                for (int i = 0; i < 40; i++)
-                {
-                    Volatile.Write(ref clockMs, 10000 + (worker * 10) + i);
-                    switch ((worker + i) % 4)
-                    {
-                        case 0:
-                            coordinator.NotifySystemResume();
-                            break;
-                        case 1:
-                            coordinator.OnOsDeviceConnected(addr, "aep_updated");
-                            break;
-                        case 2:
-                            coordinator.OnConnectionStatusChanged(addr, (i & 1) == 0);
-                            break;
-                        default:
-                            coordinator.NotifyHidDeviceArrival(addr);
-                            break;
-                    }
-                }
-            })).ToArray();
+                coordinator.SetTargets([addr]);
 
-            await Task.WhenAll(workers);
+                var workers = Enumerable.Range(0, 6).Select(worker => Task.Run(() =>
+                {
+                    for (int i = 0; i < 40; i++)
+                    {
+                        Volatile.Write(ref clockMs, 10000 + (worker * 10) + i);
+                        switch ((worker + i) % 4)
+                        {
+                            case 0:
+                                coordinator.NotifySystemResume();
+                                break;
+                            case 1:
+                                coordinator.OnOsDeviceConnected(addr, "aep_updated");
+                                break;
+                            case 2:
+                                coordinator.OnConnectionStatusChanged(addr, (i & 1) == 0);
+                                break;
+                            default:
+                                coordinator.NotifyHidDeviceArrival(addr);
+                                break;
+                        }
+
+                        if (worker == 0 && i == 20)
+                        {
+                            coordinator.Dispose();
+                        }
+                    }
+                })).ToArray();
+
+                await Task.WhenAll(workers);
+            }
+            finally
+            {
+                coordinator.Dispose();
+            }
+
+            // Second pass: immediately dispose right after rapid scheduling while delay tasks start up.
+            for (int round = 0; round < 10; round++)
+            {
+                var rapidCoordinator = new BluetoothAutoReconnectCoordinator(
+                    isDeviceReady: _ => false,
+                    isDeviceOsConnectedAsync: _ => Task.FromResult(false),
+                    connectImplAsync: _ => Task.FromResult(false),
+                    delayAsync: (ms, ct) => Task.Delay(Math.Min(ms, 25), ct),
+                    nowMs: () => Volatile.Read(ref clockMs));
+                rapidCoordinator.SetTargets([addr]);
+                rapidCoordinator.NotifySystemResume();
+                rapidCoordinator.OnOsDeviceConnected(addr, "aep_updated");
+                rapidCoordinator.OnConnectionStatusChanged(addr, false);
+                rapidCoordinator.NotifyHidDeviceArrival(addr);
+                rapidCoordinator.Dispose();
+            }
+
             await Task.Delay(100);
             GC.Collect();
             GC.WaitForPendingFinalizers();
