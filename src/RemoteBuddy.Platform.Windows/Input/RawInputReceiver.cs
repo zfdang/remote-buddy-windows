@@ -271,7 +271,7 @@ public sealed class RawInputReceiver : IDisposable
         }
     }
 
-    public void InvalidateDeviceCache(IntPtr hDevice, string? knownPath = null)
+    public void InvalidateDeviceCache(IntPtr hDevice, string? knownPath = null, bool resolveUncachedPath = true)
     {
         string? cachedPath = null;
         lock (_lock)
@@ -292,7 +292,7 @@ public sealed class RawInputReceiver : IDisposable
         {
             _containerIdCache.TryRemove(knownPath, out _);
         }
-        else if (string.IsNullOrEmpty(cachedPath) && hDevice != IntPtr.Zero)
+        else if (resolveUncachedPath && string.IsNullOrEmpty(cachedPath) && hDevice != IntPtr.Zero)
         {
             string? path = GetDevicePath(hDevice);
             if (!string.IsNullOrEmpty(path)) _containerIdCache.TryRemove(path, out _);

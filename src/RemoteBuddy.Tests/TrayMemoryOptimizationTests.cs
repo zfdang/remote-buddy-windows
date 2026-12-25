@@ -689,6 +689,97 @@ public class TrayMemoryOptimizationTests
     }
 
     [Fact]
+    public void TrayMessageHost_RightClickTrayIcon_DefersAndCoalescesContextMenuAndCommands()
+    {
+        const uint wmTrayIcon = 0x0400 + 101;
+        const int wmRButtonUp = 0x0205;
+        const int cmdExit = 3;
+
+        Exception? threadEx = null;
+        string configPath = CreateTempConfigPath();
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                static void PumpDispatcher()
+                {
+                    var frame = new DispatcherFrame();
+                    Dispatcher.CurrentDispatcher.BeginInvoke(
+                        DispatcherPriority.Background,
+                        new Action(() => frame.Continue = false));
+                    Dispatcher.PushFrame(frame);
+                }
+
+                var config = new ConfigService(configPath);
+                var bt = new AudioLevelStubBluetoothManager();
+                using var vm = new MainViewModel(config, bt);
+                int menuCalls = 0;
+                int exitCalls = 0;
+                int exitCallsDuringMenu = -1;
+                TrayMessageHost? host = null;
+                host = new TrayMessageHost(
+                    vm,
+                    Dispatcher.CurrentDispatcher,
+                    onShowMainWindow: () => { },
+                    onExitRequested: () => exitCalls++,
+                    onSystemSettingsChanged: () => { },
+                    onSystemShutdownDetected: () => { },
+                    onSystemShutdownConfirmed: () => { },
+                    ensureUiThemeApplied: () => { },
+                    onTransientWindowClosed: () => { },
+                    createTrayIcon: false)
+                {
+                    TrackContextMenuForTest = () =>
+                    {
+                        menuCalls++;
+                        if (menuCalls == 1 && host != null)
+                        {
+                            // Re-entrant right-clicks while the menu is open must be coalesced.
+                            SendMessageW(host.Handle, wmTrayIcon, IntPtr.Zero, (IntPtr)wmRButtonUp);
+                            PumpDispatcher();
+                        }
+                        exitCallsDuringMenu = exitCalls;
+                        return cmdExit;
+                    }
+                };
+
+                using (host)
+                {
+                    SendMessageW(host.Handle, wmTrayIcon, IntPtr.Zero, (IntPtr)wmRButtonUp);
+                    SendMessageW(host.Handle, wmTrayIcon, IntPtr.Zero, (IntPtr)wmRButtonUp);
+
+                    // Must never run TrackPopupMenuEx synchronously inside WndProc.
+                    Assert.Equal(0, menuCalls);
+                    Assert.Equal(0, exitCalls);
+
+                    PumpDispatcher();
+                    Assert.Equal(1, menuCalls);
+                    // Exit command must be deferred out of the menu call itself.
+                    Assert.Equal(0, exitCallsDuringMenu);
+                    PumpDispatcher();
+                    Assert.Equal(1, exitCalls);
+                }
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+            finally
+            {
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        string? dir = Path.GetDirectoryName(configPath);
+        if (dir != null && Directory.Exists(dir)) Directory.Delete(dir, true);
+
+        if (threadEx != null) throw threadEx;
+    }
+
+    [Fact]
     public void RemoteMappingCanvasControl_UnloadedDetachesViewModelAndAllowsCollection()
     {
         Exception? threadEx = null;

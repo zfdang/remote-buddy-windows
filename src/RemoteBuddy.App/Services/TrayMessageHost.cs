@@ -190,7 +190,10 @@ internal sealed class TrayMessageHost : IDisposable
     private ActionFeedbackWindow? _actionFeedbackWindow;
     private long _commonPhraseOverlayRequest;
     private int _showMainWindowPending;
+    private int _contextMenuPending;
     private volatile bool _disposed;
+
+    internal Func<int>? TrackContextMenuForTest { get; set; }
 
     public nint Handle => _hwnd;
     public bool HasTransientWindowsOpen => _actionFeedbackWindow != null || _commonPhraseOverlayWindow != null;
@@ -544,7 +547,7 @@ internal sealed class TrayMessageHost : IDisposable
             }
             if (eventId == WM_RBUTTONUP)
             {
-                ShowTrayContextMenu();
+                ScheduleShowTrayContextMenu();
                 return IntPtr.Zero;
             }
         }
@@ -560,6 +563,7 @@ internal sealed class TrayMessageHost : IDisposable
         // Keep _showMainWindowPending set until _onShowMainWindow() finishes so any
         // WM_LBUTTONUP delivered while Window.Show() pumps Win32 messages is coalesced
         // instead of queuing a redundant second restore.
+        AppLogger.Debug("Tray left-click / show main window scheduled", nameof(TrayMessageHost));
         var op = _dispatcher.BeginInvoke(() =>
         {
             try
@@ -579,18 +583,75 @@ internal sealed class TrayMessageHost : IDisposable
         }
     }
 
+    private void ScheduleShowTrayContextMenu()
+    {
+        if (_disposed || _dispatcher.HasShutdownStarted) return;
+        if (Interlocked.CompareExchange(ref _contextMenuPending, 1, 0) != 0) return;
+
+        // Defer TrackPopupMenuEx out of WndProc and guard against re-entrant right-clicks
+        // while the popup menu's modal Win32 message loop is active.
+        var op = _dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                if (_disposed || _dispatcher.HasShutdownStarted) return;
+                ShowTrayContextMenu();
+            }
+            finally
+            {
+                Volatile.Write(ref _contextMenuPending, 0);
+            }
+        });
+
+        if (op.Status == DispatcherOperationStatus.Aborted)
+        {
+            Volatile.Write(ref _contextMenuPending, 0);
+        }
+    }
+
     private void ShowTrayContextMenu()
     {
-        if (_hwnd == IntPtr.Zero || !GetCursorPos(out var pt)) return;
+        const uint cmdShow = 1;
+        const uint cmdResetVoice = 2;
+        const uint cmdExit = 3;
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        AppLogger.Info("Opening tray context menu", nameof(TrayMessageHost));
+        int cmd = TrackContextMenuForTest?.Invoke() ?? TrackNativeContextMenu(cmdShow, cmdResetVoice, cmdExit);
+        AppLogger.Info($"Tray context menu closed (cmd={cmd}, elapsedMs={sw.ElapsedMilliseconds})", nameof(TrayMessageHost));
+
+        if (_disposed || _dispatcher.HasShutdownStarted) return;
+        if (cmd == (int)cmdShow)
+        {
+            ScheduleShowMainWindow();
+        }
+        else if (cmd == (int)cmdResetVoice)
+        {
+            _dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed || _dispatcher.HasShutdownStarted) return;
+                _viewModel.ResetVoiceState();
+            });
+        }
+        else if (cmd == (int)cmdExit)
+        {
+            _dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed || _dispatcher.HasShutdownStarted) return;
+                _onExitRequested();
+            });
+        }
+    }
+
+    private int TrackNativeContextMenu(uint cmdShow, uint cmdResetVoice, uint cmdExit)
+    {
+        if (_hwnd == IntPtr.Zero || !GetCursorPos(out var pt)) return 0;
 
         IntPtr menu = CreatePopupMenu();
-        if (menu == IntPtr.Zero) return;
+        if (menu == IntPtr.Zero) return 0;
 
         try
         {
-            const uint cmdShow = 1;
-            const uint cmdResetVoice = 2;
-            const uint cmdExit = 3;
             AppendMenuW(menu, MF_STRING, (UIntPtr)cmdShow, AppLocalization.Get("Tray_Menu_Show"));
             AppendMenuW(menu, MF_STRING, (UIntPtr)cmdResetVoice, AppLocalization.Get("Tray_Menu_ResetVoiceState"));
             AppendMenuW(menu, MF_SEPARATOR, UIntPtr.Zero, null);
@@ -599,19 +660,7 @@ internal sealed class TrayMessageHost : IDisposable
             SetForegroundWindow(_hwnd);
             int cmd = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.X, pt.Y, _hwnd, IntPtr.Zero);
             PostMessageW(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
-
-            if (cmd == (int)cmdShow)
-            {
-                ScheduleShowMainWindow();
-            }
-            else if (cmd == (int)cmdResetVoice)
-            {
-                _viewModel.ResetVoiceState();
-            }
-            else if (cmd == (int)cmdExit)
-            {
-                _onExitRequested();
-            }
+            return cmd;
         }
         finally
         {
@@ -624,6 +673,7 @@ internal sealed class TrayMessageHost : IDisposable
         if (_disposed) return;
         _disposed = true;
         Volatile.Write(ref _showMainWindowPending, 0);
+        Volatile.Write(ref _contextMenuPending, 0);
 
         AppLocalization.LanguageChanged -= OnLanguageChanged;
         ActionFeedback.Reported -= OnStaticActionFeedbackReported;

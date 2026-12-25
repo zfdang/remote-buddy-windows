@@ -42,7 +42,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<ulong, long> _hidReaderGenerations = new();
     private readonly HashSet<ulong> _hidReaderLookupsInFlight = [];
     private readonly object _deviceArrivalLock = new();
-    private readonly Dictionary<IntPtr, string?> _pendingDeviceArrivals = new();
+    private readonly HashSet<IntPtr> _pendingDeviceArrivals = [];
     private CancellationTokenSource? _deviceArrivalDebounceCts;
     internal const long SystemResumeCoalesceWindowMs = 2000;
     private const int DeviceArrivalDebounceMs = 60;
@@ -2059,16 +2059,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AppLogger.Info($"Device arrival notification received for hDevice=0x{hDevice:X}", "MainViewModel");
         _nonTargetRawHandles.Remove(hDevice);
         _rawAddresses.Remove(hDevice);
-        string? path = RawDevicePathResolverForTest(hDevice);
-        _rawInputReceiver.InvalidateDeviceCache(hDevice, path);
 
         if (System.Windows.Application.Current?.Dispatcher == null)
         {
+            string? path = RawDevicePathResolverForTest(hDevice);
+            _rawInputReceiver.InvalidateDeviceCache(hDevice, path);
             ProcessDeviceArrivalClassification(hDevice, path);
             return;
         }
 
-        if (hDevice == IntPtr.Zero || string.IsNullOrWhiteSpace(path))
+        // Pure in-memory cache invalidation on UI thread; never call GetDevicePath or CfgMgr32 here.
+        _rawInputReceiver.InvalidateDeviceCache(hDevice, knownPath: null, resolveUncachedPath: false);
+        if (hDevice == IntPtr.Zero)
         {
             return;
         }
@@ -2079,7 +2081,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         lock (_deviceArrivalLock)
         {
             if (_disposed) return;
-            _pendingDeviceArrivals[hDevice] = path;
+            _pendingDeviceArrivals.Add(hDevice);
             ctsToCancel = _deviceArrivalDebounceCts;
             newCts = new CancellationTokenSource();
             newToken = newCts.Token;
@@ -2128,7 +2130,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            (IntPtr Handle, string? Path)[] batch;
+            IntPtr[] batch;
             lock (_deviceArrivalLock)
             {
                 if (ReferenceEquals(_deviceArrivalDebounceCts, cts))
@@ -2141,7 +2143,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 }
                 else
                 {
-                    batch = _pendingDeviceArrivals.Select(p => (p.Key, p.Value)).ToArray();
+                    batch = [.. _pendingDeviceArrivals];
                     _pendingDeviceArrivals.Clear();
                 }
             }
@@ -2162,9 +2164,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
             bool notifiedAnyGeneric = false;
             var readyArrivals = new List<(ulong Address, IntPtr Handle, string Path, Guid? ContainerId)>();
 
-            foreach (var (hDevice, path) in batch)
+            foreach (IntPtr hDevice in batch)
             {
-                if (hDevice == IntPtr.Zero || string.IsNullOrWhiteSpace(path)) continue;
+                if (hDevice == IntPtr.Zero) continue;
+                string? path = RawDevicePathResolverForTest(hDevice);
+                if (string.IsNullOrWhiteSpace(path)) continue;
+                _rawInputReceiver.InvalidateDeviceCache(hDevice, path, resolveUncachedPath: false);
+
                 var (shouldNotify, targetAddress, exactContainerMatch) = ClassifyHidArrivalFromSnapshot(hDevice, path, remotes);
                 if (!shouldNotify) continue;
 
@@ -2372,6 +2378,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void HandleDeviceRemoval(IntPtr hDevice)
     {
         AppLogger.Info($"Device removal notification received for hDevice=0x{hDevice:X}", "MainViewModel");
+        lock (_deviceArrivalLock)
+        {
+            _pendingDeviceArrivals.Remove(hDevice);
+        }
         _nonTargetRawHandles.Remove(hDevice);
         _rawInputReceiver.ResetDeviceState(hDevice);
         if (_rawAddresses.Remove(hDevice, out ulong address) && !_rawAddresses.ContainsValue(address))
