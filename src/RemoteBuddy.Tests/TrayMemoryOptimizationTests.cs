@@ -780,6 +780,58 @@ public class TrayMemoryOptimizationTests
     }
 
     [Fact]
+    public void TrayContextMenuWindow_NonModalSelectionAndEscape_DispatchesAndClosesCleanly()
+    {
+        Exception? threadEx = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                int selected = 0;
+                var selectMenu = new RemoteBuddy.App.Views.TrayContextMenuWindow(cmd => selected = cmd);
+                selectMenu.ShowAtCursor(120, 120);
+                Assert.True(selectMenu.IsVisible);
+
+                selectMenu.SelectCommandForTest(RemoteBuddy.App.Views.TrayContextMenuWindow.CommandResetVoice);
+                Assert.Equal(RemoteBuddy.App.Views.TrayContextMenuWindow.CommandResetVoice, selectMenu.SelectedCommand);
+                Assert.Equal(RemoteBuddy.App.Views.TrayContextMenuWindow.CommandResetVoice, selected);
+                Assert.False(selectMenu.IsVisible);
+
+                int escapeSelected = 0;
+                var escapeMenu = new RemoteBuddy.App.Views.TrayContextMenuWindow(cmd => escapeSelected = cmd);
+                escapeMenu.ShowAtCursor(120, 120);
+                Assert.True(escapeMenu.IsVisible);
+
+                var escArgs = new System.Windows.Input.KeyEventArgs(
+                    System.Windows.Input.Keyboard.PrimaryDevice,
+                    System.Windows.PresentationSource.FromVisual(escapeMenu)!,
+                    0,
+                    System.Windows.Input.Key.Escape)
+                {
+                    RoutedEvent = System.Windows.UIElement.PreviewKeyDownEvent
+                };
+                escapeMenu.RaiseEvent(escArgs);
+                Assert.Equal(0, escapeMenu.SelectedCommand);
+                Assert.Equal(0, escapeSelected);
+                Assert.False(escapeMenu.IsVisible);
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+            finally
+            {
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (threadEx != null) throw threadEx;
+    }
+
+    [Fact]
     public void RemoteMappingCanvasControl_UnloadedDetachesViewModelAndAllowsCollection()
     {
         Exception? threadEx = null;
