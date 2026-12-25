@@ -264,18 +264,20 @@ public sealed class ButtonActionCatalogTests
         Assert.Equal(singleIdx + 1, seqIdx);
         Assert.Equal(ButtonActionCategory.Custom, ButtonActionCatalog.GetCategory(ButtonAction.CustomShortcutSequence));
         Assert.True(ButtonActionCatalog.UsesShortcut(ButtonAction.CustomShortcutSequence));
+        Assert.False(ButtonActionCatalog.CanRepeatOnHold(ButtonAction.CustomShortcutSequence));
         Assert.Equal("1 → 2", ButtonActionCatalog.GetShortcutBadge(ButtonAction.CustomShortcutSequence));
         Assert.Null(ButtonActionCatalog.GetExecutionShortcut(ButtonAction.CustomShortcutSequence));
 
         var sequence = new ConfiguredButtonAction
         {
             Action = ButtonAction.CustomShortcutSequence,
-            Shortcut = "Ctrl+Shift+D",
+            Shortcut = "  Ctrl+Shift+D  ",
             SecondaryShortcut = "  RAlt  ",
             SecondaryShortcutDelayMs = 9_999,
             DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
         };
         sequence.Normalize();
+        Assert.Equal("Ctrl+Shift+D", sequence.Shortcut);
         Assert.Equal("RAlt", sequence.SecondaryShortcut);
         Assert.Equal(ShortcutSequenceDelayPolicy.MaximumDelayMs, sequence.SecondaryShortcutDelayMs);
         Assert.Equal(ShortcutSequenceDelayPolicy.MaximumDelayMs, sequence.EffectiveSecondaryShortcutDelayMs);

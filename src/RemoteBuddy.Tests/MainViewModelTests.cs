@@ -4860,7 +4860,7 @@ public class MainViewModelTests
             Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
             vm.ActionFeedbackCenter.Dismiss();
 
-            // Disconnect before Step 2 runs cancels Step 2 cleanly.
+            // Entering Mapping preview or opening a modal cancels pending Step 2 immediately.
             sentShortcuts.Clear();
             scheduled.Clear();
             vm.SendShortcutClickForTest = shortcut =>
@@ -4868,6 +4868,19 @@ public class MainViewModelTests
                 sentShortcuts.Add(shortcut);
                 return true;
             };
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Right, delayed);
+            Assert.Single(scheduled);
+            Assert.False(scheduled[0].Cancelled);
+            vm.IsModalConfirmationOpen = true;
+            Assert.True(scheduled[0].Cancelled);
+            scheduled[0].Callback();
+            Assert.Equal(["Ctrl+Shift+D"], sentShortcuts);
+            Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
+            vm.IsModalConfirmationOpen = false;
+
+            // Disconnect before Step 2 runs cancels Step 2 cleanly.
+            sentShortcuts.Clear();
+            scheduled.Clear();
             vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Right, delayed);
             bt.IsConnected = false;
             scheduled[0].Callback();

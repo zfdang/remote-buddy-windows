@@ -205,6 +205,7 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         }
         else
         {
+            Shortcut = string.IsNullOrWhiteSpace(Shortcut) ? null : Shortcut.Trim();
             SecondaryShortcut = string.IsNullOrWhiteSpace(SecondaryShortcut) ? null : SecondaryShortcut.Trim();
             SecondaryShortcutDelayMs = ShortcutSequenceDelayPolicy.StoredValue(SecondaryShortcutDelayMs, Action);
         }
@@ -227,7 +228,9 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
     public ConfiguredButtonAction Clone() => new()
     {
         Action = Action,
-        Shortcut = Shortcut,
+        Shortcut = Action == ButtonAction.CustomShortcutSequence
+            ? (string.IsNullOrWhiteSpace(Shortcut) ? null : Shortcut.Trim())
+            : Shortcut,
         SecondaryShortcut = Action == ButtonAction.CustomShortcutSequence && !string.IsNullOrWhiteSpace(SecondaryShortcut)
             ? SecondaryShortcut.Trim()
             : null,
@@ -363,7 +366,7 @@ public static class ButtonActionCatalog
 
     public static bool CanRepeatOnHold(ButtonAction action) =>
         action is not (ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough or
-            ButtonAction.SystemPower or ButtonAction.TemporaryVoiceShortcut);
+            ButtonAction.SystemPower or ButtonAction.TemporaryVoiceShortcut or ButtonAction.CustomShortcutSequence);
 
     public static bool CanRepeatOnHold(ConfiguredButtonAction configured) =>
         configured is not null &&

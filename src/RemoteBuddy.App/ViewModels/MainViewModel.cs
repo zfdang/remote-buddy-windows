@@ -48,6 +48,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private Task _pendingVoiceShortcutTask = Task.CompletedTask;
     private Task _pendingVoiceEndTask = Task.CompletedTask;
     private long _shortcutSequenceGeneration;
+    private long _pendingShortcutSequenceAddress;
     private Action? _cancelPendingShortcutSequence;
     private volatile bool _disposed;
     private readonly object _voiceLifecycleLock = new();
@@ -127,6 +128,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void CancelActiveGestures()
     {
+        CancelPendingShortcutSequence();
         StopAllDirectPassthrough();
         foreach (var gestures in _gestures.Values) gestures.Reset();
     }
@@ -143,6 +145,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void ResetDeviceGestures(ulong address)
     {
+        CancelPendingShortcutSequence(address);
         StopDirectPassthroughForDevice(address);
         if (_gestures.Remove(address, out var gestures)) gestures.Reset();
         _dedup.Remove(address);
@@ -744,6 +747,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 {
                     string deliverySuffix = assignment.DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard ? " [USB/IP]" : string.Empty;
                     shortcuts.Add($"{mapping.Button}/{trigger}={assignment.Shortcut}{deliverySuffix}");
+                }
+                else if (assignment.Action == ButtonAction.CustomShortcutSequence &&
+                         ButtonActionCatalog.FormatShortcutSequenceDisplay(assignment, includeDelay: true) is { } sequenceSummary)
+                {
+                    shortcuts.Add($"{mapping.Button}/{trigger}={sequenceSummary}");
                 }
                 else if (ButtonActionCatalog.GetExecutionShortcut(assignment.Action) is { } presetShortcut)
                 {
@@ -2342,16 +2350,23 @@ public partial class MainViewModel : ObservableObject, IDisposable
             isAdmin ? null : RestartAsAdministrator);
     }
 
-    private long BeginNextShortcutSequence()
+    private long BeginNextShortcutSequence(ulong address)
     {
         long generation = Interlocked.Increment(ref _shortcutSequenceGeneration);
+        Interlocked.Exchange(ref _pendingShortcutSequenceAddress, unchecked((long)address));
         Interlocked.Exchange(ref _cancelPendingShortcutSequence, null)?.Invoke();
         return generation;
     }
 
-    private void CancelPendingShortcutSequence()
+    private void CancelPendingShortcutSequence(ulong? address = null)
     {
+        if (address is { } targetAddress &&
+            Volatile.Read(ref _pendingShortcutSequenceAddress) != unchecked((long)targetAddress))
+        {
+            return;
+        }
         Interlocked.Increment(ref _shortcutSequenceGeneration);
+        Interlocked.Exchange(ref _pendingShortcutSequenceAddress, 0);
         Interlocked.Exchange(ref _cancelPendingShortcutSequence, null)?.Invoke();
     }
 
@@ -2401,7 +2416,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         // Standard delivery only so Step 1 and its modifiers are released before Step 2 begins.
         int delayMs = assignment.EffectiveSecondaryShortcutDelayMs;
-        long generation = BeginNextShortcutSequence();
+        long generation = BeginNextShortcutSequence(address);
         bool firstSent = SendShortcutClickForTest(first);
         if (!firstSent)
         {
@@ -2446,7 +2461,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
             Interlocked.CompareExchange(ref _cancelPendingShortcutSequence, null, scheduledCancel);
-            if (!_bluetoothManager.IsConnected || ActiveOnboardingVm != null)
+            Interlocked.CompareExchange(ref _pendingShortcutSequenceAddress, 0, unchecked((long)address));
+            if (!_bluetoothManager.IsConnected || ActiveOnboardingVm != null || IsMappingPreviewSuppressed())
             {
                 AppLogger.Info(
                     $"Mapped custom shortcut sequence cancelled: addr=0x{address:X12}, button={button}, step=2, delay_ms={delayMs}",
