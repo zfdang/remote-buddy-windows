@@ -75,7 +75,7 @@ public partial class MappingPage : UserControl
         });
     }
 
-    private void OnRequestOpenShortcutPicker(ButtonAction action, string? currentShortcut)
+    private void OnRequestOpenShortcutPicker(ButtonAction action, string? currentShortcut, bool secondaryStep)
     {
         if (_mappingViewModel == null) return;
         var owner = Window.GetWindow(this);
@@ -86,17 +86,23 @@ public partial class MappingPage : UserControl
             var initialMode = action == ButtonAction.CustomShortcut
                 ? _mappingViewModel.EditingConfiguredAction.DeliveryMode
                 : ShortcutDeliveryMode.Standard;
+            string? titleOverride = action == ButtonAction.CustomShortcutSequence
+                ? AppLocalization.Get(secondaryStep
+                    ? "Mapping_ShortcutSequence_EditorSecondTitle"
+                    : "Mapping_ShortcutSequence_EditorFirstTitle")
+                : null;
             var dialog = new ShortcutPickerWindow(
                 currentShortcut,
                 showUsbIpOption: action == ButtonAction.CustomShortcut,
                 initialDeliveryMode: initialMode,
-                isAdministrator: mainVm != null ? () => mainVm.IsAdministratorForTest() : null)
+                isAdministrator: mainVm != null ? () => mainVm.IsAdministratorForTest() : null,
+                titleOverride: titleOverride)
             {
                 Owner = owner
             };
             if (dialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(dialog.SelectedShortcut))
             {
-                _mappingViewModel.ApplyCustomShortcut(dialog.SelectedShortcut, action, dialog.SelectedDeliveryMode);
+                _mappingViewModel.ApplyCustomShortcut(dialog.SelectedShortcut, action, dialog.SelectedDeliveryMode, secondaryStep);
             }
         }
         finally
@@ -270,6 +276,40 @@ public partial class MappingPage : UserControl
         }
     }
 
+    private void OnSequenceDelayPresetClick(object sender, RoutedEventArgs e)
+    {
+        if (_mappingViewModel != null && sender is Button { Tag: int delayMs })
+        {
+            _mappingViewModel.SelectSequenceDelayPreset(delayMs);
+        }
+    }
+
+    private void OnSequenceCustomDelayKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && _mappingViewModel is { CanApplySequenceCustomDelay: true } vm)
+        {
+            e.Handled = true;
+            vm.ApplySequenceCustomDelay();
+        }
+    }
+
+    private void ApplyRecordedShortcut(ToggleButton recorder, string captured)
+    {
+        if (_mappingViewModel == null) return;
+        switch (recorder.Tag as string)
+        {
+            case "SequenceFirst":
+                _mappingViewModel.ApplyCustomShortcut(captured, ButtonAction.CustomShortcutSequence, secondaryStep: false);
+                break;
+            case "SequenceSecond":
+                _mappingViewModel.ApplyCustomShortcut(captured, ButtonAction.CustomShortcutSequence, secondaryStep: true);
+                break;
+            default:
+                _mappingViewModel.ApplyCustomShortcut(captured);
+                break;
+        }
+    }
+
     private void RecordShortcut(object sender, KeyEventArgs e)
     {
         if (sender is not ToggleButton { IsChecked: true } recorder || _mappingViewModel == null) return;
@@ -283,7 +323,7 @@ public partial class MappingPage : UserControl
             }
             else if (!string.IsNullOrEmpty(captured))
             {
-                _mappingViewModel.ApplyCustomShortcut(captured);
+                ApplyRecordedShortcut(recorder, captured);
                 recorder.IsChecked = false;
             }
         }
@@ -296,7 +336,7 @@ public partial class MappingPage : UserControl
 
         if (_shortcutRecorder.OnKeyUp(e.Key, e.SystemKey, out var captured) && !string.IsNullOrEmpty(captured))
         {
-            _mappingViewModel.ApplyCustomShortcut(captured);
+            ApplyRecordedShortcut(recorder, captured);
             recorder.IsChecked = false;
         }
     }

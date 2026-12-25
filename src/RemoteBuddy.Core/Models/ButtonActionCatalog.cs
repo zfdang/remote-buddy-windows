@@ -108,7 +108,26 @@ public enum ButtonAction
     // Custom
     CustomShortcut = 140,
     OpenUrl = 141,
-    TemporaryVoiceShortcut = 142
+    TemporaryVoiceShortcut = 142,
+    CustomShortcutSequence = 143
+}
+
+public static class ShortcutSequenceDelayPolicy
+{
+    public const int DefaultDelayMs = 0;
+    public const int MinimumDelayMs = 0;
+    public const int MaximumDelayMs = 5_000;
+    public static IReadOnlyList<int> PresetDelaysMs { get; } = Array.AsReadOnly(new[] { 0, 5, 20, 50, 100, 200, 500 });
+
+    public static int Clamped(int? raw) =>
+        raw.HasValue ? Math.Clamp(raw.Value, MinimumDelayMs, MaximumDelayMs) : DefaultDelayMs;
+
+    public static int? StoredValue(int? raw, ButtonAction action)
+    {
+        if (action != ButtonAction.CustomShortcutSequence) return null;
+        int value = Clamped(raw);
+        return value > DefaultDelayMs ? value : null;
+    }
 }
 
 public enum PresetApplication
@@ -138,6 +157,10 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
 {
     public ButtonAction Action { get; set; } = ButtonAction.Disabled;
     public string? Shortcut { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SecondaryShortcut { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SecondaryShortcutDelayMs { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ShortcutDeliveryMode DeliveryMode { get; set; } = ShortcutDeliveryMode.Standard;
     public string? Text { get; set; }
@@ -151,6 +174,11 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public byte PassthroughUsage { get; set; }
+
+    [JsonIgnore]
+    public int EffectiveSecondaryShortcutDelayMs =>
+        ShortcutSequenceDelayPolicy.Clamped(
+            Action == ButtonAction.CustomShortcutSequence ? SecondaryShortcutDelayMs : null);
 
     [JsonIgnore]
     public bool UsesUsbIpKeyboard =>
@@ -168,6 +196,17 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
             string.IsNullOrWhiteSpace(Shortcut))
         {
             DeliveryMode = ShortcutDeliveryMode.Standard;
+        }
+
+        if (Action != ButtonAction.CustomShortcutSequence)
+        {
+            SecondaryShortcut = null;
+            SecondaryShortcutDelayMs = null;
+        }
+        else
+        {
+            SecondaryShortcut = string.IsNullOrWhiteSpace(SecondaryShortcut) ? null : SecondaryShortcut.Trim();
+            SecondaryShortcutDelayMs = ShortcutSequenceDelayPolicy.StoredValue(SecondaryShortcutDelayMs, Action);
         }
 
         if (Action != ButtonAction.OpenCustomApplication || string.IsNullOrWhiteSpace(Arguments))
@@ -189,6 +228,10 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
     {
         Action = Action,
         Shortcut = Shortcut,
+        SecondaryShortcut = Action == ButtonAction.CustomShortcutSequence && !string.IsNullOrWhiteSpace(SecondaryShortcut)
+            ? SecondaryShortcut.Trim()
+            : null,
+        SecondaryShortcutDelayMs = ShortcutSequenceDelayPolicy.StoredValue(SecondaryShortcutDelayMs, Action),
         DeliveryMode = Action == ButtonAction.CustomShortcut &&
                        Enum.IsDefined(DeliveryMode) &&
                        !string.IsNullOrWhiteSpace(Shortcut)
@@ -207,6 +250,8 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         other is not null &&
         Action == other.Action &&
         Shortcut == other.Shortcut &&
+        SecondaryShortcut == other.SecondaryShortcut &&
+        SecondaryShortcutDelayMs == other.SecondaryShortcutDelayMs &&
         DeliveryMode == other.DeliveryMode &&
         Text == other.Text &&
         Url == other.Url &&
@@ -216,8 +261,21 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
 
     public override bool Equals(object? obj) => Equals(obj as ConfiguredButtonAction);
 
-    public override int GetHashCode() =>
-        HashCode.Combine(Action, Shortcut, DeliveryMode, Text, Url, ApplicationProfileId, Arguments, PassthroughUsage);
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Action);
+        hash.Add(Shortcut);
+        hash.Add(SecondaryShortcut);
+        hash.Add(SecondaryShortcutDelayMs);
+        hash.Add(DeliveryMode);
+        hash.Add(Text);
+        hash.Add(Url);
+        hash.Add(ApplicationProfileId);
+        hash.Add(Arguments);
+        hash.Add(PassthroughUsage);
+        return hash.ToHashCode();
+    }
 }
 
 public static class CustomActionUrlPolicy
@@ -301,7 +359,7 @@ public static class CustomActionUrlPolicy
 public static class ButtonActionCatalog
 {
     public static bool UsesShortcut(ButtonAction action) =>
-        action is ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut;
+        action is ButtonAction.CustomShortcut or ButtonAction.CustomShortcutSequence or ButtonAction.TemporaryVoiceShortcut;
 
     public static bool CanRepeatOnHold(ButtonAction action) =>
         action is not (ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough or
@@ -332,6 +390,18 @@ public static class ButtonActionCatalog
         ButtonAction.VolumeDown or
         ButtonAction.DeleteBackward);
 
+    public static string? FormatShortcutSequenceDisplay(ConfiguredButtonAction configured, bool includeDelay)
+    {
+        if (configured.Action != ButtonAction.CustomShortcutSequence) return null;
+        string? first = string.IsNullOrWhiteSpace(configured.Shortcut) ? null : configured.Shortcut.Trim();
+        string? second = string.IsNullOrWhiteSpace(configured.SecondaryShortcut) ? null : configured.SecondaryShortcut.Trim();
+        if (first == null || second == null) return null;
+        int delayMs = configured.EffectiveSecondaryShortcutDelayMs;
+        return includeDelay && delayMs > 0
+            ? $"{first} → {delayMs}ms → {second}"
+            : $"{first} → {second}";
+    }
+
     public static string FormatFeedbackActionName(
         ConfiguredButtonAction configured,
         Func<string?, string?>? resolveCustomAppName = null)
@@ -339,6 +409,8 @@ public static class ButtonActionCatalog
         ArgumentNullException.ThrowIfNull(configured);
         return configured.Action switch
         {
+            ButtonAction.CustomShortcutSequence =>
+                FormatShortcutSequenceDisplay(configured, includeDelay: true) ?? GetDisplayName(configured.Action),
             ButtonAction.CustomShortcut when !string.IsNullOrWhiteSpace(configured.Shortcut) =>
                 configured.Shortcut.Trim(),
             ButtonAction.OpenCustomApplication =>
@@ -472,7 +544,7 @@ public static class ButtonActionCatalog
                 ButtonAction.VolumeUp or ButtonAction.VolumeDown or ButtonAction.VolumeMute or
                 ButtonAction.SystemPower => ButtonActionCategory.SystemAndMedia,
             ButtonAction.OpenCommonPhrases or ButtonAction.TextSnippet => ButtonActionCategory.CommonPhrases,
-            ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut or ButtonAction.OpenUrl or ButtonAction.RepeatSingleClick => ButtonActionCategory.Custom,
+            ButtonAction.CustomShortcut or ButtonAction.CustomShortcutSequence or ButtonAction.TemporaryVoiceShortcut or ButtonAction.OpenUrl or ButtonAction.RepeatSingleClick => ButtonActionCategory.Custom,
             _ => ButtonActionCategory.BasicKeys
         };
     }
@@ -563,6 +635,7 @@ public static class ButtonActionCatalog
         ButtonAction.OpenExplorer => AppLocalization.Get("Action_OpenExplorer"),
         ButtonAction.OpenCustomApplication => AppLocalization.Get("Action_OpenCustomApplication"),
         ButtonAction.CustomShortcut => AppLocalization.Get("Action_CustomShortcut"),
+        ButtonAction.CustomShortcutSequence => AppLocalization.Get("Action_CustomShortcutSequence"),
         ButtonAction.TemporaryVoiceShortcut => AppLocalization.Get("Action_TemporaryVoiceShortcut"),
         ButtonAction.OpenUrl => AppLocalization.Get("Action_OpenUrl"),
         _ => action.ToString()
@@ -603,6 +676,7 @@ public static class ButtonActionCatalog
         ButtonAction.DesktopRight => "Ctrl+Win+→",
         ButtonAction.Screenshot => "Win+Shift+S",
         ButtonAction.ContextMenu => "Apps",
+        ButtonAction.CustomShortcutSequence => "1 → 2",
         _ => null
     };
 
@@ -699,7 +773,7 @@ public static class ButtonActionCatalog
 
         foreach (var action in Enum.GetValues<ButtonAction>())
         {
-            if (action is ButtonAction.Disabled or ButtonAction.RepeatSingleClick or ButtonAction.OpenCustomApplication)
+            if (action is ButtonAction.Disabled or ButtonAction.RepeatSingleClick or ButtonAction.OpenCustomApplication or ButtonAction.CustomShortcutSequence)
             {
                 continue;
             }
@@ -723,6 +797,10 @@ public static class ButtonActionCatalog
             }
 
             result.Add(action);
+            if (action == ButtonAction.CustomShortcut)
+            {
+                result.Add(ButtonAction.CustomShortcutSequence);
+            }
         }
 
         result.Add(ButtonAction.OpenCustomApplication);
@@ -761,6 +839,17 @@ public static class ButtonActionCatalog
                 return AppLocalization.Get("Action_NotSet");
             }
             return AppLocalization.Get("Action_DirectPassthrough");
+        }
+
+        if (configured.Action == ButtonAction.CustomShortcutSequence)
+        {
+            if (FormatShortcutSequenceDisplay(configured, includeDelay: detailed) is { } formatted)
+                return formatted;
+            if (!string.IsNullOrWhiteSpace(configured.Shortcut))
+                return $"{configured.Shortcut.Trim()} → ?";
+            if (!string.IsNullOrWhiteSpace(configured.SecondaryShortcut))
+                return $"? → {configured.SecondaryShortcut.Trim()}";
+            return AppLocalization.Get("Action_ShortcutSequence_Unset");
         }
 
         if (configured.Action == ButtonAction.CustomShortcut)

@@ -601,6 +601,135 @@ public class ConfigServiceTests : IDisposable
     }
 
     [Fact]
+    public void CustomShortcutSequence_PersistsBothStepsOmitsZeroDelayAndNormalizesInvalidFields()
+    {
+        string path = Path.Combine(_tempDir, "shortcut-sequence.json");
+        var service = new ConfigService(path);
+        var device = new RemoteDevice
+        {
+            Id = "g9",
+            Name = "Chromecast Remote",
+            BluetoothAddress = 0x112233445566,
+            ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings =
+            [
+                new ButtonMapping
+                {
+                    Button = RemoteButton.Right,
+                    SingleClick = new ConfiguredButtonAction
+                    {
+                        Action = ButtonAction.CustomShortcutSequence,
+                        Shortcut = "Ctrl+Shift+D",
+                        SecondaryShortcut = "RAlt",
+                        SecondaryShortcutDelayMs = 50,
+                        DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+                    },
+                    DoubleClick = new ConfiguredButtonAction
+                    {
+                        Action = ButtonAction.CustomShortcutSequence,
+                        Shortcut = "Ctrl+C",
+                        SecondaryShortcut = "Ctrl+V",
+                        SecondaryShortcutDelayMs = 0
+                    }
+                }
+            ],
+            ApplicationButtonProfiles =
+            [
+                new ApplicationButtonProfile
+                {
+                    ExecutablePath = @"C:\Apps\editor.exe",
+                    Overrides =
+                    [
+                        new ButtonMapping
+                        {
+                            Button = RemoteButton.Right,
+                            SingleClick = new ConfiguredButtonAction
+                            {
+                                Action = ButtonAction.CustomShortcutSequence,
+                                Shortcut = "Ctrl+Shift+D",
+                                SecondaryShortcut = "RAlt",
+                                SecondaryShortcutDelayMs = 120
+                            }
+                        }
+                    ]
+                }
+            ]
+        };
+        service.Current.Devices.Add(device);
+        service.Save();
+
+        var reloaded = new ConfigService(path).Current;
+        var mapping = reloaded.Devices.Single().Mappings.Single(m => m.Button == RemoteButton.Right);
+        var single = mapping.GetConfiguredAction(ButtonTrigger.SingleClick);
+        Assert.Equal(ButtonAction.CustomShortcutSequence, single.Action);
+        Assert.Equal("Ctrl+Shift+D", single.Shortcut);
+        Assert.Equal("RAlt", single.SecondaryShortcut);
+        Assert.Equal(50, single.SecondaryShortcutDelayMs);
+        Assert.Equal(ShortcutDeliveryMode.Standard, single.DeliveryMode);
+
+        var dbl = mapping.GetConfiguredAction(ButtonTrigger.DoubleClick);
+        Assert.Null(dbl.SecondaryShortcutDelayMs);
+        Assert.Equal(0, dbl.EffectiveSecondaryShortcutDelayMs);
+        Assert.False(reloaded.UsesUsbIpCustomShortcut());
+
+        var appOverride = reloaded.Devices.Single().ApplicationButtonProfiles.Single().Overrides.Single().SingleClick!;
+        Assert.Equal(120, appOverride.SecondaryShortcutDelayMs);
+
+        string dirtyPath = Path.Combine(_tempDir, "shortcut-sequence-dirty.json");
+        File.WriteAllText(dirtyPath, """
+        {
+          "Version": 2,
+          "Devices": [
+            {
+              "Id": "g9",
+              "BluetoothAddress": 123456,
+              "Name": "Chromecast Remote",
+              "ModelType": "GoogleG9N9N",
+              "Mappings": [
+                {
+                  "Button": "Ok",
+                  "SingleClick": {
+                    "Action": "CustomShortcutSequence",
+                    "Shortcut": "Ctrl+Shift+D",
+                    "SecondaryShortcut": "  RAlt  ",
+                    "SecondaryShortcutDelayMs": 9999,
+                    "DeliveryMode": "UsbIpKeyboard"
+                  },
+                  "DoubleClick": {
+                    "Action": "CustomShortcutSequence",
+                    "Shortcut": "Ctrl+C",
+                    "SecondaryShortcut": "RAlt",
+                    "SecondaryShortcutDelayMs": 0
+                  },
+                  "LongPress": {
+                    "Action": "CustomShortcut",
+                    "Shortcut": "Ctrl+K",
+                    "SecondaryShortcut": "RAlt",
+                    "SecondaryShortcutDelayMs": 50
+                  }
+                }
+              ]
+            }
+          ]
+        }
+        """);
+
+        var normalized = new ConfigService(dirtyPath).Current;
+        var ok = normalized.Devices.Single().Mappings.Single(m => m.Button == RemoteButton.Ok);
+        var okSingle = ok.GetConfiguredAction(ButtonTrigger.SingleClick);
+        Assert.Equal("RAlt", okSingle.SecondaryShortcut);
+        Assert.Equal(ShortcutSequenceDelayPolicy.MaximumDelayMs, okSingle.SecondaryShortcutDelayMs);
+        Assert.Equal(ShortcutDeliveryMode.Standard, okSingle.DeliveryMode);
+
+        var okDouble = ok.GetConfiguredAction(ButtonTrigger.DoubleClick);
+        Assert.Null(okDouble.SecondaryShortcutDelayMs);
+
+        var okLong = ok.GetConfiguredAction(ButtonTrigger.LongPress);
+        Assert.Null(okLong.SecondaryShortcut);
+        Assert.Null(okLong.SecondaryShortcutDelayMs);
+    }
+
+    [Fact]
     public void Load_IgnoresRemovedCustomApplicationFocusFields()
     {
         string path = Path.Combine(_tempDir, "legacy-custom-app-focus.json");

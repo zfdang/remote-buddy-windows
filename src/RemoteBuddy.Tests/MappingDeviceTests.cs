@@ -577,7 +577,7 @@ public class MappingDeviceTests
 
             var vm = new MappingViewModel(config);
             int pickerRequests = 0;
-            vm.RequestOpenShortcutPicker += (_, _) => pickerRequests++;
+            vm.RequestOpenShortcutPicker += (_, _, _) => pickerRequests++;
 
             vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
             Assert.Equal(ButtonAction.Escape, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).Action);
@@ -1844,6 +1844,115 @@ public class MappingDeviceTests
                 .GetConfiguredAction(ButtonTrigger.SingleClick).Text);
             Assert.Equal("second", Assert.Single(profile.Overrides, o => o.Button == RemoteButton.Up)
                 .GetConfiguredAction(ButtonTrigger.SingleClick).Text);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void CustomShortcutSequence_EditingDelayValidationOverridesAndCleanup()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-seq-edit-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = "g9",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            });
+            config.Current.SelectedDeviceId = "g9";
+            config.Save();
+
+            var vm = new MappingViewModel(config);
+            int pickerRequests = 0;
+            vm.RequestOpenShortcutPicker += (_, _, _) => pickerRequests++;
+
+            // Switching from TemporaryVoiceShortcut clears the stale shortcut and does not auto-open picker.
+            vm.BeginEdit(RemoteButton.Right, ButtonTrigger.SingleClick);
+            vm.SelectCategory(ButtonActionCategory.Custom);
+            vm.ApplyCustomShortcut("Ctrl+Win", ButtonAction.TemporaryVoiceShortcut);
+            vm.SelectAction(ButtonAction.CustomShortcutSequence);
+            Assert.Equal(0, pickerRequests);
+            Assert.True(vm.ShowCustomShortcutSequenceEditor);
+            Assert.False(vm.ShowCustomShortcutEditor);
+            Assert.False(vm.HasSequenceFirstShortcut);
+            Assert.False(vm.HasSequenceSecondShortcut);
+            Assert.True(vm.ShowSequenceIncompleteHint);
+
+            // Setting both steps and toggling delay picker works cleanly.
+            vm.ApplyCustomShortcut("Ctrl+Shift+D", ButtonAction.CustomShortcutSequence, ShortcutDeliveryMode.UsbIpKeyboard, secondaryStep: false);
+            vm.ApplyCustomShortcut("RAlt", ButtonAction.CustomShortcutSequence, secondaryStep: true);
+            Assert.True(vm.HasSequenceFirstShortcut);
+            Assert.True(vm.HasSequenceSecondShortcut);
+            Assert.False(vm.ShowSequenceIncompleteHint);
+            Assert.Equal(ShortcutDeliveryMode.Standard, vm.EditingConfiguredAction.DeliveryMode);
+
+            vm.ToggleSequenceDelayEditor();
+            Assert.True(vm.IsSequenceDelayExpanded);
+            vm.SequenceCustomDelayInput = "-1";
+            Assert.False(vm.CanApplySequenceCustomDelay);
+            Assert.True(vm.IsSequenceCustomDelayInvalid);
+            vm.SequenceCustomDelayInput = "5001";
+            Assert.False(vm.CanApplySequenceCustomDelay);
+            Assert.True(vm.IsSequenceCustomDelayInvalid);
+            vm.SequenceCustomDelayInput = "abc";
+            Assert.False(vm.CanApplySequenceCustomDelay);
+            Assert.True(vm.IsSequenceCustomDelayInvalid);
+            vm.SequenceCustomDelayInput = "120";
+            Assert.True(vm.CanApplySequenceCustomDelay);
+            Assert.False(vm.IsSequenceCustomDelayInvalid);
+            vm.ApplySequenceCustomDelay();
+            Assert.Equal(120, vm.SequenceEffectiveDelayMs);
+            Assert.True(vm.IsSequenceDelayHighlighted);
+
+            vm.SelectSequenceDelayPreset(50);
+            Assert.Equal(50, vm.SequenceEffectiveDelayMs);
+
+            // Reload preserves both steps and delay.
+            var reloaded = new ConfigService(path).Current.Devices.Single().Mappings
+                .Single(m => m.Button == RemoteButton.Right).GetConfiguredAction(ButtonTrigger.SingleClick);
+            Assert.Equal(ButtonAction.CustomShortcutSequence, reloaded.Action);
+            Assert.Equal("Ctrl+Shift+D", reloaded.Shortcut);
+            Assert.Equal("RAlt", reloaded.SecondaryShortcut);
+            Assert.Equal(50, reloaded.SecondaryShortcutDelayMs);
+
+            // Per-app override tracks differences in Step 2 and delay.
+            vm.AddApplicationMapping(@"C:\Apps\sequence.exe");
+            vm.BeginEdit(RemoteButton.Right, ButtonTrigger.SingleClick);
+            vm.SetSequenceDelayMs(200);
+            Assert.True(vm.DiffersFromDefaultMapping(RemoteButton.Right, ButtonTrigger.SingleClick));
+            vm.SetSequenceDelayMs(50);
+            Assert.False(vm.DiffersFromDefaultMapping(RemoteButton.Right, ButtonTrigger.SingleClick));
+            vm.ClearSequenceSecondShortcut();
+            Assert.True(vm.DiffersFromDefaultMapping(RemoteButton.Right, ButtonTrigger.SingleClick));
+            Assert.False(vm.HasSequenceSecondShortcut);
+            Assert.True(vm.ShowSequenceIncompleteHint);
+            Assert.Equal("Ctrl+Shift+D", vm.GetConfiguredAction(RemoteButton.Right, ButtonTrigger.SingleClick).Shortcut);
+
+            // Back to global scope: switching action drops stale secondary shortcut & delay.
+            vm.SelectedApplicationScope = vm.ApplicationScopes[0];
+            vm.BeginEdit(RemoteButton.Right, ButtonTrigger.SingleClick);
+            vm.SelectCategory(ButtonActionCategory.BasicKeys);
+            vm.SelectAction(ButtonAction.Escape);
+            var switched = new ConfigService(path).Current.Devices.Single().Mappings
+                .Single(m => m.Button == RemoteButton.Right).GetConfiguredAction(ButtonTrigger.SingleClick);
+            Assert.Equal(ButtonAction.Escape, switched.Action);
+            Assert.Null(switched.SecondaryShortcut);
+            Assert.Null(switched.SecondaryShortcutDelayMs);
+
+            // Clearing and resetting work as expected.
+            vm.SelectCategory(ButtonActionCategory.Custom);
+            vm.ApplyCustomShortcut("Ctrl+C", ButtonAction.CustomShortcutSequence, secondaryStep: false);
+            vm.ApplyCustomShortcut("Ctrl+V", ButtonAction.CustomShortcutSequence, secondaryStep: true);
+            vm.ClearEditingAction();
+            Assert.Equal(ButtonAction.Disabled, vm.GetConfiguredAction(RemoteButton.Right, ButtonTrigger.SingleClick).Action);
+            vm.ResetToDefaults();
+            Assert.False(vm.IsEditorOpen);
         }
         finally
         {
