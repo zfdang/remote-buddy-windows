@@ -115,10 +115,12 @@ public partial class MappingViewModel
             dispatcher.BeginInvoke(() =>
             {
                 if (loadGen != Volatile.Read(ref _availableApplicationsLoadGeneration)) return;
+                string? currentSelected = SelectedInstalledApplication?.ExecutablePath;
+                string? currentCustom = SelectedCustomApplicationCandidate?.ExecutablePath;
                 ApplyAvailableApplications(
                     discovered,
-                    SelectedInstalledApplication?.ExecutablePath ?? previous,
-                    SelectedCustomApplicationCandidate?.ExecutablePath ?? previousCustom);
+                    string.IsNullOrEmpty(currentSelected) ? previous : currentSelected,
+                    string.IsNullOrEmpty(currentCustom) ? previousCustom : currentCustom);
             });
         });
     }

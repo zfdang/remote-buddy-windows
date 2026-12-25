@@ -571,8 +571,8 @@ internal sealed class TrayMessageHost : IDisposable
         if (_disposed || _dispatcher.HasShutdownStarted) return;
         if (Interlocked.CompareExchange(ref _contextMenuPending, 1, 0) != 0) return;
 
-        // Defer TrackPopupMenuEx out of WndProc and guard against re-entrant right-clicks
-        // while the popup menu's modal Win32 message loop is active.
+        // Defer creating and showing the non-modal WPF tray menu out of WndProc
+        // and coalesce rapid right-clicks until the scheduled open runs.
         var op = _dispatcher.BeginInvoke(() =>
         {
             try
@@ -639,22 +639,30 @@ internal sealed class TrayMessageHost : IDisposable
 
         if (_hwnd == IntPtr.Zero || !GetCursorPos(out var pt)) return;
 
-        CloseTrayContextMenu();
-        _ensureUiThemeApplied();
-
-        var menu = new TrayContextMenuWindow(DispatchTrayMenuCommand);
-        menu.Closed += (_, _) =>
+        try
         {
-            if (ReferenceEquals(_trayContextMenuWindow, menu))
+            CloseTrayContextMenu();
+            _ensureUiThemeApplied();
+
+            var menu = new TrayContextMenuWindow(DispatchTrayMenuCommand);
+            menu.Closed += (_, _) =>
             {
-                _trayContextMenuWindow = null;
-            }
-            AppLogger.Info($"Tray context menu closed (cmd={menu.SelectedCommand}, elapsedMs={sw.ElapsedMilliseconds})", nameof(TrayMessageHost));
-            if (!_disposed) _onTransientWindowClosed();
-        };
-        _trayContextMenuWindow = menu;
-        AppLogger.Info("Opening tray context menu (WPF non-modal)", nameof(TrayMessageHost));
-        menu.ShowAtCursor(pt.X, pt.Y);
+                if (ReferenceEquals(_trayContextMenuWindow, menu))
+                {
+                    _trayContextMenuWindow = null;
+                }
+                AppLogger.Info($"Tray context menu closed (cmd={menu.SelectedCommand}, elapsedMs={sw.ElapsedMilliseconds})", nameof(TrayMessageHost));
+                if (!_disposed) _onTransientWindowClosed();
+            };
+            _trayContextMenuWindow = menu;
+            AppLogger.Info("Opening tray context menu (WPF non-modal)", nameof(TrayMessageHost));
+            menu.ShowAtCursor(pt.X, pt.Y);
+        }
+        catch (Exception ex)
+        {
+            CloseTrayContextMenu();
+            AppLogger.Warn($"Failed to open tray context menu: {ex.Message}", nameof(TrayMessageHost));
+        }
     }
 
     public void Dispose()
