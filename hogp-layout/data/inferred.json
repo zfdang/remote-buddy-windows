@@ -1,11 +1,25 @@
 [
  {
+  "branch": 15063,
+  "sha256": "95f679f4439cbb5104f30b930994df630c38ac56942bcebecd298e66f67baf90",
+  "version": "10.0.15063.2614",
+  "guess": "0x1243C,200",
+  "confidence": "EDGE",
+  "before": "15063.502",
+  "after": null,
+  "kbs": [
+   "KB4599208",
+   "KB4601330",
+   "KB5000812"
+  ]
+ },
+ {
   "branch": 16299,
   "sha256": "0f19180e29c13789929d2a5728b6d98d01b45af5dd09e22c2e48dbbc0501d6d9",
   "version": "10.0.16299.248",
-  "guess": "0xF04C,24",
-  "confidence": "EDGE",
-  "before": null,
+  "guess": "0xF038,24",
+  "confidence": "DIFF",
+  "before": "16299.15",
   "after": "16299.251",
   "kbs": [
    "KB4074588"

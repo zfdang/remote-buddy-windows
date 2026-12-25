@@ -47,7 +47,7 @@ python3 hogp-layout/format_layout.py [--check]
 - `pa30/`：从 Microsoft Update Catalog 的 MSU/CAB 中提取的 PA30 差分块，按真实 SHA-256 命名。
 - `pa30-index.json`：每个 PA30 的 SHA-256、大小、目标 MD5/大小、对应 Winbindex 版本与是否已入表。
 - `kb-manifest.json`：已尝试的 KB 清单（按批次分组），便于后续跳过已下架条目。
-- `inferred.json`：未验证的位置推断候选（20 条），仅用于生成注释与定位缺口。
+- `inferred.json`：未验证的位置推断候选（3 条），仅用于生成注释与定位缺口。
 
 > 布局表内的 `? … INFERRED` 行是未验证的位置推断，**不得**直接作为运行时表项；
 > 必须拿到真实 DLL 并经 PDB 精确 RVA + 反汇编偏移确认后才能入表。
