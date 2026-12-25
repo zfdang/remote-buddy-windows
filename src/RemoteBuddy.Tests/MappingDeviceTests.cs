@@ -1670,26 +1670,48 @@ public class MappingDeviceTests
                 AppLocalization.SetLanguage(lang);
                 vm.RefreshLocalization();
 
-                // SingleClick defaults to ArrowUp -> clearable
+                // SingleClick defaults to ArrowUp -> visible and clearable
                 vm.BeginEdit(RemoteButton.Up, ButtonTrigger.SingleClick);
+                Assert.True(vm.ShowClearEditingAction);
                 Assert.True(vm.CanClearEditingAction);
                 Assert.Equal(AppLocalization.Get("Mapping_ClearAction"), vm.ClearEditingActionLabel);
                 Assert.Equal(AppLocalization.Get("Mapping_ClearActionTip"), vm.ClearEditingActionToolTip);
 
-                // DoubleClick defaults to Disabled -> not clearable until assigned
+                // DoubleClick defaults to Disabled -> still visible as checked state, clearable once assigned
                 vm.SwitchEditingTrigger(ButtonTrigger.DoubleClick);
+                Assert.True(vm.ShowClearEditingAction);
                 Assert.False(vm.CanClearEditingAction);
                 vm.SelectAction(ButtonAction.Copy);
+                Assert.True(vm.ShowClearEditingAction);
                 Assert.True(vm.CanClearEditingAction);
                 vm.ClearEditingAction();
                 Assert.Equal(ButtonAction.Disabled, vm.GetConfiguredAction(RemoteButton.Up, ButtonTrigger.DoubleClick).Action);
+                Assert.True(vm.ShowClearEditingAction);
                 Assert.False(vm.CanClearEditingAction);
 
-                // LongPress defaults to RepeatSingleClick -> clearable
+                // LongPress defaults to RepeatSingleClick -> visible and clearable
                 vm.SwitchEditingTrigger(ButtonTrigger.LongPress);
+                Assert.True(vm.ShowClearEditingAction);
                 Assert.True(vm.CanClearEditingAction);
                 Assert.Equal(AppLocalization.Get("Mapping_ClearAction"), vm.ClearEditingActionLabel);
                 Assert.Equal(AppLocalization.Get("Mapping_ClearActionTip"), vm.ClearEditingActionToolTip);
+
+                // DirectPassthrough locks DoubleClick/LongPress -> hidden there
+                vm.SwitchEditingTrigger(ButtonTrigger.SingleClick);
+                vm.SelectCategory(ButtonActionCategory.DirectPassthrough);
+                vm.SelectAction(ButtonAction.DirectPassthrough);
+                Assert.True(vm.ShowClearEditingAction);
+                vm.BeginEdit(RemoteButton.Up, ButtonTrigger.DoubleClick);
+                // BeginEdit redirects locked secondary gestures back to SingleClick.
+                Assert.Equal(ButtonTrigger.SingleClick, vm.EditingTrigger);
+                vm.EditingTrigger = ButtonTrigger.DoubleClick;
+                Assert.True(vm.IsDirectPassthroughLockActive);
+                Assert.False(vm.ShowClearEditingAction);
+                vm.EditingTrigger = ButtonTrigger.LongPress;
+                Assert.True(vm.IsDirectPassthroughLockActive);
+                Assert.False(vm.ShowClearEditingAction);
+                vm.BeginEdit(RemoteButton.Up, ButtonTrigger.SingleClick);
+                vm.RestoreDefaultAction();
             }
         }
         finally

@@ -170,10 +170,31 @@
                                     <Button Content="{Binding RestoreEditingActionLabel}" Padding="10,5" Margin="0,0,8,0"
                                             Visibility="{Binding CanRestoreEditingDefault, Converter={StaticResource BoolToVisibilityConverter}}"
                                             Command="{Binding RestoreDefaultActionCommand}"/>
-                                    <Button Content="{Binding ClearEditingActionLabel}" Padding="10,5" Margin="0,0,8,0"
-                                            Visibility="{Binding CanClearEditingAction, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    <Button Padding="10,5" Margin="0,0,8,0"
+                                            Visibility="{Binding ShowClearEditingAction, Converter={StaticResource BoolToVisibilityConverter}}"
                                             Command="{Binding ClearEditingActionCommand}"
-                                            ToolTip="{Binding ClearEditingActionToolTip}"/>
+                                            ToolTip="{Binding ClearEditingActionToolTip}"
+                                            AutomationProperties.Name="{Binding ClearEditingActionLabel}">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEditingDisabled}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource Palette_1B3C5E}"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Palette_3399FF}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="✓" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource Palette_4DA6FF}" Margin="0,0,5,0"
+                                                       VerticalAlignment="Center"
+                                                       Visibility="{Binding IsEditingDisabled, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                            <TextBlock Text="○" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,5,0"
+                                                       VerticalAlignment="Center"
+                                                       Visibility="{Binding IsEditingDisabled, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                                            <TextBlock Text="{Binding ClearEditingActionLabel}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
                                     <Button Foreground="White" Content="{resources:Loc Common_Done}" Padding="12,5" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
                                             Command="{Binding CloseEditorCommand}"/>
                                 </StackPanel>

@@ -343,6 +343,8 @@ public partial class MappingViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsEditingDoubleClick))]
     [NotifyPropertyChangedFor(nameof(IsEditingLongPress))]
     [NotifyPropertyChangedFor(nameof(CanRestoreEditingDefault))]
+    [NotifyPropertyChangedFor(nameof(ShowClearEditingAction))]
+    [NotifyPropertyChangedFor(nameof(CanClearEditingAction))]
     [NotifyPropertyChangedFor(nameof(ClearEditingActionLabel))]
     [NotifyPropertyChangedFor(nameof(ClearEditingActionToolTip))]
     private ButtonTrigger? _editingTrigger;
@@ -429,11 +431,15 @@ public partial class MappingViewModel : ObservableObject
         (ActiveApplicationProfile is { } profile
             ? profile.OverridesTrigger(button, trigger)
             : trigger is ButtonTrigger.SingleClick or ButtonTrigger.LongPress);
-    // Clearing any trigger sets it to Disabled ("Not Set"); hide when already Disabled.
-    public bool CanClearEditingAction =>
+    // Always show the Clear button when editing a trigger that is not locked by DirectPassthrough,
+    // matching macOS; visually mark it checked when the trigger is already Disabled.
+    public bool ShowClearEditingAction =>
         !IsNativeKeyboardLocked &&
         !IsDirectPassthroughLockActive &&
-        EditingTrigger.HasValue &&
+        EditingTrigger.HasValue;
+
+    public bool CanClearEditingAction =>
+        ShowClearEditingAction &&
         !IsEditingDisabled;
 
     public string ClearEditingActionLabel => AppLocalization.Get("Mapping_ClearAction");
@@ -1026,6 +1032,7 @@ public partial class MappingViewModel : ObservableObject
         if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive ||
             !EditingTrigger.HasValue ||
             GetEditingGesture() is not { } gesture) return;
+        if (gesture.Configured.Equals(ConfiguredButtonAction.Disabled)) return;
         gesture.Clear();
         SyncSubEditorInputs(ConfiguredButtonAction.Disabled);
         RefreshEditorCollections();
@@ -1670,6 +1677,7 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowSecondaryTriggerTabs));
         OnPropertyChanged(nameof(CanSelectDoubleClick));
         OnPropertyChanged(nameof(CanSelectLongPress));
+        OnPropertyChanged(nameof(ShowClearEditingAction));
         OnPropertyChanged(nameof(CanClearEditingAction));
         OnPropertyChanged(nameof(ClearEditingActionLabel));
         OnPropertyChanged(nameof(ClearEditingActionToolTip));
