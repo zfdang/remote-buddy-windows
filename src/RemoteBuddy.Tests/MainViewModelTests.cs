@@ -2092,6 +2092,29 @@ public class MainViewModelTests
         Assert.Equal(expected, RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.IsValidPnpInstanceId(instanceId));
     }
 
+    [Fact]
+    public void BluetoothAdapterHelper_BuildElevationRelaunchStartInfo_SetsQuotedArgumentsForRunAs()
+    {
+        const string exePath = @"C:\Program Files\Remote Buddy\RemoteBuddy.App.exe";
+        var draftId = Guid.Parse("11223344-5566-7788-99aa-bbccddeeff00");
+
+        var psi = RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.BuildElevationRelaunchStartInfo(
+            exePath,
+            draftId,
+            ["--minimized", "--elevated-relaunch", "--path=C:\\My Folder\\file.txt"]);
+
+        Assert.Equal(exePath, psi.FileName);
+        Assert.True(psi.UseShellExecute);
+        Assert.Equal("runas", psi.Verb);
+        Assert.Empty(psi.ArgumentList);
+        Assert.Equal(
+            "\"--elevated-relaunch\" \"--minimized\" \"--path=C:\\My Folder\\file.txt\" \"--resume-onboarding=112233445566778899aabbccddeeff00\"",
+            psi.Arguments);
+
+        string pnputil = RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.ResolveSystemExecutable("pnputil.exe");
+        Assert.EndsWith("pnputil.exe", pnputil, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData("\"C:\\Program Files\\Remote Buddy\\RemoteBuddy.App.exe\" --minimized", @"C:\Program Files\Remote Buddy\RemoteBuddy.App.exe")]
     [InlineData("C:\\Tools\\RemoteBuddy.App.exe --minimized", @"C:\Tools\RemoteBuddy.App.exe")]

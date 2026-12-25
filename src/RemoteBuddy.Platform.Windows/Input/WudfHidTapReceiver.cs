@@ -48,6 +48,7 @@ public sealed class WudfHidTapReceiver : IDisposable
     public const int LeaseRenewIntervalMs = 1500;
     public const long HogpReloadThrottleMs = 20000;
     public const int DefaultStartingTimeoutMs = 12_000;
+    public const int DefaultAuthHandshakeTimeoutMs = 5_000;
 
     public event Action<ulong, RemoteButton, bool, bool>? KeyboardButtonEvent;
     public event Action<ulong, RemoteButton, bool, bool>? ConsumerButtonEvent;
@@ -106,6 +107,9 @@ public sealed class WudfHidTapReceiver : IDisposable
 
     /// <summary>How long to wait for the Gadget to connect before failing the Starting state.</summary>
     internal TimeSpan StartingTimeout { get; set; } = TimeSpan.FromMilliseconds(DefaultStartingTimeoutMs);
+
+    /// <summary>How long an accepted loopback TCP client has to complete the ready handshake before being closed.</summary>
+    internal TimeSpan AuthHandshakeTimeout { get; set; } = TimeSpan.FromMilliseconds(DefaultAuthHandshakeTimeoutMs);
     public IReadOnlyCollection<ulong> ActiveAddresses { get { lock (_lock) return _targets.Keys.ToArray(); } }
 
     public IReadOnlyList<WudfTapTargetConfig> ActiveTargets { get { lock (_lock) return _targets.Values.ToArray(); } }
@@ -479,11 +483,40 @@ public sealed class WudfHidTapReceiver : IDisposable
     private async Task ReadClientLoopAsync(TcpClient client, CancellationToken ct)
     {
         using var reader = new StreamReader(client.GetStream(), Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 4096, leaveOpen: true);
+        DateTime authDeadlineUtc = DateTime.UtcNow + AuthHandshakeTimeout;
         try
         {
             while (!ct.IsCancellationRequested && client.Connected)
             {
-                string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                string? line;
+                if (!_isAuthenticated && AuthHandshakeTimeout > TimeSpan.Zero)
+                {
+                    TimeSpan remaining = authDeadlineUtc - DateTime.UtcNow;
+                    if (remaining <= TimeSpan.Zero)
+                    {
+                        AppLogger.Warn($"WudfHidTapReceiver closed unauthenticated loopback connection after {(int)AuthHandshakeTimeout.TotalMilliseconds}ms without handshake", "WudfHidTapReceiver");
+                        try { client.Close(); } catch { }
+                        break;
+                    }
+
+                    using var authCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    authCts.CancelAfter(remaining);
+                    try
+                    {
+                        line = await reader.ReadLineAsync(authCts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        AppLogger.Warn($"WudfHidTapReceiver closed unauthenticated loopback connection after {(int)AuthHandshakeTimeout.TotalMilliseconds}ms without handshake", "WudfHidTapReceiver");
+                        try { client.Close(); } catch { }
+                        break;
+                    }
+                }
+                else
+                {
+                    line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                }
+
                 if (line == null) break;
                 if (line.Length > 65536) break;
 
@@ -502,16 +535,20 @@ public sealed class WudfHidTapReceiver : IDisposable
             {
                 if (ReferenceEquals(_client, client))
                 {
+                    bool wasAuthenticated = _isAuthenticated;
                     _leaseTimer?.Dispose();
                     _leaseTimer = null;
                     _isAuthenticated = false;
                     _hookInstalled = false;
-                    addresses.AddRange(_targets.Keys);
-                    foreach (ulong address in _activeKeyboardUsages.Keys.Concat(_activeConsumerUsage.Keys).Distinct().ToArray())
-                        releases.AddRange(ReleaseHeldStateLocked(address));
-                    if (!ct.IsCancellationRequested)
+                    if (wasAuthenticated)
                     {
-                        SetStatusLocked(WudfTapStatus.Disconnected, "client_disconnected");
+                        addresses.AddRange(_targets.Keys);
+                        foreach (ulong address in _activeKeyboardUsages.Keys.Concat(_activeConsumerUsage.Keys).Distinct().ToArray())
+                            releases.AddRange(ReleaseHeldStateLocked(address));
+                        if (!ct.IsCancellationRequested)
+                        {
+                            SetStatusLocked(WudfTapStatus.Disconnected, "client_disconnected");
+                        }
                     }
                 }
             }

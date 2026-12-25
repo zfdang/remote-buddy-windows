@@ -480,6 +480,75 @@ public class AppSelfUpdaterTests
         }
     }
 
+    [Fact]
+    public void ApplyUpdateAllowsUpgradedGadgetDllWithDifferentHash()
+    {
+        string updaterTempRoot = Path.Combine(Path.GetTempPath(), "RemoteBuddy-Updates");
+        string tag = "v26-12-23." + Random.Shared.Next(500, 999);
+        string jobDir = Path.Combine(updaterTempRoot, $"test-{Guid.NewGuid():N}");
+        string profileDir = CreateTempDirectory();
+        string installDir = Path.Combine(profileDir, "install");
+        Directory.CreateDirectory(jobDir);
+        Directory.CreateDirectory(installDir);
+
+        byte[] validIdentityExe = File.ReadAllBytes(typeof(AppSelfUpdater).Assembly.Location);
+        string targetExe = Path.Combine(installDir, UpdatePackageApplier.ExeFileName);
+        File.WriteAllBytes(targetExe, validIdentityExe);
+        string targetDll = Path.Combine(installDir, FridaGadgetAssets.DllFileName);
+        File.WriteAllText(targetDll, "old-gadget-dll");
+        byte[] upgradedGadgetBytes = Encoding.UTF8.GetBytes("upgraded-frida-gadget-payload-for-future-release");
+
+        string zipPath = Path.Combine(jobDir, $"Remote_Buddy_Windows_{tag}_x64.zip");
+        using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            var exeEntry = archive.CreateEntry(UpdatePackageApplier.ExeFileName, CompressionLevel.NoCompression);
+            using (var stream = exeEntry.Open()) stream.Write(validIdentityExe);
+            var dllEntry = archive.CreateEntry(FridaGadgetAssets.RelativeDllPath, CompressionLevel.NoCompression);
+            using (var stream = dllEntry.Open()) stream.Write(upgradedGadgetBytes);
+        }
+        string sha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zipPath))).ToLowerInvariant();
+        string resultDir = Path.Combine(profileDir, "RemoteBuddy");
+        Directory.CreateDirectory(resultDir);
+        string resultPath = Path.Combine(resultDir, AppSelfUpdater.ResultFileName);
+        string jobPath = Path.Combine(jobDir, AppSelfUpdater.JobFileName);
+        var job = new AppSelfUpdater.UpdateJob
+        {
+            Tag = tag,
+            ZipPath = zipPath,
+            Sha256 = sha,
+            InstallDirectory = installDir,
+            ExeFileName = UpdatePackageApplier.ExeFileName,
+            LaunchArgs = [],
+            OldPid = int.MaxValue,
+            TempDirectory = jobDir,
+            ResultPath = resultPath
+        };
+        File.WriteAllText(jobPath, System.Text.Json.JsonSerializer.Serialize(job));
+
+        try
+        {
+            AppSelfUpdater.ApplyUpdate(jobPath, (exe, _, _) =>
+            {
+                var probe = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c exit 0")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                return System.Diagnostics.Process.Start(probe);
+            });
+
+            Assert.Contains("\"Success\":true", File.ReadAllText(resultPath));
+            Assert.Equal(upgradedGadgetBytes, File.ReadAllBytes(targetDll));
+            Assert.False(File.Exists(targetDll + UpdatePackageApplier.BackupSuffix));
+            Assert.False(File.Exists(targetExe + UpdatePackageApplier.BackupSuffix));
+        }
+        finally
+        {
+            if (Directory.Exists(jobDir)) Directory.Delete(jobDir, recursive: true);
+            if (Directory.Exists(profileDir)) Directory.Delete(profileDir, recursive: true);
+        }
+    }
+
     private static string CreateTempDirectory()
     {
         string path = Path.Combine(Path.GetTempPath(), "remote-buddy-update-tests", Guid.NewGuid().ToString("N"));

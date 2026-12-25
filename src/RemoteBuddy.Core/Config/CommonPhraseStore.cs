@@ -484,7 +484,7 @@ public sealed class CommonPhraseStore
         try
         {
             File.WriteAllText(temp, json);
-            if (_preserveArchiveOnWrite)
+            if (_preserveArchiveOnWrite && File.Exists(_filePath))
             {
                 string backup = _filePath + $".damaged-{Guid.NewGuid():N}";
                 File.Replace(temp, _filePath, backup);
@@ -494,6 +494,7 @@ public sealed class CommonPhraseStore
             else
             {
                 File.Move(temp, _filePath, overwrite: true);
+                _preserveArchiveOnWrite = false;
             }
         }
         finally

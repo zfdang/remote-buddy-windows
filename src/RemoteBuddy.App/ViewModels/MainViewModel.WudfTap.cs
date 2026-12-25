@@ -185,26 +185,35 @@ public partial class MainViewModel
                     "injecting");
             }
 
+            var targetConfigs = configs.ToArray();
             _ = Task.Run(() =>
             {
-                var result = receiver.StartAndInject(pid, configs);
+                var result = receiver.StartAndInject(pid, targetConfigs);
                 if (result.Succeeded || string.Equals(result.Reason, "remote_load_timeout", StringComparison.Ordinal))
                 {
                     lock (_wudfArmedHostPids) _wudfArmedHostPids.Add(pid);
                 }
                 var activeTargets = receiver.ActiveTargets;
-                string addresses = string.Join(",", activeTargets.Select(c => $"0x{c.BluetoothAddress:X12}"));
-                AppLogger.Info($"WUDFHost tap start result: hostPid={pid}, addrs={addresses}, kind={result.Kind}, reason={result.Reason}, win32Error={result.Win32Error}, exclusive={activeTargets.Count(c => c.ExclusiveSourceVerified)}, hogpLayout={cachedHogpLayout.HasValue}", "MainViewModel");
+                var reportedTargets = activeTargets.Count > 0 ? activeTargets : targetConfigs;
+                string addresses = string.Join(",", reportedTargets.Select(c => $"0x{c.BluetoothAddress:X12}"));
+                AppLogger.Info($"WUDFHost tap start result: hostPid={pid}, addrs={addresses}, kind={result.Kind}, reason={result.Reason}, win32Error={result.Win32Error}, exclusive={reportedTargets.Count(c => c.ExclusiveSourceVerified)}, hogpLayout={cachedHogpLayout.HasValue}", "MainViewModel");
                 if (!result.Succeeded)
                 {
                     RunOnUi(() =>
                     {
                         var failStatus = result.Kind == WudfInjectResultKind.Skipped ? WudfTapStatus.Unavailable : WudfTapStatus.Failed;
-                        foreach (ulong address in receiver.ActiveAddresses)
+                        var failAddresses = reportedTargets.Select(c => c.BluetoothAddress)
+                            .Concat(_wudfReceiverHostPids.Where(pair => pair.Value == pid).Select(pair => pair.Key))
+                            .Distinct()
+                            .ToArray();
+                        foreach (ulong address in failAddresses)
                         {
+                            string deviceName = deviceNames.GetValueOrDefault(
+                                address,
+                                KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address)?.DisplayName ?? $"0x{address:X12}");
                             EnvironmentVm.ReportWudfTapDeviceState(
                                 address,
-                                deviceNames.GetValueOrDefault(address, $"0x{address:X12}"),
+                                deviceName,
                                 pid,
                                 failStatus,
                                 result.Reason,

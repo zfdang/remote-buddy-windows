@@ -1997,4 +1997,105 @@ public class WudfHidTapTests
         Assert.Null(UnknownHogpDllReporter.Inspect(Path.Combine(Path.GetTempPath(), "does-not-exist-" + Guid.NewGuid().ToString("N") + ".dll")));
         Assert.Null(UnknownHogpDllReporter.PrepareUploadCopy("missing.dll", "short"));
     }
+
+    [Fact]
+    public async Task WudfHidTapReceiver_UnauthenticatedStalledClient_TimesOutAndAllowsRealGadget()
+    {
+        string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("11111111-2222-3333-4444-555555555555"));
+        var target = new WudfTapTargetConfig(0x112233AABBCC, sourceKey, true);
+
+        using var receiver = new WudfHidTapReceiver
+        {
+            AuthHandshakeTimeout = TimeSpan.FromMilliseconds(150),
+            StartingTimeout = TimeSpan.FromSeconds(5)
+        };
+        var statuses = new List<(WudfTapStatus Status, string Reason)>();
+        receiver.StatusChanged += (status, reason) =>
+        {
+            lock (statuses) statuses.Add((status, reason));
+        };
+
+        Assert.True(receiver.StartServer(target));
+        Assert.Equal(WudfTapStatus.Starting, receiver.Status);
+
+        // Stalled unauthenticated client must be closed after AuthHandshakeTimeout without
+        // knocking the receiver out of Starting into Disconnected.
+        using (var stalled = new TcpClient())
+        {
+            await stalled.ConnectAsync("127.0.0.1", receiver.ListenPort);
+            byte[] buf = new byte[16];
+            int bytesRead = -1;
+            try
+            {
+                bytesRead = await stalled.GetStream().ReadAsync(buf).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch (IOException)
+            {
+                bytesRead = 0;
+            }
+            Assert.Equal(0, bytesRead);
+        }
+
+        await Task.Delay(50);
+        Assert.Equal(WudfTapStatus.Starting, receiver.Status);
+        lock (statuses)
+        {
+            Assert.DoesNotContain(statuses, s => s.Status == WudfTapStatus.Disconnected);
+        }
+
+        // Legitimate Gadget can still connect and authenticate afterward.
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+        using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "ready",
+            token = receiver.SessionTokenForTest,
+            pid = 4200,
+            hook_installed = true,
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+        string? enableLine = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(enableLine);
+        Assert.True(receiver.IsActive);
+        Assert.Equal(WudfTapStatus.Connected, receiver.Status);
+    }
+
+    [Fact]
+    public void WudfGadgetScript_ClosesBCryptAlgorithmChecksHogpBoundsAndFallsBackToRawCopy()
+    {
+        string script = WudfGadgetScript.BuildScriptSource(45678, "abc123");
+        Assert.Contains("BCryptCloseAlgorithmProvider", script);
+        Assert.Contains("sourceApi.closeAlgorithm(sourceApi.algorithm, 0)", script);
+        Assert.Contains("if (!insideModule(mod, callback))", script);
+        Assert.Contains("hogpHookState = \"rva_out_of_bounds\";", script);
+        Assert.Contains("(processKeyboardCopy(args[8], target) || processRawCopy(args[8], outLen, target))", script);
+        Assert.Contains("(processConsumerCopy(args[8], bound.key, target.observeOnly) || processRawCopy(args[8], outLen, target))", script);
+    }
+
+    [Fact]
+    public void HidOverGattLayouts_ResolveFromFile_CachesByMetadataAndRefreshesOnChange()
+    {
+        string temp = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(temp, "first-payload"u8.ToArray());
+            Assert.False(HidOverGattLayouts.TryResolveFromFile(temp, out _, out string sha1));
+            Assert.Equal(64, sha1.Length);
+
+            Assert.False(HidOverGattLayouts.TryResolveFromFile(temp, out _, out string sha2));
+            Assert.Equal(sha1, sha2);
+
+            File.WriteAllBytes(temp, "second-payload-with-different-length"u8.ToArray());
+            Assert.False(HidOverGattLayouts.TryResolveFromFile(temp, out _, out string sha3));
+            Assert.Equal(64, sha3.Length);
+            Assert.NotEqual(sha1, sha3);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
 }

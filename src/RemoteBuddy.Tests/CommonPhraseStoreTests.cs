@@ -551,4 +551,21 @@ public sealed class CommonPhraseStoreTests : IDisposable
         Assert.Equal(1, secondNotifications);
         Assert.Contains(store.Archive.Entries, e => e.Text == "重新读取成功");
     }
+
+    [Fact]
+    public void EditingAfterMalformedArchiveDeletedExternally_SavesWithoutThrowing()
+    {
+        string path = Path.Combine(_tempDir, "deleted-damaged-phrases.json");
+        File.WriteAllText(path, "{ broken json");
+
+        var store = new CommonPhraseStore(path);
+        Assert.True(store.HasDamagedArchive);
+
+        File.Delete(path);
+
+        string id = store.SavePhrase(new CommonPhrase { Label = "新短语", Text = "正常保存" }, null);
+        Assert.StartsWith("user-", id);
+        Assert.Null(store.DamagedArchiveBackupPath);
+        Assert.Contains(new CommonPhraseStore(path).Archive.Entries, p => p.Id == id && p.Text == "正常保存");
+    }
 }

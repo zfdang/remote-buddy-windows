@@ -867,4 +867,38 @@ public class ConfigServiceTests : IDisposable
         Assert.Equal(futureJson, File.ReadAllText(path));
         Assert.Equal(backupJson, File.ReadAllText(backupPath));
     }
+
+    [Fact]
+    public void LockedConfigFile_IsNotQuarantinedOrOverwrittenAndRecoversOnReload()
+    {
+        string path = Path.Combine(_tempDir, "locked-config.json");
+        var initial = new ConfigService(path);
+        initial.Update(cfg =>
+        {
+            cfg.HasCompletedOnboarding = true;
+            cfg.SelectedDeviceId = "KEEP_ME";
+            cfg.VoiceAutoStopMinutes = 15;
+        });
+
+        ConfigService blocked;
+        using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            blocked = new ConfigService(path);
+            Assert.True(blocked.IsReadBlocked);
+            Assert.True(blocked.HasSaveFailure);
+            Assert.Empty(Directory.GetFiles(_tempDir, "locked-config.json.corrupt.*"));
+
+            blocked.Update(cfg => cfg.VoiceAutoStopMinutes = 30);
+            Assert.False(blocked.Save());
+        }
+
+        // Once the lock is released, Load() recovers the preserved original file and clears ReadBlocked.
+        blocked.Load();
+        Assert.False(blocked.IsReadBlocked);
+        Assert.False(blocked.HasSaveFailure);
+        Assert.True(blocked.Current.HasCompletedOnboarding);
+        Assert.Equal("KEEP_ME", blocked.Current.SelectedDeviceId);
+        Assert.Equal(15, blocked.Current.VoiceAutoStopMinutes);
+        Assert.Empty(Directory.GetFiles(_tempDir, "locked-config.json.corrupt.*"));
+    }
 }
