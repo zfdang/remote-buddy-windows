@@ -153,6 +153,9 @@
                                           SelectedItem="{Binding SelectedInstalledApplication, Mode=TwoWay}"
                                           DisplayMemberPath="DisplayName" MinWidth="165" MaxWidth="220"
                                           Margin="0,0,8,0"
+                                          VirtualizingStackPanel.IsVirtualizing="True"
+                                          VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                          ScrollViewer.CanContentScroll="True"
                                           ToolTip="{Binding SelectedInstalledApplication.ExecutablePath}"
                                           AutomationProperties.Name="{resources:Loc Mapping_AppCandidateName}"/>
                                 <Button Content="{resources:Loc Mapping_Add}" Command="{Binding AddSelectedApplicationCommand}"
@@ -926,6 +929,9 @@
                                                               SelectedItem="{Binding SelectedCustomApplicationCandidate, Mode=TwoWay}"
                                                               DisplayMemberPath="DisplayName" MinWidth="180" MaxWidth="240"
                                                               Margin="0,0,8,0"
+                                                              VirtualizingStackPanel.IsVirtualizing="True"
+                                                              VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                                              ScrollViewer.CanContentScroll="True"
                                                               ToolTip="{Binding SelectedCustomApplicationCandidate.ExecutablePath}"
                                                               AutomationProperties.Name="{resources:Loc Mapping_SelectTargetAppName}"/>
                                                     <Button Content="{resources:Loc Mapping_Add}" Command="{Binding AddSelectedCustomApplicationCommand}"

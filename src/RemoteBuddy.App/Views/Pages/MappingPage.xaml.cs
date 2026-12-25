@@ -23,6 +23,7 @@ public partial class MappingPage : UserControl
     public MappingPage()
     {
         InitializeComponent();
+        MappingCanvasControl.DeferBuildUntilLoaded = true;
         DataContextChanged += OnDataContextChanged;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
