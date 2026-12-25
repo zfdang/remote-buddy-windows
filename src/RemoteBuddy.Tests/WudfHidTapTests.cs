@@ -1557,7 +1557,7 @@ public class WudfHidTapTests
     [Fact]
     public void WudfGadgetScript_TracksManagedUsagesPerKey_AndSuppressesNonManagedCopyReports()
     {
-        Assert.Equal("rb-wudf-tap-7", WudfGadgetScript.ScriptBuildId);
+        Assert.Equal("rb-wudf-tap-8", WudfGadgetScript.ScriptBuildId);
         string script = WudfGadgetScript.BuildScriptSource(45678, "abc123");
         Assert.Contains("managedKbdHeldUsages: new Set()", script);
         Assert.Contains("const currentManaged = new Set();", script);
@@ -2064,15 +2064,15 @@ public class WudfHidTapTests
     }
 
     [Fact]
-    public void WudfGadgetScript_ClosesBCryptAlgorithmChecksHogpBoundsAndFallsBackToRawCopy()
+    public void WudfGadgetScript_ClosesBCryptAlgorithmAndChecksHogpBounds()
     {
         string script = WudfGadgetScript.BuildScriptSource(45678, "abc123");
         Assert.Contains("BCryptCloseAlgorithmProvider", script);
         Assert.Contains("sourceApi.closeAlgorithm(sourceApi.algorithm, 0)", script);
         Assert.Contains("if (!insideModule(mod, callback))", script);
         Assert.Contains("hogpHookState = \"rva_out_of_bounds\";", script);
-        Assert.Contains("(processKeyboardCopy(args[8], target) || processRawCopy(args[8], outLen, target))", script);
-        Assert.Contains("(processConsumerCopy(args[8], bound.key, target.observeOnly) || processRawCopy(args[8], outLen, target))", script);
+        Assert.DoesNotContain("processKeyboardCopy(args[8], target) || processRawCopy", script);
+        Assert.DoesNotContain("processConsumerCopy(args[8], bound.key, target.observeOnly) || processRawCopy", script);
     }
 
     [Fact]

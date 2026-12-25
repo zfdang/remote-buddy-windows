@@ -222,9 +222,11 @@ public class ConfigService
                     Current = new AppConfig { Version = AppConfig.CurrentVersion };
                 }
 
+                bool wasReadBlocked = Volatile.Read(ref _isReadBlocked);
+                bool wasSaveFailure = Volatile.Read(ref _hasSaveFailure);
                 Volatile.Write(ref _isReadBlocked, true);
-                saveFailureChanged = !_hasSaveFailure;
                 Volatile.Write(ref _hasSaveFailure, true);
+                saveFailureChanged = !wasReadBlocked || !wasSaveFailure;
                 return Current;
             }
             if (outcome != LoadOutcome.Failed)
@@ -269,9 +271,11 @@ public class ConfigService
             }
             if (backupOutcome == LoadOutcome.ReadBlocked)
             {
+                bool wasReadBlocked = Volatile.Read(ref _isReadBlocked);
+                bool wasSaveFailure = Volatile.Read(ref _hasSaveFailure);
                 Volatile.Write(ref _isReadBlocked, true);
-                saveFailureChanged = !_hasSaveFailure;
                 Volatile.Write(ref _hasSaveFailure, true);
+                saveFailureChanged = !wasReadBlocked || !wasSaveFailure;
                 Current = new AppConfig { Version = AppConfig.CurrentVersion };
                 return Current;
             }

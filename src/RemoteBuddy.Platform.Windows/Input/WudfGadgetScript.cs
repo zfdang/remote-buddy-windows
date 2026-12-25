@@ -16,7 +16,7 @@ public static class WudfGadgetScript
     public const int InterceptProtocolVersion = 2;
     public const uint UmdfCopyIoctl = 0x80018483;
     public const int MaxInterceptLeaseMs = 5000;
-    public const string ScriptBuildId = "rb-wudf-tap-7";
+    public const string ScriptBuildId = "rb-wudf-tap-8";
 
     public static string BuildConfigJson(int port, string sessionToken, long reloadNonce = 0)
     {
@@ -989,9 +989,9 @@ public static class WudfGadgetScript
               this.prevManagedKbdHeldUsages = new Set(target.managedKbdHeldUsages);
               try {
                 this.ownedEvent = outLen === EXPECTED_KBD_LENGTH
-                  ? (processKeyboardCopy(args[8], target) || processRawCopy(args[8], outLen, target))
+                  ? processKeyboardCopy(args[8], target)
                   : outLen === EXPECTED_CONSUMER_LENGTH
-                    ? (processConsumerCopy(args[8], bound.key, target.observeOnly) || processRawCopy(args[8], outLen, target))
+                    ? processConsumerCopy(args[8], bound.key, target.observeOnly)
                     : processRawCopy(args[8], outLen, target);
                 // When HOGP is actively intercepting this target, UMDF_COPY_IOCTL reads the
                 // post-zeroed buffer moments later; emitting raw_copy_report would feed a

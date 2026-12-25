@@ -944,4 +944,33 @@ public class ConfigServiceTests : IDisposable
         Assert.True(File.Exists(path));
         Assert.True(blocked.Save());
     }
+
+    [Fact]
+    public void ReadBlockedAfterPriorSaveFailure_RaisesSaveFailureChanged()
+    {
+        string path = Path.Combine(_tempDir, "save-then-read-blocked.json");
+        var service = new ConfigService(path);
+        service.Update(cfg => cfg.VoiceAutoStopMinutes = 15);
+        Assert.False(service.HasSaveFailure);
+        Assert.False(service.IsReadBlocked);
+
+        int notifications = 0;
+        service.SaveFailureChanged += () => notifications++;
+
+        // Trigger a write failure first while config.json is locked (HasSaveFailure becomes true, IsReadBlocked stays false).
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.False(service.Save());
+            Assert.True(service.HasSaveFailure);
+            Assert.False(service.IsReadBlocked);
+            Assert.Equal(1, notifications);
+
+            // Now Load() encounters the lock and transitions IsReadBlocked false -> true;
+            // SaveFailureChanged must still fire so UI banners switch to read-blocked.
+            service.Load();
+            Assert.True(service.HasSaveFailure);
+            Assert.True(service.IsReadBlocked);
+            Assert.Equal(2, notifications);
+        }
+    }
 }

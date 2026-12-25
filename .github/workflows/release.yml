@@ -183,7 +183,7 @@ jobs:
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
@@ -270,7 +270,7 @@ jobs:
   sync-website:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [build, publish]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions: {}
     env:
       GH_TOKEN: ${{ secrets.TOKEN_TO_CALL_REMOTE_BUDDY }}
