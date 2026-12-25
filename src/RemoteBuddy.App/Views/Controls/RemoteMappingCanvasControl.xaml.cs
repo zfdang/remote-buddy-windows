@@ -11,6 +11,7 @@ using System.Windows.Media;
 using RemoteBuddy.App.Resources;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
@@ -41,8 +42,31 @@ public partial class RemoteMappingCanvasControl : UserControl
     private static Brush AppOverrideBorder => UiTheme.Brush("#AB94FF");
     private static Brush AppOverrideBackground => UiTheme.Brush("#372951");
 
+    private static readonly HashSet<ButtonTrigger> EmptyTriggerSet = new();
+    private static readonly ButtonTrigger[] AllTriggers = Enum.GetValues<ButtonTrigger>();
+
+    private readonly record struct CanvasRenderKey(
+        string DeviceId,
+        RemoteModelType Model,
+        double CanvasWidth,
+        double DpiScale,
+        int MappingRevision,
+        string? ScopeIdentity,
+        RemoteButton SelectedButton,
+        RemoteButton? EditingButton,
+        ButtonTrigger? EditingTrigger,
+        bool IsVoiceActive,
+        string ActiveButtonsSignature,
+        string LanguageCode);
+
     private MappingViewModel? _vm;
     private readonly Dictionary<(RemoteModelType Model, int DecodeWidth), BitmapImage> _illustrationCache = new();
+    private CanvasRenderKey? _lastRenderKey;
+    private bool _rebuildScheduled;
+    private bool _forceRebuild;
+
+    internal bool DeferBuildUntilLoaded { get; set; }
+    internal int RebuildCountForTest { get; private set; }
 
     public RemoteMappingCanvasControl()
     {
@@ -57,27 +81,62 @@ public partial class RemoteMappingCanvasControl : UserControl
     {
         DetachViewModel();
         AttachViewModel(DataContext as MappingViewModel);
-        RebuildCanvas();
+        _lastRenderKey = null;
+        _forceRebuild = true;
+
+        if (DataContext == null)
+        {
+            _rebuildScheduled = false;
+            RootCanvas.Children.Clear();
+            _illustrationCache.Clear();
+            return;
+        }
+
+        if (DeferBuildUntilLoaded && !IsLoaded)
+        {
+            return;
+        }
+
+        if (IsLoaded)
+        {
+            ScheduleRebuild();
+        }
+        else
+        {
+            RebuildCanvasIfNeeded();
+        }
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         AttachViewModel(DataContext as MappingViewModel);
-        RebuildCanvas();
+        if (ActualWidth > 200)
+        {
+            RebuildCanvasIfNeeded();
+        }
+        else
+        {
+            ScheduleRebuild();
+        }
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         DetachViewModel();
-        RootCanvas.Children.Clear();
-        _illustrationCache.Clear();
+        _rebuildScheduled = false;
+        if (DataContext == null)
+        {
+            RootCanvas.Children.Clear();
+            _illustrationCache.Clear();
+            _lastRenderKey = null;
+        }
     }
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (IsLoaded)
         {
-            RebuildCanvas();
+            ScheduleRebuild();
         }
     }
 
@@ -106,20 +165,95 @@ public partial class RemoteMappingCanvasControl : UserControl
             nameof(MappingViewModel.MappingRevision) or
             nameof(MappingViewModel.IsVoiceActive))
         {
-            RebuildCanvas();
+            if (IsLoaded)
+            {
+                ScheduleRebuild();
+            }
+            else if (!DeferBuildUntilLoaded)
+            {
+                RebuildCanvasIfNeeded();
+            }
         }
     }
 
-    private void OnCanvasStateChanged() => RebuildCanvas();
+    private void OnCanvasStateChanged()
+    {
+        _forceRebuild = true;
+        if (IsLoaded)
+        {
+            ScheduleRebuild();
+        }
+        else if (!DeferBuildUntilLoaded)
+        {
+            RebuildCanvasIfNeeded();
+        }
+    }
 
-    private void RebuildCanvas()
+    private void ScheduleRebuild()
+    {
+        if (_rebuildScheduled || Dispatcher.HasShutdownStarted) return;
+        _rebuildScheduled = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+        {
+            _rebuildScheduled = false;
+            if (!IsLoaded || DataContext == null) return;
+            RebuildCanvasIfNeeded();
+        });
+    }
+
+    private void RebuildCanvasIfNeeded()
+    {
+        if (_vm?.SelectedDevice == null)
+        {
+            RootCanvas.Children.Clear();
+            _lastRenderKey = null;
+            _forceRebuild = false;
+            return;
+        }
+
+        var device = _vm.SelectedDevice;
+        double canvasWidth = Math.Round(ActualWidth > 200 ? ActualWidth : 780, 1);
+        double dpiScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        if (double.IsNaN(dpiScale) || dpiScale <= 0) dpiScale = 1.0;
+        dpiScale = Math.Round(dpiScale, 3);
+
+        var activeButtons = _vm.ActiveButtons;
+        string activeButtonsSignature = activeButtons.Count > 0
+            ? string.Join(",", activeButtons.Select(static b => (int)b).OrderBy(static v => v))
+            : string.Empty;
+
+        var key = new CanvasRenderKey(
+            device.Id,
+            device.ModelType,
+            canvasWidth,
+            dpiScale,
+            _vm.MappingRevision,
+            _vm.ApplicationMappingIdentity,
+            _vm.SelectedMapping?.Button ?? RemoteButton.Ok,
+            _vm.EditingButton,
+            _vm.EditingTrigger,
+            _vm.IsVoiceActive,
+            activeButtonsSignature,
+            AppLocalization.EffectiveLanguage);
+
+        if (!_forceRebuild && _lastRenderKey.HasValue && _lastRenderKey.Value == key && RootCanvas.Children.Count > 0)
+        {
+            return;
+        }
+
+        _forceRebuild = false;
+        _lastRenderKey = key;
+        RebuildCanvas(canvasWidth);
+    }
+
+    private void RebuildCanvas(double canvasWidth)
     {
         RootCanvas.Children.Clear();
         if (_vm?.SelectedDevice == null) return;
 
+        RebuildCountForTest++;
         var model = _vm.SelectedDevice.ModelType;
         double canvasHeight = RemoteMappingLayout.GetCanvasHeight(model);
-        double canvasWidth = ActualWidth > 200 ? ActualWidth : 780;
         var remoteSize = RemoteMappingLayout.GetRemoteSize(model);
         double cardWidth = RemoteMappingLayout.GetCardWidth(canvasWidth, remoteSize);
 
@@ -260,8 +394,18 @@ public partial class RemoteMappingCanvasControl : UserControl
 
     private Border BuildButtonCard(RemoteButton button, double width, bool selected, bool active)
     {
-        var changed = Enum.GetValues<ButtonTrigger>()
-            .Where(trigger => _vm?.DiffersFromDefaultMapping(button, trigger) == true).ToHashSet();
+        HashSet<ButtonTrigger> changed = EmptyTriggerSet;
+        if (_vm?.IsApplicationMapping == true)
+        {
+            foreach (var trigger in AllTriggers)
+            {
+                if (_vm.DiffersFromDefaultMapping(button, trigger))
+                {
+                    if (ReferenceEquals(changed, EmptyTriggerSet)) changed = new HashSet<ButtonTrigger>();
+                    changed.Add(trigger);
+                }
+            }
+        }
         bool hasOverride = changed.Count > 0;
         var border = new Border
         {

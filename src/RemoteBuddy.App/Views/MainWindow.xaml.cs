@@ -21,6 +21,7 @@ public partial class MainWindow : Window
 
     private MainViewModel? _subscribedViewModel;
     private DevicesPage? _devicesPage;
+    private MappingPage? _mappingPage;
 
     public bool IsExplicitExit { get; set; } = false;
     internal bool ShouldExitOnClose { get; private set; }
@@ -84,6 +85,8 @@ public partial class MainWindow : Window
         PageContentContainer.Content = null;
         if (_devicesPage != null) _devicesPage.DataContext = null;
         _devicesPage = null;
+        if (_mappingPage != null) _mappingPage.DataContext = null;
+        _mappingPage = null;
 
         if (_subscribedViewModel != null)
         {
@@ -149,15 +152,21 @@ public partial class MainWindow : Window
 
         var elapsed = Stopwatch.StartNew();
         bool isDevicesPage = pageName is "Devices" or "Connection";
+        bool isMappingPage = pageName == "Mapping";
         UserControl nextPage = isDevicesPage
             ? _devicesPage ??= new DevicesPage { DataContext = vm.DevicesVm }
-            : CreatePage(pageName, vm);
+            : isMappingPage
+                ? _mappingPage ??= new MappingPage { DataContext = vm.MappingVm }
+                : CreatePage(pageName, vm);
         if (isDevicesPage && !ReferenceEquals(nextPage.DataContext, vm.DevicesVm))
             nextPage.DataContext = vm.DevicesVm;
+        if (isMappingPage && !ReferenceEquals(nextPage.DataContext, vm.MappingVm))
+            nextPage.DataContext = vm.MappingVm;
         if (ReferenceEquals(PageContentContainer.Content, nextPage)) return;
 
         if (PageContentContainer.Content is FrameworkElement previousPage &&
-            !ReferenceEquals(previousPage, _devicesPage))
+            !ReferenceEquals(previousPage, _devicesPage) &&
+            !ReferenceEquals(previousPage, _mappingPage))
         {
             previousPage.DataContext = null;
         }

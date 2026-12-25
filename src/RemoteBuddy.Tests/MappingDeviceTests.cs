@@ -1109,6 +1109,148 @@ public class MappingDeviceTests
     }
 
     [Fact]
+    public void RemoteMappingCanvasControl_DeferBuildUntilLoaded_SkipsPrematureBuildAndDeduplicatesIdenticalLayout()
+    {
+        Exception? threadEx = null;
+        string configPath = Path.Combine(Path.GetTempPath(), $"rb-canvas-defer-{Guid.NewGuid():N}.json");
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var config = new ConfigService(configPath);
+                config.Update(c => c.Devices.Add(new RemoteDevice
+                {
+                    Id = "g9n9n-defer",
+                    Name = "Chromecast Remote",
+                    ModelType = RemoteModelType.GoogleG9N9N
+                }));
+                var vm = new MappingViewModel(config);
+
+                var canvas = new RemoteMappingCanvasControl
+                {
+                    DeferBuildUntilLoaded = true,
+                    DataContext = vm,
+                    Width = 780
+                };
+                Assert.Equal(0, canvas.RebuildCountForTest);
+
+                canvas.Measure(new Size(780, 500));
+                canvas.Arrange(new Rect(0, 0, 780, 500));
+                canvas.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, canvas));
+                Assert.Equal(1, canvas.RebuildCountForTest);
+
+                // Raising Loaded again with identical render state must be a no-op.
+                canvas.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, canvas));
+                Assert.Equal(1, canvas.RebuildCountForTest);
+
+                canvas.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent, canvas));
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+            finally
+            {
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (File.Exists(configPath)) File.Delete(configPath);
+        if (File.Exists(configPath + ".bak")) File.Delete(configPath + ".bak");
+
+        if (threadEx != null) throw threadEx;
+    }
+
+    [Fact]
+    public void RemoteMappingCanvasControl_CoalescesBurstUpdatesFromBeginEditAndCloseEditor()
+    {
+        Exception? threadEx = null;
+        string configPath = Path.Combine(Path.GetTempPath(), $"rb-canvas-coalesce-{Guid.NewGuid():N}.json");
+        var thread = new Thread(() =>
+        {
+            Window? window = null;
+            try
+            {
+                var config = new ConfigService(configPath);
+                config.Update(c => c.Devices.Add(new RemoteDevice
+                {
+                    Id = "g9n9n-coalesce",
+                    Name = "Chromecast Remote",
+                    ModelType = RemoteModelType.GoogleG9N9N
+                }));
+                var vm = new MappingViewModel(config);
+
+                var canvas = new RemoteMappingCanvasControl
+                {
+                    DeferBuildUntilLoaded = true,
+                    DataContext = vm
+                };
+                window = new Window
+                {
+                    Content = canvas,
+                    Width = 820,
+                    Height = 620,
+                    ShowInTaskbar = false,
+                    ShowActivated = false,
+                    WindowStyle = WindowStyle.None,
+                    AllowsTransparency = true,
+                    Opacity = 0,
+                    Left = -10000,
+                    Top = -10000
+                };
+                window.Show();
+                PumpDispatcherRender();
+
+                Assert.True(canvas.IsLoaded);
+                int afterLoad = canvas.RebuildCountForTest;
+                Assert.True(afterLoad >= 1);
+
+                vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.DoubleClick);
+                PumpDispatcherRender();
+                Assert.Equal(afterLoad + 1, canvas.RebuildCountForTest);
+
+                vm.CloseEditor();
+                PumpDispatcherRender();
+                Assert.Equal(afterLoad + 2, canvas.RebuildCountForTest);
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+            finally
+            {
+                window?.Close();
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (File.Exists(configPath)) File.Delete(configPath);
+        if (File.Exists(configPath + ".bak")) File.Delete(configPath + ".bak");
+
+        if (threadEx != null) throw threadEx;
+
+        static void PumpDispatcherRender()
+        {
+            var frame = new DispatcherFrame();
+            Dispatcher.CurrentDispatcher.BeginInvoke(
+                DispatcherPriority.ContextIdle,
+                new DispatcherOperationCallback(_ =>
+                {
+                    frame.Continue = false;
+                    return null;
+                }),
+                null);
+            Dispatcher.PushFrame(frame);
+        }
+    }
+
+    [Fact]
     public void CustomApplicationArguments_CollapsedByDefault_PersistsForDesktop_AndHidesForPackagedApp()
     {
         string path = Path.Combine(Path.GetTempPath(), $"rb-custom-app-args-{Guid.NewGuid():N}.json");
