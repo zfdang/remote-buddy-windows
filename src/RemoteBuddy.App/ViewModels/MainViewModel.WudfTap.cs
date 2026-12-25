@@ -24,7 +24,7 @@ public partial class MainViewModel
     private readonly Dictionary<int, Task> _wudfHostOpChains = [];
     private readonly object _wudfHostOpLock = new();
     private readonly object _wudfHogpLayoutLock = new();
-    private (bool Resolved, bool Matched, HidOverGattLayout? Layout, string Sha256) _cachedHogpLayoutResult;
+    private (bool Resolved, bool FileExists, long FileLength, DateTime LastWriteTimeUtc, bool Matched, HidOverGattLayout? Layout, string Sha256) _cachedHogpLayoutResult;
     private long _wudfSyncGeneration;
     private string? _loggedHidOverGattSha256;
 
@@ -62,9 +62,30 @@ public partial class MainViewModel
 
     private (bool Matched, HidOverGattLayout? Layout, string Sha256) ResolveCachedHidOverGattLayout()
     {
+        bool fileExists = false;
+        long fileLength = 0;
+        DateTime lastWriteTimeUtc = DateTime.MinValue;
+        try
+        {
+            var fileInfo = new System.IO.FileInfo(HidOverGattLayouts.DefaultModulePath);
+            fileExists = fileInfo.Exists;
+            if (fileExists)
+            {
+                fileLength = fileInfo.Length;
+                lastWriteTimeUtc = fileInfo.LastWriteTimeUtc;
+            }
+        }
+        catch
+        {
+            // Fall through to fresh resolution if file metadata cannot be inspected.
+        }
+
         lock (_wudfHogpLayoutLock)
         {
-            if (_cachedHogpLayoutResult.Resolved)
+            if (_cachedHogpLayoutResult.Resolved &&
+                _cachedHogpLayoutResult.FileExists == fileExists &&
+                _cachedHogpLayoutResult.FileLength == fileLength &&
+                _cachedHogpLayoutResult.LastWriteTimeUtc == lastWriteTimeUtc)
             {
                 return (_cachedHogpLayoutResult.Matched, _cachedHogpLayoutResult.Layout, _cachedHogpLayoutResult.Sha256);
             }
@@ -73,7 +94,7 @@ public partial class MainViewModel
         bool matched = HidOverGattLayouts.TryResolveFromFile(HidOverGattLayouts.DefaultModulePath, out var resolvedLayout, out string dllSha256);
         lock (_wudfHogpLayoutLock)
         {
-            _cachedHogpLayoutResult = (true, matched, matched ? resolvedLayout : null, dllSha256);
+            _cachedHogpLayoutResult = (true, fileExists, fileLength, lastWriteTimeUtc, matched, matched ? resolvedLayout : null, dllSha256);
         }
         return (matched, matched ? resolvedLayout : null, dllSha256);
     }
@@ -83,11 +104,22 @@ public partial class MainViewModel
         lock (_wudfHostOpLock)
         {
             Task previous = _wudfHostOpChains.TryGetValue(pid, out var existing) ? existing : Task.CompletedTask;
-            Task next = previous.ContinueWith(
+            Task next = null!;
+            next = previous.ContinueWith(
                 _ =>
                 {
                     try { operation(); }
                     catch (Exception ex) { AppLogger.Warn($"WUDFHost background operation failed for PID {pid}: {ex.Message}", "MainViewModel"); }
+                    finally
+                    {
+                        lock (_wudfHostOpLock)
+                        {
+                            if (_wudfHostOpChains.TryGetValue(pid, out var current) && ReferenceEquals(current, next))
+                            {
+                                _wudfHostOpChains.Remove(pid);
+                            }
+                        }
+                    }
                 },
                 CancellationToken.None,
                 TaskContinuationOptions.None,
@@ -143,53 +175,60 @@ public partial class MainViewModel
 
         _ = Task.Run(() =>
         {
-            var (hogpMatched, cachedHogpLayout, dllSha256) = ResolveCachedHidOverGattLayout();
-            var hostGroups = new Dictionary<int, List<WudfTapTargetConfig>>();
-            var unavailableTargets = new List<(WudfSyncDeviceSnapshot Device, int? HostPid, string Reason)>();
-            var missingHostTargets = new List<(ulong Address, Guid? ContainerId)>();
-
-            foreach (var device in snapshots)
+            try
             {
-                ulong address = device.BluetoothAddress;
-                if (!WudfHostLocator.TryFindHost(address, device.ContainerId, out var hostTarget, out string locateReason))
+                var (hogpMatched, cachedHogpLayout, dllSha256) = ResolveCachedHidOverGattLayout();
+                var hostGroups = new Dictionary<int, List<WudfTapTargetConfig>>();
+                var unavailableTargets = new List<(WudfSyncDeviceSnapshot Device, int? HostPid, string Reason)>();
+                var missingHostTargets = new List<(ulong Address, Guid? ContainerId)>();
+
+                foreach (var device in snapshots)
                 {
-                    unavailableTargets.Add((device, null, locateReason));
-                    if (locateReason == "no_matching_host")
-                        missingHostTargets.Add((address, device.ContainerId));
-                    continue;
+                    ulong address = device.BluetoothAddress;
+                    if (!WudfHostLocator.TryFindHost(address, device.ContainerId, out var hostTarget, out string locateReason))
+                    {
+                        unavailableTargets.Add((device, null, locateReason));
+                        if (locateReason == "no_matching_host")
+                            missingHostTargets.Add((address, device.ContainerId));
+                        continue;
+                    }
+
+                    if (string.IsNullOrEmpty(hostTarget.SourceKey))
+                    {
+                        unavailableTargets.Add((device, hostTarget.HostPid, "missing_source_key"));
+                        continue;
+                    }
+
+                    bool exclusive = WudfHostLocator.IsHostExclusiveForDevice(hostTarget.HostPid, hostTarget.ContainerId);
+                    var config = new WudfTapTargetConfig(
+                        address,
+                        hostTarget.SourceKey,
+                        exclusive,
+                        cachedHogpLayout,
+                        NonManaged: device.NonManaged);
+
+                    if (!hostGroups.TryGetValue(hostTarget.HostPid, out var group))
+                    {
+                        group = [];
+                        hostGroups[hostTarget.HostPid] = group;
+                    }
+                    group.Add(config);
                 }
 
-                if (string.IsNullOrEmpty(hostTarget.SourceKey))
-                {
-                    unavailableTargets.Add((device, hostTarget.HostPid, "missing_source_key"));
-                    continue;
-                }
-
-                bool exclusive = WudfHostLocator.IsHostExclusiveForDevice(hostTarget.HostPid, hostTarget.ContainerId);
-                var config = new WudfTapTargetConfig(
-                    address,
-                    hostTarget.SourceKey,
-                    exclusive,
+                var scanResult = new WudfSyncScanResult(
+                    hogpMatched,
                     cachedHogpLayout,
-                    NonManaged: device.NonManaged);
+                    dllSha256,
+                    unavailableTargets,
+                    missingHostTargets,
+                    hostGroups);
 
-                if (!hostGroups.TryGetValue(hostTarget.HostPid, out var group))
-                {
-                    group = [];
-                    hostGroups[hostTarget.HostPid] = group;
-                }
-                group.Add(config);
+                RunOnUi(() => ApplyWudfTapSyncResult(syncGen, deviceNames, scanResult));
             }
-
-            var scanResult = new WudfSyncScanResult(
-                hogpMatched,
-                cachedHogpLayout,
-                dllSha256,
-                unavailableTargets,
-                missingHostTargets,
-                hostGroups);
-
-            RunOnUi(() => ApplyWudfTapSyncResult(syncGen, deviceNames, scanResult));
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"Background WUDFHost tap sync failed: {ex.Message}", "MainViewModel");
+            }
         });
     }
 

@@ -406,6 +406,7 @@
                                             <ItemsControl.ItemContainerStyle>
                                                 <Style TargetType="ContentPresenter">
                                                     <Setter Property="Margin" Value="0,0,8,8"/>
+                                                    <Setter Property="MaxWidth" Value="280"/>
                                                 </Style>
                                             </ItemsControl.ItemContainerStyle>
                                             <ItemsControl.ItemsPanel>

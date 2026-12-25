@@ -1493,6 +1493,12 @@ public class BluetoothAutoReconnectTests
             tickMs += 1;
             vm.HandleSystemResume();
             Assert.Equal(2, bt.SystemResumeCount);
+
+            // A new suspend resets the coalescing window so a quick follow-up wake still runs.
+            tickMs += 100;
+            vm.HandleSystemSuspend();
+            vm.HandleSystemResume();
+            Assert.Equal(3, bt.SystemResumeCount);
         }
         finally
         {

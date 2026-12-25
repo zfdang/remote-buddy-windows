@@ -2126,79 +2126,86 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        (IntPtr Handle, string? Path)[] batch;
-        lock (_deviceArrivalLock)
+        try
         {
-            if (ReferenceEquals(_deviceArrivalDebounceCts, cts))
+            (IntPtr Handle, string? Path)[] batch;
+            lock (_deviceArrivalLock)
             {
-                _deviceArrivalDebounceCts = null;
-            }
-            if (_disposed || token.IsCancellationRequested || _pendingDeviceArrivals.Count == 0)
-            {
-                batch = [];
-            }
-            else
-            {
-                batch = _pendingDeviceArrivals.Select(p => (p.Key, p.Value)).ToArray();
-                _pendingDeviceArrivals.Clear();
-            }
-        }
-        try { cts.Dispose(); } catch { }
-        if (batch.Length == 0) return;
-
-        var remotes = KnownRemotes()
-            .DistinctBy(d => d.BluetoothAddress)
-            .Select(d => new KnownRemoteArrivalSnapshot(
-                d.BluetoothAddress,
-                d.ModelType,
-                _bluetoothManager.GetDeviceContainerId(d.BluetoothAddress) ?? d.ContainerId))
-            .ToArray();
-
-        if (remotes.Length == 0) return;
-
-        var notifiedTargets = new HashSet<ulong>();
-        bool notifiedAnyGeneric = false;
-        var readyArrivals = new List<(ulong Address, IntPtr Handle, string Path, Guid? ContainerId)>();
-
-        foreach (var (hDevice, path) in batch)
-        {
-            if (hDevice == IntPtr.Zero || string.IsNullOrWhiteSpace(path)) continue;
-            var (shouldNotify, targetAddress, exactContainerMatch) = ClassifyHidArrivalFromSnapshot(hDevice, path, remotes);
-            if (!shouldNotify) continue;
-
-            if (targetAddress is ulong specificAddress)
-            {
-                if (notifiedTargets.Add(specificAddress))
+                if (ReferenceEquals(_deviceArrivalDebounceCts, cts))
                 {
-                    _bluetoothManager.NotifyHidDeviceArrival(specificAddress);
+                    _deviceArrivalDebounceCts = null;
                 }
-                if (exactContainerMatch && _bluetoothManager.IsDeviceReady(specificAddress))
+                if (_disposed || token.IsCancellationRequested || _pendingDeviceArrivals.Count == 0)
                 {
-                    var container = remotes.FirstOrDefault(r => r.BluetoothAddress == specificAddress).ContainerId;
-                    readyArrivals.Add((specificAddress, hDevice, path, container));
+                    batch = [];
+                }
+                else
+                {
+                    batch = _pendingDeviceArrivals.Select(p => (p.Key, p.Value)).ToArray();
+                    _pendingDeviceArrivals.Clear();
                 }
             }
-            else if (!notifiedAnyGeneric)
-            {
-                notifiedAnyGeneric = true;
-                _bluetoothManager.NotifyHidDeviceArrival(null);
-            }
-        }
+            try { cts.Dispose(); } catch { }
+            if (batch.Length == 0) return;
 
-        if (readyArrivals.Count > 0)
-        {
-            RunOnUi(() =>
+            var remotes = KnownRemotes()
+                .DistinctBy(d => d.BluetoothAddress)
+                .Select(d => new KnownRemoteArrivalSnapshot(
+                    d.BluetoothAddress,
+                    d.ModelType,
+                    _bluetoothManager.GetDeviceContainerId(d.BluetoothAddress) ?? d.ContainerId))
+                .ToArray();
+
+            if (remotes.Length == 0) return;
+
+            var notifiedTargets = new HashSet<ulong>();
+            bool notifiedAnyGeneric = false;
+            var readyArrivals = new List<(ulong Address, IntPtr Handle, string Path, Guid? ContainerId)>();
+
+            foreach (var (hDevice, path) in batch)
             {
-                if (_disposed || _isNewRemoteProbeActive) return;
-                foreach (var (address, _, path, _) in readyArrivals)
+                if (hDevice == IntPtr.Zero || string.IsNullOrWhiteSpace(path)) continue;
+                var (shouldNotify, targetAddress, exactContainerMatch) = ClassifyHidArrivalFromSnapshot(hDevice, path, remotes);
+                if (!shouldNotify) continue;
+
+                if (targetAddress is ulong specificAddress)
                 {
-                    if (_bluetoothManager.IsDeviceReady(address) &&
-                        KnownRemotes().FirstOrDefault(device => device.BluetoothAddress == address) is { } remote)
+                    if (notifiedTargets.Add(specificAddress))
                     {
-                        EnsureHidReader(remote, path);
+                        _bluetoothManager.NotifyHidDeviceArrival(specificAddress);
+                    }
+                    if (exactContainerMatch && _bluetoothManager.IsDeviceReady(specificAddress))
+                    {
+                        var container = remotes.FirstOrDefault(r => r.BluetoothAddress == specificAddress).ContainerId;
+                        readyArrivals.Add((specificAddress, hDevice, path, container));
                     }
                 }
-            });
+                else if (!notifiedAnyGeneric)
+                {
+                    notifiedAnyGeneric = true;
+                    _bluetoothManager.NotifyHidDeviceArrival(null);
+                }
+            }
+
+            if (readyArrivals.Count > 0)
+            {
+                RunOnUi(() =>
+                {
+                    if (_disposed || _isNewRemoteProbeActive) return;
+                    foreach (var (address, _, path, _) in readyArrivals)
+                    {
+                        if (_bluetoothManager.IsDeviceReady(address) &&
+                            KnownRemotes().FirstOrDefault(device => device.BluetoothAddress == address) is { } remote)
+                        {
+                            EnsureHidReader(remote, path);
+                        }
+                    }
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Debug($"Background HID arrival classification failed: {ex.Message}", "MainViewModel");
         }
     }
 
@@ -2248,6 +2255,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             .ToArray();
         var (shouldNotify, targetAddress, _) = ClassifyHidArrivalFromSnapshot(hDevice, devicePath, remotes);
         return (shouldNotify, targetAddress);
+    }
+
+    public void HandleSystemSuspend()
+    {
+        CancelPendingAppFocus();
+        _lastSystemResumeTickMs = long.MinValue / 2;
     }
 
     public void HandleSystemResume()

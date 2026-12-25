@@ -524,7 +524,7 @@ internal sealed class TrayMessageHost : IDisposable
             int powerEvent = wParam.ToInt32();
             if (powerEvent == PBT_APMSUSPEND)
             {
-                _viewModel.CancelPendingAppFocus();
+                _viewModel.HandleSystemSuspend();
             }
             if (powerEvent == PBT_APMRESUMEAUTOMATIC || powerEvent == PBT_APMRESUMESUSPEND)
             {
