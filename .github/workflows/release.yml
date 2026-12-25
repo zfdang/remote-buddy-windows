@@ -32,6 +32,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  changelog:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Generate structured release notes
+        shell: bash
+        run: |
+          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > "$RUNNER_TEMP/published-releases.json"
+          git fetch origin --tags
+          python3 scripts/generate-release-notes.py \
+            --commit "$GITHUB_SHA" \
+            --repository "$GH_REPO" \
+            --releases-file "$RUNNER_TEMP/published-releases.json" \
+            --output release-notes.md \
+            --summary-output release-changes.txt
+
+      - name: Upload release changelog artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-changelog
+          path: |
+            release-notes.md
+            release-changes.txt
+          if-no-files-found: error
+
   build:
     runs-on: windows-2025
     timeout-minutes: 30
@@ -63,6 +99,9 @@ jobs:
 
       - name: Build solution
         run: dotnet build RemoteBuddy.sln -c Release -p:Version="${{ env.RELEASE_PACKAGE_VERSION }}"
+
+      - name: Test release notes generator
+        run: python scripts/test-release-notes.py
 
       - name: Run unit tests
         run: dotnet test RemoteBuddy.sln -c Release --no-build --verbosity normal
@@ -182,7 +221,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build
+    needs: [changelog, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -196,6 +235,12 @@ jobs:
         with:
           name: Windows-release-x64
           path: release
+
+      - name: Download release changelog artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-changelog
+          path: .
 
       - name: Publish verified GitHub Release
         shell: bash
@@ -229,8 +274,7 @@ jobs:
               --draft \
               --verify-tag \
               --title "Remote Buddy (Windows) $RELEASE_TAG" \
-              --generate-notes \
-              --notes "Remote Buddy for Windows automated release $RELEASE_TAG."
+              --notes-file release-notes.md
             release=$(find_release)
           else
             echo "Verifying existing release $RELEASE_TAG."

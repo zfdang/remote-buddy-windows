@@ -9,6 +9,8 @@ using RemoteBuddy.Core.Localization;
 
 namespace RemoteBuddy.App.ViewModels;
 
+public sealed record ReleaseNoteSectionItem(string Header, string Notes, bool ShowHeader);
+
 public partial class AboutViewModel
 {
     private enum UpdateCheckState
@@ -92,6 +94,10 @@ public partial class AboutViewModel
             if (!SetProperty(ref _availableRelease, value)) return;
             OnPropertyChanged(nameof(AvailableVersionText));
             OnPropertyChanged(nameof(AvailablePackageText));
+            OnPropertyChanged(nameof(AvailableReleaseNotes));
+            OnPropertyChanged(nameof(HasAvailableReleaseNotes));
+            OnPropertyChanged(nameof(AvailableReleaseNotesCountText));
+            OnPropertyChanged(nameof(AvailableChangelogUrl));
             OnPropertyChanged(nameof(HasAvailableRelease));
             OnPropertyChanged(nameof(CanInstallUpdate));
             InstallUpdateCommand.NotifyCanExecuteChanged();
@@ -107,7 +113,41 @@ public partial class AboutViewModel
             release.Tag)
         : string.Empty;
 
-    public string AvailablePackageText => AvailableRelease?.PackageDescription ?? string.Empty;
+    public string AvailablePackageText => AvailableRelease is { } release
+        ? release.PublishedAt is { } publishedAt
+            ? $"{release.PackageDescription} · {publishedAt.ToLocalTime():yyyy-MM-dd}"
+            : release.PackageDescription
+        : string.Empty;
+
+    public IReadOnlyList<ReleaseNoteSectionItem> AvailableReleaseNotes
+    {
+        get
+        {
+            if (AvailableRelease is not { } release)
+                return Array.Empty<ReleaseNoteSectionItem>();
+
+            var sections = release.GetReleaseNotesSections(AppVersion);
+            if (sections.Count == 0)
+                return Array.Empty<ReleaseNoteSectionItem>();
+
+            bool showHeaders = sections.Count > 1;
+            return sections.Select(section =>
+            {
+                string header = section.PublishedAt is { } date
+                    ? $"{section.Tag} ({date.ToLocalTime():yyyy-MM-dd})"
+                    : section.Tag;
+                return new ReleaseNoteSectionItem(header, section.Notes, showHeaders);
+            }).ToList();
+        }
+    }
+
+    public bool HasAvailableReleaseNotes => AvailableReleaseNotes.Count > 0;
+
+    public string AvailableReleaseNotesCountText => AvailableReleaseNotes.Count > 1
+        ? AppLocalization.Format("About_Update_ReleaseNotesCount", AvailableReleaseNotes.Count)
+        : string.Empty;
+
+    public string AvailableChangelogUrl => AvailableRelease?.GetChangelogUrl(AppVersion) ?? string.Empty;
 
     internal Task SetUpdatePageActiveAsync(bool active)
     {
@@ -225,6 +265,12 @@ public partial class AboutViewModel
     private void OpenUpdateDownload()
     {
         if (AvailableRelease is { } release) OpenUrl(release.DownloadPage);
+    }
+
+    [RelayCommand]
+    private void OpenUpdateChangelog()
+    {
+        if (!string.IsNullOrEmpty(AvailableChangelogUrl)) OpenUrl(AvailableChangelogUrl);
     }
 
     private bool CanCancelUpdate() => IsInstallingUpdate;

@@ -46,27 +46,74 @@
                                TextWrapping="Wrap" Margin="0,10,0,0"
                                Visibility="{Binding UpdateStatus, Converter={StaticResource StringToVisibilityConverter}}"/>
 
-                    <Border Margin="0,12,0,0" Padding="12" CornerRadius="6" BorderThickness="1"
+                    <Border Margin="0,12,0,0" Padding="14" CornerRadius="6" BorderThickness="1"
+                            Background="{DynamicResource Palette_23252A}"
                             BorderBrush="{DynamicResource BorderColorBrush}"
                             Visibility="{Binding HasAvailableRelease, Converter={StaticResource BoolToVisibilityConverter}}">
-                        <DockPanel>
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Content="{resources:Loc About_Update_Install}" Command="{Binding InstallUpdateCommand}"
-                                        Visibility="{Binding CanInstallUpdate, Converter={StaticResource BoolToVisibilityConverter}}"
-                                        Margin="6,0,0,0" Padding="12,6"/>
-                                <Button Content="{resources:Loc About_Update_Cancel}" Command="{Binding CancelUpdateCommand}"
-                                        Visibility="{Binding IsInstallingUpdate, Converter={StaticResource BoolToVisibilityConverter}}"
-                                        Margin="6,0,0,0" Padding="12,6"/>
-                                <Button Content="{resources:Loc About_GoDownload}" Command="{Binding OpenUpdateDownloadCommand}"
-                                        Margin="6,0,0,0" Padding="12,6"/>
+                        <StackPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="{resources:Loc About_Update_Install}" Command="{Binding InstallUpdateCommand}"
+                                            Visibility="{Binding CanInstallUpdate, Converter={StaticResource BoolToVisibilityConverter}}"
+                                            Background="{DynamicResource Palette_007ACC}" Foreground="White"
+                                            Margin="6,0,0,0" Padding="12,6"/>
+                                    <Button Content="{resources:Loc About_Update_Cancel}" Command="{Binding CancelUpdateCommand}"
+                                            Visibility="{Binding IsInstallingUpdate, Converter={StaticResource BoolToVisibilityConverter}}"
+                                            Margin="6,0,0,0" Padding="12,6"/>
+                                    <Button Content="{resources:Loc About_GoDownload}" Command="{Binding OpenUpdateDownloadCommand}"
+                                            Margin="6,0,0,0" Padding="12,6"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding AvailableVersionText}"
+                                               Foreground="{DynamicResource PrimaryTextBrush}" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding AvailablePackageText}"
+                                               Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <StackPanel Visibility="{Binding HasAvailableReleaseNotes, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,12,0,10"/>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{resources:Loc About_Update_ReleaseNotes}"
+                                               FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                    <TextBlock Text="{Binding AvailableReleaseNotesCountText}"
+                                               FontSize="11.5" Margin="8,0,0,0"
+                                               Foreground="{DynamicResource SecondaryTextBrush}"
+                                               Visibility="{Binding AvailableReleaseNotesCountText, Converter={StaticResource StringToVisibilityConverter}}"/>
+                                </StackPanel>
+                                <Border Margin="0,6,0,0" Padding="10,8" CornerRadius="5" BorderThickness="1"
+                                        Background="{DynamicResource PrimaryBackgroundBrush}"
+                                        BorderBrush="{DynamicResource BorderColorBrush}">
+                                    <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl ItemsSource="{Binding AvailableReleaseNotes}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="0,2,0,8">
+                                                        <TextBlock Text="{Binding Header}"
+                                                                   FontSize="11.5" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource Palette_4DA6FF}"
+                                                                   Margin="0,0,0,3"
+                                                                   Visibility="{Binding ShowHeader, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                        <TextBlock Text="{Binding Notes}"
+                                                                   FontSize="12.5" LineHeight="20"
+                                                                   Foreground="{DynamicResource PrimaryTextBrush}"
+                                                                   TextWrapping="Wrap"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </Border>
                             </StackPanel>
-                            <StackPanel>
-                                <TextBlock Text="{Binding AvailableVersionText}"
-                                           Foreground="{DynamicResource PrimaryTextBrush}" FontWeight="SemiBold"/>
-                                <TextBlock Text="{Binding AvailablePackageText}"
-                                           Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                            </StackPanel>
-                        </DockPanel>
+
+                            <Button Style="{StaticResource HeaderLinkButtonStyle}"
+                                    Padding="0,2" Margin="0,8,0,0" FontSize="12.5"
+                                    HorizontalAlignment="Left"
+                                    Content="{resources:Loc About_Update_ViewChangelog}"
+                                    Command="{Binding OpenUpdateChangelogCommand}"
+                                    ToolTip="{Binding AvailableChangelogUrl}"/>
+                        </StackPanel>
                     </Border>
 
                     <StackPanel Margin="0,10,0,0"
