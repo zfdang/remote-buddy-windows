@@ -1,26 +1,28 @@
 [
  {
-  "branch": 16299,
-  "sha256": "0f19180e29c13789929d2a5728b6d98d01b45af5dd09e22c2e48dbbc0501d6d9",
-  "version": "10.0.16299.248",
-  "guess": "0xF04C,24",
+  "branch": 15063,
+  "sha256": "95f679f4439cbb5104f30b930994df630c38ac56942bcebecd298e66f67baf90",
+  "version": "10.0.15063.2614",
+  "guess": "0x1243C,200",
   "confidence": "EDGE",
-  "before": null,
-  "after": "16299.251",
+  "before": "15063.502",
+  "after": null,
   "kbs": [
-   "KB4074588"
+   "KB4599208",
+   "KB4601330",
+   "KB5000812"
   ]
  },
  {
-  "branch": 19041,
-  "sha256": "e74b913a4603d8a52ad5e0046839c7937cff2d75cb7c03f8c0c92bd6941f3d03",
-  "version": "10.0.19041.3570",
-  "guess": "0xF1B8,24",
-  "confidence": "SAME",
-  "before": "19041.1001",
-  "after": "19041.3636",
+  "branch": 16299,
+  "sha256": "0f19180e29c13789929d2a5728b6d98d01b45af5dd09e22c2e48dbbc0501d6d9",
+  "version": "10.0.16299.248",
+  "guess": "0xF038,24",
+  "confidence": "DIFF",
+  "before": "16299.15",
+  "after": "16299.251",
   "kbs": [
-   "KB5031356"
+   "KB4074588"
   ]
  }
 ]

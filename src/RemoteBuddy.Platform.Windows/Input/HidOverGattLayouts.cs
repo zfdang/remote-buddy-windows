@@ -40,11 +40,12 @@ public static class HidOverGattLayouts
             ["5ec15392c44f0fe0c25f1e36913d0b5671cc8a11acc7e30cba54be43d9536f13"] = new(0x121D4, 192, "10.0.15063.0"), // 1703
             ["67ac3125ed992f0cea155c1eaa3c75f3bd377f4b338a2b86fe8c0223b59a20aa"] = new(0x12340, 192, "10.0.15063.296"), // ◀ layout change: RVA 0x121D4 → 0x12340; 1703 · KB4016871/KB4020102
             ["c0b66927de04017e2fac7397d44574fb225243031e7d9a4f8bd8f65ee892fb3e"] = new(0x1243C, 200, "10.0.15063.502"), // ◀ layout change: RVA 0x12340 → 0x1243C, MAC offset 192 → 200; 1703 · KB4032188/KB4034674
+            //     ? 10.0.15063.2614 · 95f679f4439c… · INFERRED 0x1243C, 200 (EDGE between 15063.502..None) · unverified, not in lookup table · KB4599208/KB4601330
 
             // ── Windows 10 1709 · 10.0.16299 ─────────────────────────────────────────────────────
             //     3 verified patches · RVA chain: 0xF038 → 0xF04C · MAC offset: 24
             ["777855f4af15742eeb825b151ad87aaca57e3fdae80cfa6978dc76d1dd327137"] = new(0xF038, 24, "10.0.16299.15"), // 1709
-            //     ? 10.0.16299.248 · 0f19180e29c1… · INFERRED 0xF04C, 24 (EDGE between None..16299.251) · unverified, not in lookup table · KB4074588
+            //     ? 10.0.16299.248 · 0f19180e29c1… · INFERRED 0xF038, 24 (DIFF between 16299.15..16299.251) · unverified, not in lookup table · KB4074588
             ["d484bf2d9e2860ac1056f3a47ee3d775c6620d5db30f306275f7e25085066dc1"] = new(0xF04C, 24, "10.0.16299.251"), // ◀ layout change: RVA 0xF038 → 0xF04C; 1709 · KB4088776/KB4089848
             ["48f16ce75fe0d57322ddef6b8f3c1ca89f15e65ca7ba60828e85bd4bdebe3665"] = new(0xF04C, 24, "10.0.16299.1004"), // 1709 · KB4487021/KB4489886
 
@@ -70,11 +71,11 @@ public static class HidOverGattLayouts
             ["74cec06c599ccea1d113efd8b29a9487f01099a7168de59f0a02a4bdeac2c5c4"] = new(0xEB64, 24, "10.0.18362.1316"), // 1909 · KB4598229/KB4598298
 
             // ── Windows 10 2004 / 20H2 / 21H1 / 21H2 / 22H2 · 10.0.19041 ─────────────────────────
-            //     9 verified patches · RVA chain: 0xF1B8 → 0xF378 · MAC offset: 24
+            //     10 verified patches · RVA chain: 0xF1B8 → 0xF378 · MAC offset: 24
             ["19dc8cb52c2bdf577bfc9451719f7bfd267671dbf501a56ad58eb903f8426c20"] = new(0xF1B8, 24, "10.0.19041.1"), // 2004, 20H2
             ["bd21283baeaa3d01058bce30323b4f930bbd061b68366773a29376684b27e62b"] = new(0xF1B8, 24, "10.0.19041.746"), // 2004, 20H2, 21H1, 21H2, 22H2 · KB4598242/KB4598291
             ["440a7fec332fa1d4c03070e000c632d1b1a433b13d46434f95606ff8e548848b"] = new(0xF1B8, 24, "10.0.19041.1001"),
-            //     ? 10.0.19041.3570 · e74b913a4603… · INFERRED 0xF1B8, 24 (SAME between 19041.1001..19041.3636) · unverified, not in lookup table · KB5031356
+            ["e74b913a4603d8a52ad5e0046839c7937cff2d75cb7c03f8c0c92bd6941f3d03"] = new(0xF1B8, 24, "10.0.19041.3570"), // 21H2 · KB5031356
             ["68347e2a71a5204066be5dc2533de9b139c32265e5a8ad31323ef1388e754a83"] = new(0xF1B8, 24, "10.0.19041.3636"), // 21H2, 22H2 · KB5031445/KB5032189
             ["aa5b49cc5466384d15268fa41b078da0a8cf6aa916f8b3f235d5c8d67754cd4d"] = new(0xF1B8, 24, "10.0.19041.4170"),
             ["8d8f902eba79fca768442b562a43a986b5c5c2b7088f78e7a865e6525fb0f7f1"] = new(0xF1B8, 24, "10.0.19041.4355"), // 21H2, 22H2 · KB5036979/KB5037768
@@ -83,8 +84,9 @@ public static class HidOverGattLayouts
             ["c3ecffe0efcaf9b540d87d9e818c4742a79f6435fbb96ac2a6af937372bf7afe"] = new(0xF378, 24, "10.0.19041.7811"),
 
             // ── Windows 11 21H2 · 10.0.22000 ─────────────────────────────────────────────────────
-            //     5 verified patches · RVA chain: 0x135C4 · MAC offset: 24
+            //     6 verified patches · RVA chain: 0x135C4 · MAC offset: 24
             ["7f8b32d7c9871957a6432f28cb7181c2cb72dbe84e49d7fb7966a340210fca3f"] = new(0x135C4, 24, "10.0.22000.1"), // 11-21H2
+            ["e8e9af097de4f5665616aeda11d4a91e95836a6742da39a3d4bb6e94d1c811ed"] = new(0x135C4, 24, "10.0.22000.652"), // 11-21H2 · KB5012643
             ["cf1a68e877f582b64fcd47a615e43450e79e962395c5b09c595de2f6efefeb4f"] = new(0x135C4, 24, "10.0.22000.653"), // 11-21H2 · KB5013943/KB5014019
             ["c69e3628088f395d8395a51f470d126ca47e3cadcd182aa4d0a308ef967ddae9"] = new(0x135C4, 24, "10.0.22000.1696"),
             ["15b4e485a0bb9bf06e875e95178f14f8c4842b8a450f220a87b111a9cc144a1d"] = new(0x135C4, 24, "10.0.22000.2600"), // 11-21H2 · KB5032192/KB5033369
@@ -171,13 +173,14 @@ public static class HidOverGattLayouts
             ["63633289822aa0157adb32e0ec062bf0f3cb31db25bdfc92eb8e39cea0a5475a"] = new(0x18DAC, 8, "10.0.26100.9818"), // 11-24H2, 11-25H2 · KB5127936/KB5132057
 
             // ── Windows 11 26H1 · 10.0.28000 ─────────────────────────────────────────────────────
-            //     24 verified patches · RVA chain: 0x18F74 → 0x186AC → 0x1819C → 0x1828C → 0x15FAC → 0x169EC → 0x15FAC → 0x15F9C → 0x18F64 → 0x18F74 → 0x18F64 → 0x18F74 · MAC offset: 8 → 24 → 8
+            //     25 verified patches · RVA chain: 0x18F74 → 0x186AC → 0x1819C → 0x1828C → 0x1826C → 0x1828C → 0x15FAC → 0x169EC → 0x15FAC → 0x15F9C → 0x18F64 → 0x18F74 → 0x18F64 → 0x18F74 · MAC offset: 8 → 24 → 8
             ["404a1b1181c64c02b9b5ca69bbeb09a48d247378c5a249b6c72985273fca0f9e"] = new(0x18F74, 8, null), // 11-26H1 · KB5132265/KB5135564
             ["f1b6274eca6941a8fbc66b59734d0e3ed7a330907612785ba651d63b2356aa6d"] = new(0x186AC, 24, "10.0.28000.1"), // ◀ layout change: RVA 0x18F74 → 0x186AC, MAC offset 8 → 24
             ["69fd00fcdc7164ce3fed849978edf093eac4d88f27a6e53d536debed65aa7035"] = new(0x186AC, 24, "10.0.28000.4"),
             ["706da7971d192bc39f575f4a6e2123112d38c35df0541f3dcc52c7808699b0a2"] = new(0x1819C, 24, "10.0.28000.1516"), // ◀ layout change: RVA 0x186AC → 0x1819C; 11-26H1 · KB5077179/KB5077239
             ["e697c015864c87585265731c398d107d16e6a99a7d458cff80ef6c7041d29d69"] = new(0x1828C, 24, "10.0.28000.1873"), // ◀ layout change: RVA 0x1819C → 0x1828C
-            ["cf80fe81f0bd89e8bdaed04d000339231461b7ca07fb80f62c4e9b8f3d113929"] = new(0x1828C, 24, "10.0.28000.2179"), // 11-26H1 · KB5089570/KB5095051
+            ["e1a9914ca86c214326466a8c5e4634b0f0654d8b96b4aedca39ebeee1e10bb0a"] = new(0x1826C, 24, "10.0.28000.1896"), // ◀ layout change: RVA 0x1828C → 0x1826C; 11-26H1 · KB5083806/KB5089548
+            ["cf80fe81f0bd89e8bdaed04d000339231461b7ca07fb80f62c4e9b8f3d113929"] = new(0x1828C, 24, "10.0.28000.2179"), // ◀ layout change: RVA 0x1826C → 0x1828C; 11-26H1 · KB5089570/KB5095051
             ["dbb06c96cfd73916672ca9ed11a1f4e63b62aa04c4938b61ce8066d69355ca1c"] = new(0x15FAC, 8, "10.0.28000.2298"), // ◀ layout change: RVA 0x1828C → 0x15FAC, MAC offset 24 → 8
             ["59d30fa244df9b34659a4466bca2a39b85cce0199cc2c7930b36dde8f1164e00"] = new(0x15FAC, 8, "10.0.28000.2302"),
             ["db56f5663a780aaa9ff2c19f7e17f0c6bfd585530d80179b384c107c32034840"] = new(0x169EC, 8, "10.0.28000.2307"), // ◀ layout change: RVA 0x15FAC → 0x169EC
