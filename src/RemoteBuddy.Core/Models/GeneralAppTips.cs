@@ -19,6 +19,16 @@ public static class GeneralAppTips
             "General_Tip_AppIntegrations_Summary",
             "app-integrations-overview"),
         new GeneralAppTip(
+            "app_native_voice_mode",
+            "General_Tip_AppNativeVoiceMode_Title",
+            "General_Tip_AppNativeVoiceMode_Summary",
+            "app-native-voice-mode"),
+        new GeneralAppTip(
+            "custom_app_integration",
+            "General_Tip_CustomAppIntegration_Title",
+            "General_Tip_CustomAppIntegration_Summary",
+            "custom-integrations"),
+        new GeneralAppTip(
             "per_app_mapping",
             "General_Tip_PerAppMapping_Title",
             "General_Tip_PerAppMapping_Summary",
@@ -37,6 +47,11 @@ public static class GeneralAppTips
             "multi_gesture",
             "General_Tip_MultiGesture_Title",
             "General_Tip_MultiGesture_Summary",
+            "button-mapping-actions"),
+        new GeneralAppTip(
+            "custom_shortcut_sequence",
+            "General_Tip_CustomShortcutSequence_Title",
+            "General_Tip_CustomShortcutSequence_Summary",
             "button-mapping-actions"),
         new GeneralAppTip(
             "hold_tap_translation",

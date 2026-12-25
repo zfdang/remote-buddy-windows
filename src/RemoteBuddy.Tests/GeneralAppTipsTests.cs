@@ -54,7 +54,7 @@ public class GeneralAppTipsTests
     public void Catalog_HasExpectedCountUniqueIdsAndLocalizedCopy()
     {
         var tips = GeneralAppTips.All;
-        Assert.Equal(15, tips.Count);
+        Assert.Equal(18, tips.Count);
         Assert.Equal(tips.Count, tips.Select(t => t.Id).Distinct(StringComparer.Ordinal).Count());
 
         var zh = AppLocalization.GetTable(AppLocalization.ChineseCode);
