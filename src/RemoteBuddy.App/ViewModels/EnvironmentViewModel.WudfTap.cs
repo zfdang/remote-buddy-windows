@@ -363,6 +363,8 @@ public partial class EnvironmentViewModel
     /// <summary>Test seam for the DLL file picker; never set in production.</summary>
     internal Func<string?>? UnknownDllPickerOverride { get; set; }
     internal string? UnknownDllUploadRootOverride { get; set; }
+    /// <summary>Test seam for revealing the prepared DLL in File Explorer; never set in production.</summary>
+    internal Action<string>? RevealDllFileActionOverride { get; set; }
 
     public bool ShowUnknownHogpDllSection => _unknownHogpDllInfo is not null;
 
@@ -424,6 +426,10 @@ public partial class EnvironmentViewModel
             OpenUrlAction(UnknownHogpDllReporter.BuildIssueUrl(info));
             _unknownHogpDllUploadStatusKind = UnknownHogpUploadStatusKind.Ready;
             _unknownHogpDllUploadStatusArg = prepared;
+            if (RevealDllFileActionOverride is { } reveal)
+                reveal(prepared);
+            else
+                UnknownHogpDllReporter.TryRevealFile(prepared);
             AppLogger.Info($"Prepared unknown hidovergatt.dll report (sha256={info.Sha256}, build={info.WindowsBuild})", "EnvironmentViewModel");
         }
         catch (Exception ex)

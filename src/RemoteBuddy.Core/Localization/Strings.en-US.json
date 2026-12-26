@@ -217,7 +217,7 @@
   "Env_Wudf_Hogp_ReportButton": "Prepare DLL & create issue",
   "Env_Wudf_Hogp_Report_PickerTitle": "Select the system microsoft.bluetooth.profiles.hidovergatt.dll",
   "Env_Wudf_Hogp_Report_Running": "Verifying DLL and preparing issue…",
-  "Env_Wudf_Hogp_Report_Ready": "Issue page opened. Drag this DLL into the editor as an attachment: {0}",
+  "Env_Wudf_Hogp_Report_Ready": "Issue page and File Explorer opened with the DLL selected. Drag this DLL into the editor as an attachment: {0}",
   "Env_Wudf_Hogp_Report_HashMismatch": "The selected file's SHA-256 does not match the current system DLL. Please select {0} from the system directory.",
   "Env_Wudf_Hogp_Report_Error": "Failed to prepare issue: {0}",
   "Env_Wudf_Hint_Reextract": "Action: RemoteBuddyHidTap.dll is missing or failed SHA-256 verification. Re-extract the complete release archive and launch as administrator.",

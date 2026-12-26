@@ -109,6 +109,32 @@ public static class UnknownHogpDllReporter
         }
     }
 
+    /// <summary>
+    /// Opens File Explorer with <paramref name="path"/> selected so the user can
+    /// drag the verified DLL into the GitHub issue editor.
+    /// </summary>
+    public static bool TryRevealFile(string path)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return false;
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"/select,\"{path}\"",
+                UseShellExecute = true
+            };
+            Process.Start(psi);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static string BuildIssueTitle(UnknownHogpDllInfo info) =>
         AppLocalization.IsChinese
             ? $"新增 hidovergatt.dll 布局支持：{info.FileVersion} ({info.Sha256[..12]})"
