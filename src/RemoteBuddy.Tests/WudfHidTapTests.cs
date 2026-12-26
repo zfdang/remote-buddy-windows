@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Net.Sockets;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Win32;
@@ -2124,11 +2126,183 @@ public class WudfHidTapTests
             Assert.True(File.Exists(Path.Combine(stagedDir, FridaGadgetAssets.DllFileName)));
             Assert.Contains("54321", File.ReadAllText(Path.Combine(stagedDir, FridaGadgetAssets.ConfigFileName)));
             Assert.Contains("const RELOAD_NONCE = 3;", File.ReadAllText(Path.Combine(stagedDir, FridaGadgetAssets.ScriptFileName)));
+
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                    new DirectoryInfo(stagedDir).GetAccessControl(AccessControlSections.Access),
+                    requireInheritance: true));
+                Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                    new FileInfo(Path.Combine(stagedDir, FridaGadgetAssets.DllFileName)).GetAccessControl(AccessControlSections.Access)));
+                Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                    new FileInfo(Path.Combine(stagedDir, FridaGadgetAssets.ConfigFileName)).GetAccessControl(AccessControlSections.Access)));
+                Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                    new FileInfo(Path.Combine(stagedDir, FridaGadgetAssets.ScriptFileName)).GetAccessControl(AccessControlSections.Access)));
+            }
         }
         finally
         {
             if (File.Exists(tempDll)) File.Delete(tempDll);
             if (Directory.Exists(runtimeDir)) Directory.Delete(runtimeDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void WudfHostInjector_StageRuntime_GrantsLocalServiceReadExecuteInRestrictedUserDirectory()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        int testPid = 900_000 + Random.Shared.Next(1000, 9999);
+        string restrictedAppDir = Path.Combine(Path.GetTempPath(), $"rb-restricted-app-{Guid.NewGuid():N}");
+        string tempDll = Path.Combine(Path.GetTempPath(), $"rb-stage-src-{Guid.NewGuid():N}.dll");
+        try
+        {
+            Directory.CreateDirectory(restrictedAppDir);
+            using var identity = WindowsIdentity.GetCurrent();
+            Assert.NotNull(identity.User);
+
+            var restrictedSecurity = new DirectorySecurity();
+            restrictedSecurity.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            restrictedSecurity.AddAccessRule(new FileSystemAccessRule(
+                identity.User!,
+                FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None,
+                AccessControlType.Allow));
+            new DirectoryInfo(restrictedAppDir).SetAccessControl(restrictedSecurity);
+
+            Assert.False(WudfHostInjector.HasLocalServiceReadExecute(
+                new DirectoryInfo(restrictedAppDir).GetAccessControl(AccessControlSections.Access)));
+
+            File.WriteAllText(tempDll, "staged-dll-payload");
+            string stagedDir = WudfHostInjector.StageRuntime(tempDll, testPid, 54321, "tok123", 3, baseDirectory: restrictedAppDir);
+
+            string runtimeRoot = Path.GetFullPath(WudfHostInjector.GetRuntimeRootDirectory(restrictedAppDir));
+            string versionDir = Path.GetFullPath(WudfHostInjector.GetRuntimeDirectory(restrictedAppDir));
+            Assert.Equal(Path.GetFullPath(WudfHostInjector.GetRuntimeDirectory(testPid, restrictedAppDir)), stagedDir);
+
+            DirectorySecurity rootAcl = new DirectoryInfo(runtimeRoot).GetAccessControl(AccessControlSections.Access);
+            Assert.False(rootAcl.AreAccessRulesProtected);
+            Assert.True(WudfHostInjector.HasLocalServiceReadExecute(rootAcl, requireInheritance: true));
+            Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                new DirectoryInfo(versionDir).GetAccessControl(AccessControlSections.Access),
+                requireInheritance: true));
+            Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                new DirectoryInfo(stagedDir).GetAccessControl(AccessControlSections.Access),
+                requireInheritance: true));
+
+            Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                new FileInfo(Path.Combine(stagedDir, FridaGadgetAssets.DllFileName)).GetAccessControl(AccessControlSections.Access)));
+            Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                new FileInfo(Path.Combine(stagedDir, FridaGadgetAssets.ConfigFileName)).GetAccessControl(AccessControlSections.Access)));
+            Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                new FileInfo(Path.Combine(stagedDir, FridaGadgetAssets.ScriptFileName)).GetAccessControl(AccessControlSections.Access)));
+        }
+        finally
+        {
+            if (File.Exists(tempDll)) File.Delete(tempDll);
+            if (Directory.Exists(restrictedAppDir)) Directory.Delete(restrictedAppDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void WudfHostInjector_StageRuntime_RepairsPreExistingProtectedRuntimeFiles()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        int testPid = 900_000 + Random.Shared.Next(1000, 9999);
+        string restrictedAppDir = Path.Combine(Path.GetTempPath(), $"rb-upgrade-app-{Guid.NewGuid():N}");
+        string tempDll = Path.Combine(Path.GetTempPath(), $"rb-stage-src-{Guid.NewGuid():N}.dll");
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            Assert.NotNull(identity.User);
+
+            string runtimeRoot = Path.GetFullPath(WudfHostInjector.GetRuntimeRootDirectory(restrictedAppDir));
+            string versionDir = Path.GetFullPath(WudfHostInjector.GetRuntimeDirectory(restrictedAppDir));
+            string runtimeDir = Path.GetFullPath(WudfHostInjector.GetRuntimeDirectory(testPid, restrictedAppDir));
+            Directory.CreateDirectory(runtimeDir);
+
+            string dllPath = Path.Combine(runtimeDir, FridaGadgetAssets.DllFileName);
+            string configPath = Path.Combine(runtimeDir, FridaGadgetAssets.ConfigFileName);
+            string scriptPath = Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName);
+
+            File.WriteAllText(tempDll, "staged-dll-payload");
+            File.Copy(tempDll, dllPath, overwrite: true);
+            File.WriteAllText(configPath, WudfGadgetScript.BuildConfigJson(54321, "tok123", 3), new UTF8Encoding(false));
+            File.WriteAllText(scriptPath, WudfGadgetScript.BuildScriptSource(54321, "tok123", 3), new UTF8Encoding(false));
+
+            static DirectorySecurity BuildUserOnlyDirSecurity(SecurityIdentifier userSid)
+            {
+                var security = new DirectorySecurity();
+                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+                security.AddAccessRule(new FileSystemAccessRule(
+                    userSid,
+                    FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow));
+                return security;
+            }
+
+            static FileSecurity BuildUserOnlyFileSecurity(SecurityIdentifier userSid)
+            {
+                var security = new FileSecurity();
+                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+                security.AddAccessRule(new FileSystemAccessRule(
+                    userSid,
+                    FileSystemRights.FullControl,
+                    AccessControlType.Allow));
+                return security;
+            }
+
+            foreach (string dir in new[] { runtimeRoot, versionDir, runtimeDir })
+            {
+                new DirectoryInfo(dir).SetAccessControl(BuildUserOnlyDirSecurity(identity.User!));
+                Assert.False(WudfHostInjector.HasLocalServiceReadExecute(
+                    new DirectoryInfo(dir).GetAccessControl(AccessControlSections.Access),
+                    requireInheritance: true));
+            }
+
+            foreach (string file in new[] { dllPath, configPath, scriptPath })
+            {
+                new FileInfo(file).SetAccessControl(BuildUserOnlyFileSecurity(identity.User!));
+                Assert.False(WudfHostInjector.HasLocalServiceReadExecute(
+                    new FileInfo(file).GetAccessControl(AccessControlSections.Access)));
+            }
+
+            string stagedDir = WudfHostInjector.StageRuntime(tempDll, testPid, 54321, "tok123", 3, baseDirectory: restrictedAppDir);
+            Assert.Equal(runtimeDir, stagedDir);
+
+            foreach (string dir in new[] { runtimeRoot, versionDir, runtimeDir })
+            {
+                Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                    new DirectoryInfo(dir).GetAccessControl(AccessControlSections.Access),
+                    requireInheritance: true));
+            }
+
+            foreach (string file in new[] { dllPath, configPath, scriptPath })
+            {
+                Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                    new FileInfo(file).GetAccessControl(AccessControlSections.Access)));
+            }
+
+            // Directly verify EnsureLocalServiceFileReadExecute repairs a protected file without rewriting it.
+            string standaloneFile = Path.Combine(restrictedAppDir, "untouched.js");
+            File.WriteAllText(standaloneFile, "keep");
+            new FileInfo(standaloneFile).SetAccessControl(BuildUserOnlyFileSecurity(identity.User!));
+            Assert.False(WudfHostInjector.HasLocalServiceReadExecute(
+                new FileInfo(standaloneFile).GetAccessControl(AccessControlSections.Access)));
+            WudfHostInjector.EnsureLocalServiceFileReadExecute(standaloneFile);
+            Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                new FileInfo(standaloneFile).GetAccessControl(AccessControlSections.Access)));
+        }
+        finally
+        {
+            if (File.Exists(tempDll)) File.Delete(tempDll);
+            if (Directory.Exists(restrictedAppDir)) Directory.Delete(restrictedAppDir, recursive: true);
         }
     }
 

@@ -3,6 +3,8 @@
 
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Platform.Windows.Bluetooth;
@@ -54,6 +56,12 @@ public static class WudfHostInjector
     private const int ERROR_NO_MORE_FILES = 18;
     private const uint TH32CS_SNAPMODULE = 0x00000008;
     private const uint TH32CS_SNAPMODULE32 = 0x00000010;
+
+    private static SecurityIdentifier? _localServiceSid;
+
+    [SupportedOSPlatform("windows")]
+    private static SecurityIdentifier GetLocalServiceSid() =>
+        _localServiceSid ??= new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct LUID { public uint LowPart; public int HighPart; }
@@ -137,11 +145,18 @@ public static class WudfHostInjector
     private static extern bool AdjustTokenPrivileges(IntPtr TokenHandle, bool DisableAllPrivileges,
         ref TOKEN_PRIVILEGES NewState, uint BufferLength, IntPtr PreviousState, IntPtr ReturnLength);
 
-    public static string GetRuntimeDirectory()
+    internal static string GetRuntimeRootDirectory(string? baseDirectory = null)
+    {
+        string root = string.IsNullOrWhiteSpace(baseDirectory) ? AppContext.BaseDirectory : baseDirectory;
+        return Path.Combine(root, "HidRuntime");
+    }
+
+    public static string GetRuntimeDirectory() => GetRuntimeDirectory(baseDirectory: null);
+
+    internal static string GetRuntimeDirectory(string? baseDirectory)
     {
         return Path.Combine(
-            AppContext.BaseDirectory,
-            "HidRuntime",
+            GetRuntimeRootDirectory(baseDirectory),
             $"{FridaGadgetAssets.Version}-x64-{FridaGadgetAssets.DllSha256[..12]}");
     }
 
@@ -150,11 +165,13 @@ public static class WudfHostInjector
     /// WUDFHost.exe processes never overwrite each other's Gadget config/script or trigger
     /// cross-device reloads.
     /// </summary>
-    public static string GetRuntimeDirectory(int hostPid)
+    public static string GetRuntimeDirectory(int hostPid) => GetRuntimeDirectory(hostPid, baseDirectory: null);
+
+    internal static string GetRuntimeDirectory(int hostPid, string? baseDirectory)
     {
         if (hostPid <= 0)
             throw new ArgumentOutOfRangeException(nameof(hostPid), "Host PID must be positive.");
-        return Path.Combine(GetRuntimeDirectory(), $"pid-{hostPid}");
+        return Path.Combine(GetRuntimeDirectory(baseDirectory), $"pid-{hostPid}");
     }
 
     public static WudfInjectResult EnsureInjected(int hostPid, int listenPort, string sessionToken) =>
@@ -247,8 +264,11 @@ public static class WudfHostInjector
             if (!Directory.Exists(runtimeDir) || (!File.Exists(configPath) && !File.Exists(scriptPath)))
                 return;
 
+            EnsureLocalServiceDirectoryReadExecute(runtimeDir);
             WriteTextFile(configPath, WudfGadgetScript.BuildConfigJson(0, string.Empty));
             WriteTextFile(scriptPath, WudfGadgetScript.BuildScriptSource(0, string.Empty));
+            EnsureLocalServiceFileReadExecute(configPath);
+            EnsureLocalServiceFileReadExecute(scriptPath);
             AppLogger.Info($"WUDFHostInjector: disarmed runtime config and script for PID {hostPid} in {runtimeDir}", "WudfHostInjector");
         }
         catch (Exception ex)
@@ -278,15 +298,25 @@ public static class WudfHostInjector
         return trimmed.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 
-    internal static string StageRuntime(string bundledDll, int hostPid, int listenPort, string sessionToken, long reloadNonce)
+    internal static string StageRuntime(string bundledDll, int hostPid, int listenPort, string sessionToken, long reloadNonce, string? baseDirectory = null)
     {
-        string baseDir = Path.GetFullPath(GetRuntimeDirectory());
+        string runtimeRoot = Path.GetFullPath(GetRuntimeRootDirectory(baseDirectory));
+        Directory.CreateDirectory(runtimeRoot);
+        if (OperatingSystem.IsWindows())
+            EnsureLocalServiceDirectoryReadExecute(runtimeRoot);
+
+        string baseDir = Path.GetFullPath(GetRuntimeDirectory(baseDirectory));
         Directory.CreateDirectory(baseDir);
         if (OperatingSystem.IsWindows())
+        {
+            EnsureLocalServiceDirectoryReadExecute(baseDir);
             TryCleanupExitedHostDirectories(baseDir, hostPid);
+        }
 
-        string runtimeDir = Path.GetFullPath(GetRuntimeDirectory(hostPid));
+        string runtimeDir = Path.GetFullPath(GetRuntimeDirectory(hostPid, baseDirectory));
         Directory.CreateDirectory(runtimeDir);
+        if (OperatingSystem.IsWindows())
+            EnsureLocalServiceDirectoryReadExecute(runtimeDir);
 
         string dllPath = Path.Combine(runtimeDir, FridaGadgetAssets.DllFileName);
         if (!File.Exists(dllPath) || !FridaGadgetAssets.VerifyDllHash(dllPath, out _))
@@ -303,14 +333,129 @@ public static class WudfHostInjector
             }
         }
 
+        string configPath = Path.Combine(runtimeDir, FridaGadgetAssets.ConfigFileName);
+        string scriptPath = Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName);
         WriteTextFile(
-            Path.Combine(runtimeDir, FridaGadgetAssets.ConfigFileName),
+            configPath,
             WudfGadgetScript.BuildConfigJson(listenPort, sessionToken, reloadNonce));
         WriteTextFile(
-            Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName),
+            scriptPath,
             WudfGadgetScript.BuildScriptSource(listenPort, sessionToken, reloadNonce));
 
+        if (OperatingSystem.IsWindows())
+        {
+            EnsureLocalServiceFileReadExecute(dllPath);
+            EnsureLocalServiceFileReadExecute(configPath);
+            EnsureLocalServiceFileReadExecute(scriptPath);
+        }
+
         return runtimeDir;
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static bool HasLocalServiceReadExecute(DirectorySecurity security, bool requireInheritance = false)
+    {
+        SecurityIdentifier localServiceSid = GetLocalServiceSid();
+        const InheritanceFlags requiredInheritance = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+        bool allowed = false;
+
+        foreach (FileSystemAccessRule rule in security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)))
+        {
+            if (rule.IdentityReference is not SecurityIdentifier sid || sid != localServiceSid)
+                continue;
+
+            if (rule.AccessControlType == AccessControlType.Deny &&
+                (rule.FileSystemRights & FileSystemRights.ReadAndExecute) != 0)
+            {
+                return false;
+            }
+
+            if (rule.AccessControlType != AccessControlType.Allow)
+                continue;
+            if ((rule.PropagationFlags & PropagationFlags.InheritOnly) != 0)
+                continue;
+            if ((rule.FileSystemRights & FileSystemRights.ReadAndExecute) != FileSystemRights.ReadAndExecute)
+                continue;
+            if (requireInheritance && (rule.InheritanceFlags & requiredInheritance) != requiredInheritance)
+                continue;
+
+            allowed = true;
+        }
+
+        return allowed;
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static bool HasLocalServiceReadExecute(FileSecurity security)
+    {
+        SecurityIdentifier localServiceSid = GetLocalServiceSid();
+        bool allowed = false;
+
+        foreach (FileSystemAccessRule rule in security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)))
+        {
+            if (rule.IdentityReference is not SecurityIdentifier sid || sid != localServiceSid)
+                continue;
+
+            if (rule.AccessControlType == AccessControlType.Deny &&
+                (rule.FileSystemRights & FileSystemRights.ReadAndExecute) != 0)
+            {
+                return false;
+            }
+
+            if (rule.AccessControlType == AccessControlType.Allow &&
+                (rule.FileSystemRights & FileSystemRights.ReadAndExecute) == FileSystemRights.ReadAndExecute)
+            {
+                allowed = true;
+            }
+        }
+
+        return allowed;
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static void EnsureLocalServiceDirectoryReadExecute(string path)
+    {
+        try
+        {
+            var dirInfo = new DirectoryInfo(path);
+            DirectorySecurity security = dirInfo.GetAccessControl(AccessControlSections.Access);
+            if (HasLocalServiceReadExecute(security, requireInheritance: true))
+                return;
+
+            security.AddAccessRule(new FileSystemAccessRule(
+                GetLocalServiceSid(),
+                FileSystemRights.ReadAndExecute,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None,
+                AccessControlType.Allow));
+            dirInfo.SetAccessControl(security);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"WUDFHostInjector: failed to grant LOCAL SERVICE read/execute ACL on directory {path}: {ex.Message}", "WudfHostInjector");
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static void EnsureLocalServiceFileReadExecute(string path)
+    {
+        try
+        {
+            var fileInfo = new FileInfo(path);
+            FileSecurity security = fileInfo.GetAccessControl(AccessControlSections.Access);
+            if (HasLocalServiceReadExecute(security))
+                return;
+
+            security.AddAccessRule(new FileSystemAccessRule(
+                GetLocalServiceSid(),
+                FileSystemRights.ReadAndExecute,
+                AccessControlType.Allow));
+            fileInfo.SetAccessControl(security);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"WUDFHostInjector: failed to grant LOCAL SERVICE read/execute ACL on file {path}: {ex.Message}", "WudfHostInjector");
+        }
     }
 
     [SupportedOSPlatform("windows")]
