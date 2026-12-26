@@ -104,8 +104,11 @@
   manifest，但尚未定位到 `700da4e1…` 对应的 PA30 块。
   这 2 条仍需用户提供 DLL 本体或留存的 MSU 才能验证入表。
 - **Winbindex Insider 数据集**（`https://m417z.com/winbindex-data-insider/by_filename_compressed/0a/microsoft.bluetooth.profiles.hidovergatt.dll.json.gz`，
-  `0a` = `(djb2Hash(文件名) & 0xFF)`）共 188 条，162 条带 `virtualSize`，133 条不在布局表（111 条可直接下载），
-  是 issue #224 `10.0.26100.8941`（`dc7d7ea4...` / `6349965F46000` / 26320.10270）的来源；完整推导与候选链接算法见 [maintenance.md](maintenance.md) 第 3 节。
+  `0a` = `(djb2Hash(文件名) & 0xFF)`）共 188 条，162 条带 `virtualSize`；按 `machineType` 分为 x64 95 条、ARM64 88 条、i386 5 条。
+  x64 中 55 条已在布局表，剩余 40 条缺口有 26 条可经精确 MSDL 键下载并 probe（MAC 偏移待反汇编确认），
+  是 issue #224 `10.0.26100.8941`（`dc7d7ea4...` / `6349965F46000` / 26320.10270）的来源；
+  获取流程已规范化进 `hogp_layout_tool.py fetch`（自动回退 Insider）与 `sync --insider` / `hogp_msdl_harvest.py --insider`，
+  详见 [maintenance.md](maintenance.md) 第 3 节。
 - **剩余 2 条缺口的 Insider + MSDL 枚举实测（均无解）**：`95f679f4...`（15063.2614）与 `0f19180e...`（16299.248）
   在 Insider 分片中均无条目；主 x64 索引已给出精确 `virtualSize`（两者均 `0x2F000`），但精确 MSDL 键仅撞库返回
   `b602b39c...` 与 `d484bf2d...`。固定各自 timestamp 枚举 `SizeOfImage = 0x10000..0x7F000`（步进 `0x1000`，

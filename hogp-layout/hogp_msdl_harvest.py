@@ -9,7 +9,7 @@ pool expansion those collision results are still genuine PE DLLs and useful as
 ApplyDeltaB sources, so this script saves each download under its real SHA-256.
 
 Usage:
-    python3 hogp-layout/hogp_msdl_harvest.py [--cache <dir>] [--workers 6]
+    python3 hogp-layout/hogp_msdl_harvest.py [--cache <dir>] [--workers 6] [--insider]
 
 Run `hogp_pa30_match.py` afterwards against the expanded pool.
 """
@@ -23,7 +23,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-from hogp_layout_tool import TARGET_FILE, load_winbindex, msdl_symbol_url
+from hogp_layout_tool import IMAGE_FILE_MACHINE_AMD64, TARGET_FILE, load_winbindex, msdl_candidate_urls
 
 
 def grab(cache: Path, item: tuple[str, str, str]) -> tuple[str, str, str, str | None, bool]:
@@ -49,15 +49,19 @@ def main() -> int:
     parser.add_argument("--cache", type=Path,
                         default=Path(tempfile.gettempdir()) / "hogp-layout-cache")
     parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--insider", action="store_true", help="harvest the Winbindex Insider dataset")
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
 
-    index = load_winbindex(args.cache)
+    index = load_winbindex(args.cache, insider=args.insider)
     items = []
     for sha, entry in index.items():
         fi = entry["fileInfo"]
-        items.append((sha, msdl_symbol_url(TARGET_FILE, fi["timestamp"], fi["virtualSize"]),
-                      fi.get("version", "")))
+        if fi.get("machineType", IMAGE_FILE_MACHINE_AMD64) != IMAGE_FILE_MACHINE_AMD64:
+            continue
+        urls = msdl_candidate_urls(fi)
+        if urls:
+            items.append((sha, urls[0], fi.get("version", "")))
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
         results = list(ex.map(lambda it: grab(args.cache, it), items))
 

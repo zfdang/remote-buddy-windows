@@ -19,18 +19,17 @@
 # 查看 DLL 的哈希、PDB 符号 RVA、MAC 偏移提示，并与现有布局表比对
 python3 hogp-layout/hogp_layout_tool.py probe <dll-path> [--pdb <pdb-path>] [--json]
 
-# 按 SHA-256 从 Winbindex 主 x64 索引 + 微软符号服务器下载 DLL，校验哈希后自动 probe（撞库则拒绝）
-# Insider 独有哈希按 maintenance.md 第 3 节手工查 Insider 分片并构造 MSDL 链接
-python3 hogp-layout/hogp_layout_tool.py fetch <sha256> [--dir <cache-dir>]
+# 按 SHA-256 从 Winbindex 主 x64 → Insider 索引 + 微软符号服务器下载 DLL，校验哈希后自动 probe
+python3 hogp-layout/hogp_layout_tool.py fetch <sha256> [--dir <cache-dir>] [--insider]
 
-# 列出 Winbindex x64 全量索引与内置布局表的差异
-python3 hogp-layout/hogp_layout_tool.py sync [--branch 19041]
+# 列出 Winbindex x64 索引与内置布局表的差异（--insider 切到 Insider 数据集）
+python3 hogp-layout/hogp_layout_tool.py sync [--branch 19041] [--insider]
 
 # 由 probe 的 JSON 生成可直接粘贴到 HidOverGattLayouts.cs 的条目
 python3 hogp-layout/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
 
-# 批量拉取 Winbindex 全部 MSDL URL，保留撞库返回的真实 PE 以扩充源池
-python3 hogp-layout/hogp_msdl_harvest.py [--cache <cache-dir>]
+# 批量拉取 Winbindex 全部 x64 MSDL URL，保留撞库返回的真实 PE 以扩充源池
+python3 hogp-layout/hogp_msdl_harvest.py [--cache <cache-dir>] [--insider]
 
 # 用本地真实 PE 源池迭代匹配 PA30 差分块，按 TargetHash 校验并还原完整 DLL（Windows）
 python3 hogp-layout/hogp_pa30_match.py <source-dir> <patch-dir> [<patch-dir> ...]
