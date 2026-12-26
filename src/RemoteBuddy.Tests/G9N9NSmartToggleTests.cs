@@ -1392,58 +1392,6 @@ public class G9N9NSmartToggleTests
         Assert.Equal(BluetoothSessionState.Idle, manager.SessionStateForTest);
         Assert.Equal(["start"], events);
     }
-}
-
-[Collection("AppLogger")]
-public class G9N9NAudioStopLoggingTests
-{
-    [Fact]
-    public void WinRtBluetoothManager_AudioStopInHandsFreeActive_LogsPhaseAndReasonInsteadOfLongHold()
-    {
-        if (!OperatingSystem.IsWindows()) return;
-
-        string tempLogDir = Path.Combine(Path.GetTempPath(), $"vib-audiostop-log-{Guid.NewGuid():N}");
-        try
-        {
-            AppLogger.ResetForTesting();
-            AppLogger.Initialize(tempLogDir);
-
-            using var manager = new WinRtBluetoothManager();
-            manager.ConnectedDeviceNameOverride = "Chromecast Remote";
-            manager.VoiceButtonMode = G9N9NVoiceButtonMode.SmartToggle;
-            manager.SetSessionStateForTest(
-                BluetoothSessionState.Streaming,
-                sessionId: 0,
-                smartTogglePhase: G9N9NSmartToggleSession.Phase.HandsFreeActive);
-
-            manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStop, 0x04]);
-
-            string logText = File.ReadAllText(AppLogger.CurrentLogFilePath);
-            Assert.Contains("Phase=HandsFreeActive", logText);
-            Assert.Contains("Reason=0x04", logText);
-            Assert.DoesNotContain("after 0.7s hold", logText);
-            Assert.DoesNotContain("after >= 0.7s hold", logText);
-        }
-        finally
-        {
-            AppLogger.ResetForTesting();
-            if (Directory.Exists(tempLogDir)) Directory.Delete(tempLogDir, recursive: true);
-        }
-    }
-    [Fact]
-    public void PhysicalPressElapsed_TracksPressAndRecordedRelease()
-    {
-        var session = new G9N9NSmartToggleSession();
-        Assert.Equal(-1, session.GetPhysicalPressElapsedMs(2000));
-
-        session.BeginPhysicalPress(1000);
-        Assert.Equal(300, session.GetPhysicalPressElapsedMs(1300));
-        Assert.True(session.RecordShortReleaseDuringPreparation(isRemoteStop: true, localCloseRequested: false, nowMs: 1250));
-        Assert.Equal(250, session.GetPhysicalPressElapsedMs(3000));
-
-        session.Reset();
-        Assert.Equal(-1, session.GetPhysicalPressElapsedMs(4000));
-    }
 
     [Theory]
     [InlineData("StartSearch")]
@@ -1544,5 +1492,57 @@ public class G9N9NAudioStopLoggingTests
         // Disconnect clears state cleanly so a reconnected device starts fresh.
         manager.Disconnect();
         Assert.Equal(BluetoothSessionState.Idle, manager.SessionStateForTest);
+    }
+}
+
+[Collection("AppLogger")]
+public class G9N9NAudioStopLoggingTests
+{
+    [Fact]
+    public void WinRtBluetoothManager_AudioStopInHandsFreeActive_LogsPhaseAndReasonInsteadOfLongHold()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        string tempLogDir = Path.Combine(Path.GetTempPath(), $"vib-audiostop-log-{Guid.NewGuid():N}");
+        try
+        {
+            AppLogger.ResetForTesting();
+            AppLogger.Initialize(tempLogDir);
+
+            using var manager = new WinRtBluetoothManager();
+            manager.ConnectedDeviceNameOverride = "Chromecast Remote";
+            manager.VoiceButtonMode = G9N9NVoiceButtonMode.SmartToggle;
+            manager.SetSessionStateForTest(
+                BluetoothSessionState.Streaming,
+                sessionId: 0,
+                smartTogglePhase: G9N9NSmartToggleSession.Phase.HandsFreeActive);
+
+            manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStop, 0x04]);
+
+            string logText = File.ReadAllText(AppLogger.CurrentLogFilePath);
+            Assert.Contains("Phase=HandsFreeActive", logText);
+            Assert.Contains("Reason=0x04", logText);
+            Assert.DoesNotContain("after 0.7s hold", logText);
+            Assert.DoesNotContain("after >= 0.7s hold", logText);
+        }
+        finally
+        {
+            AppLogger.ResetForTesting();
+            if (Directory.Exists(tempLogDir)) Directory.Delete(tempLogDir, recursive: true);
+        }
+    }
+    [Fact]
+    public void PhysicalPressElapsed_TracksPressAndRecordedRelease()
+    {
+        var session = new G9N9NSmartToggleSession();
+        Assert.Equal(-1, session.GetPhysicalPressElapsedMs(2000));
+
+        session.BeginPhysicalPress(1000);
+        Assert.Equal(300, session.GetPhysicalPressElapsedMs(1300));
+        Assert.True(session.RecordShortReleaseDuringPreparation(isRemoteStop: true, localCloseRequested: false, nowMs: 1250));
+        Assert.Equal(250, session.GetPhysicalPressElapsedMs(3000));
+
+        session.Reset();
+        Assert.Equal(-1, session.GetPhysicalPressElapsedMs(4000));
     }
 }
