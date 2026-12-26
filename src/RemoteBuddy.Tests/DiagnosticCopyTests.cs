@@ -191,15 +191,40 @@ public class DiagnosticCopyTests : IDisposable
     [Fact]
     public void AppLogger_GetRecentLogLines_CapsAt300LinesInChronologicalOrder()
     {
-        for (int i = 1; i <= 350; i++)
+        const int totalEntries = 350;
+        string runToken = $"DiagEntry-{Guid.NewGuid():N}-";
+        for (int i = 1; i <= totalEntries; i++)
         {
-            AppLogger.Info($"DiagEntry-{i:D3}", "TestComp");
+            AppLogger.Info($"{runToken}{i:D3}", "TestComp");
         }
 
         var lines = AppLogger.GetRecentLogLines();
         Assert.Equal(AppLogger.DiagnosticLogLineLimit, lines.Count);
-        Assert.Contains("DiagEntry-051", lines[0]);
-        Assert.Contains("DiagEntry-350", lines[^1]);
+
+        var matchedIndices = new List<int>();
+        foreach (string line in lines)
+        {
+            int tokenPos = line.IndexOf(runToken, StringComparison.Ordinal);
+            if (tokenPos < 0)
+                continue;
+            int numStart = tokenPos + runToken.Length;
+            Assert.True(int.TryParse(line.AsSpan(numStart, 3), out int seq),
+                $"Failed to parse sequence number from log line: {line}");
+            matchedIndices.Add(seq);
+        }
+
+        // Background tasks from earlier ViewModels may interleave a few log lines into app.log,
+        // so assert the cap, eviction of the oldest entries, and a contiguous chronological tail.
+        Assert.NotEmpty(matchedIndices);
+        Assert.InRange(matchedIndices.Count, AppLogger.DiagnosticLogLineLimit - 50, AppLogger.DiagnosticLogLineLimit);
+        Assert.Equal(totalEntries, matchedIndices[^1]);
+        Assert.Equal(totalEntries - matchedIndices.Count + 1, matchedIndices[0]);
+        Assert.True(matchedIndices[0] >= totalEntries - AppLogger.DiagnosticLogLineLimit + 1,
+            $"Expected oldest entries to be evicted by the {AppLogger.DiagnosticLogLineLimit}-line cap, but first retained index was {matchedIndices[0]}.");
+        for (int i = 1; i < matchedIndices.Count; i++)
+        {
+            Assert.Equal(matchedIndices[i - 1] + 1, matchedIndices[i]);
+        }
     }
 
     [Fact]

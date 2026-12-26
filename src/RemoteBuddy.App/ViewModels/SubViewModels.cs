@@ -389,7 +389,7 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
                         ? HidDeviceReader.QueryDeviceInfo(path)
                         : null;
                     info ??= HidDeviceReader.FindBestDevice(address);
-                    if (elapsed.ElapsedMilliseconds >= 100)
+                    if (!_disposed && elapsed.ElapsedMilliseconds >= 100)
                         AppLogger.Info($"HID details lookup: addr=0x{address:X12}, elapsedMs={elapsed.ElapsedMilliseconds}", "DevicesViewModel");
                     return info;
                 }).ConfigureAwait(false);

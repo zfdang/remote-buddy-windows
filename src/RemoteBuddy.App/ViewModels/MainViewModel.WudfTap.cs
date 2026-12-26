@@ -230,7 +230,8 @@ public partial class MainViewModel
             }
             catch (Exception ex)
             {
-                AppLogger.Warn($"Background WUDFHost tap sync failed: {ex.Message}", "MainViewModel");
+                if (!_disposed)
+                    AppLogger.Warn($"Background WUDFHost tap sync failed: {ex.Message}", "MainViewModel");
             }
         });
     }
