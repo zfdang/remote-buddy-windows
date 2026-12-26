@@ -244,7 +244,7 @@ public sealed class CommonPhraseStoreTests : IDisposable
         routing.Open("hid:a", CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
         Assert.Equal(CommonPhraseRoutingAction.Close, routing.Handle(RemoteButton.Back, true, "hid:a").Action);
         routing.Open("hid:a", CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
-        Assert.Equal(CommonPhraseRoutingAction.Close, routing.Handle(RemoteButton.Home, true, "hid:a").Action);
+        Assert.Equal(CommonPhraseRoutingAction.Insert, routing.Handle(RemoteButton.Home, true, "hid:a").Action);
         routing.Open("hid:b", CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
         Assert.Equal(CommonPhraseRoutingAction.Close, routing.Handle(RemoteButton.Back, true, "hid:b").Action);
 
