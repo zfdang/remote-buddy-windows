@@ -4892,4 +4892,31 @@ public class MainViewModelTests
             if (File.Exists(path)) File.Delete(path);
         }
     }
+
+    [Fact]
+    public void WudfForcedButtonRelease_CancelsPendingGestureAndPassthroughWithoutFiringClick()
+    {
+        using var pair = new TwoHogpRemotes();
+        var clock = new ControlledClock();
+        pair.Vm.ScheduleButtonGestureForTest = clock.Schedule;
+
+        // First remote holds Up (with SingleClick + LongPress) via WudfTap; second holds Up via HidReader.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.WudfTap);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, true, MainViewModel.InputSource.HidReader);
+
+        pair.Vm.OnWudfForcedButtonRelease(TwoHogpRemotes.First, RemoteButton.Up, isKeyboard: true, reason: "intercept_expired:lease_timeout");
+        // Forced release from WudfTap must not cancel a press owned by HidReader.
+        pair.Vm.OnWudfForcedButtonRelease(TwoHogpRemotes.Second, RemoteButton.Up, isKeyboard: true, reason: "intercept_expired:lease_timeout");
+        Assert.Empty(pair.Actions);
+
+        // Releasing second remote commits its click; first remote stays canceled.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, false, MainViewModel.InputSource.HidReader);
+        clock.AdvanceTo(1000);
+        Assert.Equal([ButtonAction.Paste], pair.Actions);
+
+        // First remote's next normal tap still works.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.WudfTap);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, MainViewModel.InputSource.WudfTap);
+        Assert.Equal([ButtonAction.Paste, ButtonAction.Copy], pair.Actions);
+    }
 }

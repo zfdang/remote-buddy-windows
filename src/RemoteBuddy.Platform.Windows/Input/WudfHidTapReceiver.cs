@@ -52,6 +52,7 @@ public sealed class WudfHidTapReceiver : IDisposable
 
     public event Action<ulong, RemoteButton, bool, bool>? KeyboardButtonEvent;
     public event Action<ulong, RemoteButton, bool, bool>? ConsumerButtonEvent;
+    public event Action<ulong, RemoteButton, bool, string>? ForcedButtonReleaseRequested;
     public event Action<ulong, byte[]>? HogpReportReceived;
     public event Action<ulong>? HogpReleaseAllRequested;
     public event Action<WudfTapRawEvent>? RawEventReceived;
@@ -248,7 +249,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             snapshot = [.. _targets.Values];
             writer = _isAuthenticated ? _writer : null;
         }
-        DispatchReleases(releases);
+        DispatchForcedReleases(releases, "target_removed");
         HogpReleaseAllRequested?.Invoke(address);
         if (writer != null)
         {
@@ -292,7 +293,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             writer = _isAuthenticated ? _writer : null;
         }
 
-        DispatchReleases(releases);
+        DispatchForcedReleases(releases, "targets_updated");
         foreach (ulong removedAddr in removedAddresses)
             HogpReleaseAllRequested?.Invoke(removedAddr);
 
@@ -324,12 +325,11 @@ public sealed class WudfHidTapReceiver : IDisposable
         return releases;
     }
 
-    private void DispatchReleases(List<(ulong Address, RemoteButton Button, bool IsDown, bool IsKeyboard)> releases)
+    private void DispatchForcedReleases(List<(ulong Address, RemoteButton Button, bool IsDown, bool IsKeyboard)> releases, string reason)
     {
-        foreach (var (address, btn, isDown, isKeyboard) in releases)
+        foreach (var (address, btn, _, isKeyboard) in releases)
         {
-            if (isKeyboard) KeyboardButtonEvent?.Invoke(address, btn, isDown, true);
-            else ConsumerButtonEvent?.Invoke(address, btn, isDown, true);
+            ForcedButtonReleaseRequested?.Invoke(address, btn, isKeyboard, reason);
         }
     }
 
@@ -553,7 +553,7 @@ public sealed class WudfHidTapReceiver : IDisposable
                 }
             }
 
-            DispatchReleases(releases);
+            DispatchForcedReleases(releases, "client_disconnected");
             foreach (ulong address in addresses) HogpReleaseAllRequested?.Invoke(address);
         }
     }
@@ -870,7 +870,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             SetStatusLocked(WudfTapStatus.Disconnected, $"intercept_expired:{expReason}");
         }
 
-        DispatchReleases(releases);
+        DispatchForcedReleases(releases, $"intercept_expired:{expReason}");
         foreach (ulong address in addresses) HogpReleaseAllRequested?.Invoke(address);
 
         if (writer != null && targets.Length > 0)

@@ -151,6 +151,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _activePressSource.Clear();
     }
 
+    private void CancelButtonPressForSource(ulong address, RemoteButton button, InputSource expectedSource)
+    {
+        // A forced release is cancellation, not a short tap. Do not commit a
+        // pending click or cancel a press that belongs to another source.
+        if (_activePressSource.TryGetValue((address, button), out var owner) && owner != expectedSource)
+            return;
+        if (_gestures.TryGetValue(address, out var gestures))
+            gestures.CancelButton(button);
+        StopDirectPassthrough(address, button);
+        _activePressSource.Remove((address, button));
+        _buttonLogicalDown.Remove((address, button));
+        if (ActiveOnboardingVm == null &&
+            KnownRemotes().FirstOrDefault(device => device.BluetoothAddress == address) is { } sourceDevice)
+        {
+            ShowMappingPress(button, false, sourceDevice);
+        }
+    }
+
     private void ResetDeviceGestures(ulong address)
     {
         CancelPendingShortcutSequence(address);

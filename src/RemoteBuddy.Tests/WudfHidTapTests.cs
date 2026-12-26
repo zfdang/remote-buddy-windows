@@ -436,6 +436,7 @@ public class WudfHidTapTests
         using var receiver = new WudfHidTapReceiver();
         var kbdEvents = new List<(ulong Addr, RemoteButton Btn, bool Down, bool Intercepted)>();
         var consumerEvents = new List<(ulong Addr, RemoteButton Btn, bool Down, bool Intercepted)>();
+        var forcedReleases = new List<(ulong Addr, RemoteButton Btn, bool IsKeyboard, string Reason)>();
         var hogpReports = new List<(ulong Addr, byte[] Data)>();
         var rawEvents = new List<WudfTapRawEvent>();
         var readyTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -447,9 +448,13 @@ public class WudfHidTapTests
         {
             lock (kbdEvents) kbdEvents.Add((a, b, d, i));
             if (d) readyTcs.TrySetResult();
-            else releaseTcs.TrySetResult();
         };
         receiver.ConsumerButtonEvent += (a, b, d, i) => consumerEvents.Add((a, b, d, i));
+        receiver.ForcedButtonReleaseRequested += (a, b, isKbd, reason) =>
+        {
+            lock (forcedReleases) forcedReleases.Add((a, b, isKbd, reason));
+            if (isKbd && b == RemoteButton.Menu) releaseTcs.TrySetResult();
+        };
         receiver.RawEventReceived += raw => { lock (rawEvents) rawEvents.Add(raw); };
         receiver.HogpReportReceived += (a, data) =>
         {
@@ -577,15 +582,21 @@ public class WudfHidTapTests
             }
         }
 
-        // Disconnecting while Menu is held must synthesize a release edge and request HOGP release (fail-open).
+        // Disconnecting while Menu/VolumeUp are held must emit forced release cancellations (not normal key-ups).
         await releaseTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(mac, await hogpReleaseTcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
         lock (kbdEvents)
         {
             Assert.Contains(kbdEvents, e => e.Btn == RemoteButton.Menu && e.Down && e.Intercepted);
-            Assert.Contains(kbdEvents, e => e.Btn == RemoteButton.Menu && !e.Down && e.Intercepted);
+            Assert.DoesNotContain(kbdEvents, e => e.Btn == RemoteButton.Menu && !e.Down);
         }
         Assert.Contains(consumerEvents, e => e.Btn == RemoteButton.VolumeUp && e.Down && e.Intercepted);
+        Assert.DoesNotContain(consumerEvents, e => e.Btn == RemoteButton.VolumeUp && !e.Down);
+        lock (forcedReleases)
+        {
+            Assert.Contains(forcedReleases, e => e.Addr == mac && e.Btn == RemoteButton.Menu && e.IsKeyboard && e.Reason == "client_disconnected");
+            Assert.Contains(forcedReleases, e => e.Addr == mac && e.Btn == RemoteButton.VolumeUp && !e.IsKeyboard && e.Reason == "client_disconnected");
+        }
     }
 
     [Fact]
@@ -672,14 +683,19 @@ public class WudfHidTapTests
 
         using var receiver = new WudfHidTapReceiver();
         var downTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var upTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var forcedUpTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var normalUpFired = false;
         var hogpReleaseTcs = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
         var expiredStatusTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         receiver.KeyboardButtonEvent += (_, btn, isDown, _) =>
         {
             if (btn == RemoteButton.Menu && isDown) downTcs.TrySetResult();
-            if (btn == RemoteButton.Menu && !isDown) upTcs.TrySetResult();
+            if (btn == RemoteButton.Menu && !isDown) normalUpFired = true;
+        };
+        receiver.ForcedButtonReleaseRequested += (_, btn, isKeyboard, reason) =>
+        {
+            if (btn == RemoteButton.Menu && isKeyboard) forcedUpTcs.TrySetResult(reason);
         };
         receiver.HogpReleaseAllRequested += a => hogpReleaseTcs.TrySetResult(a);
         receiver.StatusChanged += (status, reason) =>
@@ -709,7 +725,8 @@ public class WudfHidTapTests
         await downTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         await writer.WriteLineAsync(JsonSerializer.Serialize(new { kind = "intercept_expired", reason = "lease_timeout" }));
-        await upTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("intercept_expired:lease_timeout", await forcedUpTcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(normalUpFired);
         Assert.Equal(mac, await hogpReleaseTcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
         string expiredReason = await expiredStatusTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -783,6 +800,7 @@ public class WudfHidTapTests
         var hogpEvents = new List<ulong>();
         var rawEvents = new List<WudfTapRawEvent>();
         var releasedAddresses = new List<ulong>();
+        var forcedReleases = new List<(ulong Addr, RemoteButton Btn, bool IsKeyboard, string Reason)>();
         var kbdATcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var consBTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var hogpBTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -799,6 +817,10 @@ public class WudfHidTapTests
         {
             lock (consumerEvents) consumerEvents.Add((a, b, d));
             if (a == addrB && d) consBTcs.TrySetResult();
+        };
+        receiver.ForcedButtonReleaseRequested += (a, b, isKbd, reason) =>
+        {
+            lock (forcedReleases) forcedReleases.Add((a, b, isKbd, reason));
         };
         receiver.HogpReportReceived += (a, _) => { hogpEvents.Add(a); if (a == addrB) hogpBTcs.TrySetResult(); };
         receiver.RawEventReceived += raw => { lock (rawEvents) rawEvents.Add(raw); };
@@ -931,10 +953,17 @@ public class WudfHidTapTests
         await kbdBTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Contains(kbdEvents, e => e.Addr == addrB && e.Btn == RemoteButton.Menu && e.Down);
 
-        // Disconnect synthesizes release and HOGP release for the remaining device only.
+        // Disconnect emits forced release cancellation and HOGP release for the remaining device only.
         client.Close();
         await releaseTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Contains(kbdEvents, e => e.Addr == addrB && e.Btn == RemoteButton.Menu && !e.Down);
+        lock (kbdEvents)
+        {
+            Assert.DoesNotContain(kbdEvents, e => e.Addr == addrB && e.Btn == RemoteButton.Menu && !e.Down);
+        }
+        lock (forcedReleases)
+        {
+            Assert.Contains(forcedReleases, e => e.Addr == addrB && e.Btn == RemoteButton.Menu && e.IsKeyboard && e.Reason == "client_disconnected");
+        }
         Assert.Equal([addrA, addrB], releasedAddresses);
     }
 
@@ -1280,13 +1309,15 @@ public class WudfHidTapTests
             DefinitionResolver = _ => RemoteCatalog.Get(RemoteModelType.XiaomiRC003)
         };
         var downTcs = new TaskCompletionSource<(RemoteButton Button, bool Intercepted)>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var upTcs = new TaskCompletionSource<RemoteButton>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var forcedUpTcs = new TaskCompletionSource<(RemoteButton Button, string Reason)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var normalUpFired = false;
         var hogpReleaseTcs = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
         receiver.KeyboardButtonEvent += (_, btn, isDown, intercepted) =>
         {
             if (isDown) downTcs.TrySetResult((btn, intercepted));
-            else upTcs.TrySetResult(btn);
+            else normalUpFired = true;
         };
+        receiver.ForcedButtonReleaseRequested += (_, btn, _, reason) => forcedUpTcs.TrySetResult((btn, reason));
         receiver.HogpReleaseAllRequested += a => hogpReleaseTcs.TrySetResult(a);
 
         Assert.True(receiver.StartServer(target));
@@ -1323,9 +1354,11 @@ public class WudfHidTapTests
         var downEvent = await downTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal((RemoteButton.Back, false), downEvent);
 
-        // Clearing targets must synthesize release for 0xF1 (Back), release HOGP state, and send disable.
+        // Clearing targets must emit a forced release cancellation for 0xF1 (Back), release HOGP state, and send disable.
         receiver.UpdateTargets([]);
-        Assert.Equal(RemoteButton.Back, await upTcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        var forcedUp = await forcedUpTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal((RemoteButton.Back, "targets_updated"), forcedUp);
+        Assert.False(normalUpFired);
         Assert.Equal(mac, await hogpReleaseTcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
 
         string? disableLine = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
@@ -1576,6 +1609,83 @@ public class WudfHidTapTests
         Assert.Contains(addrB, receiver.ActiveAddresses);
         Assert.Equal(targetB, receiver.GetTarget(addrB));
         Assert.True(receiver.HasTarget(addrA));
+    }
+
+    [Theory]
+    [InlineData("keyboard", "expire")]
+    [InlineData("keyboard", "disconnect")]
+    [InlineData("consumer", "expire")]
+    [InlineData("consumer", "disconnect")]
+    public async Task WudfHidTapReceiver_ForcedReleaseCancelsHeldGestureWithoutCommittingClick(string channel, string trigger)
+    {
+        const string sourceKey = "11111111222233334444555555555555";
+        var target = new WudfTapTargetConfig(1, sourceKey, true);
+        using var receiver = new WudfHidTapReceiver();
+        var down = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int actions = 0;
+        var button = channel == "keyboard" ? RemoteButton.Up : RemoteButton.VolumeUp;
+        var gestures = new RemoteButtonGestures((_, _) => () => { }, _ => actions++);
+        var mapping = new ButtonMapping
+        {
+            Button = button,
+            SingleClick = new ConfiguredButtonAction { Action = ButtonAction.ArrowUp },
+            LongPress = new ConfiguredButtonAction { Action = ButtonAction.CommandReturn }
+        };
+
+        receiver.KeyboardButtonEvent += (_, btn, isDown, intercepted) =>
+        {
+            if (!intercepted || btn != mapping.Button) return;
+            if (isDown) { gestures.HandleDown(mapping); down.TrySetResult(); }
+            else gestures.HandleUp(btn);
+        };
+        receiver.ConsumerButtonEvent += (_, btn, isDown, intercepted) =>
+        {
+            if (!intercepted || btn != mapping.Button) return;
+            if (isDown) { gestures.HandleDown(mapping); down.TrySetResult(); }
+            else gestures.HandleUp(btn);
+        };
+        receiver.ForcedButtonReleaseRequested += (_, btn, _, _) =>
+        {
+            if (btn == mapping.Button) { gestures.CancelButton(btn); done.TrySetResult(); }
+        };
+
+        Assert.True(receiver.StartServer(target));
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+        using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "ready",
+            token = receiver.SessionTokenForTest,
+            pid = 4200,
+            hook_installed = true,
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+        _ = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(receiver.IsActive);
+
+        string reportPayload = channel == "keyboard"
+            ? JsonSerializer.Serialize(new { kind = "keyboard_report", raw = "010000520000000000", intercepted = true, source_key = sourceKey })
+            : JsonSerializer.Serialize(new { kind = "consumer_report", raw = "02e900", intercepted = true, source_key = sourceKey });
+        await writer.WriteLineAsync(reportPayload);
+        await down.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(0, actions);
+
+        if (trigger == "expire")
+            await writer.WriteLineAsync(JsonSerializer.Serialize(new { kind = "intercept_expired", reason = "lease_timeout" }));
+        else
+            client.Close();
+
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(0, actions);
+
+        // A real release after a fresh press still commits a single click.
+        gestures.HandleDown(mapping);
+        gestures.HandleUp(mapping.Button);
+        Assert.Equal(1, actions);
     }
 
     [Fact]

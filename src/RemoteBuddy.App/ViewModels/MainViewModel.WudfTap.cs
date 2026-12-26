@@ -327,6 +327,7 @@ public partial class MainViewModel
                     : null;
             receiver.KeyboardButtonEvent += OnWudfKeyboardButton;
             receiver.ConsumerButtonEvent += OnWudfConsumerButton;
+            receiver.ForcedButtonReleaseRequested += OnWudfForcedButtonRelease;
             receiver.HogpReportReceived += OnWudfHogpReport;
             receiver.HogpReleaseAllRequested += OnWudfHogpReleaseAll;
             Action<WudfTapStatus, string> statusHandler = (status, reason) => OnWudfTapStatusChanged(receiver, pid, status, reason);
@@ -497,6 +498,11 @@ public partial class MainViewModel
         RunOnUi(() => HandleDeviceButton(address, button, isDown, InputSource.WudfTap));
     }
 
+    internal void OnWudfForcedButtonRelease(ulong address, RemoteButton button, bool isKeyboard, string reason)
+    {
+        RunOnUi(() => CancelButtonPressForSource(address, button, InputSource.WudfTap));
+    }
+
     internal static byte ResolveHogpReportGroup(RemoteModelType model, byte[] report)
     {
         if (report.Length == 0) return 0;
@@ -579,13 +585,7 @@ public partial class MainViewModel
 
             foreach (var btn in held)
             {
-                // A forced release is cancellation, not a short tap. Do not commit a
-                // pending click or release a press that belongs to another source.
-                if (_activePressSource.TryGetValue((address, btn), out var owner) && owner != InputSource.WudfTap)
-                    continue;
-                if (_gestures.TryGetValue(address, out var gestures)) gestures.CancelButton(btn);
-                StopDirectPassthrough(address, btn);
-                HandleDeviceButton(address, btn, false, InputSource.WudfTap);
+                CancelButtonPressForSource(address, btn, InputSource.WudfTap);
             }
         }
     }
@@ -613,6 +613,7 @@ public partial class MainViewModel
         {
             receiver.KeyboardButtonEvent -= OnWudfKeyboardButton;
             receiver.ConsumerButtonEvent -= OnWudfConsumerButton;
+            receiver.ForcedButtonReleaseRequested -= OnWudfForcedButtonRelease;
             receiver.HogpReportReceived -= OnWudfHogpReport;
             receiver.HogpReleaseAllRequested -= OnWudfHogpReleaseAll;
             if (_wudfStatusHandlers.Remove(pid, out var statusHandler))
