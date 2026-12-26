@@ -4945,8 +4945,11 @@ public class MainViewModelTests
         using var reader = new StreamReader(client.GetStream(), System.Text.Encoding.UTF8);
 
         // Press held on native channel before WUDF activates.
+        // RepeatSingleClick fires Copy immediately on press; Second has SingleClick=Paste, LongPress=PlayPause.
         pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, nativeSource);
+        Assert.Equal([ButtonAction.Copy], pair.Actions);
         pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, true, MainViewModel.InputSource.HidReader);
+        Assert.Equal([ButtonAction.Copy], pair.Actions);
 
         // Activate WUDF receiver for first remote only.
         await writer.WriteLineAsync(System.Text.Json.JsonSerializer.Serialize(new
@@ -4961,13 +4964,15 @@ public class MainViewModelTests
         Assert.True(receiver.IsActive);
         pair.Vm.WudfTapReceiverOverrideForTest = addr => addr == TwoHogpRemotes.First ? receiver : null;
 
-        // Owner's release must still pass through even while WUDF is active.
+        // Release both before the 350ms repeat / 550ms long-press thresholds.
+        // First remote's owner release must still pass through even while WUDF is active.
+        clock.AdvanceTo(200);
         pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, nativeSource);
-        clock.AdvanceTo(2000);
-        Assert.Equal([ButtonAction.Copy], pair.Actions);
-
-        // Peer remote was unaffected and still commits on release.
         pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, false, MainViewModel.InputSource.HidReader);
+        Assert.Equal([ButtonAction.Copy, ButtonAction.Paste], pair.Actions);
+
+        // Advancing past repeat threshold must produce no further Copy repeats.
+        clock.AdvanceTo(2000);
         Assert.Equal([ButtonAction.Copy, ButtonAction.Paste], pair.Actions);
 
         // Next press on native source is suppressed while WUDF tap is active.
@@ -4993,21 +4998,46 @@ public class MainViewModelTests
         firstDevice.Mappings.Single(m => m.Button == RemoteButton.Up)
             .SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick });
 
+        // RepeatSingleClick fires Copy immediately on press.
         pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.RawInput);
+        Assert.Equal([ButtonAction.Copy], pair.Actions);
         pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, true, MainViewModel.InputSource.RawInput);
 
         // Simulate WUDF activation cancelling old native presses for the first remote only.
         pair.Vm.CancelActivePressesForSources(TwoHogpRemotes.First, MainViewModel.InputSource.RawInput, MainViewModel.InputSource.HidReader);
-        clock.AdvanceTo(5000);
-        Assert.Empty(pair.Actions);
 
-        // Peer remote release still commits its action.
+        // Release peer remote before the 550ms long-press threshold so it commits Paste.
         pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, false, MainViewModel.InputSource.RawInput);
-        Assert.Equal([ButtonAction.Paste], pair.Actions);
+        Assert.Equal([ButtonAction.Copy, ButtonAction.Paste], pair.Actions);
+
+        // Advancing the clock must not emit any repeat Copy from the canceled press.
+        clock.AdvanceTo(5000);
+        Assert.Equal([ButtonAction.Copy, ButtonAction.Paste], pair.Actions);
 
         // First remote's next WUDF press works cleanly.
         pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.WudfTap);
         pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, MainViewModel.InputSource.WudfTap);
-        Assert.Equal([ButtonAction.Paste, ButtonAction.Copy], pair.Actions);
+        Assert.Equal([ButtonAction.Copy, ButtonAction.Paste, ButtonAction.Copy], pair.Actions);
+    }
+
+    [Fact]
+    public void CancelActivePressesForSources_CancelsPendingLongPressWithoutFiringShortClick()
+    {
+        using var pair = new TwoHogpRemotes();
+        var clock = new ControlledClock();
+        pair.Vm.ScheduleButtonGestureForTest = clock.Schedule;
+
+        // Default TwoHogpRemotes mapping: Up has SingleClick=Copy and LongPress=PlayPause.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.RawInput);
+        Assert.Empty(pair.Actions);
+
+        pair.Vm.CancelActivePressesForSources(TwoHogpRemotes.First, MainViewModel.InputSource.RawInput, MainViewModel.InputSource.HidReader);
+        clock.AdvanceTo(1000);
+        Assert.Empty(pair.Actions);
+
+        // Subsequent normal tap via WUDF still commits Copy.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.WudfTap);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, MainViewModel.InputSource.WudfTap);
+        Assert.Equal([ButtonAction.Copy], pair.Actions);
     }
 }
