@@ -103,3 +103,10 @@
   版本未知故暂不入表）、`d484bf2d…`（`16299.251`）；`KB4074588` 外层 CAB 可见 `dual_hidbthle.inf_10.0.16299.248`
   manifest，但尚未定位到 `700da4e1…` 对应的 PA30 块。
   这 2 条仍需用户提供 DLL 本体或留存的 MSU 才能验证入表。
+- **Winbindex Insider 数据集**（`https://m417z.com/winbindex-data-insider/by_filename_compressed/0a/microsoft.bluetooth.profiles.hidovergatt.dll.json.gz`，
+  `0a` = `(djb2Hash(文件名) & 0xFF)`）共 188 条，162 条带 `virtualSize`，133 条不在布局表（111 条可直接下载），
+  是 issue #224 `10.0.26100.8941`（`dc7d7ea4...` / `6349965F46000` / 26320.10270）的来源；完整推导与候选链接算法见 [maintenance.md](maintenance.md) 第 3 节。
+- **剩余 2 条缺口的 Insider + MSDL 枚举实测（均无解）**：`95f679f4...`（15063.2614）与 `0f19180e...`（16299.248）
+  在 Insider 分片中均无条目；主 x64 索引已给出精确 `virtualSize`（两者均 `0x2F000`），但精确 MSDL 键仅撞库返回
+  `b602b39c...` 与 `d484bf2d...`。固定各自 timestamp 枚举 `SizeOfImage = 0x10000..0x7F000`（步进 `0x1000`，
+  共 224 个 URL），仅命中上述 2 个撞库文件，无目标 SHA-256。在微软补传符号或用户提供 DLL/MSU 前，这 2 条无法通过公开 MSDL 获取。

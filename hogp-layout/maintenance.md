@@ -24,7 +24,8 @@ WUDFHost 内的 Frida Gadget 在回调入口读取 `adapter + AddressOffset` 处
 # 查看本地 DLL 的哈希、PDB 符号 RVA、MAC 偏移提示，并与现有布局表比对
 python3 hogp-layout/hogp_layout_tool.py probe <dll-path> [--pdb <pdb-path>] [--json]
 
-# 按 SHA-256 从 Winbindex 索引 + 微软符号服务器下载 DLL，校验哈希后自动 probe
+# 按 SHA-256 从 Winbindex 主 x64 索引 + 微软符号服务器下载 DLL，校验哈希后自动 probe
+# （Insider 独有哈希需按第 3 节手工查 Insider 分片并构造 MSDL 链接）
 python3 hogp-layout/hogp_layout_tool.py fetch <sha256> [--dir <cache-dir>]
 
 # 对比 Winbindex x64 全量索引与内置布局表，列出缺失条目（可按分支过滤）
@@ -67,7 +68,56 @@ python3 hogp-layout/hogp_pa30_match.py <source-dir> <patch-dir> [<patch-dir> ...
    再运行 `dotnet test` 确认布局表相关测试通过（尤其是 SHA-256 唯一性与已知布局解析测试）。
 6. **提交并发布**：布局表更新需要随新版本发布后，用户侧才会生效；在 issue 中告知对应版本。
 
-## 3. 已知陷阱
+## 3. Winbindex Insider 数据集与候选下载链接
+
+`hogp_layout_tool.py` 的 `WINBINDEX` 常量只覆盖 Winbindex **主 x64 数据集**（`https://winbindex.m417z.com/data/by_filename_compressed/microsoft.bluetooth.profiles.hidovergatt.dll.json.gz`，69 条），
+因此 `fetch` / `sync` 看不到 Insider 构建独有的 SHA-256。issue #224 的 `10.0.26100.8941`（`dc7d7ea4...`）就属于这种情况：
+主数据集按哈希查无此条，需要手工查 Insider 分片，之后仍可把下载到的完整 DLL 交给 `probe` 解析 PDB。
+
+Insider 数据集的 URL 规则（`winbindex.js` 的 `run` / `djb2Hash`）：
+
+```text
+https://m417z.com/winbindex-data-insider/by_filename_compressed/<XX>/<文件名>.json.gz
+XX = (djb2Hash(文件名) & 0xFF) 的两位小写十六进制；djb2 初值 5381，逐字符 hash = hash * 33 + charCode
+```
+
+对本 DLL 算得 `XX = 0a`；该分片共 188 条（与主数据集重叠 19 条），其中 162 条带 `virtualSize`，
+133 条不在当前布局表（111 条可直接下载），是后续扩充布局表的公开来源。
+
+MSDL 下载链接由 `winbindex.js!makeSymbolServerUrl` 给出，与项目工具 `msdl_symbol_url` 一致：
+
+```text
+https://msdl.microsoft.com/download/symbols/<文件名>/<timestamp:08X><virtualSize:X>/<文件名>
+```
+
+`dc7d7ea4...` 在 Insider 索引中的 `fileInfo` 为 `size: 282624`、`timestamp: 1665767007`（`6349965F`）、
+`virtualSize: 286720`（`0x46000`）、`lastSectionVirtualAddress: 282624`、`lastSectionPointerToRawData: 278528`，
+且归属 `Windows 11 Insider Preview Feature Update (26320.10270)`（INF 版本 `10.0.26100.10270`）。
+因此 **Winbindex Insider 页面本身就有精确 Download 按钮**，无需枚举：
+
+```bash
+curl -fL -o target.dll \
+  "https://msdl.microsoft.com/download/symbols/microsoft.bluetooth.profiles.hidovergatt.dll/6349965F46000/microsoft.bluetooth.profiles.hidovergatt.dll"
+python3 hogp-layout/hogp_layout_tool.py probe target.dll --json
+```
+
+实测下载 282624 B，SHA-256 与 #224 的 `dc7d7ea4932b967f25d95d5761cf3b65a04bae07c06c1127f5da98c0a43c56ab` 完全一致。
+注意 `SizeOfImage` 取自 PE 可选头的 `virtualSize`，通常不等于文件 `size`；**禁止用文件 size 直接拼 URL**。
+
+仅当索引条目缺少 `virtualSize` 但仍有 `size` + `lastSectionPointerToRawData` + `lastSectionVirtualAddress` 时，
+Winbindex 前端才走 `onMultiDownloadClick` 生成「Several download link candidates」列表（源自 DeltaDownloader 算法）：
+
+```text
+sizeOfImage     = align_up(lastSectionVirtualAddress + (size - lastSectionPointerToRawData), 0x1000)
+lowestSizeOfImage = lastSectionVirtualAddress + 0x1000
+候选：sizeOfImage, sizeOfImage - 0x1000, ... , lowestSizeOfImage
+```
+
+逐个下载并**立即校验 SHA-256**，命中目标哈希才算闭环；不命中说明 MSDL 键碰撞，不能写入布局表。
+若上述 section 字段也缺失，只能固定 `timestamp` 枚举合理的 `SizeOfImage` 区间（步进 `0x1000`）并用 SHA-256 过滤，
+成本更高且仍可能彻底无解（见 [gaps.md](gaps.md) 中对剩余 2 条缺口的枚举实测）。
+
+## 4. 已知陷阱
 
 - **MSDL 符号服务器键冲突**：微软按 `PE timestamp + virtualSize` 索引 DLL，多个构建可能共用同一键。  
   例如 Winbindex 中 `10.0.19041.3570` 与 `10.0.19041.3636` 都指向 `F751510334000`，实测下载到的是  

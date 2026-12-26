@@ -10,7 +10,7 @@
 
 ## 文档
 
-- [maintenance.md](maintenance.md)：维护流程、PDB 精确 RVA 解析、MSDL 撞库、PA30 还原、无 PDB 兜底。
+- [maintenance.md](maintenance.md)：维护流程、PDB 精确 RVA 解析、Winbindex Insider 数据集与 MSDL 候选链接、MSDL 撞库、PA30 还原、无 PDB 兜底。
 - [gaps.md](gaps.md)：Winbindex 剩余缺口清单、PA30 状态、收到新 DLL 时的扩展步骤。
 
 ## 工具
@@ -19,7 +19,8 @@
 # 查看 DLL 的哈希、PDB 符号 RVA、MAC 偏移提示，并与现有布局表比对
 python3 hogp-layout/hogp_layout_tool.py probe <dll-path> [--pdb <pdb-path>] [--json]
 
-# 按 SHA-256 从 Winbindex + 微软符号服务器下载 DLL，校验哈希后自动 probe（撞库则拒绝）
+# 按 SHA-256 从 Winbindex 主 x64 索引 + 微软符号服务器下载 DLL，校验哈希后自动 probe（撞库则拒绝）
+# Insider 独有哈希按 maintenance.md 第 3 节手工查 Insider 分片并构造 MSDL 链接
 python3 hogp-layout/hogp_layout_tool.py fetch <sha256> [--dir <cache-dir>]
 
 # 列出 Winbindex x64 全量索引与内置布局表的差异
