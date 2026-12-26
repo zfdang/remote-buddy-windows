@@ -6,6 +6,7 @@ using RemoteBuddy.App.Resources;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.App.Views;
 using RemoteBuddy.Core.Diagnostics;
+using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Protocols;
 using RemoteBuddy.Platform.Windows.Input;
 using Xunit;

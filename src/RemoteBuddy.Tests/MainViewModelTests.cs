@@ -4328,13 +4328,15 @@ public class MainViewModelTests
         public const ulong Second = 0x112233445502;
         private readonly string _path = Path.Combine(Path.GetTempPath(), $"hogp-pair-{Guid.NewGuid():N}.json");
         public TestBluetoothManager Bluetooth { get; } = new() { IsConnected = true, IsReady = true };
+        public ConfigService Config { get; }
         public MainViewModel Vm { get; }
         public List<ushort> Releases { get; } = [];
         public List<ButtonAction> Actions { get; } = [];
 
         public TwoHogpRemotes()
         {
-            var config = new ConfigService(_path);
+            Config = new ConfigService(_path);
+            var config = Config;
             foreach (ulong address in new[] { First, Second })
             {
                 config.Current.Devices.Add(new RemoteDevice
@@ -4930,7 +4932,7 @@ public class MainViewModelTests
         var clock = new ControlledClock();
         pair.Vm.ScheduleButtonGestureForTest = clock.Schedule;
 
-        var firstDevice = pair.Vm.ConfigService.Current.Devices.Single(d => d.BluetoothAddress == TwoHogpRemotes.First);
+        var firstDevice = pair.Config.Current.Devices.Single(d => d.BluetoothAddress == TwoHogpRemotes.First);
         firstDevice.Mappings.Single(m => m.Button == RemoteButton.Up)
             .SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick });
 
@@ -4987,7 +4989,7 @@ public class MainViewModelTests
         var clock = new ControlledClock();
         pair.Vm.ScheduleButtonGestureForTest = clock.Schedule;
 
-        var firstDevice = pair.Vm.ConfigService.Current.Devices.Single(d => d.BluetoothAddress == TwoHogpRemotes.First);
+        var firstDevice = pair.Config.Current.Devices.Single(d => d.BluetoothAddress == TwoHogpRemotes.First);
         firstDevice.Mappings.Single(m => m.Button == RemoteButton.Up)
             .SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick });
 
