@@ -155,15 +155,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         // A forced release is cancellation, not a short tap. Do not commit a
         // pending click or cancel a press that belongs to another source.
-        if (_activePressSource.TryGetValue((address, button), out var owner) && owner != expectedSource)
+        bool hadOwner = _activePressSource.TryGetValue((address, button), out var owner);
+        if (hadOwner && owner != expectedSource)
             return;
         if (_gestures.TryGetValue(address, out var gestures))
             gestures.CancelButton(button);
         StopDirectPassthrough(address, button);
         _activePressSource.Remove((address, button));
         _buttonLogicalDown.Remove((address, button));
-        if (ActiveOnboardingVm == null &&
-            KnownRemotes().FirstOrDefault(device => device.BluetoothAddress == address) is { } sourceDevice)
+        var sourceDevice = KnownRemotes().FirstOrDefault(device => device.BluetoothAddress == address);
+        if (button == RemoteButton.Voice && hadOwner && sourceDevice != null)
+        {
+            StopHoldToTalkVoiceSessionOnForcedRelease(sourceDevice);
+        }
+        if (ActiveOnboardingVm == null && sourceDevice != null)
         {
             ShowMappingPress(button, false, sourceDevice);
         }
@@ -1626,14 +1631,27 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AppLogger.Info($"Ordinary button decoded: addr=0x{address:X12}, source={source}, button={button}", "MainViewModel");
     }
 
+    private static bool IsClickToToggleVoiceDevice(RemoteDevice device) =>
+        device.IsT1 || device.IsG10SProBT ||
+        (device.IsG9N9N && device.VoiceButtonMode == G9N9NVoiceButtonMode.SmartToggle);
+
+    private void StopHoldToTalkVoiceSessionOnForcedRelease(RemoteDevice device)
+    {
+        ulong address = device.BluetoothAddress;
+        ulong owner = _bluetoothManager.VoiceDeviceAddress;
+        if (owner != 0 && owner != address) return;
+        if (IsClickToToggleVoiceDevice(device)) return;
+        AppLogger.Info($"Forced release of Voice key on hold-to-talk remote; stopping voice session (addr=0x{address:X12})", "MainViewModel");
+        _ = _bluetoothManager.StopVoiceSessionAsync(address);
+    }
+
     private void HandleRemoteVoiceButton(RemoteDevice device, bool isDown)
     {
         ulong address = device.BluetoothAddress;
         ulong owner = _bluetoothManager.VoiceDeviceAddress;
         AppLogger.Info($"Remote voice key: addr=0x{address:X12}, isDown={isDown}, owner=0x{owner:X12}", "MainViewModel");
         if (owner != 0 && owner != address) return;
-        bool clickToToggle = device.IsT1 || device.IsG10SProBT ||
-            (device.IsG9N9N && device.VoiceButtonMode == G9N9NVoiceButtonMode.SmartToggle);
+        bool clickToToggle = IsClickToToggleVoiceDevice(device);
         if (!clickToToggle)
         {
             if (isDown) _ = _bluetoothManager.StartVoiceSessionAsync(address);

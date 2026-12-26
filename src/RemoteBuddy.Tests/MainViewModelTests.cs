@@ -5040,4 +5040,108 @@ public class MainViewModelTests
         pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, MainViewModel.InputSource.WudfTap);
         Assert.Equal([ButtonAction.Copy], pair.Actions);
     }
+
+    [Theory]
+    [InlineData(RemoteModelType.XiaomiRC003, G9N9NVoiceButtonMode.HoldToTalk, 1)]
+    [InlineData(RemoteModelType.GoogleG9N9N, G9N9NVoiceButtonMode.HoldToTalk, 1)]
+    [InlineData(RemoteModelType.GoogleG9N9N, G9N9NVoiceButtonMode.SmartToggle, 0)]
+    [InlineData(RemoteModelType.T1Remote, G9N9NVoiceButtonMode.SmartToggle, 0)]
+    [InlineData(RemoteModelType.G10SProBT, G9N9NVoiceButtonMode.SmartToggle, 0)]
+    public void WudfForcedRelease_VoiceKey_StopsHoldToTalkOnlyWithoutToggling(
+        RemoteModelType model,
+        G9N9NVoiceButtonMode voiceMode,
+        int expectedStops)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-voice-force-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var device = new RemoteDevice
+            {
+                Id = "DEV_VOICE",
+                Name = "Test Remote",
+                BluetoothAddress = 0x1122334455AA,
+                ModelType = model,
+                VoiceButtonMode = voiceMode
+            };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+
+            var bt = new TestBluetoothManager
+            {
+                IsConnected = true,
+                IsReady = true,
+                ConnectedDeviceAddress = device.BluetoothAddress
+            };
+            bt.ReadyAddresses.Add(device.BluetoothAddress);
+
+            using var vm = new MainViewModel(config, bt);
+            vm.HandleDeviceButton(device.BluetoothAddress, RemoteButton.Voice, true, MainViewModel.InputSource.WudfTap);
+            Assert.Equal(1, bt.StartVoiceSessionCount);
+            Assert.Equal(0, bt.StopVoiceSessionCount);
+
+            vm.OnWudfForcedButtonRelease(device.BluetoothAddress, RemoteButton.Voice, isKeyboard: true, reason: "intercept_expired:lease_timeout");
+            Assert.Equal(expectedStops, bt.StopVoiceSessionCount);
+
+            // Duplicate forced release must not stop again.
+            vm.OnWudfForcedButtonRelease(device.BluetoothAddress, RemoteButton.Voice, isKeyboard: true, reason: "client_disconnected");
+            Assert.Equal(expectedStops, bt.StopVoiceSessionCount);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void WudfForcedRelease_VoiceKeyOnPeerRemote_DoesNotStopActiveRemoteVoiceSession()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-voice-peer-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var remoteA = new RemoteDevice
+            {
+                Id = "A",
+                Name = "Xiaomi Remote A",
+                BluetoothAddress = 0x111111111111,
+                ModelType = RemoteModelType.XiaomiRC003
+            };
+            var remoteB = new RemoteDevice
+            {
+                Id = "B",
+                Name = "Xiaomi Remote B",
+                BluetoothAddress = 0x222222222222,
+                ModelType = RemoteModelType.XiaomiRC003
+            };
+            config.Current.Devices.Add(remoteA);
+            config.Current.Devices.Add(remoteB);
+            config.Current.SelectedDeviceId = remoteB.Id;
+
+            var bt = new TestBluetoothManager
+            {
+                IsConnected = true,
+                IsReady = true,
+                ConnectedDeviceAddress = remoteB.BluetoothAddress
+            };
+            bt.ReadyAddresses.Add(remoteA.BluetoothAddress);
+            bt.ReadyAddresses.Add(remoteB.BluetoothAddress);
+
+            using var vm = new MainViewModel(config, bt);
+            vm.HandleDeviceButton(remoteB.BluetoothAddress, RemoteButton.Voice, true, MainViewModel.InputSource.WudfTap);
+            Assert.Equal(remoteB.BluetoothAddress, bt.VoiceDeviceAddress);
+
+            vm.HandleDeviceButton(remoteA.BluetoothAddress, RemoteButton.Voice, true, MainViewModel.InputSource.WudfTap);
+            vm.OnWudfForcedButtonRelease(remoteA.BluetoothAddress, RemoteButton.Voice, isKeyboard: true, reason: "client_disconnected");
+
+            Assert.Equal(0, bt.StopVoiceSessionCount);
+            Assert.Equal(remoteB.BluetoothAddress, bt.VoiceDeviceAddress);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
 }
