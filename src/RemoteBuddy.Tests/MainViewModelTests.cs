@@ -5149,16 +5149,7 @@ public class MainViewModelTests
     public void WudfForcedRelease_ClearsCommonPhraseHeldButtonSoNextPressRoutesNormally()
     {
         using var pair = new TwoHogpRemotes();
-        pair.Vm.CommonPhraseInserterForTest = new CommonPhraseInserter(
-            captureTarget: () => new CommonPhraseTarget(new IntPtr(0x1234), new IntPtr(0x1234), "Notepad", 100),
-            isTargetAlive: _ => true,
-            setForegroundWindow: _ => true,
-            getForegroundWindow: () => new IntPtr(0x1234),
-            getClipboardText: () => null,
-            setClipboardText: _ => true,
-            sendPaste: () => true,
-            sendText: _ => true,
-            delayAsync: _ => Task.CompletedTask);
+        pair.Vm.CommonPhraseInserterForTest = new FakeCommonPhraseInserter();
 
         // Open common phrase overlay for First remote and press Back to dismiss (holds Back in CommonPhraseRouting).
         pair.Vm.ToggleCommonPhraseOverlay(TwoHogpRemotes.First);
