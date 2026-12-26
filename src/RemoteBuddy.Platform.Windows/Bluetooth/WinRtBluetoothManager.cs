@@ -1810,14 +1810,14 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
     private async Task<bool> StopVoiceSessionInternalAsync(int? expectedConnGen, int? expectedSessGen)
     {
-        byte sessionIdToClose;
-        int currentConnGen;
-        int currentSessGen;
-        int currentAudioGen;
-        long playbackGeneration;
-        CancellationToken connectionToken;
-        int frameSize;
-        float gain;
+        byte sessionIdToClose = 0;
+        int currentConnGen = 0;
+        int currentSessGen = 0;
+        int currentAudioGen = 0;
+        long playbackGeneration = 0;
+        CancellationToken connectionToken = default;
+        int frameSize = 0;
+        float gain = 0f;
         bool removeDC = false;
         bool needsAwaitStop = false;
         TaskCompletionSource<bool>? stopTcs = null;
