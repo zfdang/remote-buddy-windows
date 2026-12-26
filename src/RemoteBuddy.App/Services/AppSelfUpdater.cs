@@ -23,8 +23,10 @@ internal sealed class AppSelfUpdater
     internal const string ResultFileName = "update-result.json";
     internal const string WorkerLogFileName = "worker.log";
     internal const string UpdaterExeFileName = "RemoteBuddy.Updater.exe";
+    internal const string ActiveUpdateMarkerFileName = ".remote-buddy-updating";
 
     private static readonly TimeSpan WorkerLogRetention = TimeSpan.FromHours(24);
+    private static readonly TimeSpan StaleBackupAge = TimeSpan.FromMinutes(5);
     private static readonly string TempRoot = Path.Combine(Path.GetTempPath(), "RemoteBuddy-Updates");
     private static readonly string ProfileDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RemoteBuddy");
@@ -63,7 +65,8 @@ internal sealed class AppSelfUpdater
     {
         string profileDir = profileDirectory ?? ProfileDirectory;
         string resultPath = Path.Combine(profileDir, ResultFileName);
-        if (File.Exists(resultPath))
+        bool hadUpdateResult = File.Exists(resultPath);
+        if (hadUpdateResult)
         {
             try
             {
@@ -86,22 +89,51 @@ internal sealed class AppSelfUpdater
             }
         }
 
-        CleanupStaleArtifacts(currentExePath ?? Environment.ProcessPath, tempRoot ?? TempRoot);
+        CleanupStaleArtifacts(currentExePath ?? Environment.ProcessPath, tempRoot ?? TempRoot, hadUpdateResult);
     }
 
-    private static void CleanupStaleArtifacts(string? currentExePath, string tempRoot)
+    private static void CleanupStaleArtifacts(string? currentExePath, string tempRoot, bool hadUpdateResult)
     {
         if (!string.IsNullOrWhiteSpace(currentExePath))
         {
             string? installDir = Path.GetDirectoryName(currentExePath);
             if (!string.IsNullOrWhiteSpace(installDir))
             {
-                foreach (string fileName in new[] { UpdatePackageApplier.ExeFileName, FridaGadgetAssets.DllFileName })
+                DateTime nowUtc = DateTime.UtcNow;
+                string markerPath = Path.Combine(installDir, ActiveUpdateMarkerFileName);
+                bool updateInProgress = false;
+                try
                 {
-                    string staleBackup = Path.Combine(installDir, fileName + UpdatePackageApplier.BackupSuffix);
-                    try { if (File.Exists(staleBackup)) File.Delete(staleBackup); }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
+                    if (File.Exists(markerPath))
+                    {
+                        if (nowUtc - File.GetLastWriteTimeUtc(markerPath) < StaleBackupAge)
+                        {
+                            updateInProgress = true;
+                        }
+                        else
+                        {
+                            File.Delete(markerPath);
+                        }
+                    }
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+
+                if (!updateInProgress)
+                {
+                    foreach (string fileName in new[] { UpdatePackageApplier.ExeFileName, FridaGadgetAssets.DllFileName })
+                    {
+                        string staleBackup = Path.Combine(installDir, fileName + UpdatePackageApplier.BackupSuffix);
+                        try
+                        {
+                            if (!File.Exists(staleBackup)) continue;
+                            if (!hadUpdateResult && nowUtc - File.GetLastWriteTimeUtc(staleBackup) < StaleBackupAge)
+                                continue;
+                            File.Delete(staleBackup);
+                        }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                    }
                 }
             }
         }
@@ -329,6 +361,8 @@ internal sealed class AppSelfUpdater
         string[]? launchArgs = null;
         string? backup = null;
         string? dllBackup = null;
+        string? markerPath = null;
+        bool markerWritten = false;
         bool dllReplaced = false;
         bool oldProcessExited = false;
         bool validatedTempDirectory = false;
@@ -373,6 +407,12 @@ internal sealed class AppSelfUpdater
             if (!SingleInstanceIpc.IsRemoteBuddyExecutableIdentity(newExe, FileVersionInfo.GetVersionInfo(newExe)))
                 throw new InvalidDataException("Extracted executable identity did not match Remote Buddy.");
 
+            // Mark the transaction in progress before mutating installed files so the
+            // candidate instance never deletes active rollback backups during startup.
+            markerPath = Path.Combine(installDirectory, ActiveUpdateMarkerFileName);
+            File.WriteAllText(markerPath, Environment.ProcessId.ToString());
+            markerWritten = true;
+
             if (hasDll)
             {
                 dllBackup = UpdatePackageApplier.ReplaceFile(installDirectory, FridaGadgetAssets.DllFileName, newDll);
@@ -399,6 +439,8 @@ internal sealed class AppSelfUpdater
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
+            TryDeleteFile(markerPath);
+            markerWritten = false;
             WriteResult(resultPath, tag, success: true, error: null);
 
             Log(logPath, "Update completed successfully.");
@@ -407,12 +449,14 @@ internal sealed class AppSelfUpdater
         catch (Exception ex)
         {
             Log(logPath, $"Update failed: {ex}");
-            if (backup is not null && installDirectory is not null && exeFileName is not null && File.Exists(backup))
+            if (backup is not null && installDirectory is not null && exeFileName is not null)
             {
                 try
                 {
-                    UpdatePackageApplier.RollbackExecutable(installDirectory, backup, exeFileName);
-                    Log(logPath, "Rolled back to the previous executable.");
+                    bool exeRolledBack = UpdatePackageApplier.RollbackExecutable(installDirectory, backup, exeFileName);
+                    Log(logPath, exeRolledBack
+                        ? "Rolled back to the previous executable."
+                        : "Rollback skipped for executable because backup was missing; preserved current file.");
                 }
                 catch (Exception rollbackError) { Log(logPath, $"Rollback failed: {rollbackError}"); }
             }
@@ -420,8 +464,10 @@ internal sealed class AppSelfUpdater
             {
                 try
                 {
-                    UpdatePackageApplier.RollbackFile(installDirectory, FridaGadgetAssets.DllFileName, dllBackup);
-                    Log(logPath, $"Rolled back Gadget DLL (backup={dllBackup ?? "none"}).");
+                    bool dllRolledBack = UpdatePackageApplier.RollbackFile(installDirectory, FridaGadgetAssets.DllFileName, dllBackup);
+                    Log(logPath, dllRolledBack
+                        ? $"Rolled back Gadget DLL (backup={dllBackup ?? "none"})."
+                        : $"Gadget DLL rollback skipped because backup was missing (backup={dllBackup}); preserved current file.");
                 }
                 catch (Exception rollbackError) { Log(logPath, $"Gadget DLL rollback failed: {rollbackError}"); }
             }
@@ -445,6 +491,18 @@ internal sealed class AppSelfUpdater
             if (validatedTempDirectory && tempDirectory is not null)
                 TryDeleteDirectory(tempDirectory, keepWorkerLog: true);
         }
+        finally
+        {
+            if (markerWritten && markerPath is not null)
+                TryDeleteFile(markerPath);
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private static void WriteResult(string resultPath, string? tag, bool success, string? error)

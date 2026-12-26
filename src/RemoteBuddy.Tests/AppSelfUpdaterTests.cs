@@ -82,12 +82,190 @@ public class AppSelfUpdaterTests
             Assert.Equal("old-exe", File.ReadAllText(backup));
             Assert.False(File.Exists(newExe));
 
-            UpdatePackageApplier.RollbackExecutable(installDir, backup);
+            Assert.True(UpdatePackageApplier.RollbackExecutable(installDir, backup));
 
             Assert.Equal("old-exe", File.ReadAllText(exe));
             Assert.False(File.Exists(backup));
         }
         finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConsumeUpdateResult_DuringActiveUpdateWindow_PreservesBackupsAndAllowsRollback(bool startupBeforeWorkerVerdict)
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            string exe = Path.Combine(root, UpdatePackageApplier.ExeFileName);
+            string dll = Path.Combine(root, FridaGadgetAssets.DllFileName);
+            File.WriteAllText(exe, "old-exe");
+            File.WriteAllText(dll, "old-dll");
+            File.WriteAllText(exe + ".stage", "new-exe");
+            File.WriteAllText(dll + ".stage", "new-dll");
+            string? dllBackup = UpdatePackageApplier.ReplaceFile(root, Path.GetFileName(dll), dll + ".stage");
+            string backup = UpdatePackageApplier.ReplaceExecutable(root, exe + ".stage");
+            if (startupBeforeWorkerVerdict)
+                AppSelfUpdater.ConsumeUpdateResult(root, Path.Combine(root, "worker"), exe);
+
+            Assert.True(UpdatePackageApplier.RollbackExecutable(root, backup));
+            Assert.True(UpdatePackageApplier.RollbackFile(root, Path.GetFileName(dll), dllBackup));
+            Assert.Equal("old-exe", File.ReadAllText(exe));
+            Assert.Equal("old-dll", File.ReadAllText(dll));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void RollbackFile_DistinguishesMissingExpectedBackupFromFirstInstall()
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            string dll = Path.Combine(root, FridaGadgetAssets.DllFileName);
+            string missingBackup = dll + UpdatePackageApplier.BackupSuffix;
+            File.WriteAllText(dll, "new-dll");
+
+            // Expected backup missing: keep the current file instead of deleting it.
+            Assert.False(UpdatePackageApplier.RollbackFile(root, FridaGadgetAssets.DllFileName, missingBackup));
+            Assert.True(File.Exists(dll));
+            Assert.Equal("new-dll", File.ReadAllText(dll));
+
+            // Null backup means first-time install: remove the newly installed file.
+            Assert.True(UpdatePackageApplier.RollbackFile(root, FridaGadgetAssets.DllFileName, backupPath: null));
+            Assert.False(File.Exists(dll));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void ConsumeUpdateResult_RespectsActiveUpdateMarkerEvenWithResultFile()
+    {
+        string root = CreateTempDirectory();
+        string profileDir = Path.Combine(root, "profile");
+        string tempRoot = Path.Combine(root, "updates");
+        string installDir = Path.Combine(root, "install");
+        Directory.CreateDirectory(profileDir);
+        Directory.CreateDirectory(tempRoot);
+        Directory.CreateDirectory(installDir);
+
+        string exe = Path.Combine(installDir, UpdatePackageApplier.ExeFileName);
+        string exeBackup = exe + UpdatePackageApplier.BackupSuffix;
+        string dllBackup = Path.Combine(installDir, FridaGadgetAssets.DllFileName + UpdatePackageApplier.BackupSuffix);
+        string markerPath = Path.Combine(installDir, AppSelfUpdater.ActiveUpdateMarkerFileName);
+        string resultPath = Path.Combine(profileDir, AppSelfUpdater.ResultFileName);
+
+        File.WriteAllText(exeBackup, "old-exe");
+        File.WriteAllText(dllBackup, "old-dll");
+        File.WriteAllText(markerPath, "1234");
+        File.WriteAllText(resultPath, """{"Success":true,"Tag":"v26-12-23.396"}""");
+
+        try
+        {
+            AppSelfUpdater.ConsumeUpdateResult(profileDir, tempRoot, exe);
+            Assert.True(File.Exists(exeBackup));
+            Assert.True(File.Exists(dllBackup));
+            Assert.True(File.Exists(markerPath));
+
+            // Stale backups without an active marker are cleaned up.
+            File.Delete(markerPath);
+            DateTime staleTime = DateTime.UtcNow - TimeSpan.FromMinutes(10);
+            File.SetLastWriteTimeUtc(exeBackup, staleTime);
+            File.SetLastWriteTimeUtc(dllBackup, staleTime);
+
+            AppSelfUpdater.ConsumeUpdateResult(profileDir, tempRoot, exe);
+            Assert.False(File.Exists(exeBackup));
+            Assert.False(File.Exists(dllBackup));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void ApplyUpdate_RollsBackExeAndDllWhenCandidateExitsNonZeroAfterStartupCleanup()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        string updaterTempRoot = Path.Combine(Path.GetTempPath(), "RemoteBuddy-Updates");
+        string tag = "v26-12-23." + Random.Shared.Next(500, 999);
+        string jobDir = Path.Combine(updaterTempRoot, $"test-{Guid.NewGuid():N}");
+        string profileDir = CreateTempDirectory();
+        string installDir = Path.Combine(profileDir, "install");
+        Directory.CreateDirectory(jobDir);
+        Directory.CreateDirectory(installDir);
+
+        byte[] validIdentityExe = File.ReadAllBytes(typeof(AppSelfUpdater).Assembly.Location);
+        byte[] oldExeBytes = [.. validIdentityExe, .. Encoding.UTF8.GetBytes("old-build")];
+        string targetExe = Path.Combine(installDir, UpdatePackageApplier.ExeFileName);
+        File.WriteAllBytes(targetExe, oldExeBytes);
+        string targetDll = Path.Combine(installDir, FridaGadgetAssets.DllFileName);
+        File.WriteAllText(targetDll, "old-gadget-dll");
+        byte[] newDllBytes = Encoding.UTF8.GetBytes("new-gadget-dll");
+
+        string zipPath = Path.Combine(jobDir, $"Remote_Buddy_Windows_{tag}_x64.zip");
+        using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            var exeEntry = archive.CreateEntry(UpdatePackageApplier.ExeFileName, CompressionLevel.NoCompression);
+            using (var stream = exeEntry.Open()) stream.Write(validIdentityExe);
+            var dllEntry = archive.CreateEntry(FridaGadgetAssets.RelativeDllPath, CompressionLevel.NoCompression);
+            using (var stream = dllEntry.Open()) stream.Write(newDllBytes);
+        }
+        string sha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zipPath))).ToLowerInvariant();
+        string resultDir = Path.Combine(profileDir, "RemoteBuddy");
+        Directory.CreateDirectory(resultDir);
+        string resultPath = Path.Combine(resultDir, AppSelfUpdater.ResultFileName);
+        string jobPath = Path.Combine(jobDir, AppSelfUpdater.JobFileName);
+        var job = new AppSelfUpdater.UpdateJob
+        {
+            Tag = tag,
+            ZipPath = zipPath,
+            Sha256 = sha,
+            InstallDirectory = installDir,
+            ExeFileName = UpdatePackageApplier.ExeFileName,
+            LaunchArgs = [],
+            OldPid = int.MaxValue,
+            TempDirectory = jobDir,
+            ResultPath = resultPath
+        };
+        File.WriteAllText(jobPath, System.Text.Json.JsonSerializer.Serialize(job));
+
+        int launchCount = 0;
+        try
+        {
+            AppSelfUpdater.ApplyUpdate(jobPath, (exe, _, _) =>
+            {
+                launchCount++;
+                if (launchCount == 1)
+                {
+                    // Simulate candidate running startup cleanup before exiting non-zero.
+                    AppSelfUpdater.ConsumeUpdateResult(resultDir, updaterTempRoot, exe);
+                    var crash = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c exit 1")
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    };
+                    return System.Diagnostics.Process.Start(crash);
+                }
+
+                var relaunch = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c exit 0")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                return System.Diagnostics.Process.Start(relaunch);
+            });
+
+            Assert.Contains("\"Success\":false", File.ReadAllText(resultPath));
+            Assert.Equal(oldExeBytes, File.ReadAllBytes(targetExe));
+            Assert.Equal("old-gadget-dll", File.ReadAllText(targetDll));
+            Assert.False(File.Exists(Path.Combine(installDir, AppSelfUpdater.ActiveUpdateMarkerFileName)));
+            Assert.Equal(2, launchCount);
+        }
+        finally
+        {
+            if (Directory.Exists(jobDir)) Directory.Delete(jobDir, recursive: true);
+            if (Directory.Exists(profileDir)) Directory.Delete(profileDir, recursive: true);
+        }
     }
 
     [Fact]
