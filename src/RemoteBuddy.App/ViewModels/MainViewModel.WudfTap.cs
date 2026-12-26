@@ -325,9 +325,9 @@ public partial class MainViewModel
             }
 
             var receiver = new WudfHidTapReceiver();
-            // Mark starting before the injection task is scheduled so a concurrent sync
-            // updates targets on this receiver instead of disposing and re-injecting it.
-            receiver.MarkStartPending();
+            // Mark starting with the initial complete target set before the injection task
+            // is scheduled so concurrent target syncs (add/remove/clear) stay authoritative.
+            receiver.MarkStartPending(readyConfigs);
             receiver.DefinitionResolver = address =>
                 KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address) is { } resolvedDevice
                     ? ResolveEffectiveRemote(resolvedDevice).Definition

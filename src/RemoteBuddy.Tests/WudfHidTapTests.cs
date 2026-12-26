@@ -1689,6 +1689,68 @@ public class WudfHidTapTests
     }
 
     [Fact]
+    public void WudfHidTapReceiver_PendingStart_RespectsLatestTargetSetOnAddRemoveEmptyAndUpdate()
+    {
+        ulong addrA = 0x112233445566;
+        ulong addrB = 0xAABBCCDDEEFF;
+        var aOld = new WudfTapTargetConfig(addrA, "remote-A-old", false);
+        var aNew = new WudfTapTargetConfig(addrA, "remote-A-new", true);
+        var b = new WudfTapTargetConfig(addrB, "remote-B", false);
+
+        // Removing A while [A, B] start is pending must not re-add A.
+        using (var receiver = new WudfHidTapReceiver())
+        {
+            receiver.MarkStartPending([aOld, b]);
+            receiver.UpdateTargets([b]);
+            Assert.True(receiver.StartServer([aOld, b]));
+            Assert.False(receiver.HasTarget(addrA));
+            Assert.True(receiver.HasTarget(addrB));
+        }
+
+        // RemoveTarget(A) before StartServer([A, B]) must not re-add A.
+        using (var receiver = new WudfHidTapReceiver())
+        {
+            receiver.MarkStartPending([aOld, b]);
+            receiver.RemoveTarget(addrA);
+            Assert.True(receiver.StartServer([aOld, b]));
+            Assert.False(receiver.HasTarget(addrA));
+            Assert.True(receiver.HasTarget(addrB));
+        }
+
+        // Updating to empty target set before StartServer([A]) must stay empty.
+        using (var receiver = new WudfHidTapReceiver())
+        {
+            receiver.MarkStartPending([aOld]);
+            receiver.UpdateTargets([]);
+            Assert.True(receiver.StartServer([aOld]));
+            Assert.Empty(receiver.ActiveTargets);
+            Assert.False(receiver.HasTarget(addrA));
+        }
+
+        // Updating config for same address keeps latest SourceKey and flags.
+        using (var receiver = new WudfHidTapReceiver())
+        {
+            receiver.MarkStartPending([aOld]);
+            receiver.UpdateTargets([aNew]);
+            Assert.True(receiver.StartServer([aOld]));
+            var active = Assert.Single(receiver.ActiveTargets);
+            Assert.Equal("remote-A-new", active.SourceKey);
+            Assert.True(active.ExclusiveSourceVerified);
+        }
+
+        // Explicit Stop() clears authoritative targets so a fresh StartServer uses caller targets.
+        using (var receiver = new WudfHidTapReceiver())
+        {
+            receiver.MarkStartPending([aOld]);
+            receiver.UpdateTargets([]);
+            receiver.Stop();
+            Assert.True(receiver.StartServer([b]));
+            Assert.True(receiver.HasTarget(addrB));
+            Assert.False(receiver.HasTarget(addrA));
+        }
+    }
+
+    [Fact]
     public void WudfGadgetScript_TracksManagedUsagesPerKey_AndSuppressesNonManagedCopyReports()
     {
         Assert.Equal("rb-wudf-tap-8", WudfGadgetScript.ScriptBuildId);
