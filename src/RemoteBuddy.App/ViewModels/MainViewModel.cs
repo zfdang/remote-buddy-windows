@@ -169,6 +169,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    internal void CancelActivePressesForSources(ulong address, params InputSource[] sources)
+    {
+        if (sources.Length == 0) return;
+        var ownedButtons = _activePressSource
+            .Where(pair => pair.Key.Address == address && Array.IndexOf(sources, pair.Value) >= 0)
+            .Select(pair => (pair.Key.Button, Source: pair.Value))
+            .ToArray();
+        foreach (var (button, source) in ownedButtons)
+        {
+            CancelButtonPressForSource(address, button, source);
+        }
+    }
+
     private void ResetDeviceGestures(ulong address)
     {
         CancelPendingShortcutSequence(address);
@@ -1330,8 +1343,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_isNewRemoteProbeActive) return;
         if (source is InputSource.RawInput or InputSource.HidReader && IsWudfTapActive(address))
         {
-            LogButtonRoute("native HID disabled (hook-only)");
-            return;
+            bool releaseOfActivePress = !isDown &&
+                _buttonLogicalDown.GetValueOrDefault((address, button), false) &&
+                _activePressSource.TryGetValue((address, button), out var activeSource) &&
+                activeSource == source;
+            if (!releaseOfActivePress)
+            {
+                LogButtonRoute("native HID disabled (hook-only)");
+                return;
+            }
         }
         if (!_bluetoothManager.IsDeviceReady(address))
         {

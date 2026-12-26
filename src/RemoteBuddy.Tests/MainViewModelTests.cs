@@ -4919,4 +4919,92 @@ public class MainViewModelTests
         pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, MainViewModel.InputSource.WudfTap);
         Assert.Equal([ButtonAction.Paste, ButtonAction.Copy], pair.Actions);
     }
+
+    [Theory]
+    [InlineData(MainViewModel.InputSource.RawInput)]
+    [InlineData(MainViewModel.InputSource.HidReader)]
+    public async Task NativePressBeforeWudfActivation_AllowsOwnerReleaseAndStopsRepeat(MainViewModel.InputSource nativeSource)
+    {
+        using var pair = new TwoHogpRemotes();
+        var clock = new ControlledClock();
+        pair.Vm.ScheduleButtonGestureForTest = clock.Schedule;
+
+        var firstDevice = pair.Vm.ConfigService.Current.Devices.Single(d => d.BluetoothAddress == TwoHogpRemotes.First);
+        firstDevice.Mappings.Single(m => m.Button == RemoteButton.Up)
+            .SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick });
+
+        using var receiver = new WudfHidTapReceiver();
+        var target = new WudfTapTargetConfig(TwoHogpRemotes.First, new string('1', 32), true);
+        Assert.True(receiver.StartServer(target));
+        using var client = new System.Net.Sockets.TcpClient();
+        await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+        using var writer = new StreamWriter(client.GetStream(), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), System.Text.Encoding.UTF8);
+
+        // Press held on native channel before WUDF activates.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, nativeSource);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, true, MainViewModel.InputSource.HidReader);
+
+        // Activate WUDF receiver for first remote only.
+        await writer.WriteLineAsync(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            kind = "ready",
+            token = receiver.SessionTokenForTest,
+            pid = 4200,
+            hook_installed = true,
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+        _ = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(receiver.IsActive);
+        pair.Vm.WudfTapReceiverOverrideForTest = addr => addr == TwoHogpRemotes.First ? receiver : null;
+
+        // Owner's release must still pass through even while WUDF is active.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, nativeSource);
+        clock.AdvanceTo(2000);
+        Assert.Equal([ButtonAction.Copy], pair.Actions);
+
+        // Peer remote was unaffected and still commits on release.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, false, MainViewModel.InputSource.HidReader);
+        Assert.Equal([ButtonAction.Copy, ButtonAction.Paste], pair.Actions);
+
+        // Next press on native source is suppressed while WUDF tap is active.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, nativeSource);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, nativeSource);
+        clock.AdvanceTo(4000);
+        Assert.Equal([ButtonAction.Copy, ButtonAction.Paste], pair.Actions);
+
+        // Next press via WUDF works normally.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.WudfTap);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, MainViewModel.InputSource.WudfTap);
+        Assert.Equal([ButtonAction.Copy, ButtonAction.Paste, ButtonAction.Copy], pair.Actions);
+    }
+
+    [Fact]
+    public void CancelActivePressesForSources_StopsRepeatWithoutFiringClickAndPreservesPeer()
+    {
+        using var pair = new TwoHogpRemotes();
+        var clock = new ControlledClock();
+        pair.Vm.ScheduleButtonGestureForTest = clock.Schedule;
+
+        var firstDevice = pair.Vm.ConfigService.Current.Devices.Single(d => d.BluetoothAddress == TwoHogpRemotes.First);
+        firstDevice.Mappings.Single(m => m.Button == RemoteButton.Up)
+            .SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick });
+
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.RawInput);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, true, MainViewModel.InputSource.RawInput);
+
+        // Simulate WUDF activation cancelling old native presses for the first remote only.
+        pair.Vm.CancelActivePressesForSources(TwoHogpRemotes.First, MainViewModel.InputSource.RawInput, MainViewModel.InputSource.HidReader);
+        clock.AdvanceTo(5000);
+        Assert.Empty(pair.Actions);
+
+        // Peer remote release still commits its action.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, false, MainViewModel.InputSource.RawInput);
+        Assert.Equal([ButtonAction.Paste], pair.Actions);
+
+        // First remote's next WUDF press works cleanly.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.WudfTap);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, MainViewModel.InputSource.WudfTap);
+        Assert.Equal([ButtonAction.Paste, ButtonAction.Copy], pair.Actions);
+    }
 }

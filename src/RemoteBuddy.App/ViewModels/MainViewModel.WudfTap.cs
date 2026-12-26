@@ -30,10 +30,13 @@ public partial class MainViewModel
 
     internal Func<ulong, WudfHidTapReceiver?>? WudfTapReceiverOverrideForTest { get; set; }
 
-    private bool IsWudfTapActive(ulong address) =>
-        _wudfReceiverHostPids.TryGetValue(address, out int pid) &&
-        _wudfTapReceivers.TryGetValue(pid, out var receiver) &&
-        receiver.IsActive && receiver.HasTarget(address);
+    private bool IsWudfTapActive(ulong address)
+    {
+        var receiver = WudfTapReceiverOverrideForTest?.Invoke(address);
+        if (receiver is null && _wudfReceiverHostPids.TryGetValue(address, out int pid))
+            _wudfTapReceivers.TryGetValue(pid, out receiver);
+        return receiver is { IsActive: true } && receiver.HasTarget(address);
+    }
 
     private static bool IsWudfTapSupportedHost()
     {
@@ -303,6 +306,10 @@ public partial class MainViewModel
                         _wudfReceiverHostPids[config.BluetoothAddress] = pid;
                         if (newlyAdded)
                         {
+                            if (existing.IsActive)
+                            {
+                                CancelActivePressesForSources(config.BluetoothAddress, InputSource.RawInput, InputSource.HidReader);
+                            }
                             EnvironmentVm.ReportWudfTapDeviceState(
                                 config.BluetoothAddress,
                                 deviceNames.GetValueOrDefault(config.BluetoothAddress, $"0x{config.BluetoothAddress:X12}"),
@@ -474,6 +481,10 @@ public partial class MainViewModel
         {
             foreach (ulong address in _wudfReceiverHostPids.Where(pair => pair.Value == hostPid).Select(pair => pair.Key).ToArray())
             {
+                if (status == WudfTapStatus.Connected && receiver.IsActive && receiver.HasTarget(address))
+                {
+                    CancelActivePressesForSources(address, InputSource.RawInput, InputSource.HidReader);
+                }
                 string deviceName = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address)?.DisplayName ?? $"0x{address:X12}";
                 EnvironmentVm.ReportWudfTapDeviceState(
                     address,
