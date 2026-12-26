@@ -124,7 +124,7 @@ public static class HidOverGattLayouts
             ["7ceeac8d0a1fabfc92d7e5bb75896862faec6495c4371a95a390a8e1c209a3ef"] = new(0x12FCC, 24, "10.0.22621.7622"),
 
             // ── Windows 11 24H2 / 25H2 · 10.0.26100 ──────────────────────────────────────────────
-            //     47 verified patches · RVA chain: 0x12458 → 0x1B138 → 0x1B848 → 0x1E28C → 0x1FA6C → 0x1F9EC → 0x1F97C → 0x18C5C → 0x1873C → 0x17D0C → 0x177FC → 0x178AC → 0x178EC → 0x1622C → 0x178EC → 0x1622C → 0x178EC → 0x1622C → 0x1580C → 0x157FC → 0x1890C → 0x157FC → 0x1964C → 0x18DAC · MAC offset: 24 → 8 → 24 → 8 → 24 → 8
+            //     52 verified patches · RVA chain: 0x12458 → 0x1B138 → 0x1B848 → 0x1E28C → 0x1FA6C → 0x1F9EC → 0x1F97C → 0x18C5C → 0x1873C → 0x17D0C → 0x177FC → 0x178AC → 0x178EC → 0x1622C → 0x178EC → 0x1622C → 0x178EC → 0x1622C → 0x1580C → 0x157FC → 0x1890C → 0x157FC → 0x1964C → 0x18DAC → 0x18E7C → 0x1890C · MAC offset: 24 → 8 → 24 → 8 → 24 → 8
             ["427f9aba196120da2b4c793be9042128382e2203e105d07cd507f69458f0c87b"] = new(0x12458, 24, "10.0.26100.1"), // 11-24H2
             ["a7353a9040a718da4198387a5daaccfcdfeed595e907f3aac927e7039163e1e6"] = new(0x12458, 24, "10.0.26100.2"),
             ["e8ecfa225157d1835029950bde1eeca366a0dee84671b57997c7246d178cce98"] = new(0x12458, 24, "10.0.26100.1150"), // 11-24H2 · KB5040435/KB5040529
@@ -172,9 +172,14 @@ public static class HidOverGattLayouts
             ["433726b642915874d8adc288b006726d15ce484f04c2d3eed56632a83712757a"] = new(0x18DAC, 8, "10.0.26100.9767"),
             ["b9dc053c133e850fd0fbcfa85381c0240306fbe2d789c85f4e0a1d4c47345b78"] = new(0x18DAC, 8, "10.0.26100.9807"),
             ["63633289822aa0157adb32e0ec062bf0f3cb31db25bdfc92eb8e39cea0a5475a"] = new(0x18DAC, 8, "10.0.26100.9818"), // 11-24H2, 11-25H2 · KB5127936/KB5132057
+            ["fa16ff94e752e791d289d0c1762b58f193777a9b7f591f4ae71dbc5887dc87c6"] = new(0x18DAC, 8, "10.0.26100.10021"),
+            ["cde227db05eed810ec0ce99b71eb4accbbcf93395d03c143ae8b5bbb583917b7"] = new(0x18DAC, 8, "10.0.26100.10032"),
+            ["d5f642217db4fbb060b3706c1bc26aa13ff61748e051801515219fa7c9ef16d2"] = new(0x18E7C, 8, "10.0.26100.10137"), // ◀ layout change: RVA 0x18DAC → 0x18E7C
+            ["9712d33c8414f8d676c7af8509b4a674fbf1e56259f7469f210298cde16f528e"] = new(0x18E7C, 8, "10.0.26100.10147"),
+            ["16eee11a6672f761c88e95cd1a0d4dc60b47b6eaa863a8bcd6307039327b13d7"] = new(0x1890C, 8, "10.0.26100.10280"), // ◀ layout change: RVA 0x18E7C → 0x1890C
 
             // ── Windows 11 26H1 · 10.0.28000 ─────────────────────────────────────────────────────
-            //     25 verified patches · RVA chain: 0x18F74 → 0x186AC → 0x1819C → 0x1828C → 0x1826C → 0x1828C → 0x15FAC → 0x169EC → 0x15FAC → 0x15F9C → 0x18F64 → 0x18F74 → 0x18F64 → 0x18F74 · MAC offset: 8 → 24 → 8
+            //     32 verified patches · RVA chain: 0x18F74 → 0x186AC → 0x1819C → 0x1828C → 0x1826C → 0x1828C → 0x15FAC → 0x169EC → 0x15FAC → 0x15F9C → 0x156B4 → 0x15F9C → 0x156B4 → 0x18F64 → 0x18F74 → 0x18F64 → 0x18F74 → 0x19034 · MAC offset: 8 → 24 → 8
             ["404a1b1181c64c02b9b5ca69bbeb09a48d247378c5a249b6c72985273fca0f9e"] = new(0x18F74, 8, null), // 11-26H1 · KB5132265/KB5135564
             ["f1b6274eca6941a8fbc66b59734d0e3ed7a330907612785ba651d63b2356aa6d"] = new(0x186AC, 24, "10.0.28000.1"), // ◀ layout change: RVA 0x18F74 → 0x186AC, MAC offset 8 → 24
             ["69fd00fcdc7164ce3fed849978edf093eac4d88f27a6e53d536debed65aa7035"] = new(0x186AC, 24, "10.0.28000.4"),
@@ -191,8 +196,13 @@ public static class HidOverGattLayouts
             ["70b6e770e383822f6ec9256b0bec046bd8017dca1877a6f40a8a8dfe13023a70"] = new(0x15FAC, 8, "10.0.28000.2387"),
             ["9eaeeb448c31c4e284c0909c8456a757305a55361369f1b4081a1f94e62e6d8f"] = new(0x15FAC, 8, "10.0.28000.2605"), // 11-26H1 · KB5101681/KB5121000
             ["fcac57ab72c460689deeb1541f2f81e83f09ee0875700437b4a5186554336412"] = new(0x15F9C, 8, "10.0.28000.2623"), // ◀ layout change: RVA 0x15FAC → 0x15F9C
-            ["bc96f69b461f14ee7228e0b9b75c755da6247afa44adf076c8008781549c7f75"] = new(0x15F9C, 8, "10.0.28000.2804"), // 11-26H1 · KB5120996/KB5124006
-            ["72ce679353267bdbde2bb8ee8c68fabecefd9843739267bf309e82b7cdc27d9a"] = new(0x18F64, 8, "10.0.28000.3262"), // ◀ layout change: RVA 0x15F9C → 0x18F64
+            ["bd1009392f1f1f96935ebba471387262d559f3b5b1d95ead4d7e657f698dd3b4"] = new(0x156B4, 8, "10.0.28000.2630"), // ◀ layout change: RVA 0x15F9C → 0x156B4
+            ["bc96f69b461f14ee7228e0b9b75c755da6247afa44adf076c8008781549c7f75"] = new(0x15F9C, 8, "10.0.28000.2804"), // ◀ layout change: RVA 0x156B4 → 0x15F9C; 11-26H1 · KB5120996/KB5124006
+            ["b5f9b57a5ac83db9bb0bf444d43709f15a64fad762d39489628b53ddfc5cfd13"] = new(0x156B4, 8, "10.0.28000.3023"), // ◀ layout change: RVA 0x15F9C → 0x156B4
+            ["c2a6c13b70fc789ae291b17eebaf1bfda398947403263bb3e36123d57792f663"] = new(0x156B4, 8, "10.0.28000.3032"),
+            ["836a3ce00aab0814b559019a95ad7cdf3e51e8d450e8f57f3a1525124f764a65"] = new(0x156B4, 8, "10.0.28000.3172"),
+            ["00a1ede5c29eb083321c763bb022ee0e005468b056ed1b28cc222530566429a1"] = new(0x156B4, 8, "10.0.28000.3181"),
+            ["72ce679353267bdbde2bb8ee8c68fabecefd9843739267bf309e82b7cdc27d9a"] = new(0x18F64, 8, "10.0.28000.3262"), // ◀ layout change: RVA 0x156B4 → 0x18F64
             ["60fba714c161686d9049b4a1eb0a177ecfdfda37d807e412bf06cb54148dc76d"] = new(0x18F64, 8, "10.0.28000.3272"),
             ["cfcd870605ee924f0e897c86c148deb552ed659c371ee5cfdd583817c34cd0f9"] = new(0x18F74, 8, "10.0.28000.3292"), // ◀ layout change: RVA 0x18F64 → 0x18F74
             ["25114039c6557454b8983e4e967f7106048da5435c1dcffe5621edad3c67b4cc"] = new(0x18F74, 8, "10.0.28000.3302"),
@@ -200,16 +210,32 @@ public static class HidOverGattLayouts
             ["63b1618589ecc11bf26b3445d6b6632d53c45f06cf8cc29ad78e5b8e48cd60bc"] = new(0x18F64, 8, "10.0.28000.3365"), // 11-26H1 · KB5127653/KB5132059
             ["74ba8266056d3f04c52185fbb71d27376873767b266d3c7b5de3efe06a14e54f"] = new(0x18F74, 8, "10.0.28000.3382"), // ◀ layout change: RVA 0x18F64 → 0x18F74
             ["b054e79e0ae2e678a49fac5153f6b4fca791b8ed957987cf5f0da76492e99dc2"] = new(0x18F74, 8, "10.0.28000.3393"),
+            ["4f7b827fae15c9ea035b89ed39e4eba394c23ad78dafb0feec83f7c557654acf"] = new(0x19034, 8, "10.0.28000.3805"), // ◀ layout change: RVA 0x18F74 → 0x19034
+            ["c7f095492ec19df5144eb465791c28ffabce996c183fe408c58195dcb23f9b1b"] = new(0x19034, 8, "10.0.28000.3816"),
 
             // ── Windows 11 Insider (Canary) · 10.0.29591+ ────────────────────────────────────────
-            //     7 verified patches · RVA chain: 0x17134 → 0x1B6A4 · MAC offset: 24 → 8
+            //     21 verified patches · RVA chain: 0x17134 → 0x15024 → 0x15174 → 0x15114 → 0x1B6A4 → 0x1B704 · MAC offset: 24 → 8
             ["bacfc3f2191db651227837bad23f82c154014ae08cf2e02cf098f22a52d94667"] = new(0x17134, 24, "10.0.29591.1000"),
             ["6c61c230adc1a8d8005e8ed789fbf05efdf6bf65d2d58e5423d8fe4634f8968e"] = new(0x17134, 24, "10.0.29595.1000"),
             ["79bbf5edce77da933fbc29cbff9a0fccbfc9ae5b988532e71969555e689b418c"] = new(0x17134, 24, "10.0.29599.1000"),
             ["c12aae6dedd729b6ffec416a323754b74425b2d73c3e6a6b30260569dab84dbb"] = new(0x17134, 24, "10.0.29610.1000"),
             ["192c791dd42668c204e23fd39aec91f9f4e51f3487e92b1c5e02bd66eb2921f4"] = new(0x17134, 24, "10.0.29613.1000"),
             ["d424771cb89988f572ab12216d049214409e6909627fc25118adacac18d7b862"] = new(0x17134, 24, "10.0.29617.1000"),
-            ["f46dffc77f31f267e8cfd9e73621fe4629c6be5115ab8385de23d60070bb448a"] = new(0x1B6A4, 8, "10.0.29704.1000"), // ◀ layout change: RVA 0x17134 → 0x1B6A4, MAC offset 24 → 8
+            ["aba38def989fbbb9d573a80cd3a7a830e8ba7a045ca54c3b5abb7144b8313346"] = new(0x15024, 8, "10.0.29634.1000"), // ◀ layout change: RVA 0x17134 → 0x15024, MAC offset 24 → 8
+            ["ab1755fea28b943fcf07536d1c46c5a772cb491594a6b932d2fa5eee37f9be38"] = new(0x15024, 8, "10.0.29639.1000"),
+            ["048999b1f8c308d9ac2a88ef7eb303fe1a3aaeb2bc9f6a71c85a6fd643a24fb3"] = new(0x15024, 8, "10.0.29648.1000"),
+            ["ab0a2bc7fba68bfdff0ad212eea5d309a02bde0876d874e2d92cc8b62aa68de7"] = new(0x15174, 8, "10.0.29661.1000"), // ◀ layout change: RVA 0x15024 → 0x15174
+            ["a0153d8830d77591e8d911e49146c45d0c8509a7c64f3314338560260fb0be68"] = new(0x15174, 8, "10.0.29667.1000"),
+            ["9aa2c74f084c5d0a67bc79f68165c78d3704b80da69c6b2e50b11752a8379578"] = new(0x15174, 8, "10.0.29671.1000"),
+            ["039511cc2282eb37c418fe62b4b9f78995e1b79bb02ed37675de3796b00c1173"] = new(0x15174, 8, "10.0.29680.1000"),
+            ["bfae42127912aea7c5289cc9725e97a610484bad413480e52ca23add072f206e"] = new(0x15114, 8, "10.0.29683.1000"), // ◀ layout change: RVA 0x15174 → 0x15114
+            ["c406061f416000b50de7afeb31d1be2bd74312e822ca530244abed61b39eb498"] = new(0x15114, 8, "10.0.29695.1001"),
+            ["23403c69a2d1243f98f8599bbd50434dd6153c4d7e05e6a03d3a5eebf7e6c2f5"] = new(0x15114, 8, "10.0.29698.1000"),
+            ["f46dffc77f31f267e8cfd9e73621fe4629c6be5115ab8385de23d60070bb448a"] = new(0x1B6A4, 8, "10.0.29704.1000"), // ◀ layout change: RVA 0x15114 → 0x1B6A4
+            ["20005bd78047cabc95541f49d7a24bc24db8a357da9d4a14f863a007c57ed45f"] = new(0x1B704, 8, "10.0.29708.1003"), // ◀ layout change: RVA 0x1B6A4 → 0x1B704
+            ["c5ccb01da61e80529c043a23e83534bd20f3a31dd461030f2e77a2549fba9e32"] = new(0x1B704, 8, "10.0.29712.1000"),
+            ["4ab70625e5f26f8fb80b2deac74b9c291195bc139160e6b3eb39dafb4253178b"] = new(0x1B704, 8, "10.0.29716.1001"),
+            ["89f6b875c48da55b108221875e478177a9908129f28474dc6a04c9b0e0d1a493"] = new(0x1B704, 8, "10.0.29728.1002"),
 
             // ── Unversioned / unknown build branch ───────────────────────────────────────────────
             //     4 verified patches · RVA chain: 0x157FC → 0x12FCC → 0xCD40 → 0x1580C · MAC offset: 8 → 24 → 8
