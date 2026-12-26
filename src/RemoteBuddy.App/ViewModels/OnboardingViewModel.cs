@@ -699,6 +699,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private bool _hasVoiceTranscriptionSessionOccurred = false;
     private bool _hasTranscriptionTextChangedThisRound = false;
     private bool _verificationTrialActive;
+    private ulong _verificationTrialDeviceAddress;
     private bool _loggedVerificationAudio;
     private bool _verificationAudioReceived;
     private bool _verificationSessionHadAudio;
@@ -760,6 +761,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         _loggedVerificationAudio = false;
         _verificationAudioReceived = false;
         _verificationTrialActive = false;
+        _verificationTrialDeviceAddress = 0;
         _verificationSessionHadAudio = false;
         _verificationShortcutSent = false;
         _verificationSessionHadShortcut = false;
@@ -875,7 +877,18 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         {
             void Update()
             {
-                if (_isDisposed || Mode == WizardMode.Integration) return;
+                if (_isDisposed) return;
+                if (Mode == WizardMode.Integration)
+                {
+                    if (connected) return;
+                    // When a specific remote ran the verification trial, ignore disconnects from other remotes.
+                    if (_verificationTrialDeviceAddress != 0 && addr != 0 && addr != _verificationTrialDeviceAddress)
+                        return;
+                    LiveAudioLevel = 0f;
+                    HasAudioTested = false;
+                    ResetTranscriptionVerificationState(clearText: false);
+                    return;
+                }
                 if (SelectedDevice is not { BluetoothAddress: not 0 } device)
                 {
                     IsDeviceConnected = false;
@@ -929,6 +942,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 }
                 if (CurrentWizardStep == WizardStep.TranscriptionVerify && _verificationTrialActive && level > 0.05f && !_loggedVerificationAudio)
                 {
+                    if (_verificationTrialDeviceAddress == 0 && addr != 0)
+                        _verificationTrialDeviceAddress = addr;
                     _loggedVerificationAudio = true;
                     _verificationAudioReceived = true;
                     AppLogger.Info($"Transcription verification received audio signal: addr=0x{addr:X12}", "OnboardingViewModel");
@@ -965,12 +980,15 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 if (CurrentWizardStep == WizardStep.TranscriptionVerify && _verificationTrialActive &&
                     string.IsNullOrEmpty(_lastShortcutDispatchError))
                 {
+                    if (_verificationTrialDeviceAddress == 0 && addr != 0)
+                        _verificationTrialDeviceAddress = addr;
                     _hasVoiceTranscriptionSessionOccurred = true;
                     _verificationSessionHadAudio = _verificationAudioReceived;
                     _verificationSessionHadShortcut = _verificationShortcutSent;
                     AppLogger.Info($"Transcription verification voice session ended: addr=0x{addr:X12}", "OnboardingViewModel");
                 }
                 _verificationTrialActive = false;
+        _verificationTrialDeviceAddress = 0;
                 _verificationAudioReceived = false;
                 _verificationShortcutSent = false;
                 NotifyVerificationChecklistChanged();
@@ -1006,6 +1024,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 }
                 else if (CurrentWizardStep == WizardStep.TranscriptionVerify)
                 {
+                    _verificationTrialDeviceAddress = addr;
                     BeginTranscriptionTrial();
                 }
             }
