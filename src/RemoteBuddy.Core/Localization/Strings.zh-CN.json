@@ -841,6 +841,7 @@
   "Onboarding_Step4_Heading": "遥控器按键响应测试",
   "Onboarding_Step4_Desc": "请按方向键或 OK。也可以跳过普通按键测试，继续设置语音。",
   "Onboarding_Step4_Skip": "跳过普通按键测试",
+  "Onboarding_Step4_NeedAdmin": "当前未以管理员身份运行，驱动层按键拦截（Frida）未启动，部分遥控器普通按键可能无法检测到。",
   "Onboarding_Step4_RestartBt": "⚡ 重启蓝牙适配器",
   "Onboarding_Step4_DeviceMgr": "打开设备管理器",
   "Onboarding_Step4_DeviceMgrTip": "打开 Windows 设备管理器，可手动对 Bluetooth 适配器右键禁用再启用",

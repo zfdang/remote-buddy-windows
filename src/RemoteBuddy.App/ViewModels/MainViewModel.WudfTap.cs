@@ -171,7 +171,7 @@ public partial class MainViewModel
                 return new WudfSyncDeviceSnapshot(
                     device.BluetoothAddress,
                     device.DisplayName,
-                    device.ContainerId,
+                    _bluetoothManager.GetDeviceContainerId(device.BluetoothAddress) ?? device.ContainerId,
                     definition.HookNonManaged);
             })
             .ToArray();

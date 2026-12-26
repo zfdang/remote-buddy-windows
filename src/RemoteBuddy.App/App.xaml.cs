@@ -486,7 +486,7 @@ public partial class App : Application
 
     internal static WizardMode? GetStartupWizardMode(bool needsInitialSetup, WizardMode? draftMode) =>
         needsInitialSetup ? WizardMode.Full :
-        draftMode is WizardMode.Full or WizardMode.Integration ? draftMode : null;
+        draftMode is WizardMode.Full or WizardMode.DeviceOnly or WizardMode.Integration ? draftMode : null;
 
     private void ShowWizardWindow(WizardMode mode) => ShowWizardWindow(mode, null);
 
@@ -500,8 +500,8 @@ public partial class App : Application
         Interlocked.Increment(ref _activeDialogCount);
 
         var onboardingVm = new OnboardingViewModel(_configService, _bluetoothManager, mode);
-        if (draft != null) onboardingVm.ResumeAfterElevation(draft);
         _mainViewModel.ActiveOnboardingVm = onboardingVm;
+        if (draft != null) onboardingVm.ResumeAfterElevation(draft);
 
         var onboardingWin = new OnboardingWindow { DataContext = onboardingVm };
         if (_mainWindow is { IsVisible: true } activeMain)

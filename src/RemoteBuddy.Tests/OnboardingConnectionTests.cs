@@ -14,6 +14,7 @@ public class OnboardingConnectionTests
 {
     [Theory]
     [InlineData(false, WizardMode.Full, WizardMode.Full)]
+    [InlineData(false, WizardMode.DeviceOnly, WizardMode.DeviceOnly)]
     [InlineData(false, WizardMode.Integration, WizardMode.Integration)]
     [InlineData(false, null, null)]
     [InlineData(true, null, WizardMode.Full)]
@@ -51,6 +52,100 @@ public class OnboardingConnectionTests
         {
             OnboardingElevationDraft.Delete(path, id);
         }
+    }
+
+    [Theory]
+    [InlineData(WizardMode.Full)]
+    [InlineData(WizardMode.DeviceOnly)]
+    public void ElevationRelaunchResumesButtonTestWithConnectedRemote(WizardMode mode)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-elevation-btn-{Guid.NewGuid():N}.json");
+        Guid id = Guid.NewGuid();
+        Guid invalidId = Guid.NewGuid();
+        var remote = new RemoteDevice
+        {
+            Id = "g9",
+            Name = "Chromecast Remote",
+            BluetoothAddress = 0x475451786A4B,
+            ModelType = RemoteModelType.GoogleG9N9N
+        };
+        try
+        {
+            var config = new ConfigService(path);
+            using var manager = new WinRtBluetoothManager();
+            using var sourceWizard = new OnboardingViewModel(config, manager, mode)
+            {
+                SelectedDevice = remote,
+                CurrentStep = mode == WizardMode.DeviceOnly ? 2 : 4
+            };
+            var draft = sourceWizard.CreateElevationDraft();
+            Assert.Equal(WizardStep.ButtonTest, draft.Step);
+            if (mode == WizardMode.DeviceOnly)
+                Assert.Equal(string.Empty, draft.Shortcut);
+
+            Assert.True(draft.TrySave(path, id));
+            var restored = Assert.IsType<OnboardingElevationDraft>(OnboardingElevationDraft.Consume(path, id));
+            Assert.Equal(WizardStep.ButtonTest, restored.Step);
+            Assert.Equal(remote.BluetoothAddress, restored.Device?.BluetoothAddress);
+
+            using var wizard = new OnboardingViewModel(config, manager, restored.Mode);
+            wizard.ResumeAfterElevation(restored);
+
+            Assert.Equal(WizardStep.ButtonTest, wizard.CurrentWizardStep);
+            Assert.Equal(remote.BluetoothAddress, wizard.SelectedDevice?.BluetoothAddress);
+
+            var missingDeviceDraft = draft with { Device = null };
+            Assert.True(missingDeviceDraft.TrySave(path, invalidId));
+            Assert.Null(OnboardingElevationDraft.Consume(path, invalidId));
+        }
+        finally
+        {
+            OnboardingElevationDraft.Delete(path, id);
+            OnboardingElevationDraft.Delete(path, invalidId);
+        }
+    }
+
+    [Fact]
+    public void ButtonTest_ShowsAdminHintOnlyWhenNotAdministratorAndNotYetTested()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-btn-admin-{Guid.NewGuid():N}.json"));
+        using var manager = new WinRtBluetoothManager();
+        bool isAdmin = false;
+        bool isSupportedHost = true;
+        using var wizard = new OnboardingViewModel(config, manager, WizardMode.Full)
+        {
+            IsAdministratorCheck = () => isAdmin,
+            IsWudfTapSupportedCheck = () => isSupportedHost
+        };
+
+        // Not on ButtonTest yet -> hidden.
+        Assert.False(wizard.ShowButtonTestAdminHint);
+
+        // Move to ButtonTest step while non-admin and untested -> visible.
+        wizard.CurrentStep = 4;
+        Assert.Equal(WizardStep.ButtonTest, wizard.CurrentWizardStep);
+        Assert.True(wizard.ShowButtonTestAdminHint);
+
+        // Unsupported host (e.g. non-x64) -> hidden.
+        isSupportedHost = false;
+        wizard.NotifyAdminStatusChanged();
+        Assert.False(wizard.ShowButtonTestAdminHint);
+        isSupportedHost = true;
+
+        // As admin -> hidden.
+        isAdmin = true;
+        wizard.NotifyAdminStatusChanged();
+        Assert.False(wizard.ShowButtonTestAdminHint);
+
+        // Back to non-admin, once a button is received -> hidden.
+        isAdmin = false;
+        wizard.NotifyAdminStatusChanged();
+        Assert.True(wizard.ShowButtonTestAdminHint);
+
+        wizard.SelectedDevice = new RemoteDevice { BluetoothAddress = 0x475451786A4B, Name = "Chromecast Remote" };
+        wizard.IsDeviceConnected = true;
+        wizard.NotifyButtonPressed(RemoteButton.Up, 0x475451786A4B);
+        Assert.False(wizard.ShowButtonTestAdminHint);
     }
 
     [Theory]

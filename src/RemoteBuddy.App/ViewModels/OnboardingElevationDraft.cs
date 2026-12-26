@@ -34,9 +34,13 @@ internal sealed record OnboardingElevationDraft(WizardMode Mode, WizardStep Step
         {
             using var stream = File.OpenRead(GetPath(configPath, id));
             var draft = JsonSerializer.Deserialize<OnboardingElevationDraft>(stream);
-            return draft is { Mode: WizardMode.Full or WizardMode.Integration, Step: WizardStep.ImeConfig or WizardStep.TranscriptionVerify } &&
+            if (draft == null) return null;
+            bool validUsbIpStep = draft is { Mode: WizardMode.Full or WizardMode.Integration, Step: WizardStep.ImeConfig or WizardStep.TranscriptionVerify } &&
                 InputToolConfig.UsesUsbIp(draft.Tool) && Enum.IsDefined(draft.TriggerMode) &&
-                NativeInputSender.TryParseShortcut(draft.Shortcut, out _, out _)
+                NativeInputSender.TryParseShortcut(draft.Shortcut, out _, out _);
+            bool validButtonTestStep = draft is { Mode: WizardMode.Full or WizardMode.DeviceOnly, Step: WizardStep.ButtonTest } &&
+                draft.Device is { BluetoothAddress: not 0 };
+            return validUsbIpStep || validButtonTestStep
                 ? draft
                 : null;
         }

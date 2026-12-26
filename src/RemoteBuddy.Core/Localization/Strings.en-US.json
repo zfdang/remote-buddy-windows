@@ -841,6 +841,7 @@
   "Onboarding_Step4_Heading": "Remote Button Response Test",
   "Onboarding_Step4_Desc": "Press an arrow key or OK. You can also skip the ordinary button test and continue setting up voice.",
   "Onboarding_Step4_Skip": "Skip Button Test",
+  "Onboarding_Step4_NeedAdmin": "Not running as administrator, so driver-host button interception (Frida) is inactive and ordinary remote buttons may not be detected.",
   "Onboarding_Step4_RestartBt": "⚡ Restart Bluetooth Adapter",
   "Onboarding_Step4_DeviceMgr": "Open Device Manager",
   "Onboarding_Step4_DeviceMgrTip": "Open Windows Device Manager to manually disable and re-enable the Bluetooth adapter",

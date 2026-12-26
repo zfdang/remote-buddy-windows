@@ -143,6 +143,14 @@
                 </Border>
                 <Button Content="{resources:Loc Onboarding_Step4_Skip}" Command="{Binding SkipOrdinaryButtonTestCommand}"
                         HorizontalAlignment="Left" Margin="0,10,0,0"/>
+                <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="6" Padding="14,12" Margin="0,12,0,0"
+                        Visibility="{Binding ShowButtonTestAdminHint, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <DockPanel LastChildFill="True">
+                        <Button DockPanel.Dock="Right" Content="{resources:Loc Env_Admin_Restart}" Margin="12,0,0,0" Padding="12,6" VerticalAlignment="Center"
+                                Command="{Binding RestartAsAdministratorFromButtonTestCommand}"/>
+                        <TextBlock Text="{resources:Loc Onboarding_Step4_NeedAdmin}" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" FontSize="12.5" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Border>
                 <Border Visibility="{Binding TruncationWarningVisibility}" Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_FF9900}" BorderThickness="1" CornerRadius="6" Padding="14,12" Margin="0,12,0,0">
                     <Grid>
                         <Grid.RowDefinitions>

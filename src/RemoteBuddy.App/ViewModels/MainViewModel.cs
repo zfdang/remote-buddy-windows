@@ -272,6 +272,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (_activeOnboardingVm != null)
             {
                 _activeOnboardingVm.UsbKeyboardDriver = null;
+                _activeOnboardingVm.IsAdministratorCheck = BluetoothAdapterHelper.IsAdministrator;
+                _activeOnboardingVm.RestartAsAdministratorRequested = null;
                 _activeOnboardingVm.PropertyChanged -= OnOnboardingPropertyChanged;
             }
             _activeOnboardingVm = value;
@@ -279,6 +281,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (_activeOnboardingVm != null)
             {
                 _activeOnboardingVm.UsbKeyboardDriver = _usbKeyboardDriver;
+                _activeOnboardingVm.IsAdministratorCheck = () => IsAdministratorForTest();
+                _activeOnboardingVm.RestartAsAdministratorRequested = RestartAsAdministrator;
+                _activeOnboardingVm.NotifyAdminStatusChanged();
                 _activeOnboardingVm.PropertyChanged += OnOnboardingPropertyChanged;
             }
             if (leavingVoiceOnboarding || enteringVoiceOnboarding)
@@ -312,7 +317,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnOnboardingPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(OnboardingViewModel.SelectedTool)) UpdateUsbKeyboardRequirement();
+        if (args.PropertyName == nameof(OnboardingViewModel.SelectedTool))
+        {
+            UpdateUsbKeyboardRequirement();
+        }
+        else if (args.PropertyName is nameof(OnboardingViewModel.SelectedDevice) or nameof(OnboardingViewModel.IsDeviceConnected) ||
+                 (args.PropertyName == nameof(OnboardingViewModel.CurrentStep) && ActiveOnboardingVm?.CurrentWizardStep == WizardStep.ButtonTest))
+        {
+            RefreshInputSources();
+        }
     }
 
     private void OnMappingsChanged()
@@ -632,7 +645,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void RestartAsAdministrator()
     {
         var onboarding = ActiveOnboardingVm;
-        bool restarted = onboarding is { UsesUsbKeyboard: true, CurrentWizardStep: WizardStep.ImeConfig or WizardStep.TranscriptionVerify }
+        bool restarted = onboarding is { CurrentWizardStep: WizardStep.ButtonTest } ||
+                         onboarding is { UsesUsbKeyboard: true, CurrentWizardStep: WizardStep.ImeConfig or WizardStep.TranscriptionVerify }
             ? RestartOnboardingAsAdministrator(onboarding)
             : RestartAsAdministratorForTest();
         if (!restarted) return;
