@@ -124,7 +124,7 @@ public static class HidOverGattLayouts
             ["7ceeac8d0a1fabfc92d7e5bb75896862faec6495c4371a95a390a8e1c209a3ef"] = new(0x12FCC, 24, "10.0.22621.7622"),
 
             // ── Windows 11 24H2 / 25H2 · 10.0.26100 ──────────────────────────────────────────────
-            //     46 verified patches · RVA chain: 0x12458 → 0x1B138 → 0x1B848 → 0x1E28C → 0x1FA6C → 0x1F9EC → 0x1F97C → 0x18C5C → 0x1873C → 0x17D0C → 0x177FC → 0x178AC → 0x178EC → 0x1622C → 0x178EC → 0x1622C → 0x178EC → 0x1622C → 0x1580C → 0x157FC → 0x1964C → 0x18DAC · MAC offset: 24 → 8 → 24 → 8 → 24 → 8
+            //     47 verified patches · RVA chain: 0x12458 → 0x1B138 → 0x1B848 → 0x1E28C → 0x1FA6C → 0x1F9EC → 0x1F97C → 0x18C5C → 0x1873C → 0x17D0C → 0x177FC → 0x178AC → 0x178EC → 0x1622C → 0x178EC → 0x1622C → 0x178EC → 0x1622C → 0x1580C → 0x157FC → 0x1890C → 0x157FC → 0x1964C → 0x18DAC · MAC offset: 24 → 8 → 24 → 8 → 24 → 8
             ["427f9aba196120da2b4c793be9042128382e2203e105d07cd507f69458f0c87b"] = new(0x12458, 24, "10.0.26100.1"), // 11-24H2
             ["a7353a9040a718da4198387a5daaccfcdfeed595e907f3aac927e7039163e1e6"] = new(0x12458, 24, "10.0.26100.2"),
             ["e8ecfa225157d1835029950bde1eeca366a0dee84671b57997c7246d178cce98"] = new(0x12458, 24, "10.0.26100.1150"), // 11-24H2 · KB5040435/KB5040529
@@ -156,7 +156,8 @@ public static class HidOverGattLayouts
             ["85f99b06b088256d2fb12e5b983dfded07382e7b7a4647bda454ce306b4d6795"] = new(0x1580C, 8, "10.0.26100.8772"),
             ["cca3419676008625b6d34591d1d7b355e6adf0291009466891609c7e21b59690"] = new(0x157FC, 8, "10.0.26100.8925"), // ◀ layout change: RVA 0x1580C → 0x157FC
             ["63f57bea9a45f71a0873d74a94acb58758efe43dea3f64403505d0ac20a8517d"] = new(0x157FC, 8, "10.0.26100.8935"),
-            ["d628c3a9c6b34e51d79f91c204a787ad6a598f863bf24395e612fbfd3bbe0b87"] = new(0x157FC, 8, "10.0.26100.8972"), // 11-24H2 · KB5101684/KB5121003
+            ["dc7d7ea4932b967f25d95d5761cf3b65a04bae07c06c1127f5da98c0a43c56ab"] = new(0x1890C, 8, "10.0.26100.8941"), // ◀ layout change: RVA 0x157FC → 0x1890C
+            ["d628c3a9c6b34e51d79f91c204a787ad6a598f863bf24395e612fbfd3bbe0b87"] = new(0x157FC, 8, "10.0.26100.8972"), // ◀ layout change: RVA 0x1890C → 0x157FC; 11-24H2 · KB5101684/KB5121003
             ["1a3c0a4ed1d01735e2ef4897f82633d175d2f89864c72816c15c02d11ce79087"] = new(0x157FC, 8, "10.0.26100.9492"),
             ["d2987ac89fabc155b53a3bbc6a69f5c090a3b6d855761a441ee7423e807967ca"] = new(0x157FC, 8, "10.0.26100.9502"),
             ["752a7bef81b3dcbb0e80bf183ddbe8eeb9b31df6b86ddba3c3cd21c80ad994d4"] = new(0x157FC, 8, "10.0.26100.9539"),
