@@ -1987,13 +1987,19 @@ public class WudfHidTapTests
             Assert.Contains(sha[..12], vm.UnknownHogpDllSummaryText);
 
             string? openedUrl = null;
+            var revealedFiles = new List<string>();
             vm.OpenUrlAction = url => openedUrl = url;
             vm.UnknownDllUploadRootOverride = Path.Combine(root, "uploads");
             vm.UnknownDllPickerOverride = () => dll;
+            vm.RevealDllFileActionOverride = path => revealedFiles.Add(path);
             await vm.ReportUnknownHogpDllCommand.ExecuteAsync(null);
 
             Assert.NotNull(openedUrl);
             Assert.Contains(sha, Uri.UnescapeDataString(openedUrl));
+            Assert.Equal(
+                Path.Combine(root, "uploads", sha[..12], UnknownHogpDllReporter.DllFileName),
+                Assert.Single(revealedFiles));
+            Assert.Contains(revealedFiles[0], vm.UnknownHogpDllUploadStatusText);
             Assert.Contains("拖入", vm.UnknownHogpDllUploadStatusText);
             Assert.True(vm.CanReportUnknownHogpDll);
 
@@ -2007,12 +2013,14 @@ public class WudfHidTapTests
             vm.UnknownDllPickerOverride = () => null;
             await vm.ReportUnknownHogpDllCommand.ExecuteAsync(null);
             Assert.False(vm.HasUnknownHogpDllUploadStatus);
+            Assert.Single(revealedFiles);
 
             string wrong = Path.Combine(root, "wrong.dll");
             File.WriteAllText(wrong, "different binary");
             vm.UnknownDllPickerOverride = () => wrong;
             await vm.ReportUnknownHogpDllCommand.ExecuteAsync(null);
             Assert.Contains("SHA-256", vm.UnknownHogpDllUploadStatusText);
+            Assert.Single(revealedFiles);
         }
         finally
         {
@@ -2200,6 +2208,14 @@ public class WudfHidTapTests
     {
         Assert.Null(UnknownHogpDllReporter.Inspect(Path.Combine(Path.GetTempPath(), "does-not-exist-" + Guid.NewGuid().ToString("N") + ".dll")));
         Assert.Null(UnknownHogpDllReporter.PrepareUploadCopy("missing.dll", "short"));
+    }
+
+    [Fact]
+    public void UnknownHogpDllReporter_TryRevealFile_RejectsMissingPath()
+    {
+        Assert.False(UnknownHogpDllReporter.TryRevealFile(string.Empty));
+        Assert.False(UnknownHogpDllReporter.TryRevealFile(
+            Path.Combine(Path.GetTempPath(), "does-not-exist-" + Guid.NewGuid().ToString("N") + ".dll")));
     }
 
     [Fact]

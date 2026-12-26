@@ -217,7 +217,7 @@
   "Env_Wudf_Hogp_ReportButton": "准备 DLL 并创建 Issue",
   "Env_Wudf_Hogp_Report_PickerTitle": "选择系统的 microsoft.bluetooth.profiles.hidovergatt.dll",
   "Env_Wudf_Hogp_Report_Running": "正在校验 DLL 并准备 Issue…",
-  "Env_Wudf_Hogp_Report_Ready": "已打开 Issue 页面，请将此 DLL 拖入编辑器作为附件：{0}",
+  "Env_Wudf_Hogp_Report_Ready": "已打开 Issue 页面与文件管理器（已选中 DLL），请将此 DLL 拖入编辑器作为附件：{0}",
   "Env_Wudf_Hogp_Report_HashMismatch": "所选文件的 SHA-256 与当前系统 DLL 不一致，请选择系统目录中的 {0}。",
   "Env_Wudf_Hogp_Report_Error": "准备 Issue 失败：{0}",
   "Env_Wudf_Hint_Reextract": "建议：检测到 RemoteBuddyHidTap.dll 缺失或哈希不匹配，请重新完整解压发布包后以管理员身份启动。",
