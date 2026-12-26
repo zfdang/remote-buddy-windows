@@ -60,6 +60,10 @@ public interface IRemoteDefinition
         RemoteModelType previousModel,
         List<ButtonMapping>? existingMappings,
         out List<ButtonMapping>? replacementMappings);
+
+    void MigrateApplicationProfileOverridesOnRefinement(
+        RemoteModelType previousModel,
+        List<ApplicationButtonProfile>? profiles);
 }
 
 public abstract class RemoteDefinitionBase : IRemoteDefinition
@@ -166,6 +170,33 @@ public abstract class RemoteDefinitionBase : IRemoteDefinition
     {
         replacementMappings = null;
         return false;
+    }
+
+    public virtual void MigrateApplicationProfileOverridesOnRefinement(
+        RemoteModelType previousModel,
+        List<ApplicationButtonProfile>? profiles)
+    {
+    }
+
+    protected static void RenameApplicationOverrideButton(
+        List<ApplicationButtonProfile>? profiles,
+        RemoteButton fromButton,
+        RemoteButton toButton)
+    {
+        if (profiles == null || profiles.Count == 0) return;
+        foreach (var profile in profiles)
+        {
+            var source = profile.Overrides.FirstOrDefault(m => m.Button == fromButton);
+            if (source == null) continue;
+
+            bool hasExplicitTarget = profile.Overrides.Any(m =>
+                m.Button == toButton &&
+                (m.SingleClick != null || m.DoubleClick != null || m.LongPress != null));
+            if (hasExplicitTarget) continue;
+
+            profile.Overrides.RemoveAll(m => m.Button == toButton);
+            source.Button = toButton;
+        }
     }
 
     protected static void AddDefaultMapping(

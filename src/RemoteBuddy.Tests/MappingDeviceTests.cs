@@ -995,6 +995,113 @@ public class MappingDeviceTests
     }
 
     [Fact]
+    public void ApplyHardwareModelRefinement_MigratesAppOverridesAcrossTriggersAndDirections()
+    {
+        var g9ToGy3le = new RemoteDevice
+        {
+            Id = "test",
+            Name = "Google TV Remote",
+            ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+        };
+        var inputOverride = new ButtonMapping { Button = RemoteButton.Input };
+        inputOverride.SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction { Action = ButtonAction.OpenCommonPhrases });
+        inputOverride.SetConfiguredAction(ButtonTrigger.DoubleClick, new ConfiguredButtonAction { Action = ButtonAction.Copy });
+        inputOverride.SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction { Action = ButtonAction.Paste });
+        g9ToGy3le.ApplicationButtonProfiles.Add(new ApplicationButtonProfile { ExecutablePath = "example.exe", Overrides = [inputOverride] });
+
+        // Profile with explicit Custom override keeps it untouched.
+        var explicitCustom = new ButtonMapping { Button = RemoteButton.Custom };
+        explicitCustom.SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction { Action = ButtonAction.NextTrack });
+        var secondInput = new ButtonMapping { Button = RemoteButton.Input };
+        secondInput.SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction { Action = ButtonAction.OpenCommonPhrases });
+        g9ToGy3le.ApplicationButtonProfiles.Add(new ApplicationButtonProfile { ExecutablePath = "keep.exe", Overrides = [secondInput, explicitCustom] });
+
+        // Sparse profile without Input override must stay empty.
+        g9ToGy3le.ApplicationButtonProfiles.Add(new ApplicationButtonProfile { ExecutablePath = "empty.exe", Overrides = [] });
+
+        Assert.True(g9ToGy3le.ApplyHardwareModelRefinement(new RemoteDeviceInformation(0x112233445566, PnpId: (0x18D1, 0x9451))));
+        Assert.Equal(RemoteModelType.GoogleGY3LE, g9ToGy3le.ModelType);
+
+        var resolved = g9ToGy3le.ResolveButtonMapping(RemoteButton.Custom, "example.exe", out bool viaApp);
+        Assert.True(viaApp);
+        Assert.Equal(ButtonAction.OpenCommonPhrases, resolved!.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.Copy, resolved.GetEffectiveAction(ButtonTrigger.DoubleClick).Action);
+        Assert.Equal(ButtonAction.Paste, resolved.GetEffectiveAction(ButtonTrigger.LongPress).Action);
+
+        var kept = g9ToGy3le.ResolveButtonMapping(RemoteButton.Custom, "keep.exe", out bool viaKeep);
+        Assert.True(viaKeep);
+        Assert.Equal(ButtonAction.NextTrack, kept!.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
+
+        Assert.Empty(g9ToGy3le.ApplicationButtonProfiles.Single(p => p.ExecutablePath == "empty.exe").Overrides);
+
+        // Reverse refinement GY3LE -> G9N9N migrates Custom back to Input.
+        Assert.True(g9ToGy3le.ApplyModelTypeChange(RemoteModelType.GoogleG9N9N));
+        var backToInput = g9ToGy3le.ResolveButtonMapping(RemoteButton.Input, "example.exe", out bool viaBack);
+        Assert.True(viaBack);
+        Assert.Equal(ButtonAction.OpenCommonPhrases, backToInput!.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
+
+        // GY3LE -> ZTKAIR57 migrates Custom to Input.
+        var gy3leToZtka = new RemoteDevice
+        {
+            Id = "ztka",
+            Name = "Google TV Remote",
+            ModelType = RemoteModelType.GoogleGY3LE,
+            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleGY3LE)
+        };
+        var ztkaOverride = new ButtonMapping { Button = RemoteButton.Custom };
+        ztkaOverride.SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction { Action = ButtonAction.OpenCommonPhrases });
+        gy3leToZtka.ApplicationButtonProfiles.Add(new ApplicationButtonProfile { ExecutablePath = "app.exe", Overrides = [ztkaOverride] });
+        Assert.True(gy3leToZtka.ApplyHardwareModelRefinement(new RemoteDeviceInformation(0x112233445577, ModelNumber: "ZTKA-IR57", PnpId: (0x18D1, 0x9451))));
+        var ztkaResolved = gy3leToZtka.ResolveButtonMapping(RemoteButton.Input, "app.exe", out bool viaZtka);
+        Assert.True(viaZtka);
+        Assert.Equal(ButtonAction.OpenCommonPhrases, ztkaResolved!.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
+    }
+
+    [Fact]
+    public void ConfigService_UpsertModelChange_MigratesAppOverridesAndPersistsReload()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-w07-config-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var existing = new RemoteDevice
+            {
+                Id = "112233445566",
+                BluetoothAddress = 0x112233445566,
+                Name = "Google TV Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            var inputOverride = new ButtonMapping { Button = RemoteButton.Input };
+            inputOverride.SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction { Action = ButtonAction.OpenCommonPhrases });
+            existing.ApplicationButtonProfiles.Add(new ApplicationButtonProfile { ExecutablePath = "example.exe", Overrides = [inputOverride] });
+            config.Current.Devices.Add(existing);
+            Assert.True(config.Save());
+
+            var updated = new RemoteDevice
+            {
+                Id = existing.Id,
+                BluetoothAddress = existing.BluetoothAddress,
+                Name = existing.Name,
+                ModelType = RemoteModelType.GoogleGY3LE
+            };
+            Assert.True(config.TrySaveOnboarding(null, updated, completed: null, out _));
+
+            var reloaded = new ConfigService(path).Current.Devices.Single();
+            Assert.Equal(RemoteModelType.GoogleGY3LE, reloaded.ModelType);
+            var resolved = reloaded.ResolveButtonMapping(RemoteButton.Custom, "example.exe", out bool viaApp);
+            Assert.True(viaApp);
+            Assert.Equal(ButtonAction.OpenCommonPhrases, resolved!.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
     public void CustomShortcutDeliveryMode_TogglesPersistsDisplaysBadgeAndResetsWhenUnsupported()
     {
         string path = Path.Combine(Path.GetTempPath(), $"rb-usbip-mapping-{Guid.NewGuid():N}.json");

@@ -666,7 +666,7 @@ public class ConfigService
             {
                 existing.CustomName = RemoteDeviceNamePolicy.NormalizeAlias(customNameOverride ?? device.CustomName) ?? string.Empty;
             }
-            if (device.ModelType != RemoteModelType.Unknown) existing.ModelType = device.ModelType;
+            if (device.ModelType != RemoteModelType.Unknown) existing.ApplyModelTypeChange(device.ModelType);
             if (device.ContainerId.HasValue) existing.ContainerId = device.ContainerId;
             if (!string.IsNullOrEmpty(device.HidDevicePath))
             {
