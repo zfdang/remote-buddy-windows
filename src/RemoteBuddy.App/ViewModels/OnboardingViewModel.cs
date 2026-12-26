@@ -935,6 +935,10 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                         return;
                     }
                 }
+                else if (_verificationTrialDeviceAddress != 0 && addr != 0 && addr != _verificationTrialDeviceAddress)
+                {
+                    return;
+                }
                 LiveAudioLevel = level;
                 if (CurrentWizardStep == WizardStep.AudioTest && level > 0.05f)
                 {
@@ -975,6 +979,10 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                         return;
                     }
                 }
+                else if (_verificationTrialDeviceAddress != 0 && addr != 0 && addr != _verificationTrialDeviceAddress)
+                {
+                    return;
+                }
                 LiveAudioLevel = 0f;
                 _loggedVerificationAudio = false;
                 if (CurrentWizardStep == WizardStep.TranscriptionVerify && _verificationTrialActive &&
@@ -988,7 +996,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     AppLogger.Info($"Transcription verification voice session ended: addr=0x{addr:X12}", "OnboardingViewModel");
                 }
                 _verificationTrialActive = false;
-        _verificationTrialDeviceAddress = 0;
                 _verificationAudioReceived = false;
                 _verificationShortcutSent = false;
                 NotifyVerificationChecklistChanged();
