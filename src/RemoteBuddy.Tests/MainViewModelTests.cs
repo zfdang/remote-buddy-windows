@@ -5144,4 +5144,38 @@ public class MainViewModelTests
             if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }
     }
+
+    [Fact]
+    public void WudfForcedRelease_ClearsCommonPhraseHeldButtonSoNextPressRoutesNormally()
+    {
+        using var pair = new TwoHogpRemotes();
+        pair.Vm.CommonPhraseInserterForTest = new CommonPhraseInserter(
+            captureTarget: () => new CommonPhraseTarget(new IntPtr(0x1234), new IntPtr(0x1234), "Notepad", 100),
+            isTargetAlive: _ => true,
+            setForegroundWindow: _ => true,
+            getForegroundWindow: () => new IntPtr(0x1234),
+            getClipboardText: () => null,
+            setClipboardText: _ => true,
+            sendPaste: () => true,
+            sendText: _ => true,
+            delayAsync: _ => Task.CompletedTask);
+
+        // Open common phrase overlay for First remote and press Back to dismiss (holds Back in CommonPhraseRouting).
+        pair.Vm.ToggleCommonPhraseOverlay(TwoHogpRemotes.First);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Back, true, MainViewModel.InputSource.WudfTap);
+        Assert.Empty(pair.Actions);
+
+        // Forced release clears _held for Back so the next normal Back press executes its mapped action.
+        pair.Vm.OnWudfForcedButtonRelease(TwoHogpRemotes.First, RemoteButton.Back, isKeyboard: true, reason: "intercept_expired:lease_timeout");
+
+        var firstDevice = pair.Config.Current.Devices.Single(d => d.BluetoothAddress == TwoHogpRemotes.First);
+        firstDevice.Mappings.Add(new ButtonMapping
+        {
+            Button = RemoteButton.Back,
+            SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Escape }
+        });
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Back, true, MainViewModel.InputSource.WudfTap);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Back, false, MainViewModel.InputSource.WudfTap);
+        Assert.Equal([ButtonAction.Escape], pair.Actions);
+    }
 }

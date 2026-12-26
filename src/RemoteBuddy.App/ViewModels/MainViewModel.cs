@@ -163,6 +163,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         StopDirectPassthrough(address, button);
         _activePressSource.Remove((address, button));
         _buttonLogicalDown.Remove((address, button));
+        _commonPhraseRouting.CancelHeldButton(button, GetPhraseRoutingSource(address));
         var sourceDevice = KnownRemotes().FirstOrDefault(device => device.BluetoothAddress == address);
         if (button == RemoteButton.Voice && hadOwner && sourceDevice != null)
         {
