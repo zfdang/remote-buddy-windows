@@ -4921,10 +4921,11 @@ public class MainViewModelTests
     }
 
     [Theory]
-    [InlineData(MainViewModel.InputSource.RawInput)]
-    [InlineData(MainViewModel.InputSource.HidReader)]
-    public async Task NativePressBeforeWudfActivation_AllowsOwnerReleaseAndStopsRepeat(MainViewModel.InputSource nativeSource)
+    [InlineData("RawInput")]
+    [InlineData("HidReader")]
+    public async Task NativePressBeforeWudfActivation_AllowsOwnerReleaseAndStopsRepeat(string nativeSourceName)
     {
+        var nativeSource = Enum.Parse<MainViewModel.InputSource>(nativeSourceName);
         using var pair = new TwoHogpRemotes();
         var clock = new ControlledClock();
         pair.Vm.ScheduleButtonGestureForTest = clock.Schedule;
