@@ -383,8 +383,10 @@ public class ConvertersAndViewModelTests
         Assert.Equal(1, deviceWizard.CurrentStep);
         Assert.Equal(WizardStep.DeviceConnect, deviceWizard.CurrentWizardStep);
 
-        deviceWizard.IsDeviceConnected = true;
+        dummyBt.IsConnected = true;
+        dummyBt.ConnectedDeviceAddress = 0x1234;
         deviceWizard.SelectedDevice = new RemoteDevice { BluetoothAddress = 0x1234 };
+        deviceWizard.IsDeviceConnected = true;
         deviceWizard.NextStep();
         Assert.Equal(2, deviceWizard.CurrentStep);
         Assert.Equal(WizardStep.ButtonTest, deviceWizard.CurrentWizardStep);

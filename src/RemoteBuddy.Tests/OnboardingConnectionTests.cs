@@ -173,11 +173,10 @@ public class OnboardingConnectionTests
     [Fact]
     public void ReopeningWizard_WithReadyService_RestoresDeviceAndPassesConnectionStep()
     {
-        using var manager = new WinRtBluetoothManager();
-        typeof(WinRtBluetoothManager).GetProperty(nameof(WinRtBluetoothManager.IsReady))!
-            .SetValue(manager, true);
+        using var manager = new FakeOnboardingBluetoothManager();
+        manager.ReadyAddresses.Add(0x1234);
         var config = CreateConfig();
-        var vm = new OnboardingViewModel(config, manager) { CurrentStep = 3 };
+        using var vm = new OnboardingViewModel(config, manager) { CurrentStep = 3 };
 
         Assert.Same(config.Current.Devices[0], vm.SelectedDevice);
         Assert.Single(vm.DiscoveredDevices);
@@ -185,6 +184,168 @@ public class OnboardingConnectionTests
         vm.NextStep();
         Assert.Equal(4, vm.CurrentStep);
         Assert.Empty(vm.ValidationError);
+    }
+
+    [Fact]
+    public void DeviceOnlyWizard_ExistingRemoteReconnectWithoutSelection_DoesNotEnableProgressOrSave()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-w06-unselected-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            config.Current.Devices.Add(new RemoteDevice { Id = "A", BluetoothAddress = 0xAAAA, Name = "Remote A" });
+            using var bt = new FakeOnboardingBluetoothManager();
+            using var vm = new OnboardingViewModel(config, bt, WizardMode.DeviceOnly);
+
+            bt.ReadyAddresses.Add(0xAAAA);
+            bt.RaiseConnectionChanged(0xAAAA, true, "Remote A");
+            Assert.False(vm.IsDeviceConnected);
+
+            vm.NextStep();
+            Assert.Equal(WizardStep.DeviceConnect, vm.CurrentWizardStep);
+            Assert.False(string.IsNullOrEmpty(vm.ValidationError));
+
+            // Even if user jumps to AudioTest, audio from unrelated Remote A must not pass.
+            vm.CurrentStep = 3;
+            bt.RaiseAudioLevel(0xAAAA, 0.8f);
+            Assert.False(vm.HasAudioTested);
+
+            vm.CurrentStep = 4;
+            vm.Complete();
+            Assert.False(vm.IsCompleted);
+            Assert.Single(config.Current.Devices);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void DeviceOnlyWizard_SelectedOfflineDevice_IgnoresOtherRemoteConnectionAndAudio()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-w06-offline-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var remoteA = new RemoteDevice { Id = "A", BluetoothAddress = 0xAAAA, Name = "Remote A" };
+            var remoteB = new RemoteDevice { Id = "B", BluetoothAddress = 0xBBBB, Name = "Remote B" };
+            config.Current.Devices.Add(remoteA);
+            using var bt = new FakeOnboardingBluetoothManager();
+            using var vm = new OnboardingViewModel(config, bt, WizardMode.DeviceOnly)
+            {
+                SelectedDevice = remoteB
+            };
+
+            bt.ReadyAddresses.Add(remoteA.BluetoothAddress);
+            bt.RaiseConnectionChanged(remoteA.BluetoothAddress, true, remoteA.Name);
+            Assert.False(vm.IsDeviceConnected);
+
+            vm.NextStep();
+            Assert.Equal(WizardStep.DeviceConnect, vm.CurrentWizardStep);
+
+            vm.CurrentStep = 3;
+            bt.RaiseAudioLevel(remoteA.BluetoothAddress, 0.8f);
+            Assert.False(vm.HasAudioTested);
+
+            // Once selected Remote B becomes ready and emits audio, it advances and persists once.
+            vm.CurrentStep = 1;
+            bt.ReadyAddresses.Add(remoteB.BluetoothAddress);
+            bt.RaiseConnectionChanged(remoteB.BluetoothAddress, true, remoteB.Name);
+            Assert.True(vm.IsDeviceConnected);
+            vm.NextStep();
+            Assert.Equal(WizardStep.ButtonTest, vm.CurrentWizardStep);
+            vm.CurrentStep = 3;
+            bt.RaiseAudioLevel(remoteB.BluetoothAddress, 0.8f);
+            Assert.True(vm.HasAudioTested);
+            vm.CurrentStep = 4;
+            vm.Complete();
+            Assert.True(vm.IsCompleted);
+            Assert.Equal(2, new ConfigService(path).Current.Devices.Count);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void FullWizard_UnselectedOrOtherReadyDevice_DoesNotMarkConnected()
+    {
+        var config = CreateConfig();
+        using var bt = new FakeOnboardingBluetoothManager();
+        bt.ReadyAddresses.Add(0x5678); // Different from config's selected 0x1234.
+        using var vm = new OnboardingViewModel(config, bt, WizardMode.Full);
+
+        Assert.False(vm.IsDeviceConnected);
+        vm.CurrentStep = 3;
+        vm.NextStep();
+        Assert.Equal(WizardStep.DeviceConnect, vm.CurrentWizardStep);
+    }
+
+    [Fact]
+    public void IntegrationWizard_StillCompletesWithoutSelectedDevice()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-w06-int-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            using var bt = new FakeOnboardingBluetoothManager();
+            using var vm = new OnboardingViewModel(config, bt, WizardMode.Integration);
+
+            Assert.Null(vm.SelectedDevice);
+            vm.Complete();
+            Assert.True(vm.IsCompleted);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    private sealed class FakeOnboardingBluetoothManager : IBluetoothManager
+    {
+        public HashSet<ulong> ReadyAddresses { get; } = [];
+        public bool IsScanning => false;
+        public bool IsConnected => ReadyAddresses.Count > 0;
+        public bool IsReady => ReadyAddresses.Count > 0;
+        public bool IsStreaming => false;
+        public float CurrentGain { get; set; } = RemoteDevice.DefaultMicrophoneGain;
+        public BluetoothSessionState SessionState => BluetoothSessionState.Idle;
+        public string ConnectedDeviceName => string.Empty;
+        public ulong ConnectedDeviceAddress => ReadyAddresses.FirstOrDefault();
+        public Guid? ConnectedDeviceContainerId => null;
+        public RemoteDeviceInformation? ConnectedDeviceInformation => null;
+        public G9N9NVoiceButtonMode VoiceButtonMode { get; set; } = G9N9NVoiceButtonMode.SmartToggle;
+        public IReadOnlyCollection<ulong> ConnectedDeviceAddresses => ReadyAddresses.ToArray();
+        public bool IsDeviceReady(ulong address) => address != 0 && ReadyAddresses.Contains(address);
+
+#pragma warning disable CS0067
+        public event Action<RemoteDevice>? DeviceDiscovered;
+        public event Action<ulong, bool, string>? ConnectionStatusChanged;
+        public event Action<ulong>? ConnectedDeviceInformationChanged;
+        public event Action<ulong, float>? AudioLevelChanged;
+        public event Action<ulong>? VoiceButtonPressed;
+        public event Action<ulong>? VoiceSessionStarted;
+        public event Action<ulong>? VoiceSessionEnded;
+#pragma warning restore CS0067
+
+        public void RaiseConnectionChanged(ulong address, bool connected, string name) =>
+            ConnectionStatusChanged?.Invoke(address, connected, name);
+        public void RaiseAudioLevel(ulong address, float level) => AudioLevelChanged?.Invoke(address, level);
+        public void StartScanning() { }
+        public void StopScanning() { }
+        public Task DiscoverPairedRemotesAsync() => Task.CompletedTask;
+        public void StartScan() { }
+        public void StopScan() { }
+        public Task<bool> ConnectAsync(ulong bluetoothAddress) => Task.FromResult(ReadyAddresses.Contains(bluetoothAddress));
+        public void Disconnect() => ReadyAddresses.Clear();
+        public Task<bool> StartVoiceSessionAsync() => Task.FromResult(false);
+        public Task<bool> StopVoiceSessionAsync() => Task.FromResult(false);
+        public void Dispose() { }
     }
 
     [Fact]
