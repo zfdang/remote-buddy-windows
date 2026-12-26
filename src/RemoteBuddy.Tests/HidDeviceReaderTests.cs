@@ -23,7 +23,7 @@ public class HidDeviceReaderTests
         public float CurrentGain { get; set; } = RemoteDevice.DefaultMicrophoneGain;
         public BluetoothSessionState SessionState => BluetoothSessionState.Idle;
         public string ConnectedDeviceName { get; set; } = "Test Remote";
-        public ulong ConnectedDeviceAddress => 0x4754514C6FCC;
+        public ulong ConnectedDeviceAddress { get; set; } = 0x4754514C6FCC;
         public Guid? ConnectedDeviceContainerId => null;
         public RemoteDeviceInformation? ConnectedDeviceInformation => null;
         public G9N9NVoiceButtonMode VoiceButtonMode { get; set; } = G9N9NVoiceButtonMode.SmartToggle;
@@ -133,8 +133,10 @@ public class HidDeviceReaderTests
         Assert.Equal(1, vmDeviceOnly.CurrentStep);
 
         // Move to Step 2
+        mockBt.ConnectedDeviceAddress = 0xAABB;
+        mockBt.IsConnected = true;
         vmDeviceOnly.SelectedDevice = new RemoteDevice { Id = "TEST", Name = "Test Remote", BluetoothAddress = 0xAABB };
-        mockBt.RaiseConnectionStatusChanged(true, "Test Remote");
+        mockBt.RaiseConnectionStatusChanged(true, "Test Remote", 0xAABB);
         vmDeviceOnly.NextStep();
 
         Assert.Equal(WizardStep.ButtonTest, vmDeviceOnly.CurrentWizardStep);
@@ -174,8 +176,10 @@ public class HidDeviceReaderTests
             VirtualAudioAuditor.StatusOverride = null;
         }
 
+        mockBt.ConnectedDeviceAddress = 0xCCDD;
+        mockBt.IsConnected = true;
         vmFull.SelectedDevice = new RemoteDevice { Id = "TEST2", Name = "Test Remote 2", BluetoothAddress = 0xCCDD };
-        mockBt.RaiseConnectionStatusChanged(true, "Test Remote 2");
+        mockBt.RaiseConnectionStatusChanged(true, "Test Remote 2", 0xCCDD);
         vmFull.NextStep(); // Step 4: ButtonTest
 
         Assert.Equal(WizardStep.ButtonTest, vmFull.CurrentWizardStep);

@@ -130,6 +130,9 @@ public sealed class CommonPhraseRouting
         _held.RemoveWhere(item => string.Equals(item.Source, source, StringComparison.Ordinal));
     }
 
+    public bool CancelHeldButton(RemoteButton button, string source) =>
+        button != RemoteButton.None && _held.Remove((source, button));
+
     public bool Claims(RemoteButton button, string source) =>
         button != RemoteButton.None &&
         (_held.Contains((source, button)) ||

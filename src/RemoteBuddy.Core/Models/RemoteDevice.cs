@@ -689,19 +689,23 @@ public partial class RemoteDevice : ObservableObject
     public static RemoteModelType RefineModelTypeFromHardware(RemoteModelType current, RemoteDeviceInformation? info) =>
         RemoteCatalog.RefineModelTypeFromHardware(current, info) ?? current;
 
-    public bool ApplyHardwareModelRefinement(RemoteDeviceInformation? info)
-    {
-        var refined = RefineModelTypeFromHardware(ModelType, info);
-        if (refined == ModelType) return false;
+    public bool ApplyHardwareModelRefinement(RemoteDeviceInformation? info) =>
+        ApplyModelTypeChange(RefineModelTypeFromHardware(ModelType, info));
 
-        var targetDefinition = RemoteCatalog.Get(refined);
-        if (targetDefinition.TryMigrateMappingsOnRefinement(ModelType, Mappings, out var replacementMappings) &&
+    public bool ApplyModelTypeChange(RemoteModelType targetModel)
+    {
+        if (targetModel == RemoteModelType.Unknown || targetModel == ModelType) return false;
+
+        var previousModel = ModelType;
+        var targetDefinition = RemoteCatalog.Get(targetModel);
+        if (targetDefinition.TryMigrateMappingsOnRefinement(previousModel, Mappings, out var replacementMappings) &&
             replacementMappings != null)
         {
             Mappings = replacementMappings;
         }
+        targetDefinition.MigrateApplicationProfileOverridesOnRefinement(previousModel, ApplicationButtonProfiles);
 
-        ModelType = refined;
+        ModelType = targetModel;
         return true;
     }
 

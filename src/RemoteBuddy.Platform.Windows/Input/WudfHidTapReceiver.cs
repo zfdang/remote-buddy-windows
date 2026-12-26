@@ -52,6 +52,7 @@ public sealed class WudfHidTapReceiver : IDisposable
 
     public event Action<ulong, RemoteButton, bool, bool>? KeyboardButtonEvent;
     public event Action<ulong, RemoteButton, bool, bool>? ConsumerButtonEvent;
+    public event Action<ulong, RemoteButton, bool, string>? ForcedButtonReleaseRequested;
     public event Action<ulong, byte[]>? HogpReportReceived;
     public event Action<ulong>? HogpReleaseAllRequested;
     public event Action<WudfTapRawEvent>? RawEventReceived;
@@ -72,6 +73,7 @@ public sealed class WudfHidTapReceiver : IDisposable
     private readonly object _lock = new();
     private readonly Dictionary<ulong, WudfTapTargetConfig> _targets = [];
     private readonly Dictionary<string, ulong> _addressesBySourceKey = new(StringComparer.OrdinalIgnoreCase);
+    private bool _hasAuthoritativeTargets;
     private readonly Dictionary<ulong, HashSet<byte>> _activeKeyboardUsages = [];
     private readonly Dictionary<ulong, ushort> _activeConsumerUsage = [];
     private TcpListener? _listener;
@@ -137,6 +139,26 @@ public sealed class WudfHidTapReceiver : IDisposable
         }
     }
 
+    public void MarkStartPending(IReadOnlyList<WudfTapTargetConfig> initialTargets)
+    {
+        lock (_lock)
+        {
+            _targets.Clear();
+            _addressesBySourceKey.Clear();
+            foreach (var target in initialTargets)
+            {
+                _targets[target.BluetoothAddress] = target;
+                _addressesBySourceKey[target.SourceKey] = target.BluetoothAddress;
+            }
+            _hasAuthoritativeTargets = true;
+            if (_status == WudfTapStatus.Idle)
+            {
+                SetStatusLocked(WudfTapStatus.Starting, "injecting");
+                ArmStartingTimerLocked();
+            }
+        }
+    }
+
     public bool StartServer(WudfTapTargetConfig target, string? sessionToken = null) =>
         StartServer([target], sessionToken);
 
@@ -147,22 +169,19 @@ public sealed class WudfHidTapReceiver : IDisposable
     {
         lock (_lock)
         {
-            // UpdateTargets may have added devices while StartAndInject was queued on a
-            // background task. Preserve those newer targets instead of replacing them with
-            // the caller's stale snapshot; caller targets only fill missing addresses.
-            var existing = _targets.Values.ToArray();
+            // UpdateTargets (or MarkStartPending with initial targets) may have added,
+            // updated, or removed devices while StartAndInject was queued on a background
+            // task. Use that authoritative snapshot instead of merging back stale entries.
+            var effectiveTargets = _hasAuthoritativeTargets
+                ? _targets.Values.ToArray()
+                : targets.ToArray();
             StopLocked();
-            foreach (var target in existing)
+            foreach (var target in effectiveTargets)
             {
                 _targets[target.BluetoothAddress] = target;
                 _addressesBySourceKey[target.SourceKey] = target.BluetoothAddress;
             }
-            foreach (var target in targets)
-            {
-                if (_targets.ContainsKey(target.BluetoothAddress)) continue;
-                _targets[target.BluetoothAddress] = target;
-                _addressesBySourceKey[target.SourceKey] = target.BluetoothAddress;
-            }
+            _hasAuthoritativeTargets = true;
             _sessionToken = string.IsNullOrWhiteSpace(sessionToken)
                 ? Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant()
                 : sessionToken;
@@ -248,7 +267,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             snapshot = [.. _targets.Values];
             writer = _isAuthenticated ? _writer : null;
         }
-        DispatchReleases(releases);
+        DispatchForcedReleases(releases, "target_removed");
         HogpReleaseAllRequested?.Invoke(address);
         if (writer != null)
         {
@@ -286,13 +305,14 @@ public sealed class WudfHidTapReceiver : IDisposable
                 _targets[t.BluetoothAddress] = t;
                 _addressesBySourceKey[t.SourceKey] = t.BluetoothAddress;
             }
+            _hasAuthoritativeTargets = true;
             foreach (ulong removedAddr in removedAddresses)
                 releases.AddRange(ReleaseHeldStateLocked(removedAddr));
             snapshot = [.. _targets.Values];
             writer = _isAuthenticated ? _writer : null;
         }
 
-        DispatchReleases(releases);
+        DispatchForcedReleases(releases, "targets_updated");
         foreach (ulong removedAddr in removedAddresses)
             HogpReleaseAllRequested?.Invoke(removedAddr);
 
@@ -324,12 +344,11 @@ public sealed class WudfHidTapReceiver : IDisposable
         return releases;
     }
 
-    private void DispatchReleases(List<(ulong Address, RemoteButton Button, bool IsDown, bool IsKeyboard)> releases)
+    private void DispatchForcedReleases(List<(ulong Address, RemoteButton Button, bool IsDown, bool IsKeyboard)> releases, string reason)
     {
-        foreach (var (address, btn, isDown, isKeyboard) in releases)
+        foreach (var (address, btn, _, isKeyboard) in releases)
         {
-            if (isKeyboard) KeyboardButtonEvent?.Invoke(address, btn, isDown, true);
-            else ConsumerButtonEvent?.Invoke(address, btn, isDown, true);
+            ForcedButtonReleaseRequested?.Invoke(address, btn, isKeyboard, reason);
         }
     }
 
@@ -372,6 +391,7 @@ public sealed class WudfHidTapReceiver : IDisposable
         _lastReloadRequestMs = 0;
         _targets.Clear();
         _addressesBySourceKey.Clear();
+        _hasAuthoritativeTargets = false;
         _activeKeyboardUsages.Clear();
         _activeConsumerUsage.Clear();
         ListenPort = 0;
@@ -553,7 +573,7 @@ public sealed class WudfHidTapReceiver : IDisposable
                 }
             }
 
-            DispatchReleases(releases);
+            DispatchForcedReleases(releases, "client_disconnected");
             foreach (ulong address in addresses) HogpReleaseAllRequested?.Invoke(address);
         }
     }
@@ -870,7 +890,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             SetStatusLocked(WudfTapStatus.Disconnected, $"intercept_expired:{expReason}");
         }
 
-        DispatchReleases(releases);
+        DispatchForcedReleases(releases, $"intercept_expired:{expReason}");
         foreach (ulong address in addresses) HogpReleaseAllRequested?.Invoke(address);
 
         if (writer != null && targets.Length > 0)

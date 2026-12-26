@@ -154,4 +154,14 @@ public sealed class GoogleGY3LERemote : RemoteDefinitionBase
         replacementMappings = null;
         return false;
     }
+
+    public override void MigrateApplicationProfileOverridesOnRefinement(
+        RemoteModelType previousModel,
+        List<ApplicationButtonProfile>? profiles)
+    {
+        if (previousModel == RemoteModelType.GoogleG9N9N)
+        {
+            RenameApplicationOverrideButton(profiles, RemoteButton.Input, RemoteButton.Custom);
+        }
+    }
 }

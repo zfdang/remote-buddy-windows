@@ -136,16 +136,29 @@ internal static class UpdatePackageApplier
         return hadExisting ? backup : null;
     }
 
-    internal static void RollbackExecutable(string installDirectory, string backupPath, string exeFileName = ExeFileName) =>
+    internal static bool RollbackExecutable(string installDirectory, string backupPath, string exeFileName = ExeFileName) =>
         RollbackFile(installDirectory, exeFileName, backupPath);
 
-    internal static void RollbackFile(string installDirectory, string fileName, string? backupPath)
+    /// <summary>
+    /// Restores a previously replaced file from its backup. Returns false and leaves the
+    /// current file in place when an expected backup (<paramref name="backupPath"/> non-null)
+    /// is missing; deletes the target and returns true for first-time installs (null backup).
+    /// </summary>
+    internal static bool RollbackFile(string installDirectory, string fileName, string? backupPath)
     {
         string target = Path.Combine(installDirectory, fileName);
-        if (File.Exists(target))
-            RetryFileOperation(() => File.Delete(target));
-        if (backupPath is not null && File.Exists(backupPath))
-            RetryFileOperation(() => File.Move(backupPath, target));
+        if (backupPath is null)
+        {
+            if (File.Exists(target))
+                RetryFileOperation(() => File.Delete(target));
+            return true;
+        }
+
+        if (!File.Exists(backupPath))
+            return false;
+
+        RetryFileOperation(() => File.Move(backupPath, target, overwrite: true));
+        return true;
     }
 
     internal static void RetryFileOperation(Action operation, int maxAttempts = 10, int delayMs = 200)

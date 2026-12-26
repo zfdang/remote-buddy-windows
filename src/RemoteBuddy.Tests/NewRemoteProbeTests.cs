@@ -6,6 +6,7 @@ using RemoteBuddy.App.Resources;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.App.Views;
 using RemoteBuddy.Core.Diagnostics;
+using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Protocols;
 using RemoteBuddy.Platform.Windows.Input;
 using Xunit;
@@ -755,5 +756,57 @@ public class NewRemoteProbeTests
         {
             Assert.Equal(expectedAddress, HidDeviceReader.TryExtractBluetoothAddressFromHidPath(path));
         }
+    }
+
+    [Theory]
+    [InlineData(134, "in_band_header")]
+    [InlineData(120, "raw_adpcm_leading_bytes")]
+    [InlineData(null, "unclassified_leading_bytes")]
+    public void AudioPrefixScope_LabelsFrameFormatAndPreservesSampleCap(int? parsedFrameSize, string expectedKind)
+    {
+        var hold = new NewRemoteProbeVoiceModeAttempt(NewRemoteProbeVoiceTestMode.HoldMode, tested: true);
+        int packetLen = parsedFrameSize ?? 120;
+        var frame1 = new byte[packetLen];
+        frame1[0] = 0x12; frame1[1] = 0x34; frame1[2] = 0x56; frame1[3] = 0x78; frame1[4] = 0xAA;
+        var frame2 = new byte[packetLen];
+        frame2[0] = 0x9A; frame2[1] = 0xBC; frame2[2] = 0xDE; frame2[3] = 0xF0;
+        var frame3 = new byte[packetLen];
+        frame3[0] = 0xFE; frame3[1] = 0xDC; frame3[2] = 0xBA; frame3[3] = 0x98;
+
+        hold.AudioStreamStats.RecordPacket(ATVVProtocol.AudioUuid.ToString(), frame1, 10);
+        hold.AudioStreamStats.RecordPacket(ATVVProtocol.AudioUuid.ToString(), frame2, 20);
+        hold.AudioStreamStats.RecordPacket(ATVVProtocol.AudioUuid.ToString(), frame3, 30);
+
+        var report = new NewRemoteProbeReport
+        {
+            GeneratedAt = DateTimeOffset.UtcNow,
+            AppVersion = "v26.12.26.1",
+            WindowsVersion = "Windows 11",
+            Architecture = "x64",
+            UserBrandName = "Test",
+            UserModelLabel = "Probe",
+            BleMetadata = new NewRemoteProbeDeviceMetadata { BleName = "Test Remote" },
+            Atvv = new NewRemoteProbeAtvvSummary { ParsedFrameSize = parsedFrameSize },
+            HoldVoiceAttempt = hold
+        };
+
+        string logText = report.RenderLogText();
+        Assert.Equal(2, hold.AudioStreamStats.SampleHeaderPrefixesHex.Count);
+        Assert.Contains($"audio_header_prefixes={packetLen}B: 12 34 56 78 | {packetLen}B: 9A BC DE F0", logText);
+        Assert.DoesNotContain("FE DC BA 98", logText);
+        Assert.Contains($"audio_prefix_scope=first_2_packets_max_4_bytes_each frame_prefix_kind={expectedKind}", logText);
+
+        var zh = AppLocalization.GetTable(AppLocalization.ChineseCode);
+        var en = AppLocalization.GetTable(AppLocalization.EnglishCode);
+        Assert.Contains("2", zh["Probe_Voice_Privacy"]);
+        Assert.Contains("4", zh["Probe_Voice_Privacy"]);
+        Assert.Contains("2", zh["About_ProbePrivacy"]);
+        Assert.Contains("4", zh["About_ProbePrivacy"]);
+        Assert.DoesNotContain("不含音频内容", zh["Onboarding_Step3_ProbeDesc"]);
+        Assert.Contains("2", en["Probe_Voice_Privacy"]);
+        Assert.Contains("4", en["Probe_Voice_Privacy"]);
+        Assert.Contains("2", en["About_ProbePrivacy"]);
+        Assert.Contains("4", en["About_ProbePrivacy"]);
+        Assert.DoesNotContain("never audio", en["About_ProbePrivacy"], StringComparison.OrdinalIgnoreCase);
     }
 }

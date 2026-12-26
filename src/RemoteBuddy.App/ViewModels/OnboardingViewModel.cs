@@ -699,6 +699,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private bool _hasVoiceTranscriptionSessionOccurred = false;
     private bool _hasTranscriptionTextChangedThisRound = false;
     private bool _verificationTrialActive;
+    private ulong _verificationTrialDeviceAddress;
     private bool _loggedVerificationAudio;
     private bool _verificationAudioReceived;
     private bool _verificationSessionHadAudio;
@@ -760,6 +761,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         _loggedVerificationAudio = false;
         _verificationAudioReceived = false;
         _verificationTrialActive = false;
+        _verificationTrialDeviceAddress = 0;
         _verificationSessionHadAudio = false;
         _verificationShortcutSent = false;
         _verificationSessionHadShortcut = false;
@@ -791,6 +793,10 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         _hasTranscriptionTextChangedThisRound = hasText;
         NotifyVerificationChecklistChanged();
     }
+
+    private bool IsSelectedDeviceReady() =>
+        SelectedDevice is { BluetoothAddress: not 0 } selected &&
+        _bt.IsDeviceReady(selected.BluetoothAddress);
 
     public event Action? RequestClose;
 
@@ -841,10 +847,10 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             TriggerMode = _config.Current.InputTool.TriggerMode;
             ShortcutText = _config.Current.InputTool.Shortcut;
             SyncShortcutOptionFromText(ShortcutText);
-            IsDeviceConnected = _bt.IsReady;
             SelectedDevice = _config.Current.Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
             foreach (var device in _config.Current.Devices)
                 DiscoveredDevices.Add(device);
+            IsDeviceConnected = IsSelectedDeviceReady();
             if (IsDeviceConnected) SetConnectionStatus(ConnectionStatusState.ReadyInit);
         }
 
@@ -869,16 +875,31 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
         _onConnectionChanged = (addr, connected, name) =>
         {
-            if (SelectedDevice is { BluetoothAddress: not 0 } selected && addr != 0 && addr != selected.BluetoothAddress) return;
             void Update()
             {
-                bool targetReady = SelectedDevice is { BluetoothAddress: not 0 } device
-                    ? (_bt.IsDeviceReady(device.BluetoothAddress) || (connected && (addr == 0 || addr == device.BluetoothAddress)))
-                    : connected;
+                if (_isDisposed) return;
+                if (Mode == WizardMode.Integration)
+                {
+                    if (connected) return;
+                    // When a specific remote ran the verification trial, ignore disconnects from other remotes.
+                    if (_verificationTrialDeviceAddress != 0 && addr != 0 && addr != _verificationTrialDeviceAddress)
+                        return;
+                    LiveAudioLevel = 0f;
+                    HasAudioTested = false;
+                    ResetTranscriptionVerificationState(clearText: false);
+                    return;
+                }
+                if (SelectedDevice is not { BluetoothAddress: not 0 } device)
+                {
+                    IsDeviceConnected = false;
+                    return;
+                }
+                if (addr != 0 && addr != device.BluetoothAddress) return;
+                bool targetReady = _bt.IsDeviceReady(device.BluetoothAddress);
                 IsDeviceConnected = targetReady;
-                string statusDisplayName = SelectedDevice != null
-                    ? (!string.IsNullOrWhiteSpace(_pendingSelectedDeviceAlias) ? _pendingSelectedDeviceAlias : SelectedDevice.DisplayName)
-                    : name;
+                string statusDisplayName = !string.IsNullOrWhiteSpace(_pendingSelectedDeviceAlias)
+                    ? _pendingSelectedDeviceAlias
+                    : device.DisplayName;
                 SetConnectionStatus(targetReady ? ConnectionStatusState.ReadyNamed : ConnectionStatusState.NotReadyNamed, statusDisplayName);
                 if (!targetReady)
                 {
@@ -901,9 +922,23 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
         _onAudioLevelChanged = (addr, level) =>
         {
-            if (SelectedDevice is { BluetoothAddress: not 0 } selected && addr != 0 && addr != selected.BluetoothAddress) return;
             void Update()
             {
+                if (_isDisposed) return;
+                if (Mode != WizardMode.Integration)
+                {
+                    if (SelectedDevice is not { BluetoothAddress: not 0 } device ||
+                        addr == 0 ||
+                        addr != device.BluetoothAddress ||
+                        !_bt.IsDeviceReady(device.BluetoothAddress))
+                    {
+                        return;
+                    }
+                }
+                else if (_verificationTrialDeviceAddress != 0 && addr != 0 && addr != _verificationTrialDeviceAddress)
+                {
+                    return;
+                }
                 LiveAudioLevel = level;
                 if (CurrentWizardStep == WizardStep.AudioTest && level > 0.05f)
                 {
@@ -911,6 +946,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 }
                 if (CurrentWizardStep == WizardStep.TranscriptionVerify && _verificationTrialActive && level > 0.05f && !_loggedVerificationAudio)
                 {
+                    if (_verificationTrialDeviceAddress == 0 && addr != 0)
+                        _verificationTrialDeviceAddress = addr;
                     _loggedVerificationAudio = true;
                     _verificationAudioReceived = true;
                     AppLogger.Info($"Transcription verification received audio signal: addr=0x{addr:X12}", "OnboardingViewModel");
@@ -930,14 +967,29 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
         _onVoiceSessionEnded = (addr) =>
         {
-            if (SelectedDevice is { BluetoothAddress: not 0 } selected && addr != 0 && addr != selected.BluetoothAddress) return;
             void Update()
             {
+                if (_isDisposed) return;
+                if (Mode != WizardMode.Integration)
+                {
+                    if (SelectedDevice is not { BluetoothAddress: not 0 } device ||
+                        addr == 0 ||
+                        addr != device.BluetoothAddress)
+                    {
+                        return;
+                    }
+                }
+                else if (_verificationTrialDeviceAddress != 0 && addr != 0 && addr != _verificationTrialDeviceAddress)
+                {
+                    return;
+                }
                 LiveAudioLevel = 0f;
                 _loggedVerificationAudio = false;
                 if (CurrentWizardStep == WizardStep.TranscriptionVerify && _verificationTrialActive &&
                     string.IsNullOrEmpty(_lastShortcutDispatchError))
                 {
+                    if (_verificationTrialDeviceAddress == 0 && addr != 0)
+                        _verificationTrialDeviceAddress = addr;
                     _hasVoiceTranscriptionSessionOccurred = true;
                     _verificationSessionHadAudio = _verificationAudioReceived;
                     _verificationSessionHadShortcut = _verificationShortcutSent;
@@ -961,15 +1013,25 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
         _onVoiceSessionStarted = (addr) =>
         {
-            if (SelectedDevice is { BluetoothAddress: not 0 } selected && addr != 0 && addr != selected.BluetoothAddress) return;
             void Update()
             {
+                if (_isDisposed) return;
+                if (Mode != WizardMode.Integration)
+                {
+                    if (SelectedDevice is not { BluetoothAddress: not 0 } device ||
+                        addr == 0 ||
+                        addr != device.BluetoothAddress)
+                    {
+                        return;
+                    }
+                }
                 if (CurrentWizardStep == WizardStep.ButtonTest)
                 {
                     NotifyButtonPressed(RemoteButton.Voice, addr);
                 }
                 else if (CurrentWizardStep == WizardStep.TranscriptionVerify)
                 {
+                    _verificationTrialDeviceAddress = addr;
                     BeginTranscriptionTrial();
                 }
             }
@@ -1214,7 +1276,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             bool ok = await _bt.ConnectAsync(device.BluetoothAddress);
             if (attemptId != Volatile.Read(ref _connectAttemptId) || _isDisposed) return;
 
-            if (ok)
+            if (ok && device.BluetoothAddress != 0 && _bt.IsDeviceReady(device.BluetoothAddress))
             {
                 device.IsConnected = true;
                 IsDeviceConnected = true;
@@ -1391,6 +1453,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 break;
 
             case WizardStep.DeviceConnect:
+                IsDeviceConnected = IsSelectedDeviceReady();
                 if (!IsDeviceConnected)
                 {
                     ValidationError = AppLocalization.Get("Onboarding_Err_DeviceNotConnected");
@@ -1527,6 +1590,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 ValidationError = AppLocalization.Get("Onboarding_Err_DriverIncomplete");
                 return;
             }
+            IsDeviceConnected = IsSelectedDeviceReady();
             if (!IsDeviceConnected)
             {
                 ValidationError = AppLocalization.Get("Onboarding_Err_DeviceRequiredFull");
@@ -1535,6 +1599,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         }
         else if (Mode == WizardMode.DeviceOnly)
         {
+            IsDeviceConnected = IsSelectedDeviceReady();
             if (!IsDeviceConnected)
             {
                 ValidationError = AppLocalization.Get("Onboarding_Err_DeviceRequiredAdd");

@@ -30,10 +30,13 @@ public partial class MainViewModel
 
     internal Func<ulong, WudfHidTapReceiver?>? WudfTapReceiverOverrideForTest { get; set; }
 
-    private bool IsWudfTapActive(ulong address) =>
-        _wudfReceiverHostPids.TryGetValue(address, out int pid) &&
-        _wudfTapReceivers.TryGetValue(pid, out var receiver) &&
-        receiver.IsActive && receiver.HasTarget(address);
+    private bool IsWudfTapActive(ulong address)
+    {
+        var receiver = WudfTapReceiverOverrideForTest?.Invoke(address);
+        if (receiver is null && _wudfReceiverHostPids.TryGetValue(address, out int pid))
+            _wudfTapReceivers.TryGetValue(pid, out receiver);
+        return receiver is { IsActive: true } && receiver.HasTarget(address);
+    }
 
     private static bool IsWudfTapSupportedHost()
     {
@@ -303,6 +306,10 @@ public partial class MainViewModel
                         _wudfReceiverHostPids[config.BluetoothAddress] = pid;
                         if (newlyAdded)
                         {
+                            if (existing.IsActive)
+                            {
+                                CancelActivePressesForSources(config.BluetoothAddress, InputSource.RawInput, InputSource.HidReader);
+                            }
                             EnvironmentVm.ReportWudfTapDeviceState(
                                 config.BluetoothAddress,
                                 deviceNames.GetValueOrDefault(config.BluetoothAddress, $"0x{config.BluetoothAddress:X12}"),
@@ -318,15 +325,16 @@ public partial class MainViewModel
             }
 
             var receiver = new WudfHidTapReceiver();
-            // Mark starting before the injection task is scheduled so a concurrent sync
-            // updates targets on this receiver instead of disposing and re-injecting it.
-            receiver.MarkStartPending();
+            // Mark starting with the initial complete target set before the injection task
+            // is scheduled so concurrent target syncs (add/remove/clear) stay authoritative.
+            receiver.MarkStartPending(readyConfigs);
             receiver.DefinitionResolver = address =>
                 KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address) is { } resolvedDevice
                     ? ResolveEffectiveRemote(resolvedDevice).Definition
                     : null;
             receiver.KeyboardButtonEvent += OnWudfKeyboardButton;
             receiver.ConsumerButtonEvent += OnWudfConsumerButton;
+            receiver.ForcedButtonReleaseRequested += OnWudfForcedButtonRelease;
             receiver.HogpReportReceived += OnWudfHogpReport;
             receiver.HogpReleaseAllRequested += OnWudfHogpReleaseAll;
             Action<WudfTapStatus, string> statusHandler = (status, reason) => OnWudfTapStatusChanged(receiver, pid, status, reason);
@@ -473,6 +481,10 @@ public partial class MainViewModel
         {
             foreach (ulong address in _wudfReceiverHostPids.Where(pair => pair.Value == hostPid).Select(pair => pair.Key).ToArray())
             {
+                if (status == WudfTapStatus.Connected && receiver.IsActive && receiver.HasTarget(address))
+                {
+                    CancelActivePressesForSources(address, InputSource.RawInput, InputSource.HidReader);
+                }
                 string deviceName = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address)?.DisplayName ?? $"0x{address:X12}";
                 EnvironmentVm.ReportWudfTapDeviceState(
                     address,
@@ -495,6 +507,11 @@ public partial class MainViewModel
     {
         if (!intercepted) return;
         RunOnUi(() => HandleDeviceButton(address, button, isDown, InputSource.WudfTap));
+    }
+
+    internal void OnWudfForcedButtonRelease(ulong address, RemoteButton button, bool isKeyboard, string reason)
+    {
+        RunOnUi(() => CancelButtonPressForSource(address, button, InputSource.WudfTap));
     }
 
     internal static byte ResolveHogpReportGroup(RemoteModelType model, byte[] report)
@@ -579,13 +596,7 @@ public partial class MainViewModel
 
             foreach (var btn in held)
             {
-                // A forced release is cancellation, not a short tap. Do not commit a
-                // pending click or release a press that belongs to another source.
-                if (_activePressSource.TryGetValue((address, btn), out var owner) && owner != InputSource.WudfTap)
-                    continue;
-                if (_gestures.TryGetValue(address, out var gestures)) gestures.CancelButton(btn);
-                StopDirectPassthrough(address, btn);
-                HandleDeviceButton(address, btn, false, InputSource.WudfTap);
+                CancelButtonPressForSource(address, btn, InputSource.WudfTap);
             }
         }
     }
@@ -613,6 +624,7 @@ public partial class MainViewModel
         {
             receiver.KeyboardButtonEvent -= OnWudfKeyboardButton;
             receiver.ConsumerButtonEvent -= OnWudfConsumerButton;
+            receiver.ForcedButtonReleaseRequested -= OnWudfForcedButtonRelease;
             receiver.HogpReportReceived -= OnWudfHogpReport;
             receiver.HogpReleaseAllRequested -= OnWudfHogpReleaseAll;
             if (_wudfStatusHandlers.Remove(pid, out var statusHandler))

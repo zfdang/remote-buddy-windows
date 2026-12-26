@@ -383,8 +383,10 @@ public class ConvertersAndViewModelTests
         Assert.Equal(1, deviceWizard.CurrentStep);
         Assert.Equal(WizardStep.DeviceConnect, deviceWizard.CurrentWizardStep);
 
-        deviceWizard.IsDeviceConnected = true;
+        dummyBt.IsConnected = true;
+        dummyBt.ConnectedDeviceAddress = 0x1234;
         deviceWizard.SelectedDevice = new RemoteDevice { BluetoothAddress = 0x1234 };
+        deviceWizard.IsDeviceConnected = true;
         deviceWizard.NextStep();
         Assert.Equal(2, deviceWizard.CurrentStep);
         Assert.Equal(WizardStep.ButtonTest, deviceWizard.CurrentWizardStep);
@@ -1383,6 +1385,45 @@ public class ConvertersAndViewModelTests
             bt.RaiseAudioLevel(0.5f);
             bt.RaiseVoiceSessionEnded();
             bt.RaiseConnectionStatusChanged(false, "Test Remote");
+            vm.TranscriptionTestText = "断连后手动输入";
+            vm.IsTranscriptionVerified = true;
+            vm.NextStep();
+            Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
+            Assert.Contains("完成一次实际语音转写", vm.ValidationError);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void IntegrationWizard_DisconnectResetsTrialOnlyForTrialRemote()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"vib-trans-multi-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new DummyBluetoothManager();
+            using var vm = new OnboardingViewModel(config, bt, WizardMode.Integration);
+            vm.ApplyPreset("WeChatInput");
+            vm.NextStep();
+            Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
+
+            // Trial runs on remote A (0xAAAA).
+            bt.RaiseVoiceSessionStarted(0xAAAA);
+            vm.RecordVoiceShortcutDispatch(true);
+            bt.RaiseAudioLevel(0.5f);
+            bt.RaiseVoiceSessionEnded(0xAAAA);
+            vm.TranscriptionTestText = "语音结果";
+            vm.IsTranscriptionVerified = true;
+
+            // Unrelated remote B (0xBBBB) disconnecting must not clear remote A's trial.
+            bt.RaiseConnectionStatusChanged(false, "Remote B", 0xBBBB);
+            Assert.True(vm.IsTranscriptionVerified);
+
+            // Trial remote A (0xAAAA) disconnecting must invalidate the trial and block NextStep.
+            bt.RaiseConnectionStatusChanged(false, "Remote A", 0xAAAA);
             vm.TranscriptionTestText = "断连后手动输入";
             vm.IsTranscriptionVerified = true;
             vm.NextStep();

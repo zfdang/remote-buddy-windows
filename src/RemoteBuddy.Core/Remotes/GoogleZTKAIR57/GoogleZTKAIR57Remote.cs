@@ -149,4 +149,14 @@ public sealed class GoogleZTKAIR57Remote : RemoteDefinitionBase
         replacementMappings = null;
         return false;
     }
+
+    public override void MigrateApplicationProfileOverridesOnRefinement(
+        RemoteModelType previousModel,
+        List<ApplicationButtonProfile>? profiles)
+    {
+        if (previousModel == RemoteModelType.GoogleGY3LE)
+        {
+            RenameApplicationOverrideButton(profiles, RemoteButton.Custom, RemoteButton.Input);
+        }
+    }
 }

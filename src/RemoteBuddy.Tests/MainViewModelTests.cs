@@ -4328,13 +4328,15 @@ public class MainViewModelTests
         public const ulong Second = 0x112233445502;
         private readonly string _path = Path.Combine(Path.GetTempPath(), $"hogp-pair-{Guid.NewGuid():N}.json");
         public TestBluetoothManager Bluetooth { get; } = new() { IsConnected = true, IsReady = true };
+        public ConfigService Config { get; }
         public MainViewModel Vm { get; }
         public List<ushort> Releases { get; } = [];
         public List<ButtonAction> Actions { get; } = [];
 
         public TwoHogpRemotes()
         {
-            var config = new ConfigService(_path);
+            Config = new ConfigService(_path);
+            var config = Config;
             foreach (ulong address in new[] { First, Second })
             {
                 config.Current.Devices.Add(new RemoteDevice
@@ -4891,5 +4893,280 @@ public class MainViewModelTests
         {
             if (File.Exists(path)) File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void WudfForcedButtonRelease_CancelsPendingGestureAndPassthroughWithoutFiringClick()
+    {
+        using var pair = new TwoHogpRemotes();
+        var clock = new ControlledClock();
+        pair.Vm.ScheduleButtonGestureForTest = clock.Schedule;
+
+        // First remote holds Up (with SingleClick + LongPress) via WudfTap; second holds Up via HidReader.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.WudfTap);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, true, MainViewModel.InputSource.HidReader);
+
+        pair.Vm.OnWudfForcedButtonRelease(TwoHogpRemotes.First, RemoteButton.Up, isKeyboard: true, reason: "intercept_expired:lease_timeout");
+        // Forced release from WudfTap must not cancel a press owned by HidReader.
+        pair.Vm.OnWudfForcedButtonRelease(TwoHogpRemotes.Second, RemoteButton.Up, isKeyboard: true, reason: "intercept_expired:lease_timeout");
+        Assert.Empty(pair.Actions);
+
+        // Releasing second remote commits its click; first remote stays canceled.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, false, MainViewModel.InputSource.HidReader);
+        clock.AdvanceTo(1000);
+        Assert.Equal([ButtonAction.Paste], pair.Actions);
+
+        // First remote's next normal tap still works.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.WudfTap);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, MainViewModel.InputSource.WudfTap);
+        Assert.Equal([ButtonAction.Paste, ButtonAction.Copy], pair.Actions);
+    }
+
+    [Theory]
+    [InlineData("RawInput")]
+    [InlineData("HidReader")]
+    public async Task NativePressBeforeWudfActivation_AllowsOwnerReleaseAndStopsRepeat(string nativeSourceName)
+    {
+        var nativeSource = Enum.Parse<MainViewModel.InputSource>(nativeSourceName);
+        using var pair = new TwoHogpRemotes();
+        var clock = new ControlledClock();
+        pair.Vm.ScheduleButtonGestureForTest = clock.Schedule;
+
+        var firstDevice = pair.Config.Current.Devices.Single(d => d.BluetoothAddress == TwoHogpRemotes.First);
+        firstDevice.Mappings.Single(m => m.Button == RemoteButton.Up)
+            .SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick });
+
+        using var receiver = new WudfHidTapReceiver();
+        var target = new WudfTapTargetConfig(TwoHogpRemotes.First, new string('1', 32), true);
+        Assert.True(receiver.StartServer(target));
+        using var client = new System.Net.Sockets.TcpClient();
+        await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+        using var writer = new StreamWriter(client.GetStream(), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+        using var reader = new StreamReader(client.GetStream(), System.Text.Encoding.UTF8);
+
+        // Press held on native channel before WUDF activates.
+        // RepeatSingleClick fires Copy immediately on press; Second has SingleClick=Paste, LongPress=PlayPause.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, nativeSource);
+        Assert.Equal([ButtonAction.Copy], pair.Actions);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, true, MainViewModel.InputSource.HidReader);
+        Assert.Equal([ButtonAction.Copy], pair.Actions);
+
+        // Activate WUDF receiver for first remote only.
+        await writer.WriteLineAsync(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            kind = "ready",
+            token = receiver.SessionTokenForTest,
+            pid = 4200,
+            hook_installed = true,
+            protocol = WudfGadgetScript.InterceptProtocolVersion
+        }));
+        _ = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(receiver.IsActive);
+        pair.Vm.WudfTapReceiverOverrideForTest = addr => addr == TwoHogpRemotes.First ? receiver : null;
+
+        // Release both before the 350ms repeat / 550ms long-press thresholds.
+        // First remote's owner release must still pass through even while WUDF is active.
+        clock.AdvanceTo(200);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, nativeSource);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, false, MainViewModel.InputSource.HidReader);
+        Assert.Equal([ButtonAction.Copy, ButtonAction.Paste], pair.Actions);
+
+        // Advancing past repeat threshold must produce no further Copy repeats.
+        clock.AdvanceTo(2000);
+        Assert.Equal([ButtonAction.Copy, ButtonAction.Paste], pair.Actions);
+
+        // Next press on native source is suppressed while WUDF tap is active.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, nativeSource);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, nativeSource);
+        clock.AdvanceTo(4000);
+        Assert.Equal([ButtonAction.Copy, ButtonAction.Paste], pair.Actions);
+
+        // Next press via WUDF works normally.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.WudfTap);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, MainViewModel.InputSource.WudfTap);
+        Assert.Equal([ButtonAction.Copy, ButtonAction.Paste, ButtonAction.Copy], pair.Actions);
+    }
+
+    [Fact]
+    public void CancelActivePressesForSources_StopsRepeatWithoutFiringClickAndPreservesPeer()
+    {
+        using var pair = new TwoHogpRemotes();
+        var clock = new ControlledClock();
+        pair.Vm.ScheduleButtonGestureForTest = clock.Schedule;
+
+        var firstDevice = pair.Config.Current.Devices.Single(d => d.BluetoothAddress == TwoHogpRemotes.First);
+        firstDevice.Mappings.Single(m => m.Button == RemoteButton.Up)
+            .SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick });
+
+        // RepeatSingleClick fires Copy immediately on press.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.RawInput);
+        Assert.Equal([ButtonAction.Copy], pair.Actions);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, true, MainViewModel.InputSource.RawInput);
+
+        // Simulate WUDF activation cancelling old native presses for the first remote only.
+        pair.Vm.CancelActivePressesForSources(TwoHogpRemotes.First, MainViewModel.InputSource.RawInput, MainViewModel.InputSource.HidReader);
+
+        // Release peer remote before the 550ms long-press threshold so it commits Paste.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.Second, RemoteButton.Up, false, MainViewModel.InputSource.RawInput);
+        Assert.Equal([ButtonAction.Copy, ButtonAction.Paste], pair.Actions);
+
+        // Advancing the clock must not emit any repeat Copy from the canceled press.
+        clock.AdvanceTo(5000);
+        Assert.Equal([ButtonAction.Copy, ButtonAction.Paste], pair.Actions);
+
+        // First remote's next WUDF press works cleanly.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.WudfTap);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, MainViewModel.InputSource.WudfTap);
+        Assert.Equal([ButtonAction.Copy, ButtonAction.Paste, ButtonAction.Copy], pair.Actions);
+    }
+
+    [Fact]
+    public void CancelActivePressesForSources_CancelsPendingLongPressWithoutFiringShortClick()
+    {
+        using var pair = new TwoHogpRemotes();
+        var clock = new ControlledClock();
+        pair.Vm.ScheduleButtonGestureForTest = clock.Schedule;
+
+        // Default TwoHogpRemotes mapping: Up has SingleClick=Copy and LongPress=PlayPause.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.RawInput);
+        Assert.Empty(pair.Actions);
+
+        pair.Vm.CancelActivePressesForSources(TwoHogpRemotes.First, MainViewModel.InputSource.RawInput, MainViewModel.InputSource.HidReader);
+        clock.AdvanceTo(1000);
+        Assert.Empty(pair.Actions);
+
+        // Subsequent normal tap via WUDF still commits Copy.
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, true, MainViewModel.InputSource.WudfTap);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Up, false, MainViewModel.InputSource.WudfTap);
+        Assert.Equal([ButtonAction.Copy], pair.Actions);
+    }
+
+    [Theory]
+    [InlineData(RemoteModelType.XiaomiRC003, G9N9NVoiceButtonMode.HoldToTalk, 1)]
+    [InlineData(RemoteModelType.GoogleG9N9N, G9N9NVoiceButtonMode.HoldToTalk, 1)]
+    [InlineData(RemoteModelType.GoogleG9N9N, G9N9NVoiceButtonMode.SmartToggle, 0)]
+    [InlineData(RemoteModelType.T1Remote, G9N9NVoiceButtonMode.SmartToggle, 0)]
+    [InlineData(RemoteModelType.G10SProBT, G9N9NVoiceButtonMode.SmartToggle, 0)]
+    public void WudfForcedRelease_VoiceKey_StopsHoldToTalkOnlyWithoutToggling(
+        RemoteModelType model,
+        G9N9NVoiceButtonMode voiceMode,
+        int expectedStops)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-voice-force-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var device = new RemoteDevice
+            {
+                Id = "DEV_VOICE",
+                Name = "Test Remote",
+                BluetoothAddress = 0x1122334455AA,
+                ModelType = model,
+                VoiceButtonMode = voiceMode
+            };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+
+            var bt = new TestBluetoothManager
+            {
+                IsConnected = true,
+                IsReady = true,
+                ConnectedDeviceAddress = device.BluetoothAddress
+            };
+            bt.ReadyAddresses.Add(device.BluetoothAddress);
+
+            using var vm = new MainViewModel(config, bt);
+            vm.HandleDeviceButton(device.BluetoothAddress, RemoteButton.Voice, true, MainViewModel.InputSource.WudfTap);
+            Assert.Equal(1, bt.StartVoiceSessionCount);
+            Assert.Equal(0, bt.StopVoiceSessionCount);
+
+            vm.OnWudfForcedButtonRelease(device.BluetoothAddress, RemoteButton.Voice, isKeyboard: true, reason: "intercept_expired:lease_timeout");
+            Assert.Equal(expectedStops, bt.StopVoiceSessionCount);
+
+            // Duplicate forced release must not stop again.
+            vm.OnWudfForcedButtonRelease(device.BluetoothAddress, RemoteButton.Voice, isKeyboard: true, reason: "client_disconnected");
+            Assert.Equal(expectedStops, bt.StopVoiceSessionCount);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void WudfForcedRelease_VoiceKeyOnPeerRemote_DoesNotStopActiveRemoteVoiceSession()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-voice-peer-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var remoteA = new RemoteDevice
+            {
+                Id = "A",
+                Name = "Xiaomi Remote A",
+                BluetoothAddress = 0x111111111111,
+                ModelType = RemoteModelType.XiaomiRC003
+            };
+            var remoteB = new RemoteDevice
+            {
+                Id = "B",
+                Name = "Xiaomi Remote B",
+                BluetoothAddress = 0x222222222222,
+                ModelType = RemoteModelType.XiaomiRC003
+            };
+            config.Current.Devices.Add(remoteA);
+            config.Current.Devices.Add(remoteB);
+            config.Current.SelectedDeviceId = remoteB.Id;
+
+            var bt = new TestBluetoothManager
+            {
+                IsConnected = true,
+                IsReady = true,
+                ConnectedDeviceAddress = remoteB.BluetoothAddress
+            };
+            bt.ReadyAddresses.Add(remoteA.BluetoothAddress);
+            bt.ReadyAddresses.Add(remoteB.BluetoothAddress);
+
+            using var vm = new MainViewModel(config, bt);
+            vm.HandleDeviceButton(remoteB.BluetoothAddress, RemoteButton.Voice, true, MainViewModel.InputSource.WudfTap);
+            Assert.Equal(remoteB.BluetoothAddress, bt.VoiceDeviceAddress);
+
+            vm.HandleDeviceButton(remoteA.BluetoothAddress, RemoteButton.Voice, true, MainViewModel.InputSource.WudfTap);
+            vm.OnWudfForcedButtonRelease(remoteA.BluetoothAddress, RemoteButton.Voice, isKeyboard: true, reason: "client_disconnected");
+
+            Assert.Equal(0, bt.StopVoiceSessionCount);
+            Assert.Equal(remoteB.BluetoothAddress, bt.VoiceDeviceAddress);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
+    [Fact]
+    public void WudfForcedRelease_ClearsCommonPhraseHeldButtonSoNextPressRoutesNormally()
+    {
+        using var pair = new TwoHogpRemotes();
+        pair.Vm.CommonPhraseInserterForTest = new FakeCommonPhraseInserter();
+
+        // Open common phrase overlay for First remote and press Back to dismiss (holds Back in CommonPhraseRouting).
+        pair.Vm.ToggleCommonPhraseOverlay(TwoHogpRemotes.First);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Back, true, MainViewModel.InputSource.WudfTap);
+        Assert.Empty(pair.Actions);
+
+        // Forced release clears _held for Back so the next normal Back press executes its mapped action.
+        pair.Vm.OnWudfForcedButtonRelease(TwoHogpRemotes.First, RemoteButton.Back, isKeyboard: true, reason: "intercept_expired:lease_timeout");
+
+        var firstDevice = pair.Config.Current.Devices.Single(d => d.BluetoothAddress == TwoHogpRemotes.First);
+        firstDevice.Mappings.Add(new ButtonMapping
+        {
+            Button = RemoteButton.Back,
+            SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Escape }
+        });
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Back, true, MainViewModel.InputSource.WudfTap);
+        pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Back, false, MainViewModel.InputSource.WudfTap);
+        Assert.Equal([ButtonAction.Escape], pair.Actions);
     }
 }

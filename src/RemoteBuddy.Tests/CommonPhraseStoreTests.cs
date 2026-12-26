@@ -238,6 +238,26 @@ public sealed class CommonPhraseStoreTests : IDisposable
     }
 
     [Fact]
+    public void CommonPhraseRouting_CancelHeldButton_ClearsOnlyTargetedSourceAndButton()
+    {
+        var routing = new CommonPhraseRouting();
+        routing.Open("hid:a", CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
+        Assert.Equal(CommonPhraseRoutingAction.Close, routing.Handle(RemoteButton.Back, true, "hid:a").Action);
+        routing.Open("hid:a", CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
+        Assert.Equal(CommonPhraseRoutingAction.Insert, routing.Handle(RemoteButton.Home, true, "hid:a").Action);
+        routing.Open("hid:b", CommonPhraseStore.GetButtons(RemoteModelType.GoogleG9N9N));
+        Assert.Equal(CommonPhraseRoutingAction.Close, routing.Handle(RemoteButton.Back, true, "hid:b").Action);
+
+        Assert.True(routing.CancelHeldButton(RemoteButton.Back, "hid:a"));
+        Assert.False(routing.CancelHeldButton(RemoteButton.Back, "hid:a"));
+
+        // Only (hid:a, Back) is cleared; other buttons and sources remain held.
+        Assert.False(routing.Claims(RemoteButton.Back, "hid:a"));
+        Assert.True(routing.Claims(RemoteButton.Home, "hid:a"));
+        Assert.True(routing.Claims(RemoteButton.Back, "hid:b"));
+    }
+
+    [Fact]
     public void CommonPhrasesViewModel_AssignAndSearchWorkTogether()
     {
         var store = new CommonPhraseStore(Path.Combine(_tempDir, "phrases-vm.json"));
