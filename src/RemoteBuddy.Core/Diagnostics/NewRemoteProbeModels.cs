@@ -499,14 +499,23 @@ public sealed record NewRemoteProbeVoicePacketEvent(
     string? Classification = null);
 
 /// <summary>
-/// Privacy-safe metadata summary of BLE audio stream packets.
-/// Stores packet counts, byte lengths, and timestamps, plus at most two 4-byte framing prefixes.
+/// Summary of BLE audio stream packets for protocol identification.
+/// Stores packet counts, byte lengths, and timestamps, plus up to 4 leading bytes
+/// from the first 2 packets per attempt (in-band headers for 134-byte frames, or
+/// leading encoded bytes for raw ADPCM frames; no full recording or transcript).
 /// </summary>
 public sealed class NewRemoteProbeAudioStreamStats
 {
     public const int MaxSampleHeaderCount = 2;
     public const int MaxHeaderPrefixBytes = 4;
     public const int MaxContinuousPacketGapMilliseconds = 500;
+
+    public static string ClassifyPrefixKind(int? parsedFrameSize) =>
+        parsedFrameSize == ATVVCapabilities.InBandHeaderFrameSize
+            ? "in_band_header"
+            : parsedFrameSize.HasValue
+                ? "raw_adpcm_leading_bytes"
+                : "unclassified_leading_bytes";
 
     private int? _currentBurstStartMs;
     private int? _currentBurstEndMs;
@@ -1098,9 +1107,9 @@ public sealed record NewRemoteProbeReport
         lines.Add($"tap_mode_result={TapVoiceAttempt.Result.ToLogValue()}");
         lines.Add($"hold_mode_result={HoldVoiceAttempt.Result.ToLogValue()}");
         lines.Add($"host_initiated_mic_open_result={HostInitiatedVoiceAttempt.Result.ToLogValue()}");
-        AppendVoiceAttemptLines(TapVoiceAttempt, lines);
-        AppendVoiceAttemptLines(HoldVoiceAttempt, lines);
-        AppendVoiceAttemptLines(HostInitiatedVoiceAttempt, lines);
+        AppendVoiceAttemptLines(TapVoiceAttempt, Atvv.ParsedFrameSize, lines);
+        AppendVoiceAttemptLines(HoldVoiceAttempt, Atvv.ParsedFrameSize, lines);
+        AppendVoiceAttemptLines(HostInitiatedVoiceAttempt, Atvv.ParsedFrameSize, lines);
         lines.Add(string.Empty);
 
         if (ProbeLogLines.Count > 0)
@@ -1116,7 +1125,7 @@ public sealed record NewRemoteProbeReport
         return string.Join(Environment.NewLine, lines);
     }
 
-    private static void AppendVoiceAttemptLines(NewRemoteProbeVoiceModeAttempt attempt, List<string> lines)
+    private static void AppendVoiceAttemptLines(NewRemoteProbeVoiceModeAttempt attempt, int? parsedFrameSize, List<string> lines)
     {
         lines.Add($"VOICE_TEST mode={attempt.Mode.ToLogValue()} tested={attempt.Tested.ToString().ToLowerInvariant()} result={attempt.Result.ToLogValue()} result_basis={attempt.EvaluationReason} audio_packets={attempt.AudioStreamStats.PacketCount} audio_bytes={attempt.AudioStreamStats.TotalBytes} audio_duration_ms={attempt.AudioStreamStats.StreamDurationMilliseconds} audio_max_burst_ms={attempt.AudioStreamStats.MaxContinuousStreamDurationMilliseconds}");
         if (!attempt.Tested) return;
@@ -1135,7 +1144,10 @@ public sealed record NewRemoteProbeReport
             attempt.AudioStreamStats.LastPacketElapsedMilliseconds is { } lastMs)
             lines.Add($"  audio_stream_span_ms={firstMs}..{lastMs}");
         if (attempt.AudioStreamStats.SampleHeaderPrefixesHex.Count > 0)
+        {
             lines.Add($"  audio_header_prefixes={string.Join(" | ", attempt.AudioStreamStats.SampleHeaderPrefixesHex)}");
+            lines.Add($"  audio_prefix_scope=first_{NewRemoteProbeAudioStreamStats.MaxSampleHeaderCount}_packets_max_{NewRemoteProbeAudioStreamStats.MaxHeaderPrefixBytes}_bytes_each frame_prefix_kind={NewRemoteProbeAudioStreamStats.ClassifyPrefixKind(parsedFrameSize)}");
+        }
 
         foreach (var evt in attempt.ControlEvents.Take(40))
         {
