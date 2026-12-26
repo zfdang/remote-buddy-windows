@@ -25,7 +25,7 @@ public class WudfHidTapTests
     [Fact]
     public void HidOverGattLayouts_ContainsAllVerifiedEntriesWithoutPdbFallback()
     {
-        Assert.True(HidOverGattLayouts.Count >= 142, "Built-in layout table must not lose verified entries.");
+        Assert.True(HidOverGattLayouts.Count >= 168, "Built-in layout table must not lose verified entries.");
         foreach (var (sha, layout) in HidOverGattLayouts.All)
         {
             Assert.Equal(64, sha.Length);
@@ -209,6 +209,21 @@ public class WudfHidTapTests
         Assert.Equal(0x1890Cu, hogp26100Insider.OnReportValueChangedRva);
         Assert.Equal(8, hogp26100Insider.AddressOffset);
         Assert.Equal("10.0.26100.8941", hogp26100Insider.BuildVersion);
+
+        // Winbindex Insider x64 batch: exact-MSDL DLL + PDB RVA + [this+8] MAC reads.
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "16eee11a6672f761c88e95cd1a0d4dc60b47b6eaa863a8bcd6307039327b13d7",
+            out var hogp26100Insider2));
+        Assert.Equal(0x1890Cu, hogp26100Insider2.OnReportValueChangedRva);
+        Assert.Equal(8, hogp26100Insider2.AddressOffset);
+        Assert.Equal("10.0.26100.10280", hogp26100Insider2.BuildVersion);
+
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "039511cc2282eb37c418fe62b4b9f78995e1b79bb02ed37675de3796b00c1173",
+            out var hogpCanaryInsider));
+        Assert.Equal(0x15174u, hogpCanaryInsider.OnReportValueChangedRva);
+        Assert.Equal(8, hogpCanaryInsider.AddressOffset);
+        Assert.Equal("10.0.29680.1000", hogpCanaryInsider.BuildVersion);
 
         Assert.False(HidOverGattLayouts.TryResolveBySha256(new string('0', 64), out _));
         Assert.False(HidOverGattLayouts.TryResolveBySha256("", out _));
