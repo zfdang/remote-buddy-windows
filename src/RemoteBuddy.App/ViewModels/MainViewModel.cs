@@ -782,7 +782,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             catch (Exception ex)
             {
-                AppLogger.Warn($"Background HID input collection lookup failed: addr=0x{address:X12}, error={ex.Message}", "MainViewModel");
+                if (!_disposed)
+                    AppLogger.Warn($"Background HID input collection lookup failed: addr=0x{address:X12}, error={ex.Message}", "MainViewModel");
             }
 
             RunOnUi(() =>
