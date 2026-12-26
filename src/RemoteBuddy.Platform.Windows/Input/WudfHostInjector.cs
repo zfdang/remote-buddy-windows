@@ -251,20 +251,27 @@ public static class WudfHostInjector
     /// already-loaded or late-loading Gadget reloads via on_change and stops attempting
     /// loopback reconnects without affecting other active WUDFHost.exe processes.
     /// </summary>
-    public static void TryDisarmRuntimeConfig(int hostPid)
+    public static void TryDisarmRuntimeConfig(int hostPid) =>
+        TryDisarmRuntimeConfig(hostPid, baseDirectory: null);
+
+    internal static void TryDisarmRuntimeConfig(int hostPid, string? baseDirectory)
     {
         if (!OperatingSystem.IsWindows() || hostPid <= 0)
             return;
 
         try
         {
-            string runtimeDir = Path.GetFullPath(GetRuntimeDirectory(hostPid));
+            string runtimeDir = Path.GetFullPath(GetRuntimeDirectory(hostPid, baseDirectory));
             string configPath = Path.Combine(runtimeDir, FridaGadgetAssets.ConfigFileName);
             string scriptPath = Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName);
             if (!Directory.Exists(runtimeDir) || (!File.Exists(configPath) && !File.Exists(scriptPath)))
                 return;
 
+            EnsureLocalServiceDirectoryReadExecute(Path.GetFullPath(GetRuntimeRootDirectory(baseDirectory)));
+            EnsureLocalServiceDirectoryReadExecute(Path.GetFullPath(GetRuntimeDirectory(baseDirectory)));
             EnsureLocalServiceDirectoryReadExecute(runtimeDir);
+            if (File.Exists(configPath)) EnsureLocalServiceFileReadExecute(configPath);
+            if (File.Exists(scriptPath)) EnsureLocalServiceFileReadExecute(scriptPath);
             WriteTextFile(configPath, WudfGadgetScript.BuildConfigJson(0, string.Empty));
             WriteTextFile(scriptPath, WudfGadgetScript.BuildScriptSource(0, string.Empty));
             EnsureLocalServiceFileReadExecute(configPath);
@@ -333,8 +340,17 @@ public static class WudfHostInjector
             }
         }
 
+        if (OperatingSystem.IsWindows())
+            EnsureLocalServiceFileReadExecute(dllPath);
+
         string configPath = Path.Combine(runtimeDir, FridaGadgetAssets.ConfigFileName);
         string scriptPath = Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName);
+        if (OperatingSystem.IsWindows())
+        {
+            if (File.Exists(configPath)) EnsureLocalServiceFileReadExecute(configPath);
+            if (File.Exists(scriptPath)) EnsureLocalServiceFileReadExecute(scriptPath);
+        }
+
         WriteTextFile(
             configPath,
             WudfGadgetScript.BuildConfigJson(listenPort, sessionToken, reloadNonce));
@@ -344,7 +360,6 @@ public static class WudfHostInjector
 
         if (OperatingSystem.IsWindows())
         {
-            EnsureLocalServiceFileReadExecute(dllPath);
             EnsureLocalServiceFileReadExecute(configPath);
             EnsureLocalServiceFileReadExecute(scriptPath);
         }
@@ -353,11 +368,16 @@ public static class WudfHostInjector
     }
 
     [SupportedOSPlatform("windows")]
-    internal static bool HasLocalServiceReadExecute(DirectorySecurity security, bool requireInheritance = false)
+    internal static bool HasLocalServiceReadExecute(DirectorySecurity security, bool requireInheritance = false) =>
+        HasLocalServiceReadExecute(security, requireInheritance, out _);
+
+    [SupportedOSPlatform("windows")]
+    internal static bool HasLocalServiceReadExecute(DirectorySecurity security, bool requireInheritance, out bool hasDeny)
     {
         SecurityIdentifier localServiceSid = GetLocalServiceSid();
         const InheritanceFlags requiredInheritance = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
         bool allowed = false;
+        hasDeny = false;
 
         foreach (FileSystemAccessRule rule in security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)))
         {
@@ -365,8 +385,10 @@ public static class WudfHostInjector
                 continue;
 
             if (rule.AccessControlType == AccessControlType.Deny &&
-                (rule.FileSystemRights & FileSystemRights.ReadAndExecute) != 0)
+                (rule.FileSystemRights & FileSystemRights.ReadAndExecute) != 0 &&
+                (rule.PropagationFlags & PropagationFlags.InheritOnly) == 0)
             {
+                hasDeny = true;
                 return false;
             }
 
@@ -376,7 +398,9 @@ public static class WudfHostInjector
                 continue;
             if ((rule.FileSystemRights & FileSystemRights.ReadAndExecute) != FileSystemRights.ReadAndExecute)
                 continue;
-            if (requireInheritance && (rule.InheritanceFlags & requiredInheritance) != requiredInheritance)
+            if (requireInheritance &&
+                ((rule.InheritanceFlags & requiredInheritance) != requiredInheritance ||
+                 (rule.PropagationFlags & PropagationFlags.NoPropagateInherit) != 0))
                 continue;
 
             allowed = true;
@@ -386,10 +410,15 @@ public static class WudfHostInjector
     }
 
     [SupportedOSPlatform("windows")]
-    internal static bool HasLocalServiceReadExecute(FileSecurity security)
+    internal static bool HasLocalServiceReadExecute(FileSecurity security) =>
+        HasLocalServiceReadExecute(security, out _);
+
+    [SupportedOSPlatform("windows")]
+    internal static bool HasLocalServiceReadExecute(FileSecurity security, out bool hasDeny)
     {
         SecurityIdentifier localServiceSid = GetLocalServiceSid();
         bool allowed = false;
+        hasDeny = false;
 
         foreach (FileSystemAccessRule rule in security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)))
         {
@@ -399,6 +428,7 @@ public static class WudfHostInjector
             if (rule.AccessControlType == AccessControlType.Deny &&
                 (rule.FileSystemRights & FileSystemRights.ReadAndExecute) != 0)
             {
+                hasDeny = true;
                 return false;
             }
 
@@ -419,8 +449,13 @@ public static class WudfHostInjector
         {
             var dirInfo = new DirectoryInfo(path);
             DirectorySecurity security = dirInfo.GetAccessControl(AccessControlSections.Access);
-            if (HasLocalServiceReadExecute(security, requireInheritance: true))
+            if (HasLocalServiceReadExecute(security, requireInheritance: true, out bool hasDeny))
                 return;
+            if (hasDeny)
+            {
+                AppLogger.Warn($"WUDFHostInjector: explicit LOCAL SERVICE deny ACE on directory {path} blocks ReadAndExecute; skipping ineffective allow rule", "WudfHostInjector");
+                return;
+            }
 
             security.AddAccessRule(new FileSystemAccessRule(
                 GetLocalServiceSid(),
@@ -443,8 +478,13 @@ public static class WudfHostInjector
         {
             var fileInfo = new FileInfo(path);
             FileSecurity security = fileInfo.GetAccessControl(AccessControlSections.Access);
-            if (HasLocalServiceReadExecute(security))
+            if (HasLocalServiceReadExecute(security, out bool hasDeny))
                 return;
+            if (hasDeny)
+            {
+                AppLogger.Warn($"WUDFHostInjector: explicit LOCAL SERVICE deny ACE on file {path} blocks ReadAndExecute; skipping ineffective allow rule", "WudfHostInjector");
+                return;
+            }
 
             security.AddAccessRule(new FileSystemAccessRule(
                 GetLocalServiceSid(),

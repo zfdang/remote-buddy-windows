@@ -2229,8 +2229,18 @@ public class WudfHidTapTests
             string configPath = Path.Combine(runtimeDir, FridaGadgetAssets.ConfigFileName);
             string scriptPath = Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName);
 
-            File.WriteAllText(tempDll, "staged-dll-payload");
-            File.Copy(tempDll, dllPath, overwrite: true);
+            string? bundledDll = FridaGadgetAssets.FindBundledDllPath();
+            string sourceDll;
+            if (bundledDll != null)
+            {
+                sourceDll = bundledDll;
+            }
+            else
+            {
+                File.WriteAllText(tempDll, "staged-dll-payload");
+                sourceDll = tempDll;
+            }
+            File.Copy(sourceDll, dllPath, overwrite: true);
             File.WriteAllText(configPath, WudfGadgetScript.BuildConfigJson(54321, "tok123", 3), new UTF8Encoding(false));
             File.WriteAllText(scriptPath, WudfGadgetScript.BuildScriptSource(54321, "tok123", 3), new UTF8Encoding(false));
 
@@ -2273,7 +2283,7 @@ public class WudfHidTapTests
                     new FileInfo(file).GetAccessControl(AccessControlSections.Access)));
             }
 
-            string stagedDir = WudfHostInjector.StageRuntime(tempDll, testPid, 54321, "tok123", 3, baseDirectory: restrictedAppDir);
+            string stagedDir = WudfHostInjector.StageRuntime(sourceDll, testPid, 54321, "tok123", 3, baseDirectory: restrictedAppDir);
             Assert.Equal(runtimeDir, stagedDir);
 
             foreach (string dir in new[] { runtimeRoot, versionDir, runtimeDir })
@@ -2303,6 +2313,192 @@ public class WudfHidTapTests
         {
             if (File.Exists(tempDll)) File.Delete(tempDll);
             if (Directory.Exists(restrictedAppDir)) Directory.Delete(restrictedAppDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void WudfHostInjector_TryDisarmRuntimeConfig_RepairsParentDirectoriesAndFiles()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        int testPid = 900_000 + Random.Shared.Next(1000, 9999);
+        string restrictedAppDir = Path.Combine(Path.GetTempPath(), $"rb-disarm-app-{Guid.NewGuid():N}");
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            Assert.NotNull(identity.User);
+
+            string runtimeRoot = Path.GetFullPath(WudfHostInjector.GetRuntimeRootDirectory(restrictedAppDir));
+            string versionDir = Path.GetFullPath(WudfHostInjector.GetRuntimeDirectory(restrictedAppDir));
+            string runtimeDir = Path.GetFullPath(WudfHostInjector.GetRuntimeDirectory(testPid, restrictedAppDir));
+            Directory.CreateDirectory(runtimeDir);
+
+            string configPath = Path.Combine(runtimeDir, FridaGadgetAssets.ConfigFileName);
+            string scriptPath = Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName);
+            File.WriteAllText(configPath, WudfGadgetScript.BuildConfigJson(54321, "tok123", 3), new UTF8Encoding(false));
+            File.WriteAllText(scriptPath, WudfGadgetScript.BuildScriptSource(54321, "tok123", 3), new UTF8Encoding(false));
+
+            foreach (string dir in new[] { runtimeRoot, versionDir, runtimeDir })
+            {
+                var security = new DirectorySecurity();
+                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+                security.AddAccessRule(new FileSystemAccessRule(
+                    identity.User!,
+                    FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow));
+                new DirectoryInfo(dir).SetAccessControl(security);
+                Assert.False(WudfHostInjector.HasLocalServiceReadExecute(
+                    new DirectoryInfo(dir).GetAccessControl(AccessControlSections.Access),
+                    requireInheritance: true));
+            }
+
+            foreach (string file in new[] { configPath, scriptPath })
+            {
+                var security = new FileSecurity();
+                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+                security.AddAccessRule(new FileSystemAccessRule(
+                    identity.User!,
+                    FileSystemRights.FullControl,
+                    AccessControlType.Allow));
+                new FileInfo(file).SetAccessControl(security);
+                Assert.False(WudfHostInjector.HasLocalServiceReadExecute(
+                    new FileInfo(file).GetAccessControl(AccessControlSections.Access)));
+            }
+
+            WudfHostInjector.TryDisarmRuntimeConfig(testPid, restrictedAppDir);
+
+            foreach (string dir in new[] { runtimeRoot, versionDir, runtimeDir })
+            {
+                Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                    new DirectoryInfo(dir).GetAccessControl(AccessControlSections.Access),
+                    requireInheritance: true));
+            }
+
+            foreach (string file in new[] { configPath, scriptPath })
+            {
+                Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                    new FileInfo(file).GetAccessControl(AccessControlSections.Access)));
+            }
+
+            Assert.Contains("\"port\": 0", File.ReadAllText(configPath));
+            Assert.Contains("const SCRIPT_PORT = 0;", File.ReadAllText(scriptPath));
+        }
+        finally
+        {
+            if (Directory.Exists(restrictedAppDir)) Directory.Delete(restrictedAppDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void WudfHostInjector_AclHelpers_DetectExplicitDenyAndNoPropagateInherit()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        string rootDir = Path.Combine(Path.GetTempPath(), $"rb-acl-edge-{Guid.NewGuid():N}");
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            Assert.NotNull(identity.User);
+            var localServiceSid = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
+
+            string denyDir = Path.Combine(rootDir, "deny-dir");
+            string denyFile = Path.Combine(rootDir, "deny-file.js");
+            string noPropDir = Path.Combine(rootDir, "no-prop-dir");
+            Directory.CreateDirectory(denyDir);
+            Directory.CreateDirectory(noPropDir);
+            File.WriteAllText(denyFile, "blocked");
+
+            static int CountLocalServiceAllowRules(FileSystemSecurity security)
+            {
+                var ls = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
+                int count = 0;
+                foreach (FileSystemAccessRule rule in security.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier)))
+                {
+                    if (rule.IdentityReference is SecurityIdentifier sid && sid == ls && rule.AccessControlType == AccessControlType.Allow)
+                        count++;
+                }
+                return count;
+            }
+
+            // Explicit Deny on directory (never touches current user)
+            var denyDirSec = new DirectorySecurity();
+            denyDirSec.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            denyDirSec.AddAccessRule(new FileSystemAccessRule(
+                identity.User!,
+                FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None,
+                AccessControlType.Allow));
+            denyDirSec.AddAccessRule(new FileSystemAccessRule(
+                localServiceSid,
+                FileSystemRights.ReadAndExecute,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None,
+                AccessControlType.Deny));
+            new DirectoryInfo(denyDir).SetAccessControl(denyDirSec);
+
+            Assert.False(WudfHostInjector.HasLocalServiceReadExecute(
+                new DirectoryInfo(denyDir).GetAccessControl(AccessControlSections.Access),
+                requireInheritance: true,
+                out bool dirHasDeny));
+            Assert.True(dirHasDeny);
+            WudfHostInjector.EnsureLocalServiceDirectoryReadExecute(denyDir);
+            Assert.Equal(0, CountLocalServiceAllowRules(new DirectoryInfo(denyDir).GetAccessControl(AccessControlSections.Access)));
+
+            // Explicit Deny on file (never touches current user)
+            var denyFileSec = new FileSecurity();
+            denyFileSec.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            denyFileSec.AddAccessRule(new FileSystemAccessRule(
+                identity.User!,
+                FileSystemRights.FullControl,
+                AccessControlType.Allow));
+            denyFileSec.AddAccessRule(new FileSystemAccessRule(
+                localServiceSid,
+                FileSystemRights.ReadAndExecute,
+                AccessControlType.Deny));
+            new FileInfo(denyFile).SetAccessControl(denyFileSec);
+
+            Assert.False(WudfHostInjector.HasLocalServiceReadExecute(
+                new FileInfo(denyFile).GetAccessControl(AccessControlSections.Access),
+                out bool fileHasDeny));
+            Assert.True(fileHasDeny);
+            WudfHostInjector.EnsureLocalServiceFileReadExecute(denyFile);
+            Assert.Equal(0, CountLocalServiceAllowRules(new FileInfo(denyFile).GetAccessControl(AccessControlSections.Access)));
+
+            // Allow with NoPropagateInherit must be treated as insufficient when requireInheritance is true and repaired.
+            var noPropSec = new DirectorySecurity();
+            noPropSec.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            noPropSec.AddAccessRule(new FileSystemAccessRule(
+                identity.User!,
+                FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None,
+                AccessControlType.Allow));
+            noPropSec.AddAccessRule(new FileSystemAccessRule(
+                localServiceSid,
+                FileSystemRights.ReadAndExecute,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.NoPropagateInherit,
+                AccessControlType.Allow));
+            new DirectoryInfo(noPropDir).SetAccessControl(noPropSec);
+
+            Assert.False(WudfHostInjector.HasLocalServiceReadExecute(
+                new DirectoryInfo(noPropDir).GetAccessControl(AccessControlSections.Access),
+                requireInheritance: true,
+                out bool noPropHasDeny));
+            Assert.False(noPropHasDeny);
+            WudfHostInjector.EnsureLocalServiceDirectoryReadExecute(noPropDir);
+            Assert.True(WudfHostInjector.HasLocalServiceReadExecute(
+                new DirectoryInfo(noPropDir).GetAccessControl(AccessControlSections.Access),
+                requireInheritance: true));
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir)) Directory.Delete(rootDir, recursive: true);
         }
     }
 
