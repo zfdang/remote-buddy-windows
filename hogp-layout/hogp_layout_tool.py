@@ -10,8 +10,8 @@ exact RVA of HogpGattAdapter::OnReportValueChanged from Microsoft's public PDB
 
 Usage:
     python3 hogp-layout/hogp_layout_tool.py probe <dll> [--pdb <pdb>] [--json]
-    python3 hogp-layout/hogp_layout_tool.py fetch <sha256> [--dir <cache-dir>]
-    python3 hogp-layout/hogp_layout_tool.py sync [--cache <cache-dir>] [--branch 19041]
+    python3 hogp-layout/hogp_layout_tool.py fetch <sha256> [--dir <cache-dir>] [--insider]
+    python3 hogp-layout/hogp_layout_tool.py sync [--cache <cache-dir>] [--branch 19041] [--insider]
     python3 hogp-layout/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
 
 Dependencies: Python 3.10+ standard library. `capstone` is optional and only
@@ -38,7 +38,9 @@ from pathlib import Path
 
 MSDL = "https://msdl.microsoft.com/download/symbols"
 WINBINDEX = "https://winbindex.m417z.com/data/by_filename_compressed/microsoft.bluetooth.profiles.hidovergatt.dll.json.gz"
+WINBINDEX_INSIDER = "https://m417z.com/winbindex-data-insider/by_filename_compressed"
 TARGET_FILE = "microsoft.bluetooth.profiles.hidovergatt.dll"
+IMAGE_FILE_MACHINE_AMD64 = 0x8664
 MSF_MAGIC = b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\x00\x00\x00"
 SYMBOL_NAME_NEEDLE = b"OnReportValueChanged@HogpGattAdapter@"
 LAYOUT_FILE = "src/RemoteBuddy.Platform.Windows/Input/HidOverGattLayouts.cs"
@@ -69,6 +71,15 @@ def download(url: str, dest: Path) -> None:
             if not chunk:
                 break
             out.write(chunk)
+
+
+def pe_machine(data: bytes) -> int:
+    if data[:2] != b"MZ":
+        raise ValueError("not a PE file")
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe:pe + 4] != b"PE\0\0":
+        raise ValueError("missing PE signature")
+    return struct.unpack_from("<H", data, pe + 4)[0]
 
 
 def parse_pe(data: bytes) -> tuple[list[dict], dict | None]:
@@ -166,6 +177,9 @@ def resolve_on_report_value_changed_rva(pdb_data: bytes, secs: list[dict]) -> in
 
 def resolve_from_pdb(dll_path: Path, pdb_path: Path | None) -> dict:
     data = dll_path.read_bytes()
+    machine = pe_machine(data)
+    if machine != IMAGE_FILE_MACHINE_AMD64:
+        raise ValueError(f"unsupported PE machine 0x{machine:04X}; HidOverGattLayouts.cs covers x64 (0x8664) only")
     sha = hashlib.sha256(data).hexdigest()
     secs, cv = parse_pe(data)
     if cv is None:
@@ -235,10 +249,23 @@ def infer_mac_offset(data: bytes, secs: list[dict], rva: int) -> dict | None:
     }
 
 
-def load_winbindex(cache: Path) -> dict:
-    path = cache / "winbindex-hogp.json.gz"
+def djb2_hash(text: str) -> int:
+    """Match winbindex.js!djb2Hash for Insider dataset sharding."""
+    h = 5381
+    for ch in text:
+        h = ((h << 5) + h + ord(ch)) & 0xFFFFFFFF
+    return h
+
+
+def insider_index_url(name: str = TARGET_FILE) -> str:
+    shard = f"{djb2_hash(name) & 0xFF:02x}"
+    return f"{WINBINDEX_INSIDER}/{shard}/{name}.json.gz"
+
+
+def load_winbindex(cache: Path, insider: bool = False) -> dict:
+    path = cache / ("winbindex-hogp-insider.json.gz" if insider else "winbindex-hogp.json.gz")
     if not path.exists():
-        download(WINBINDEX, path)
+        download(insider_index_url() if insider else WINBINDEX, path)
     with gzip.open(path, "rb") as f:
         return json.load(f)
 
@@ -247,17 +274,70 @@ def msdl_symbol_url(name: str, timestamp: int, virtual_size: int) -> str:
     return f"{MSDL}/{name}/{timestamp:08X}{virtual_size:X}/{name}"
 
 
-def resolve_by_sha256(index: dict, sha: str) -> dict:
+def msdl_candidate_urls(fi: dict, name: str = TARGET_FILE, limit: int = 256) -> list[str]:
+    """Build MSDL URL candidates matching winbindex.js!makeSymbolServerUrl / onMultiDownloadClick.
+
+    Entries with virtualSize produce one exact URL. Entries indexed with limited
+    information instead expose size + last-section rift table fields; SizeOfImage
+    is then derived in 0x1000 steps down to lastSectionVirtualAddress + 0x1000
+    (DeltaDownloader algorithm) and each candidate must be SHA-256 checked.
+    """
+    ts = fi.get("timestamp")
+    if ts is None:
+        return []
+    if fi.get("virtualSize"):
+        return [msdl_symbol_url(name, ts, fi["virtualSize"])]
+    size = fi.get("size")
+    raw_ptr = fi.get("lastSectionPointerToRawData")
+    vaddr = fi.get("lastSectionVirtualAddress")
+    if size is None or raw_ptr is None or vaddr is None:
+        return []
+    page = 0x1000
+    mapped = lambda n: ((n + page - 1) // page) * page
+    size_of_image = mapped(vaddr + (size - raw_ptr))
+    lowest = vaddr + page
+    candidates = [msdl_symbol_url(name, ts, s) for s in range(size_of_image, lowest - 1, -page)]
+    return candidates[:limit]
+
+
+def resolve_by_sha256(index: dict, sha: str, source: str = "Winbindex x64") -> dict:
     entry = index.get(sha.lower())
     if entry is None:
-        raise KeyError(f"SHA-256 {sha} not found in Winbindex x64 index")
+        raise KeyError(f"SHA-256 {sha} not found in {source} index")
     fi = entry["fileInfo"]
+    machine = fi.get("machineType")
+    if machine is not None and machine != IMAGE_FILE_MACHINE_AMD64:
+        raise ValueError(f"SHA-256 {sha} is PE machine 0x{machine:04X}, not x64 (0x8664)")
+    urls = msdl_candidate_urls(fi)
+    if not urls:
+        raise ValueError(f"SHA-256 {sha} has no MSDL URL candidates in {source} index")
     return {
-        "url": msdl_symbol_url(TARGET_FILE, fi["timestamp"], fi["virtualSize"]),
+        "url": urls[0],
+        "candidate_urls": urls,
         "version": fi.get("version"),
         "size": fi.get("size"),
         "windows": entry.get("windowsVersions", {}),
+        "source": source,
     }
+
+
+def download_verified(sha: str, urls: list[str], dest: Path) -> str:
+    """Try candidate MSDL URLs until the downloaded PE matches the target SHA-256."""
+    last_error = "no candidates"
+    for url in urls:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "remote-buddy-hogp-layout-tool"})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = resp.read()
+        except Exception as e:
+            last_error = f"{url}: {e}"
+            continue
+        if data.startswith(b"MZ") and hashlib.sha256(data).hexdigest() == sha.lower():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+            return url
+        last_error = f"{url}: MSDL key collision or non-PE ({len(data)} bytes)"
+    raise ValueError(last_error)
 
 
 def read_layouts(path: Path) -> dict[str, tuple[int, int, str | None]]:
@@ -293,45 +373,69 @@ def cmd_probe(args: argparse.Namespace) -> int:
 def cmd_fetch(args: argparse.Namespace) -> int:
     cache = Path(args.dir)
     cache.mkdir(parents=True, exist_ok=True)
-    index = load_winbindex(cache)
-    info = resolve_by_sha256(index, args.sha256)
-    dll = cache / f"{args.sha256.lower()}.dll"
-    if not dll.exists() or sha256_file(dll) != args.sha256.lower():
-        download(info["url"], dll)
-    actual = sha256_file(dll)
-    if actual != args.sha256.lower():
-        print(
-            f"ERROR: MSDL returned {actual} instead of {args.sha256.lower()} "
-            "(symbol server key collision; do not use this file)",
-            file=sys.stderr,
-        )
-        dll.unlink(missing_ok=True)
+    sha = args.sha256.lower()
+    sources = [("Winbindex Insider", True)] if args.insider else [
+        ("Winbindex x64", False), ("Winbindex Insider", True)
+    ]
+    info = None
+    for label, is_insider in sources:
+        index = load_winbindex(cache, insider=is_insider)
+        if sha in index:
+            try:
+                info = resolve_by_sha256(index, sha, source=label)
+            except ValueError as e:
+                print(f"ERROR: {e}", file=sys.stderr)
+                return 1
+            break
+    if info is None:
+        print(f"ERROR: SHA-256 {sha} not found in {' or '.join(s[0] for s in sources)}", file=sys.stderr)
         return 1
+    dll = cache / f"{sha}.dll"
+    if not dll.exists() or sha256_file(dll) != sha:
+        try:
+            matched_url = download_verified(sha, info["candidate_urls"], dll)
+        except ValueError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            dll.unlink(missing_ok=True)
+            return 1
+    else:
+        matched_url = "(cached locally)"
     print(f"DLL   : {dll}")
-    print(f"ver   : {info['version']}")
-    print(f"source: {info['url']}")
-    result = resolve_from_pdb(dll, None)
+    print(f"ver   : {info['version'] or '(no version)'}")
+    print(f"index : {info['source']}")
+    print(f"source: {matched_url}")
+    try:
+        result = resolve_from_pdb(dll, None)
+    except Exception as e:
+        print(f"ERROR: PDB resolution failed: {e}", file=sys.stderr)
+        return 1
     print(f"RVA   : {result['rva']}")
     if result.get("mac_offset_suggested") is not None:
         print(f"offset: {result['mac_offset_suggested']} (verify)")
-    probe_json = cache / f"{args.sha256.lower()}.probe.json"
+    probe_json = cache / f"{sha}.probe.json"
     result["build_version"] = (info["version"] or "").split(" (")[0] or None
+    result["winbindex_source"] = info["source"]
+    result["msdl_url"] = matched_url
     probe_json.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"probe : {probe_json}")
     return 0
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
-    index = load_winbindex(Path(args.cache))
+    label = "Winbindex Insider" if args.insider else "Winbindex x64"
+    index = load_winbindex(Path(args.cache), insider=args.insider)
     known = read_layouts(repo_root() / LAYOUT_FILE)
-    missing = sorted(set(index) - set(known))
+    x64 = {h: e for h, e in index.items()
+           if e["fileInfo"].get("machineType", IMAGE_FILE_MACHINE_AMD64) == IMAGE_FILE_MACHINE_AMD64}
+    missing = sorted(set(x64) - set(known))
     if args.branch:
-        missing = [h for h in missing if (index[h]["fileInfo"].get("version") or "").startswith(f"10.0.{args.branch}.")]
-    print(f"Winbindex x64: {len(index)} | repo: {len(known)} | overlap: {len(set(index) & set(known))}")
+        missing = [h for h in missing if (x64[h]["fileInfo"].get("version") or "").startswith(f"10.0.{args.branch}.")]
+    print(f"{label}: {len(index)} total, {len(x64)} x64 | repo: {len(known)} | overlap: {len(set(x64) & set(known))}")
     print(f"Missing ({len(missing)}):")
     for sha in missing:
         fi = index[sha]["fileInfo"]
-        url = msdl_symbol_url(TARGET_FILE, fi["timestamp"], fi["virtualSize"])
+        urls = msdl_candidate_urls(fi)
+        url = urls[0] + (f" (+{len(urls) - 1} candidates)" if len(urls) > 1 else "") if urls else "(no MSDL candidates)"
         print(f"  {sha}  {fi.get('version') or '(no version)'}  {url}")
     return 0
 
@@ -368,14 +472,16 @@ def main() -> int:
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_probe)
 
-    p = sub.add_parser("fetch", help="fetch a DLL by SHA-256 from MSDL, verify, and probe")
+    p = sub.add_parser("fetch", help="fetch a DLL by SHA-256 from Winbindex (x64 then Insider) + MSDL, verify, and probe")
     p.add_argument("sha256")
     p.add_argument("--dir", default=str(Path(tempfile.gettempdir()) / "hogp-layout-cache"))
+    p.add_argument("--insider", action="store_true", help="only search the Winbindex Insider dataset")
     p.set_defaults(func=cmd_fetch)
 
-    p = sub.add_parser("sync", help="compare Winbindex x64 index with the built-in layout table")
+    p = sub.add_parser("sync", help="compare a Winbindex dataset with the built-in layout table")
     p.add_argument("--cache", default=str(Path(tempfile.gettempdir()) / "hogp-layout-cache"))
     p.add_argument("--branch", help="limit to a Windows branch, e.g. 19041 or 22621")
+    p.add_argument("--insider", action="store_true", help="use the Winbindex Insider dataset")
     p.set_defaults(func=cmd_sync)
 
     p = sub.add_parser("emit", help="emit C# layout lines from probe JSON files")

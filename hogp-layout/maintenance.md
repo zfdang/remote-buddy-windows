@@ -24,17 +24,17 @@ WUDFHost 内的 Frida Gadget 在回调入口读取 `adapter + AddressOffset` 处
 # 查看本地 DLL 的哈希、PDB 符号 RVA、MAC 偏移提示，并与现有布局表比对
 python3 hogp-layout/hogp_layout_tool.py probe <dll-path> [--pdb <pdb-path>] [--json]
 
-# 按 SHA-256 从 Winbindex 索引 + 微软符号服务器下载 DLL，校验哈希后自动 probe
-python3 hogp-layout/hogp_layout_tool.py fetch <sha256> [--dir <cache-dir>]
+# 按 SHA-256 从 Winbindex 主 x64 → Insider 索引 + 微软符号服务器下载 DLL，校验哈希后自动 probe
+python3 hogp-layout/hogp_layout_tool.py fetch <sha256> [--dir <cache-dir>] [--insider]
 
-# 对比 Winbindex x64 全量索引与内置布局表，列出缺失条目（可按分支过滤）
-python3 hogp-layout/hogp_layout_tool.py sync [--branch 19041]
+# 对比 Winbindex 索引与内置布局表，列出 x64 缺失条目（可按分支过滤；--insider 切到 Insider 数据集）
+python3 hogp-layout/hogp_layout_tool.py sync [--branch 19041] [--insider]
 
 # 由 probe 的 JSON 生成可直接粘贴到 HidOverGattLayouts.cs 的条目
 python3 hogp-layout/hogp_layout_tool.py emit <probe.json> [<probe.json> ...]
 
-# 批量下载 Winbindex 全部 MSDL URL，保留撞库返回的真实 PE 以扩充源池
-python3 hogp-layout/hogp_msdl_harvest.py [--cache <cache-dir>]
+# 批量下载 Winbindex 全部 x64 MSDL URL，保留撞库返回的真实 PE 以扩充源池
+python3 hogp-layout/hogp_msdl_harvest.py [--cache <cache-dir>] [--insider]
 
 # 用本地真实 PE 源池迭代匹配 PA30 差分块，按 TargetHash 校验并还原完整 DLL（Windows）
 python3 hogp-layout/hogp_pa30_match.py <source-dir> <patch-dir> [<patch-dir> ...]
@@ -67,7 +67,72 @@ python3 hogp-layout/hogp_pa30_match.py <source-dir> <patch-dir> [<patch-dir> ...
    再运行 `dotnet test` 确认布局表相关测试通过（尤其是 SHA-256 唯一性与已知布局解析测试）。
 6. **提交并发布**：布局表更新需要随新版本发布后，用户侧才会生效；在 issue 中告知对应版本。
 
-## 3. 已知陷阱
+## 3. Winbindex Insider 数据集与候选下载链接
+
+Winbindex 提供两套公开索引：主 x64 数据集（`https://winbindex.m417z.com/data/by_filename_compressed/microsoft.bluetooth.profiles.hidovergatt.dll.json.gz`，69 条）
+与 Insider 数据集（188 条）。issue #224 的 `10.0.26100.8941`（`dc7d7ea4...`）只存在于 Insider 数据集。
+`hogp_layout_tool.py` 已把这条路径规范化，直接按 SHA-256 一条命令完成「主数据集 → Insider 分片 → MSDL 候选 → SHA-256 校验 → PDB probe」：
+
+```bash
+python3 hogp-layout/hogp_layout_tool.py fetch <sha256>          # 自动回退 Insider
+python3 hogp-layout/hogp_layout_tool.py sync --insider          # 列出 Insider x64 缺口
+python3 hogp-layout/hogp_msdl_harvest.py --insider              # 批量抓取 Insider x64 源池
+```
+
+`--insider` 可强制只查 Insider 索引；无 `virtualSize` 的条目由 `msdl_candidate_urls` 按 `onMultiDownloadClick`
+规则生成候选并由 `download_verified` 逐个校验 SHA-256。
+
+Insider 数据集的 URL 规则（`winbindex.js` 的 `run` / `djb2Hash`）：
+
+```text
+https://m417z.com/winbindex-data-insider/by_filename_compressed/<XX>/<文件名>.json.gz
+XX = (djb2Hash(文件名) & 0xFF) 的两位小写十六进制；djb2 初值 5381，逐字符 hash = hash * 33 + charCode
+```
+
+对本 DLL 算得 `XX = 0a`；该分片共 188 条（与主数据集重叠 19 条），其中 162 条带 `virtualSize`，
+133 条不在当前布局表（111 条可直接下载），是后续扩充布局表的公开来源。
+
+MSDL 下载链接由 `winbindex.js!makeSymbolServerUrl` 给出，与项目工具 `msdl_symbol_url` 一致：
+
+```text
+https://msdl.microsoft.com/download/symbols/<文件名>/<timestamp:08X><virtualSize:X>/<文件名>
+```
+
+`dc7d7ea4...` 在 Insider 索引中的 `fileInfo` 为 `size: 282624`、`timestamp: 1665767007`（`6349965F`）、
+`virtualSize: 286720`（`0x46000`）、`lastSectionVirtualAddress: 282624`、`lastSectionPointerToRawData: 278528`，
+且归属 `Windows 11 Insider Preview Feature Update (26320.10270)`（INF 版本 `10.0.26100.10270`）。
+因此 **Winbindex Insider 页面本身就有精确 Download 按钮**，无需枚举：
+
+```bash
+curl -fL -o target.dll \
+  "https://msdl.microsoft.com/download/symbols/microsoft.bluetooth.profiles.hidovergatt.dll/6349965F46000/microsoft.bluetooth.profiles.hidovergatt.dll"
+python3 hogp-layout/hogp_layout_tool.py probe target.dll --json
+```
+
+实测下载 282624 B，SHA-256 与 #224 的 `dc7d7ea4932b967f25d95d5761cf3b65a04bae07c06c1127f5da98c0a43c56ab` 完全一致。
+注意 `SizeOfImage` 取自 PE 可选头的 `virtualSize`，通常不等于文件 `size`；**禁止用文件 size 直接拼 URL**。
+
+仅当索引条目缺少 `virtualSize` 但仍有 `size` + `lastSectionPointerToRawData` + `lastSectionVirtualAddress` 时，
+Winbindex 前端才走 `onMultiDownloadClick` 生成「Several download link candidates」列表（源自 DeltaDownloader 算法）：
+
+```text
+sizeOfImage     = align_up(lastSectionVirtualAddress + (size - lastSectionPointerToRawData), 0x1000)
+lowestSizeOfImage = lastSectionVirtualAddress + 0x1000
+候选：sizeOfImage, sizeOfImage - 0x1000, ... , lowestSizeOfImage
+```
+
+逐个下载并**立即校验 SHA-256**，命中目标哈希才算闭环；不命中说明 MSDL 键碰撞，不能写入布局表。
+若上述 section 字段也缺失，只能固定 `timestamp` 枚举合理的 `SizeOfImage` 区间（步进 `0x1000`）并用 SHA-256 过滤，
+成本更高且仍可能彻底无解（见 [gaps.md](gaps.md) 中对剩余 2 条缺口的枚举实测）。
+
+**架构守卫**：Insider 数据集按 SHA-256 索引，混杂 `machineType = 34404`（AMD64，95 条）、
+`43620`（ARM64，88 条）与 `332`（i386，5 条）；本项目的布局表只覆盖 x64。
+`fetch` / `sync` / `probe` / `hogp_msdl_harvest.py` 均强制过滤或拒绝非 `0x8664` 条目，
+避免把 ARM64 的 PDB RVA 与反汇编偏移误当作 x64 布局（ARM64 字节用 x64 模式反汇编会得到乱码）。
+实测 Insider 的 95 条 x64 中 55 条已在布局表，剩余 40 条缺口有 26 条可通过精确 MSDL 键获取并 probe，
+其余为撞库或下载失败；这 26 条的 MAC 偏移仍需逐条反汇编确认后方可入表。
+
+## 4. 已知陷阱
 
 - **MSDL 符号服务器键冲突**：微软按 `PE timestamp + virtualSize` 索引 DLL，多个构建可能共用同一键。  
   例如 Winbindex 中 `10.0.19041.3570` 与 `10.0.19041.3636` 都指向 `F751510334000`，实测下载到的是  
