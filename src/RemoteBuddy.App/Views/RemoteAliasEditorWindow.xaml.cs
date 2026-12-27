@@ -11,18 +11,47 @@ using RemoteBuddy.Core.Models;
 
 namespace RemoteBuddy.App.Views;
 
+public enum AliasEditorSubject
+{
+    Remote,
+    VoiceMode
+}
+
 public partial class RemoteAliasEditorWindow : Window
 {
+    private readonly AliasEditorSubject _subject;
+    private readonly string _defaultName;
+
     public string? ResultAlias { get; private set; }
 
-    public RemoteAliasEditorWindow(string? currentCustomName, string defaultName)
+    public RemoteAliasEditorWindow(
+        string? currentCustomName,
+        string defaultName,
+        AliasEditorSubject subject = AliasEditorSubject.Remote)
     {
         InitializeComponent();
+        _subject = subject;
+        _defaultName = defaultName;
 
-        DetailText.Text = AppLocalization.Format("RemoteAlias_DialogDetail", defaultName);
+        bool isVoiceMode = subject == AliasEditorSubject.VoiceMode;
+        string idPrefix = isVoiceMode ? "voice-mode-alias" : "remote-alias";
+        string title = AppLocalization.Get(isVoiceMode ? "VoiceMode_EditName" : "RemoteAlias_DialogTitle");
+        Title = title;
+        DialogTitleText.Text = title;
+        DetailText.Text = AppLocalization.Format(
+            isVoiceMode ? "VoiceMode_NameDetail" : "RemoteAlias_DialogDetail",
+            defaultName);
+        PlaceholderText.Text = isVoiceMode ? defaultName : AppLocalization.Get("RemoteAlias_Placeholder");
+
+        AutomationProperties.SetName(AliasTextBox, AppLocalization.Get(isVoiceMode ? "VoiceMode_Name" : "RemoteAlias_FieldTitle"));
+        AutomationProperties.SetAutomationId(AliasTextBox, $"{idPrefix}.text-field");
+        AutomationProperties.SetAutomationId(RestoreDefaultButton, $"{idPrefix}.restore-default");
+        AutomationProperties.SetAutomationId(CancelButton, $"{idPrefix}.cancel");
+        AutomationProperties.SetAutomationId(SaveButton, $"{idPrefix}.save");
+
         string? normalizedExisting = RemoteDeviceNamePolicy.NormalizeAlias(currentCustomName);
         RestoreDefaultButton.Visibility = normalizedExisting != null ? Visibility.Visible : Visibility.Collapsed;
-        AliasTextBox.Text = normalizedExisting ?? string.Empty;
+        AliasTextBox.Text = normalizedExisting ?? (isVoiceMode ? defaultName : string.Empty);
 
         Loaded += OnLoaded;
         UpdateValidationState();
@@ -89,7 +118,13 @@ public partial class RemoteAliasEditorWindow : Window
             return;
         }
 
-        ResultAlias = RemoteDeviceNamePolicy.NormalizeAlias(AliasTextBox.Text) ?? string.Empty;
+        string? normalized = RemoteDeviceNamePolicy.NormalizeAlias(AliasTextBox.Text);
+        if (_subject == AliasEditorSubject.VoiceMode &&
+            string.Equals(normalized, _defaultName, StringComparison.Ordinal))
+        {
+            normalized = null;
+        }
+        ResultAlias = normalized ?? string.Empty;
         DialogResult = true;
         Close();
     }

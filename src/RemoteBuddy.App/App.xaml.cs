@@ -268,7 +268,8 @@ public partial class App : Application
             AppLogger.Warn($"Failed to register single-instance exit wait handle: {ex.Message}", "App");
         }
 
-        _mainViewModel.RequestOpenWizard += ShowWizardWindow;
+        _mainViewModel.RequestOpenWizard += mode => ShowWizardWindow(mode);
+        _mainViewModel.RequestOpenWizardWithMode += (mode, voiceModeIndex) => ShowWizardWindow(mode, voiceModeIndex);
         _mainViewModel.RequestOpenNewRemoteProbe += owner => ShowNewRemoteProbeWindow(owner as Window);
         _mainViewModel.RefreshInputSources();
 
@@ -286,7 +287,7 @@ public partial class App : Application
         if (showedInitialSetup)
         {
             AppLogger.Info("First-time setup detected: opening Onboarding wizard", "App");
-            ShowWizardWindow(WizardMode.Full, draft is { Mode: WizardMode.Full } ? draft : null);
+            ShowWizardWindow(WizardMode.Full, null, draft is { Mode: WizardMode.Full } ? draft : null);
             if (Volatile.Read(ref _isShuttingDown) != 0) return;
             if (_configService.Current.NeedsInitialOnboarding)
             {
@@ -314,7 +315,7 @@ public partial class App : Application
 
         if (!showedInitialSetup && startupWizardMode is { } resumedMode)
         {
-            ShowWizardWindow(resumedMode, draft);
+            ShowWizardWindow(resumedMode, null, draft);
             if (Volatile.Read(ref _isShuttingDown) != 0) return;
         }
 
@@ -488,9 +489,7 @@ public partial class App : Application
         needsInitialSetup ? WizardMode.Full :
         draftMode is WizardMode.Full or WizardMode.DeviceOnly or WizardMode.Integration ? draftMode : null;
 
-    private void ShowWizardWindow(WizardMode mode) => ShowWizardWindow(mode, null);
-
-    private void ShowWizardWindow(WizardMode mode, OnboardingElevationDraft? draft)
+    private void ShowWizardWindow(WizardMode mode, int? voiceModeIndex = null, OnboardingElevationDraft? draft = null)
     {
         if (Volatile.Read(ref _isShuttingDown) != 0 || _configService == null || _bluetoothManager == null || _mainViewModel == null) return;
 
@@ -499,7 +498,7 @@ public partial class App : Application
         EnsureUiThemeApplied();
         Interlocked.Increment(ref _activeDialogCount);
 
-        var onboardingVm = new OnboardingViewModel(_configService, _bluetoothManager, mode);
+        var onboardingVm = new OnboardingViewModel(_configService, _bluetoothManager, mode, voiceModeIndex ?? draft?.VoiceModeIndex);
         _mainViewModel.ActiveOnboardingVm = onboardingVm;
         if (draft != null) onboardingVm.ResumeAfterElevation(draft);
 

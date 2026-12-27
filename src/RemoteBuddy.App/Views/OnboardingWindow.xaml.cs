@@ -148,6 +148,23 @@ public partial class OnboardingWindow : Window
         }
     }
 
+    private void OnEditCompletionVoiceModeNameClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not OnboardingViewModel { HasCompletionVoiceMode: true } vm) return;
+
+        var dialog = new RemoteAliasEditorWindow(
+            vm.CompletionVoiceModeAlias,
+            vm.CompletionVoiceModeDefaultName,
+            AliasEditorSubject.VoiceMode)
+        {
+            Owner = this
+        };
+        if (dialog.ShowDialog() == true)
+        {
+            vm.UpdateVoiceModeName(dialog.ResultAlias);
+        }
+    }
+
     private void OnVoiceShortcutRecordChecked(object sender, RoutedEventArgs e)
     {
         _voiceShortcutRecorder.Reset();

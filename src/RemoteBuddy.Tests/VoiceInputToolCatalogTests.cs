@@ -347,6 +347,68 @@ public class VoiceInputToolCatalogTests
         }
     }
 
+    [Fact]
+    public void IntegrationsViewModel_ManagesUpToThreeModes_AndPreservesActiveOnEdit()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"vib-int-modes-{Guid.NewGuid():N}.json");
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+            var config = new ConfigService(path);
+            config.Update(cfg =>
+            {
+                cfg.VoiceInputModes.Save(new VoiceInputMode
+                {
+                    Tool = TargetInputTool.WeChatInput,
+                    TriggerMode = VoiceTriggerMode.HoldToTalk,
+                    Shortcut = "Ctrl+F5"
+                }, 0);
+                cfg.VoiceInputModes.Save(new VoiceInputMode
+                {
+                    Tool = TargetInputTool.DoubaoInput,
+                    TriggerMode = VoiceTriggerMode.HoldToTalk,
+                    Shortcut = "RAlt",
+                    Name = "豆包翻译"
+                }, 1);
+                cfg.SyncInputToolFromActiveVoiceMode();
+            });
+
+            int? requestedIndex = null;
+            using var vm = new IntegrationsViewModel(
+                config,
+                openIntegrationWizard: idx => requestedIndex = idx);
+
+            Assert.Equal(2, vm.VoiceModes.Count);
+            Assert.Equal("2 / 3", vm.VoiceModesCountText);
+            Assert.True(vm.CanAddMode);
+            Assert.True(vm.VoiceModes[0].IsActive);
+            Assert.False(vm.VoiceModes[1].IsActive);
+            Assert.True(vm.VoiceModes[1].HasCustomName);
+            Assert.Equal("豆包翻译", vm.VoiceModes[1].DisplayName);
+
+            vm.AddModeCommand.Execute(null);
+            Assert.Equal(2, requestedIndex);
+            vm.EditModeCommand.Execute(1);
+            Assert.Equal(1, requestedIndex);
+
+            vm.ActivateModeCommand.Execute(1);
+            Assert.Equal(1, config.Current.VoiceInputModes.ActiveIndex);
+            Assert.Equal(TargetInputTool.DoubaoInput, vm.SelectedTool);
+
+            vm.DeleteModeCommand.Execute(1);
+            Assert.Single(vm.VoiceModes);
+            Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
+            Assert.False(vm.VoiceModes[0].CanDelete);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
     private sealed class StubUsbKeyboardSender : IUsbKeyboardSender
     {
         public bool IsReady { get; private set; }

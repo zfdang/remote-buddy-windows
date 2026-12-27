@@ -2458,25 +2458,39 @@ public class MainViewModelTests
     }
 
     [Fact]
-    public void MappedTemporaryVoiceShortcutWaitsForReleaseAndNeverChangesSavedShortcut()
+    public void MappedCycleVoiceInputModeWaitsForReleaseUsesLatestTargetAndPersistsSelection()
     {
         const ulong address = 0x112233445566;
-        string directory = Directory.CreateTempSubdirectory("rb-temporary-shortcut-").FullName;
+        string directory = Directory.CreateTempSubdirectory("rb-cycle-voice-modes-").FullName;
+        string previousLanguage = AppLocalization.LanguageSetting;
         try
         {
+            AppLocalization.SetLanguage(AppLocalization.ChineseCode);
             string path = Path.Combine(directory, "config.json");
             var config = new ConfigService(path);
             config.Update(cfg =>
             {
-                cfg.InputTool.Shortcut = "Ctrl+F9";
+                cfg.VoiceInputModes.Save(new VoiceInputMode
+                {
+                    Tool = TargetInputTool.WeChatInput,
+                    TriggerMode = VoiceTriggerMode.HoldToTalk,
+                    Shortcut = "Ctrl+F9",
+                    Name = "微信听写"
+                }, 0);
+                cfg.SyncInputToolFromActiveVoiceMode();
                 cfg.Devices.Add(new RemoteDevice
                 {
-                    Id = "g9", BluetoothAddress = address, ModelType = RemoteModelType.GoogleG9N9N,
-                    Mappings = [new ButtonMapping
-                    {
-                        Button = RemoteButton.Home,
-                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TemporaryVoiceShortcut, Shortcut = "Ctrl+Win" }
-                    }]
+                    Id = "g9",
+                    BluetoothAddress = address,
+                    ModelType = RemoteModelType.GoogleG9N9N,
+                    Mappings =
+                    [
+                        new ButtonMapping
+                        {
+                            Button = RemoteButton.Home,
+                            SingleClick = new ConfiguredButtonAction { Action = ButtonAction.CycleVoiceInputMode }
+                        }
+                    ]
                 });
             });
             var bluetooth = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = address };
@@ -2488,31 +2502,71 @@ public class MainViewModelTests
                 SendVoiceShortcutUpForTest = key => { up.Add(key); return true; }
             };
 
-            bluetooth.RaiseVoiceSessionStarted(address);
-            PressMappedButton();
-            Assert.Contains("录音结束后", vm.TemporaryVoiceShortcutStatus);
-            Assert.Equal(["Ctrl+F9"], down);
-            Assert.Empty(up);
-            PressMappedButton();
-            Assert.Null(vm.TemporaryVoiceShortcutStatus);
-            PressMappedButton();
-            bluetooth.RaiseVoiceSessionEnded(address);
-            Assert.Equal(["Ctrl+F9"], up);
-            Assert.Equal("临时语音快捷键：Ctrl+Win", vm.TemporaryVoiceShortcutStatus);
+            // With fewer than 2 saved modes, cycling reports a failure HUD and never sends keys.
+            PressCycleButton();
+            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            Assert.Equal(AppLocalization.Get("VoiceMode_NeedMore"), vm.ActionFeedbackCenter.CurrentPresentation?.Message);
+            Assert.Empty(down);
 
-            bluetooth.RaiseVoiceSessionStarted(address);
-            PressMappedButton();
-            Assert.Contains("恢复默认", vm.TemporaryVoiceShortcutStatus);
-            bluetooth.RaiseVoiceSessionEnded(address);
-            Assert.Null(vm.TemporaryVoiceShortcutStatus);
+            // Add mode 2 (Doubao/RAlt) and mode 3 (WindowsDictation/Win+H).
+            config.Update(cfg =>
+            {
+                cfg.VoiceInputModes.Save(new VoiceInputMode
+                {
+                    Tool = TargetInputTool.DoubaoInput,
+                    TriggerMode = VoiceTriggerMode.HoldToTalk,
+                    Shortcut = "RAlt",
+                    Name = "豆包翻译"
+                }, 1);
+                cfg.VoiceInputModes.Save(new VoiceInputMode
+                {
+                    Tool = TargetInputTool.WindowsDictation,
+                    TriggerMode = VoiceTriggerMode.ClickToToggle,
+                    Shortcut = "Win+H"
+                }, 2);
+            });
+            vm.IntegrationsVm.Reload();
 
+            // Press during recording: queued until session ends, resolves against queued index.
             bluetooth.RaiseVoiceSessionStarted(address);
+            PressCycleButton(); // queued 1
+            PressCycleButton(); // queued 2
+            Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
             bluetooth.RaiseVoiceSessionEnded(address);
-            Assert.Equal(["Ctrl+F9", "Ctrl+Win", "Ctrl+F9"], down);
-            Assert.Equal(down, up);
-            Assert.Equal("Ctrl+F9", new ConfigService(path).Current.InputTool.Shortcut);
+            Assert.Equal(2, config.Current.VoiceInputModes.ActiveIndex);
+            Assert.Equal(TargetInputTool.WindowsDictation, config.Current.InputTool.Tool);
+            Assert.Equal(3, vm.BuildDiagnosticSnapshot().ActiveVoiceModeNumber);
+            Assert.Equal(ActionFeedbackKind.Status, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            Assert.Contains("Windows 语音听写 · Win+H", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
 
-            void PressMappedButton()
+            // Cycling back to active while streaming cancels the pending switch.
+            bluetooth.RaiseVoiceSessionStarted(address);
+            PressCycleButton(); // queued 0
+            PressCycleButton(); // queued 1
+            PressCycleButton(); // back to 2 (active) -> cancels
+            bluetooth.RaiseVoiceSessionEnded(address);
+            Assert.Equal(2, config.Current.VoiceInputModes.ActiveIndex);
+
+            // Active selection persists across reloads and survives onboarding open/cancel.
+            Assert.Equal(2, new ConfigService(path).Current.VoiceInputModes.ActiveIndex);
+            using (var integration = new OnboardingViewModel(config, bluetooth, WizardMode.Integration))
+            {
+                vm.ActiveOnboardingVm = integration;
+                vm.ActiveOnboardingVm = null;
+            }
+            Assert.Equal(2, config.Current.VoiceInputModes.ActiveIndex);
+
+            // Deletion is blocked while recording and succeeds once idle.
+            bluetooth.RaiseVoiceSessionStarted(address);
+            Assert.False(vm.DeleteVoiceInputMode(1));
+            Assert.Equal(3, config.Current.VoiceInputModes.Entries.Count);
+            bluetooth.RaiseVoiceSessionEnded(address);
+            Assert.True(vm.DeleteVoiceInputMode(2));
+            Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
+            Assert.Equal(TargetInputTool.WeChatInput, config.Current.InputTool.Tool);
+            Assert.Equal(2, new ConfigService(path).Current.VoiceInputModes.Entries.Count);
+
+            void PressCycleButton()
             {
                 vm.HandleDeviceButton(address, RemoteButton.Home, true);
                 vm.HandleDeviceButton(address, RemoteButton.Home, false);
@@ -2520,42 +2574,49 @@ public class MainViewModelTests
         }
         finally
         {
+            AppLocalization.SetLanguage(previousLanguage);
             Directory.Delete(directory, recursive: true);
         }
     }
 
     [Fact]
-    public void SecondaryVoiceShortcut_SwitchesBetweenMultipleSecondariesAndResetsAcrossOnboardingLifecycle()
+    public void CycleVoiceInputMode_CancelsPendingSwitchWhenEnteringVoiceOnboardingAndUpdatesUsbIpRequirement()
     {
         const ulong address = 0x112233445566;
-        string directory = Directory.CreateTempSubdirectory("rb-voice-slot-").FullName;
+        string directory = Directory.CreateTempSubdirectory("rb-voice-mode-onboarding-").FullName;
         try
         {
             string path = Path.Combine(directory, "config.json");
             var config = new ConfigService(path);
-            var dev = new RemoteDevice
-            {
-                Id = "g9",
-                BluetoothAddress = address,
-                ModelType = RemoteModelType.GoogleG9N9N,
-                Mappings =
-                [
-                    new ButtonMapping
-                    {
-                        Button = RemoteButton.Home,
-                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TemporaryVoiceShortcut, Shortcut = "Ctrl+Win" }
-                    },
-                    new ButtonMapping
-                    {
-                        Button = RemoteButton.Back,
-                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TemporaryVoiceShortcut, Shortcut = "Alt+F8" }
-                    }
-                ]
-            };
             config.Update(cfg =>
             {
-                cfg.InputTool.Shortcut = "Ctrl+F9";
-                cfg.Devices.Add(dev);
+                cfg.VoiceInputModes.Save(new VoiceInputMode
+                {
+                    Tool = TargetInputTool.WeChatInput,
+                    TriggerMode = VoiceTriggerMode.HoldToTalk,
+                    Shortcut = "Ctrl+F9"
+                }, 0);
+                cfg.VoiceInputModes.Save(new VoiceInputMode
+                {
+                    Tool = TargetInputTool.DoubaoInput,
+                    TriggerMode = VoiceTriggerMode.HoldToTalk,
+                    Shortcut = "RAlt"
+                }, 1);
+                cfg.SyncInputToolFromActiveVoiceMode();
+                cfg.Devices.Add(new RemoteDevice
+                {
+                    Id = "g9",
+                    BluetoothAddress = address,
+                    ModelType = RemoteModelType.GoogleG9N9N,
+                    Mappings =
+                    [
+                        new ButtonMapping
+                        {
+                            Button = RemoteButton.Home,
+                            SingleClick = new ConfiguredButtonAction { Action = ButtonAction.CycleVoiceInputMode }
+                        }
+                    ]
+                });
             });
             var bluetooth = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = address };
             using var vm = new MainViewModel(config, bluetooth)
@@ -2564,54 +2625,22 @@ public class MainViewModelTests
                 SendVoiceShortcutUpForTest = _ => true
             };
 
-            // Primary -> Secondary #1 -> Secondary #2 -> Primary
-            PressButton(RemoteButton.Home);
-            Assert.Equal(VoiceShortcutState.Secondary("Ctrl+Win"), vm.VoiceShortcutState);
-            PressButton(RemoteButton.Back);
-            Assert.Equal(VoiceShortcutState.Secondary("Alt+F8"), vm.VoiceShortcutState);
-            Assert.Equal("Alt+F8", vm.BuildDiagnosticSnapshot().TemporaryVoiceShortcut);
+            Assert.False(vm.EnvironmentVm.UsbKeyboardDriver!.IsRequired);
+            Assert.True(vm.SwitchVoiceInputMode(1));
+            Assert.Equal(1, config.Current.VoiceInputModes.ActiveIndex);
+            Assert.True(vm.EnvironmentVm.UsbKeyboardDriver.IsRequired);
 
-            // DeviceOnly onboarding does not touch voice configuration or reset the active secondary slot.
-            using (var deviceOnly = new OnboardingViewModel(config, bluetooth, WizardMode.DeviceOnly))
-            {
-                vm.ActiveOnboardingVm = deviceOnly;
-                Assert.Equal(VoiceShortcutState.Secondary("Alt+F8"), vm.VoiceShortcutState);
-                vm.ActiveOnboardingVm = null;
-                Assert.Equal(VoiceShortcutState.Secondary("Alt+F8"), vm.VoiceShortcutState);
-            }
-
-            // Entering voice onboarding synchronously resets the active secondary slot to Primary,
-            // even if onboarding is later dismissed without completion.
-            using (var integration = new OnboardingViewModel(config, bluetooth, WizardMode.Integration))
-            {
-                vm.ActiveOnboardingVm = integration;
-                Assert.Equal(VoiceShortcutState.Primary, vm.VoiceShortcutState);
-                Assert.Null(vm.TemporaryVoiceShortcutStatus);
-                vm.ActiveOnboardingVm = null;
-                Assert.Equal(VoiceShortcutState.Primary, vm.VoiceShortcutState);
-            }
-
-            // Queue a pending switch during an active voice session, then enter and dismiss onboarding:
-            // the stale pending switch must be cancelled and must not apply after onboarding closes.
+            // Queue a switch back to mode 0 during streaming, then enter/dismiss voice onboarding.
             bluetooth.RaiseVoiceSessionStarted(address);
-            PressButton(RemoteButton.Home);
-            Assert.Contains("录音结束后", vm.TemporaryVoiceShortcutStatus);
+            Assert.True(vm.SwitchVoiceInputMode(0));
             using (var fullOnboarding = new OnboardingViewModel(config, bluetooth, WizardMode.Full))
             {
                 vm.ActiveOnboardingVm = fullOnboarding;
-                Assert.Equal(VoiceShortcutState.Primary, vm.VoiceShortcutState);
-                Assert.Null(vm.TemporaryVoiceShortcutStatus);
                 bluetooth.RaiseVoiceSessionEnded(address);
                 vm.ActiveOnboardingVm = null;
-                Assert.Equal(VoiceShortcutState.Primary, vm.VoiceShortcutState);
-                Assert.Null(vm.TemporaryVoiceShortcutStatus);
             }
-
-            void PressButton(RemoteButton button)
-            {
-                vm.HandleDeviceButton(address, button, true);
-                vm.HandleDeviceButton(address, button, false);
-            }
+            Assert.Equal(1, config.Current.VoiceInputModes.ActiveIndex);
+            Assert.True(vm.EnvironmentVm.UsbKeyboardDriver.IsRequired);
         }
         finally
         {
@@ -3910,9 +3939,19 @@ public class MainViewModelTests
             var config = new ConfigService(path);
             config.Update(cfg =>
             {
-                cfg.InputTool.Tool = TargetInputTool.DoubaoInput;
-                cfg.InputTool.TriggerMode = VoiceTriggerMode.ClickToToggle;
-                cfg.InputTool.Shortcut = "RAlt";
+                cfg.VoiceInputModes.Save(new VoiceInputMode
+                {
+                    Tool = TargetInputTool.DoubaoInput,
+                    TriggerMode = VoiceTriggerMode.ClickToToggle,
+                    Shortcut = "RAlt"
+                }, 0);
+                cfg.VoiceInputModes.Save(new VoiceInputMode
+                {
+                    Tool = TargetInputTool.WindowsDictation,
+                    TriggerMode = VoiceTriggerMode.ClickToToggle,
+                    Shortcut = "Win+H"
+                }, 1);
+                cfg.SyncInputToolFromActiveVoiceMode();
             });
 
             var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 0x112233445566 };
@@ -3941,12 +3980,20 @@ public class MainViewModelTests
             await blockingUsb.ClickEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
             // Ending ClickToToggle voice while custom shortcut SendClick is in flight must defer without overlapping SendClick calls.
+            Assert.True(vm.SwitchVoiceInputMode(1));
             bt.RaiseVoiceSessionEnded(bt.ConnectedDeviceAddress);
+            Assert.True(vm.IsVoiceConfigurationBusy);
+            Assert.False(vm.DeleteVoiceInputMode(0));
+            Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
+            Assert.True(driver.IsRequired);
             Assert.Equal(["click-start:RAlt", "click-end:RAlt", "click-start:Ctrl+Alt+O"], blockingUsb.SnapshotEvents());
 
             blockingUsb.AllowClickFinish.Set();
             await vm.PendingUsbIpShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
             await vm.PendingVoiceEndTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(vm.IsVoiceConfigurationBusy);
+            Assert.Equal(1, config.Current.VoiceInputModes.ActiveIndex);
+            Assert.False(driver.IsRequired);
 
             Assert.Equal(
                 ["click-start:RAlt", "click-end:RAlt", "click-start:Ctrl+Alt+O", "click-end:Ctrl+Alt+O", "click-start:RAlt", "click-end:RAlt"],

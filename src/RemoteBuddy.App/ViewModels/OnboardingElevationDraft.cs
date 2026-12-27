@@ -10,7 +10,8 @@ using RemoteBuddy.Platform.Windows.Input;
 namespace RemoteBuddy.App.ViewModels;
 
 internal sealed record OnboardingElevationDraft(WizardMode Mode, WizardStep Step, TargetInputTool Tool,
-    VoiceTriggerMode TriggerMode, string Shortcut, RemoteDevice? Device)
+    VoiceTriggerMode TriggerMode, string Shortcut, RemoteDevice? Device,
+    int? VoiceModeIndex = null, string? VoiceModeName = null)
 {
     internal bool TrySave(string configPath, Guid id)
     {
@@ -35,6 +36,7 @@ internal sealed record OnboardingElevationDraft(WizardMode Mode, WizardStep Step
             using var stream = File.OpenRead(GetPath(configPath, id));
             var draft = JsonSerializer.Deserialize<OnboardingElevationDraft>(stream);
             if (draft == null) return null;
+            if (draft.VoiceModeIndex is < 0 or >= VoiceInputModes.Limit) return null;
             bool validUsbIpStep = draft is { Mode: WizardMode.Full or WizardMode.Integration, Step: WizardStep.ImeConfig or WizardStep.TranscriptionVerify } &&
                 InputToolConfig.UsesUsbIp(draft.Tool) && Enum.IsDefined(draft.TriggerMode) &&
                 NativeInputSender.TryParseShortcut(draft.Shortcut, out _, out _);

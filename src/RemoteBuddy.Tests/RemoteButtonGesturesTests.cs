@@ -78,17 +78,17 @@ public sealed class RemoteButtonGesturesTests
     }
 
     [Fact]
-    public void HoldingTemporaryVoiceShortcutDoesNotRepeatIt()
+    public void HoldingCycleVoiceInputModeDoesNotRepeatIt()
     {
         var fixture = new Fixture();
-        fixture.Mapping.SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TemporaryVoiceShortcut, Shortcut = "Ctrl+Win" };
+        fixture.Mapping.SingleClick = new ConfiguredButtonAction { Action = ButtonAction.CycleVoiceInputMode };
         fixture.Mapping.LongPress = new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick };
 
         fixture.Down();
         fixture.Advance(2000);
         fixture.Up();
 
-        Assert.Equal([ButtonAction.TemporaryVoiceShortcut], fixture.Fired);
+        Assert.Equal([ButtonAction.CycleVoiceInputMode], fixture.Fired);
     }
 
     [Fact]

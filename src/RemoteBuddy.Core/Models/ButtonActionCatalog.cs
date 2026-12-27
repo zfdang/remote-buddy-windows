@@ -108,7 +108,8 @@ public enum ButtonAction
     // Custom
     CustomShortcut = 140,
     OpenUrl = 141,
-    TemporaryVoiceShortcut = 142,
+    [JsonStringEnumMemberName("TemporaryVoiceShortcut")]
+    CycleVoiceInputMode = 142,
     CustomShortcutSequence = 143
 }
 
@@ -198,6 +199,11 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
             DeliveryMode = ShortcutDeliveryMode.Standard;
         }
 
+        if (!ButtonActionCatalog.UsesShortcut(Action))
+        {
+            Shortcut = null;
+        }
+
         if (Action != ButtonAction.CustomShortcutSequence)
         {
             SecondaryShortcut = null;
@@ -230,7 +236,7 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         Action = Action,
         Shortcut = Action == ButtonAction.CustomShortcutSequence
             ? (string.IsNullOrWhiteSpace(Shortcut) ? null : Shortcut.Trim())
-            : Shortcut,
+            : ButtonActionCatalog.UsesShortcut(Action) ? Shortcut : null,
         SecondaryShortcut = Action == ButtonAction.CustomShortcutSequence && !string.IsNullOrWhiteSpace(SecondaryShortcut)
             ? SecondaryShortcut.Trim()
             : null,
@@ -362,11 +368,11 @@ public static class CustomActionUrlPolicy
 public static class ButtonActionCatalog
 {
     public static bool UsesShortcut(ButtonAction action) =>
-        action is ButtonAction.CustomShortcut or ButtonAction.CustomShortcutSequence or ButtonAction.TemporaryVoiceShortcut;
+        action is ButtonAction.CustomShortcut or ButtonAction.CustomShortcutSequence;
 
     public static bool CanRepeatOnHold(ButtonAction action) =>
         action is not (ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough or
-            ButtonAction.SystemPower or ButtonAction.TemporaryVoiceShortcut or ButtonAction.CustomShortcutSequence);
+            ButtonAction.SystemPower or ButtonAction.CycleVoiceInputMode or ButtonAction.CustomShortcutSequence);
 
     public static bool CanRepeatOnHold(ConfiguredButtonAction configured) =>
         configured is not null &&
@@ -381,6 +387,7 @@ public static class ButtonActionCatalog
         ButtonAction.AppSwitcher or
         ButtonAction.OpenCommonPhrases or
         ButtonAction.ToggleVoice or
+        ButtonAction.CycleVoiceInputMode or
         ButtonAction.ArrowUp or
         ButtonAction.ArrowDown or
         ButtonAction.ArrowLeft or
@@ -547,7 +554,7 @@ public static class ButtonActionCatalog
                 ButtonAction.VolumeUp or ButtonAction.VolumeDown or ButtonAction.VolumeMute or
                 ButtonAction.SystemPower => ButtonActionCategory.SystemAndMedia,
             ButtonAction.OpenCommonPhrases or ButtonAction.TextSnippet => ButtonActionCategory.CommonPhrases,
-            ButtonAction.CustomShortcut or ButtonAction.CustomShortcutSequence or ButtonAction.TemporaryVoiceShortcut or ButtonAction.OpenUrl or ButtonAction.RepeatSingleClick => ButtonActionCategory.Custom,
+            ButtonAction.CustomShortcut or ButtonAction.CustomShortcutSequence or ButtonAction.CycleVoiceInputMode or ButtonAction.OpenUrl or ButtonAction.RepeatSingleClick => ButtonActionCategory.Custom,
             _ => ButtonActionCategory.BasicKeys
         };
     }
@@ -639,7 +646,7 @@ public static class ButtonActionCatalog
         ButtonAction.OpenCustomApplication => AppLocalization.Get("Action_OpenCustomApplication"),
         ButtonAction.CustomShortcut => AppLocalization.Get("Action_CustomShortcut"),
         ButtonAction.CustomShortcutSequence => AppLocalization.Get("Action_CustomShortcutSequence"),
-        ButtonAction.TemporaryVoiceShortcut => AppLocalization.Get("Action_TemporaryVoiceShortcut"),
+        ButtonAction.CycleVoiceInputMode => AppLocalization.Get("Action_CycleVoiceInputMode"),
         ButtonAction.OpenUrl => AppLocalization.Get("Action_OpenUrl"),
         _ => action.ToString()
     };
@@ -863,13 +870,6 @@ public static class ButtonActionCatalog
             return configured.DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard
                 ? $"{trimmedShortcut} · {AppLocalization.Get("Mapping_ShortcutDelivery_UsbIpBadge")}"
                 : trimmedShortcut;
-        }
-
-        if (configured.Action == ButtonAction.TemporaryVoiceShortcut)
-        {
-            return string.IsNullOrWhiteSpace(configured.Shortcut)
-                ? AppLocalization.Get("Action_TempVoice_Unset")
-                : AppLocalization.Format("Action_TempVoice_Set", configured.Shortcut.Trim());
         }
 
         if (configured.Action == ButtonAction.OpenCustomApplication)

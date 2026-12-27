@@ -425,6 +425,24 @@ public class ConfigService
                 parsed.Language = AppLocalization.NormalizeLanguageCode(parsed.Language);
                 if (!Enum.IsDefined(parsed.ColorMode)) parsed.ColorMode = ColorMode.System;
                 parsed.InputTool ??= new();
+                parsed.VoiceInputModes ??= new();
+                parsed.VoiceInputModes.Sanitize();
+                if (parsed.VoiceInputModes.Active != null)
+                {
+                    parsed.SyncInputToolFromActiveVoiceMode();
+                }
+                else if (parsed.HasCompletedOnboarding &&
+                         Enum.IsDefined(parsed.InputTool.Tool) &&
+                         Enum.IsDefined(parsed.InputTool.TriggerMode) &&
+                         !string.IsNullOrWhiteSpace(parsed.InputTool.Shortcut))
+                {
+                    parsed.VoiceInputModes.Save(new VoiceInputMode
+                    {
+                        Tool = parsed.InputTool.Tool,
+                        TriggerMode = parsed.InputTool.TriggerMode,
+                        Shortcut = parsed.InputTool.Shortcut
+                    }, 0);
+                }
                 parsed.CatalogAppIntegrations = CustomApplicationIntegrationPolicy.SanitizeCatalog(parsed.CatalogAppIntegrations);
                 parsed.CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(parsed.CustomAppIntegrations);
                 parsed.CustomApplications ??= new();
@@ -747,7 +765,9 @@ public class ConfigService
         RemoteDevice? device,
         bool? completed,
         out RemoteDevice? savedDevice,
-        string? customNameOverride = null)
+        string? customNameOverride = null,
+        int? voiceModeIndex = null,
+        string? voiceModeName = null)
     {
         bool saved;
         bool saveFailureChanged;
@@ -756,9 +776,35 @@ public class ConfigService
         lock (_lock)
         {
             var draft = CreateSnapshot(Current);
+            if (tool != null)
+            {
+                var modes = draft.VoiceInputModes;
+                int targetIndex = voiceModeIndex ?? modes.ActiveIndex;
+                string? name = RemoteDeviceNamePolicy.NormalizeAlias(voiceModeName);
+                if (string.Equals(name, VoiceInputMode.DefaultName(tool.Tool, tool.Shortcut), StringComparison.Ordinal))
+                    name = null;
+
+                if (!modes.Save(new VoiceInputMode
+                {
+                    Tool = tool.Tool,
+                    TriggerMode = tool.TriggerMode,
+                    Shortcut = tool.Shortcut,
+                    Name = name ?? string.Empty
+                }, targetIndex)) return false;
+
+                draft.SyncInputToolFromActiveVoiceMode();
+            }
             Apply(draft, cloneIncomingDevice: true);
             saved = SaveLocked(out saveFailureChanged, CreateSnapshot(draft));
-            if (saved) savedDevice = Apply(Current, cloneIncomingDevice: false);
+            if (saved)
+            {
+                if (tool != null)
+                {
+                    Current.VoiceInputModes = draft.VoiceInputModes;
+                    Current.SyncInputToolFromActiveVoiceMode();
+                }
+                savedDevice = Apply(Current, cloneIncomingDevice: false);
+            }
         }
         if (saveFailureChanged) SaveFailureChanged?.Invoke();
         return saved;
@@ -767,12 +813,6 @@ public class ConfigService
         {
             if (completed is true) config.HasCompletedOnboarding = true;
             if (completed.HasValue) config.HasSkippedOnboarding = !completed.Value;
-            if (tool != null)
-            {
-                config.InputTool.Tool = tool.Tool;
-                config.InputTool.TriggerMode = tool.TriggerMode;
-                config.InputTool.Shortcut = tool.Shortcut;
-            }
             if (device == null) return null;
             var target = cloneIncomingDevice ? CloneDevice(device) : device;
             return UpsertDeviceLocked(
@@ -782,6 +822,66 @@ public class ConfigService
                 overwriteCustomName: customNameOverride != null,
                 customNameOverride: customNameOverride);
         }
+    }
+
+    public bool TrySelectVoiceInputMode(int index, out VoiceInputMode? activeMode)
+    {
+        activeMode = null;
+        if (IsReadOnlyDueToFutureVersion) return false;
+
+        bool saved;
+        bool saveFailureChanged;
+        lock (_lock)
+        {
+            var draft = CreateSnapshot(Current);
+            if (!draft.VoiceInputModes.Select(index)) return false;
+            draft.SyncInputToolFromActiveVoiceMode();
+            saved = SaveLocked(out saveFailureChanged, CreateSnapshot(draft));
+            if (saved)
+            {
+                Current.VoiceInputModes.Select(index);
+                Current.SyncInputToolFromActiveVoiceMode();
+                activeMode = Current.VoiceInputModes.Active?.Clone();
+            }
+        }
+
+        if (saveFailureChanged) SaveFailureChanged?.Invoke();
+        return saved;
+    }
+
+    public bool TryRemoveVoiceInputMode(int index, out bool removedActive, out VoiceInputMode? activeMode)
+    {
+        removedActive = false;
+        activeMode = null;
+        if (IsReadOnlyDueToFutureVersion) return false;
+
+        bool saved;
+        bool saveFailureChanged;
+        lock (_lock)
+        {
+            var draft = CreateSnapshot(Current);
+            removedActive = draft.VoiceInputModes.ActiveIndex == index;
+            if (!draft.VoiceInputModes.RemoveAt(index))
+            {
+                removedActive = false;
+                return false;
+            }
+            draft.SyncInputToolFromActiveVoiceMode();
+            saved = SaveLocked(out saveFailureChanged, CreateSnapshot(draft));
+            if (saved)
+            {
+                Current.VoiceInputModes.RemoveAt(index);
+                Current.SyncInputToolFromActiveVoiceMode();
+                activeMode = Current.VoiceInputModes.Active?.Clone();
+            }
+            else
+            {
+                removedActive = false;
+            }
+        }
+
+        if (saveFailureChanged) SaveFailureChanged?.Invoke();
+        return saved;
     }
 
     public AppConfig GetSnapshot()
@@ -936,6 +1036,7 @@ public class ConfigService
                 Shortcut = input.Shortcut,
                 PreferredAudioInputDevice = input.PreferredAudioInputDevice
             },
+            VoiceInputModes = (source.VoiceInputModes ?? new()).Clone(),
             CatalogAppIntegrations = CustomApplicationIntegrationPolicy.SanitizeCatalog(source.CatalogAppIntegrations),
             CustomAppIntegrations = CustomApplicationIntegrationPolicy.Sanitize(source.CustomAppIntegrations),
             CustomApplications = (source.CustomApplications ?? [])
