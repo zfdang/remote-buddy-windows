@@ -173,6 +173,7 @@ This Windows port draws on lessons and designs from:
 2. **[MoteDeck](https://github.com/HZDavy/MoteDeck)**: Inspired exploration of Windows Bluetooth remote system interaction and button remapping;
 3. **[windows-remote-mic-app](https://github.com/BenjmSek/windows-remote-mic-app)**: Valuable reference for Windows BthPort ETW Event 402 capture, HID GATT analysis, and Doubao hotkey injection;
 4. **[10RemoteHub](https://github.com/yizhixiaoheigou/10RemoteHub)**: Informed our comparison and trade-offs around zero-injection designs with privileged helper services over `127.0.0.1`, external Bluetooth dongle WinUSB access, and `WinUHid` / VB-CABLE installation handling on Windows.
+5. **[RcHarness](https://github.com/tokenzz-vip/RcHarness)** provided design references for sharing button profiles across apps, combining actions, and showing shortcuts without taking keyboard focus.
 
 ---
 
