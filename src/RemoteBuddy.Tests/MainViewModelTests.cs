@@ -3939,9 +3939,19 @@ public class MainViewModelTests
             var config = new ConfigService(path);
             config.Update(cfg =>
             {
-                cfg.InputTool.Tool = TargetInputTool.DoubaoInput;
-                cfg.InputTool.TriggerMode = VoiceTriggerMode.ClickToToggle;
-                cfg.InputTool.Shortcut = "RAlt";
+                cfg.VoiceInputModes.Save(new VoiceInputMode
+                {
+                    Tool = TargetInputTool.DoubaoInput,
+                    TriggerMode = VoiceTriggerMode.ClickToToggle,
+                    Shortcut = "RAlt"
+                }, 0);
+                cfg.VoiceInputModes.Save(new VoiceInputMode
+                {
+                    Tool = TargetInputTool.WindowsDictation,
+                    TriggerMode = VoiceTriggerMode.ClickToToggle,
+                    Shortcut = "Win+H"
+                }, 1);
+                cfg.SyncInputToolFromActiveVoiceMode();
             });
 
             var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 0x112233445566 };
@@ -3970,12 +3980,20 @@ public class MainViewModelTests
             await blockingUsb.ClickEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
             // Ending ClickToToggle voice while custom shortcut SendClick is in flight must defer without overlapping SendClick calls.
+            Assert.True(vm.SwitchVoiceInputMode(1));
             bt.RaiseVoiceSessionEnded(bt.ConnectedDeviceAddress);
+            Assert.True(vm.IsVoiceConfigurationBusy);
+            Assert.False(vm.DeleteVoiceInputMode(0));
+            Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
+            Assert.True(driver.IsRequired);
             Assert.Equal(["click-start:RAlt", "click-end:RAlt", "click-start:Ctrl+Alt+O"], blockingUsb.SnapshotEvents());
 
             blockingUsb.AllowClickFinish.Set();
             await vm.PendingUsbIpShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
             await vm.PendingVoiceEndTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(vm.IsVoiceConfigurationBusy);
+            Assert.Equal(1, config.Current.VoiceInputModes.ActiveIndex);
+            Assert.False(driver.IsRequired);
 
             Assert.Equal(
                 ["click-start:RAlt", "click-end:RAlt", "click-start:Ctrl+Alt+O", "click-end:Ctrl+Alt+O", "click-start:RAlt", "click-end:RAlt"],

@@ -2049,6 +2049,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task EndUsbIpVoiceShortcutAsync(ActiveVoiceSession session)
     {
+        lock (_voiceLifecycleLock) _pendingUsbVoiceEnds++;
         try
         {
             await _usbIpKeyboardIoGate.WaitAsync().ConfigureAwait(false);
@@ -2074,6 +2075,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     actionName: AppLocalization.Get("Feedback_VoiceInputEnd"),
                     reason: AppLocalization.Format("Feedback_Voice_EndFailed", "USB/IP"));
                 _usbKeyboardDriver.RefreshReadiness();
+            });
+        }
+        finally
+        {
+            lock (_voiceLifecycleLock) _pendingUsbVoiceEnds--;
+            RunOnUi(() =>
+            {
+                if (_disposed) return;
+                ApplyPendingVoiceInputModeChange();
+                IntegrationsVm.RefreshBusyState();
             });
         }
     }

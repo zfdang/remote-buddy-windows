@@ -11,6 +11,7 @@ namespace RemoteBuddy.App.ViewModels;
 public partial class MainViewModel
 {
     private int? _pendingVoiceModeIndex;
+    private int _pendingUsbVoiceEnds;
     private DispatcherTimer? _pendingVoiceModeTimer;
 
     internal bool IsVoiceConfigurationBusy
@@ -20,13 +21,18 @@ public partial class MainViewModel
             if (ActiveOnboardingVm != null) return true;
             lock (_voiceLifecycleLock)
             {
-                return _liveVoiceToken != 0 ||
-                       _activeVoiceSession != null ||
-                       _bluetoothManager.IsStreaming ||
-                       _bluetoothManager.SessionState != BluetoothSessionState.Idle;
+                return IsVoiceSessionBusyLocked();
             }
         }
     }
+
+    // A mode change can unload the USB keyboard needed by the previous stop tap.
+    private bool IsVoiceSessionBusyLocked() =>
+        _pendingUsbVoiceEnds != 0 ||
+        _liveVoiceToken != 0 ||
+        _activeVoiceSession != null ||
+        _bluetoothManager.IsStreaming ||
+        _bluetoothManager.SessionState != BluetoothSessionState.Idle;
 
     private void CycleVoiceInputMode()
     {
@@ -96,13 +102,7 @@ public partial class MainViewModel
         lock (_voiceLifecycleLock)
         {
             if (_pendingVoiceModeIndex is not { } pending) return;
-            if (_liveVoiceToken != 0 ||
-                _activeVoiceSession != null ||
-                _bluetoothManager.IsStreaming ||
-                _bluetoothManager.SessionState != BluetoothSessionState.Idle)
-            {
-                return;
-            }
+            if (IsVoiceSessionBusyLocked()) return;
 
             _pendingVoiceModeIndex = null;
             targetIndex = pending;
