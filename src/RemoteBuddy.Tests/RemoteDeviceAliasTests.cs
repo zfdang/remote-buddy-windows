@@ -429,9 +429,17 @@ public class RemoteDeviceAliasTests : IDisposable
             Assert.Equal(string.Empty, new ConfigService(configPath).Current.Devices[0].CustomName);
         }
 
-        // 3. Integration-only wizard has no completion remote summary card.
+        // 3. Integration-only wizard has no completion remote summary card, but exposes voice mode naming.
         using var integrationWizard = new OnboardingViewModel(config, bt, WizardMode.Integration);
         Assert.False(integrationWizard.HasCompletionRemote);
+        Assert.True(integrationWizard.HasCompletionVoiceMode);
+        Assert.Equal(VoiceInputMode.DefaultName(integrationWizard.SelectedTool, integrationWizard.ShortcutText),
+            integrationWizard.CompletionVoiceModeDisplayName);
+        Assert.True(integrationWizard.UpdateVoiceModeName("  翻译  模式  "));
+        Assert.Equal("翻译 模式", integrationWizard.CompletionVoiceModeDisplayName);
+        Assert.True(integrationWizard.UpdateVoiceModeName(string.Empty));
+        Assert.Equal(VoiceInputMode.DefaultName(integrationWizard.SelectedTool, integrationWizard.ShortcutText),
+            integrationWizard.CompletionVoiceModeDisplayName);
     }
 
     [Fact]

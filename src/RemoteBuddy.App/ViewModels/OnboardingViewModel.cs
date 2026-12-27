@@ -159,7 +159,50 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         _ => AppLocalization.Get("Onboarding_CompleteDesc_Full")
     };
 
-    public bool HasCompletionRemote => SelectedDevice != null;
+    public bool HasCompletionRemote => Mode != WizardMode.Integration && SelectedDevice != null;
+
+    public string CompletionRemoteModelName => SelectedDevice?.ModelDisplayName ?? string.Empty;
+
+    public bool HasCompletionVoiceMode => Mode != WizardMode.DeviceOnly;
+
+    public string CompletionVoiceModeAlias => _pendingVoiceModeName;
+
+    public string CompletionVoiceModeDefaultName => VoiceInputMode.DefaultName(SelectedTool, ShortcutText);
+
+    public string CompletionVoiceModeDisplayName =>
+        RemoteDeviceNamePolicy.NormalizeAlias(_pendingVoiceModeName) ?? CompletionVoiceModeDefaultName;
+
+    public string EditCompletionVoiceModeNameAccessibilityName =>
+        AppLocalization.Get("VoiceMode_EditName");
+
+    public int? TargetVoiceModeIndex { get; private set; }
+
+    public bool UpdateVoiceModeName(string? rawName)
+    {
+        string? normalized = RemoteDeviceNamePolicy.NormalizeAlias(rawName);
+        if (string.Equals(normalized, CompletionVoiceModeDefaultName, StringComparison.Ordinal))
+        {
+            normalized = null;
+        }
+        string next = normalized ?? string.Empty;
+        if (string.Equals(_pendingVoiceModeName, next, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        _pendingVoiceModeName = next;
+        NotifyCompletionVoiceModeChanged();
+        return true;
+    }
+
+    private void NotifyCompletionVoiceModeChanged()
+    {
+        OnPropertyChanged(nameof(HasCompletionVoiceMode));
+        OnPropertyChanged(nameof(CompletionVoiceModeAlias));
+        OnPropertyChanged(nameof(CompletionVoiceModeDefaultName));
+        OnPropertyChanged(nameof(CompletionVoiceModeDisplayName));
+        OnPropertyChanged(nameof(EditCompletionVoiceModeNameAccessibilityName));
+    }
 
     public string CompletionRemoteAlias => _pendingSelectedDeviceAlias;
 
@@ -200,6 +243,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private void NotifyCompletionRemoteAliasChanged()
     {
         OnPropertyChanged(nameof(HasCompletionRemote));
+        OnPropertyChanged(nameof(CompletionRemoteModelName));
         OnPropertyChanged(nameof(CompletionRemoteAlias));
         OnPropertyChanged(nameof(HasCompletionRemoteAlias));
         OnPropertyChanged(nameof(CompletionRemoteDefaultName));
@@ -282,6 +326,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private ConnectionStatusState _connectionStatusState = ConnectionStatusState.Default;
     private string? _connectionStatusDeviceName;
     private string _pendingSelectedDeviceAlias = string.Empty;
+    private string _pendingVoiceModeName = string.Empty;
     private RemoteButton? _lastPressedRemoteButton;
     private bool _voiceDetectedBeforeButtonTest;
     private bool _truncatedActivityDetected;
@@ -417,6 +462,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(SetupHeadingText))]
     [NotifyPropertyChangedFor(nameof(SetupStepItems))]
     [NotifyPropertyChangedFor(nameof(VerificationConfigSummary))]
+    [NotifyPropertyChangedFor(nameof(CompletionVoiceModeDefaultName))]
+    [NotifyPropertyChangedFor(nameof(CompletionVoiceModeDisplayName))]
     private TargetInputTool _selectedTool;
 
     public string SelectedToolDisplayName => VoiceInputToolCatalog.Get(SelectedTool).GetDisplayName();
@@ -569,6 +616,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(CurrentShortcutSummaryText))]
     [NotifyPropertyChangedFor(nameof(SetupStepItems))]
     [NotifyPropertyChangedFor(nameof(VerificationConfigSummary))]
+    [NotifyPropertyChangedFor(nameof(CompletionVoiceModeDefaultName))]
+    [NotifyPropertyChangedFor(nameof(CompletionVoiceModeDisplayName))]
     private string _shortcutText = string.Empty;
 
     [ObservableProperty]
@@ -819,11 +868,52 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public event Action? RequestClose;
 
-    public OnboardingViewModel(ConfigService config, IBluetoothManager bt, WizardMode mode = WizardMode.Full)
+    public OnboardingViewModel(
+        ConfigService config,
+        IBluetoothManager bt,
+        WizardMode mode = WizardMode.Full,
+        int? voiceModeIndex = null)
     {
         _config = config;
         _bt = bt;
         Mode = mode;
+        TargetVoiceModeIndex = mode == WizardMode.DeviceOnly ? null : voiceModeIndex;
+
+        void LoadInitialVoiceMode()
+        {
+            var modes = _config.Current.VoiceInputModes;
+            if (TargetVoiceModeIndex is { } idx && idx >= 0 && idx < modes.Entries.Count)
+            {
+                var entry = modes.Entries[idx];
+                SelectedTool = entry.Tool;
+                TriggerMode = entry.TriggerMode;
+                ShortcutText = entry.Shortcut;
+                _pendingVoiceModeName = entry.Name;
+            }
+            else if (TargetVoiceModeIndex is { } addIdx && addIdx == modes.Entries.Count && modes.CanAdd)
+            {
+                var definition = VoiceInputToolCatalog.Get(TargetInputTool.WeChatInput);
+                SelectedTool = definition.Tool;
+                TriggerMode = definition.DefaultTriggerMode;
+                ShortcutText = definition.DefaultShortcut;
+                _pendingVoiceModeName = string.Empty;
+            }
+            else if (modes.Active is { } active)
+            {
+                SelectedTool = active.Tool;
+                TriggerMode = active.TriggerMode;
+                ShortcutText = active.Shortcut;
+                _pendingVoiceModeName = active.Name;
+            }
+            else
+            {
+                SelectedTool = _config.Current.InputTool.Tool;
+                TriggerMode = _config.Current.InputTool.TriggerMode;
+                ShortcutText = _config.Current.InputTool.Shortcut;
+                _pendingVoiceModeName = string.Empty;
+            }
+            SyncShortcutOptionFromText(ShortcutText);
+        }
 
         if (Mode == WizardMode.DeviceOnly)
         {
@@ -844,10 +934,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 WizardStep.TranscriptionVerify,
                 WizardStep.Complete
             ];
-            SelectedTool = _config.Current.InputTool.Tool;
-            TriggerMode = _config.Current.InputTool.TriggerMode;
-            ShortcutText = _config.Current.InputTool.Shortcut;
-            SyncShortcutOptionFromText(ShortcutText);
+            LoadInitialVoiceMode();
         }
         else
         {
@@ -862,10 +949,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 WizardStep.TranscriptionVerify,
                 WizardStep.Complete
             ];
-            SelectedTool = _config.Current.InputTool.Tool;
-            TriggerMode = _config.Current.InputTool.TriggerMode;
-            ShortcutText = _config.Current.InputTool.Shortcut;
-            SyncShortcutOptionFromText(ShortcutText);
+            LoadInitialVoiceMode();
             SelectedDevice = _config.Current.Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
             foreach (var device in _config.Current.Devices)
                 DiscoveredDevices.Add(device);
@@ -1121,6 +1205,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         foreach (var dev in DiscoveredDevices)
             dev.RefreshLocalization();
         NotifyCompletionRemoteAliasChanged();
+        NotifyCompletionVoiceModeChanged();
         UpdateStepMetadata();
     }
 
@@ -1159,16 +1244,19 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     }
 
     internal OnboardingElevationDraft CreateElevationDraft() =>
-        new(Mode, CurrentWizardStep, SelectedTool, TriggerMode, ShortcutText, SelectedDevice);
+        new(Mode, CurrentWizardStep, SelectedTool, TriggerMode, ShortcutText, SelectedDevice, TargetVoiceModeIndex, _pendingVoiceModeName);
 
     internal void ResumeAfterElevation(OnboardingElevationDraft draft)
     {
         if (Mode != WizardMode.DeviceOnly)
         {
+            TargetVoiceModeIndex = draft.VoiceModeIndex;
+            _pendingVoiceModeName = draft.VoiceModeName ?? string.Empty;
             SelectedTool = draft.Tool;
             TriggerMode = draft.TriggerMode;
             ShortcutText = draft.Shortcut;
             SyncShortcutOptionFromText(ShortcutText);
+            NotifyCompletionVoiceModeChanged();
         }
         if (draft.Device is { BluetoothAddress: not 0 } device)
         {
@@ -1661,7 +1749,9 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 SelectedDevice,
                 Mode == WizardMode.Full ? true : null,
                 out var savedDevice,
-                customNameOverride: SelectedDevice != null ? _pendingSelectedDeviceAlias : null))
+                customNameOverride: SelectedDevice != null ? _pendingSelectedDeviceAlias : null,
+                voiceModeIndex: TargetVoiceModeIndex,
+                voiceModeName: Mode != WizardMode.DeviceOnly ? _pendingVoiceModeName : null))
         {
             ValidationError = AppLocalization.Get("Onboarding_Err_SaveFailed");
             return;

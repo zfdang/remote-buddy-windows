@@ -104,7 +104,7 @@ internal sealed class ActionFeedbackCenter
     public ActionFeedbackPresentation? RecordSuccess(string actionId, string actionName) =>
         Record(new ActionFeedbackEvent(ActionFeedbackKind.Success, actionId, actionName));
 
-    public ActionFeedbackPresentation? RecordStatus(string actionId, string actionName, string message) =>
+    public ActionFeedbackPresentation? RecordStatus(string actionId, string actionName, string? message = null) =>
         Record(new ActionFeedbackEvent(ActionFeedbackKind.Status, actionId, actionName, message));
 
     public ActionFeedbackPresentation? RecordFailure(

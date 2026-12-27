@@ -333,4 +333,36 @@ public sealed class ButtonActionCatalogTests
         Assert.Equal("未设置快捷键",
             ButtonActionCatalog.FormatActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, empty, empty));
     }
+
+    [Fact]
+    public void CycleVoiceInputMode_DropsShortcutPayloadAndLocalizesDisplayName()
+    {
+        string previous = RemoteBuddy.Core.Localization.AppLocalization.LanguageSetting;
+        try
+        {
+            Assert.Equal(ButtonActionCategory.Custom, ButtonActionCatalog.GetCategory(ButtonAction.CycleVoiceInputMode));
+            Assert.False(ButtonActionCatalog.UsesShortcut(ButtonAction.CycleVoiceInputMode));
+            Assert.False(ButtonActionCatalog.CanRepeatOnHold(ButtonAction.CycleVoiceInputMode));
+            Assert.False(ButtonActionCatalog.ShowsSuccessFeedback(ButtonAction.CycleVoiceInputMode));
+
+            var configured = new ConfiguredButtonAction
+            {
+                Action = ButtonAction.CycleVoiceInputMode,
+                Shortcut = "Ctrl+Win",
+                DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+            };
+            configured.Normalize();
+            Assert.Null(configured.Shortcut);
+            Assert.Equal(ShortcutDeliveryMode.Standard, configured.DeliveryMode);
+
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.ChineseCode);
+            Assert.Equal("循环切换语音集成模式", ButtonActionCatalog.GetDisplayName(ButtonAction.CycleVoiceInputMode));
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.EnglishCode);
+            Assert.Equal("Cycle Voice Integration Modes", ButtonActionCatalog.GetDisplayName(ButtonAction.CycleVoiceInputMode));
+        }
+        finally
+        {
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(previous);
+        }
+    }
 }

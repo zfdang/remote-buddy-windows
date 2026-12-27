@@ -30,7 +30,7 @@ public class OnboardingConnectionTests
         string path = Path.Combine(Path.GetTempPath(), $"rb-elevation-{Guid.NewGuid():N}.json");
         Guid id = Guid.NewGuid();
         var draft = new OnboardingElevationDraft(WizardMode.Integration, WizardStep.TranscriptionVerify, TargetInputTool.Chatterfly,
-            VoiceTriggerMode.HoldToTalk, "Ctrl+Shift+B", null);
+            VoiceTriggerMode.HoldToTalk, "Ctrl+Shift+B", null, VoiceModeIndex: 1, VoiceModeName: "指令模式");
         try
         {
             Assert.True(draft.TrySave(path, id));
@@ -46,6 +46,8 @@ public class OnboardingConnectionTests
             Assert.Equal(WizardStep.TranscriptionVerify, wizard.CurrentWizardStep);
             Assert.Equal(TargetInputTool.Chatterfly, wizard.SelectedTool);
             Assert.Equal("Ctrl+Shift+B", wizard.ShortcutText);
+            Assert.Equal(1, wizard.TargetVoiceModeIndex);
+            Assert.Equal("指令模式", wizard.CompletionVoiceModeAlias);
             Assert.Equal(TargetInputTool.WeChatInput, config.Current.InputTool.Tool);
         }
         finally

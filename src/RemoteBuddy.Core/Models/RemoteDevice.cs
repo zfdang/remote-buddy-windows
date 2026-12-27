@@ -815,12 +815,22 @@ public class AppConfig
     public bool NeedsInitialOnboarding => !HasCompletedOnboarding && !HasSkippedOnboarding;
 
     public InputToolConfig InputTool { get; set; } = new();
+    public VoiceInputModes VoiceInputModes { get; set; } = new();
     public List<RemoteDevice> Devices { get; set; } = new();
     public string? SelectedDeviceId { get; set; }
     public Dictionary<string, CatalogApplicationIntegrationConfig> CatalogAppIntegrations { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public List<CustomApplicationIntegration> CustomAppIntegrations { get; set; } = new();
     public List<CustomApplicationProfile> CustomApplications { get; set; } = new();
+
+    public void SyncInputToolFromActiveVoiceMode()
+    {
+        if (VoiceInputModes?.Active is not { } active) return;
+        InputTool ??= new();
+        InputTool.Tool = active.Tool;
+        InputTool.TriggerMode = active.TriggerMode;
+        InputTool.Shortcut = active.Shortcut;
+    }
 
     public bool UsesUsbIpCustomShortcut() =>
         (Devices ?? []).Any(device => device.UsesUsbIpCustomShortcut());

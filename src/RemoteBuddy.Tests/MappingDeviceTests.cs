@@ -599,18 +599,13 @@ public class MappingDeviceTests
             Assert.Equal(ButtonAction.CustomShortcut, updated.Action);
             Assert.Equal("Ctrl+K", updated.Shortcut);
 
-            vm.SelectAction(ButtonAction.TemporaryVoiceShortcut);
-            Assert.Equal(2, pickerRequests);
-            Assert.Equal(ButtonAction.CustomShortcut, vm.EditingConfiguredAction.Action);
-            vm.ApplyCustomShortcut("LCtrl+F5", ButtonAction.TemporaryVoiceShortcut);
-            Assert.True(vm.TemporaryVoiceShortcutMatchesDefault);
-            vm.CustomShortcutInput = "Ctrl+Win";
-            vm.FlushPendingSaves();
-            Assert.False(vm.TemporaryVoiceShortcutMatchesDefault);
-            var alternate = new ConfigService(path).Current.Devices.Single().Mappings
+            vm.SelectAction(ButtonAction.CycleVoiceInputMode);
+            Assert.Equal(1, pickerRequests);
+            Assert.False(vm.ShowCustomShortcutEditor);
+            var cycleAction = new ConfigService(path).Current.Devices.Single().Mappings
                 .Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.SingleClick);
-            Assert.Equal(ButtonAction.TemporaryVoiceShortcut, alternate.Action);
-            Assert.Equal("Ctrl+Win", alternate.Shortcut);
+            Assert.Equal(ButtonAction.CycleVoiceInputMode, cycleAction.Action);
+            Assert.Null(cycleAction.Shortcut);
         }
         finally
         {
@@ -1144,11 +1139,12 @@ public class MappingDeviceTests
             Assert.DoesNotContain("USB/IP", vm.GetActionSummary(RemoteButton.YouTube, ButtonTrigger.SingleClick));
             Assert.True(requirementChanges > changesBeforeToggle);
 
-            // Re-enable USB/IP, then switch to TemporaryVoiceShortcut: delivery mode must not leak.
+            // Re-enable USB/IP, then switch to CycleVoiceInputMode: shortcut and delivery mode must not leak.
             vm.UseUsbIpForCustomShortcut = true;
-            vm.ApplyCustomShortcut("Ctrl+Win", ButtonAction.TemporaryVoiceShortcut);
+            vm.SelectAction(ButtonAction.CycleVoiceInputMode);
             Assert.False(vm.ShowCustomShortcutDeliveryMode);
             Assert.False(vm.UseUsbIpForCustomShortcut);
+            Assert.Null(vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).Shortcut);
             Assert.Equal(ShortcutDeliveryMode.Standard,
                 vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).DeliveryMode);
         }
@@ -2121,10 +2117,10 @@ public class MappingDeviceTests
             int pickerRequests = 0;
             vm.RequestOpenShortcutPicker += (_, _, _) => pickerRequests++;
 
-            // Switching from TemporaryVoiceShortcut clears the stale shortcut and does not auto-open picker.
+            // Switching from CycleVoiceInputMode clears any stale state and does not auto-open picker.
             vm.BeginEdit(RemoteButton.Right, ButtonTrigger.SingleClick);
             vm.SelectCategory(ButtonActionCategory.Custom);
-            vm.ApplyCustomShortcut("Ctrl+Win", ButtonAction.TemporaryVoiceShortcut);
+            vm.SelectAction(ButtonAction.CycleVoiceInputMode);
             vm.SelectAction(ButtonAction.CustomShortcutSequence);
             Assert.Equal(0, pickerRequests);
             Assert.True(vm.ShowCustomShortcutSequenceEditor);

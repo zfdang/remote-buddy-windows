@@ -593,6 +593,8 @@ public class ConfigServiceTests : IDisposable
         var dev = Assert.Single(normalized.Devices);
         var home = dev.Mappings.Single(m => m.Button == RemoteButton.Home);
         Assert.Equal(ShortcutDeliveryMode.Standard, home.GetConfiguredAction(ButtonTrigger.SingleClick).DeliveryMode);
+        Assert.Equal(ButtonAction.CycleVoiceInputMode, home.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+        Assert.Null(home.GetConfiguredAction(ButtonTrigger.DoubleClick).Shortcut);
         Assert.Equal(ShortcutDeliveryMode.Standard, home.GetConfiguredAction(ButtonTrigger.DoubleClick).DeliveryMode);
         Assert.Equal(ShortcutDeliveryMode.Standard, home.GetConfiguredAction(ButtonTrigger.LongPress).DeliveryMode);
         Assert.Equal(ShortcutDeliveryMode.Standard,

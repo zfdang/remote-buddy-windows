@@ -157,7 +157,7 @@ public partial class MappingGestureViewModel : ObservableObject
     public bool IsConfigured => _configured.Action switch
     {
         ButtonAction.Disabled or ButtonAction.DirectPassthrough => false,
-        ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut => !string.IsNullOrWhiteSpace(_configured.Shortcut),
+        ButtonAction.CustomShortcut => !string.IsNullOrWhiteSpace(_configured.Shortcut),
         ButtonAction.CustomShortcutSequence => !string.IsNullOrWhiteSpace(_configured.Shortcut) && !string.IsNullOrWhiteSpace(_configured.SecondaryShortcut),
         ButtonAction.OpenUrl => !string.IsNullOrWhiteSpace(_configured.Url),
         ButtonAction.OpenCustomApplication => !string.IsNullOrWhiteSpace(_configured.ApplicationProfileId),
@@ -588,7 +588,7 @@ public partial class MappingViewModel : ObservableObject
         !IsDirectPassthroughLockActive &&
         !IsNativeKeyboardLocked &&
         SelectedCategory == ButtonActionCategory.Custom &&
-        EditingConfiguredAction.Action is ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut;
+        EditingConfiguredAction.Action == ButtonAction.CustomShortcut;
     public bool ShowCustomShortcutSequenceEditor =>
         !IsDirectPassthroughLockActive &&
         !IsNativeKeyboardLocked &&
@@ -621,9 +621,6 @@ public partial class MappingViewModel : ObservableObject
         : AppLocalization.Get("Mapping_ShortcutDelivery_UsbIpUnsupported");
     public bool ShowCustomShortcutUsbIpAdminHint =>
         ShowCustomShortcutDeliveryMode && UseUsbIpForCustomShortcut && !_isAdministrator();
-    public bool ShowTemporaryVoiceShortcutHelp => ShowCustomShortcutEditor && EditingConfiguredAction.Action == ButtonAction.TemporaryVoiceShortcut;
-    public bool TemporaryVoiceShortcutMatchesDefault => ShowTemporaryVoiceShortcutHelp &&
-        NativeInputSender.AreShortcutsEquivalent(EditingConfiguredAction.Shortcut, _config.Current.InputTool.Shortcut);
     public bool ShowOpenUrlEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Custom && EditingConfiguredAction.Action == ButtonAction.OpenUrl;
     public bool ShowTextSnippetEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.CommonPhrases && EditingConfiguredAction.Action == ButtonAction.TextSnippet;
     public bool ShowCustomApplicationEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Applications && EditingConfiguredAction.Action == ButtonAction.OpenCustomApplication;
@@ -840,7 +837,7 @@ public partial class MappingViewModel : ObservableObject
     partial void OnCustomShortcutInputChanged(string value)
     {
         if (_isSyncingSubEditorInputs ||
-            EditingConfiguredAction.Action is not (ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut)) return;
+            EditingConfiguredAction.Action != ButtonAction.CustomShortcut) return;
         string trimmed = value?.Trim() ?? string.Empty;
         if (!string.IsNullOrEmpty(trimmed) && !NativeInputSender.TryParseShortcut(trimmed, out _, out _))
         {
@@ -1052,10 +1049,6 @@ public partial class MappingViewModel : ObservableObject
         if (action == ButtonAction.CustomShortcutSequence)
         {
             var nextSequence = gesture.Configured.Clone();
-            if (gesture.Action == ButtonAction.TemporaryVoiceShortcut)
-            {
-                nextSequence.Shortcut = null;
-            }
             nextSequence.Action = ButtonAction.CustomShortcutSequence;
             nextSequence.DeliveryMode = ShortcutDeliveryMode.Standard;
             gesture.SetConfigured(nextSequence);
@@ -1130,7 +1123,7 @@ public partial class MappingViewModel : ObservableObject
     {
         if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive) return;
         var current = EditingConfiguredAction;
-        if (current.Action is ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut)
+        if (current.Action == ButtonAction.CustomShortcut)
             RequestOpenShortcutPicker?.Invoke(current.Action, current.Shortcut, false);
     }
 
@@ -1902,8 +1895,6 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(UseUsbIpForCustomShortcut));
         OnPropertyChanged(nameof(CustomShortcutUsbIpHelpText));
         OnPropertyChanged(nameof(ShowCustomShortcutUsbIpAdminHint));
-        OnPropertyChanged(nameof(ShowTemporaryVoiceShortcutHelp));
-        OnPropertyChanged(nameof(TemporaryVoiceShortcutMatchesDefault));
         OnPropertyChanged(nameof(ShowOpenUrlEditor));
         OnPropertyChanged(nameof(ShowTextSnippetEditor));
         OnPropertyChanged(nameof(ShowCustomApplicationEditor));

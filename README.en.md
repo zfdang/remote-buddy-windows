@@ -104,7 +104,7 @@ Multi-remote coexistence with Xiaomi `RC003`, Google `G9N9N`, and `G10S Pro BT` 
 
 Button mappings also support **per-application overrides**: choose an installed desktop or Microsoft Store app (or browse for an `.exe`) in the **App Scope** bar to assign app-specific single-click, double-click, and long-press actions while leaving other apps on Global mappings.
 
-Under **Custom → Temporary Voice Shortcut**, you can bind a button or gesture to temporarily toggle an alternate voice shortcut (one press enables it, another press restores the default, waiting if dictation is currently active while keeping the current trigger mode).
+In **Integration**, you can save up to three wizard-verified voice integration modes (with optional custom names on the final setup screen, defaulting to “Tool · Shortcut”). Under **Custom → Cycle Voice Integration Modes**, each button press advances to the next mode in list order (wrapping back to the first), and the active mode stays selected across launches. A switch pressed during recording takes effect once recording ends.
 
 **Direct Key Passthrough is limited to five buttons: `Up / Down / Left / Right / Ok`**, matching the macOS implementation. The hook always zeroes reports and never emits keys; for passthrough buttons the app sends `KeyDown`/`KeyUp` with repeat using a configurable virtual key code (Ok defaults to `Space`) and does not run a mapping. Other buttons cannot be set to passthrough, and there is no "Restore Passthrough" action; "Clear Action" applies only to Double Click / Long Press. The common-phrase panel can therefore use every button. See [Input & Hotkey Specification](docs/input-and-hotkeys.md) (Chinese) for details.
 

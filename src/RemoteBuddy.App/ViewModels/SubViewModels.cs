@@ -778,28 +778,67 @@ public sealed class IntegrationToolCardViewModel
     public override string ToString() => Title;
 }
 
+public sealed class VoiceInputModeCardViewModel
+{
+    public int Index { get; init; }
+    public string NumberBadgeText { get; init; } = string.Empty;
+    public bool IsActive { get; init; }
+    public bool ShowActivateButton => !IsActive;
+    public bool CanDelete { get; init; }
+    public bool IsInteractive { get; init; } = true;
+    public string DisplayName { get; init; } = string.Empty;
+    public bool HasCustomName { get; init; }
+    public string ToolAndShortcutSummary { get; init; } = string.Empty;
+    public string TriggerModeLabel { get; init; } = string.Empty;
+    public bool UsesUsbKeyboard { get; init; }
+    public string UsbKeyboardBadge { get; init; } = string.Empty;
+    public string ActivateAutomationId => $"integration.activate-mode.{Index}";
+    public string EditAutomationId => $"integration.edit-mode.{Index}";
+    public string DeleteAutomationId => $"integration.delete-mode.{Index}";
+
+    public override string ToString() => DisplayName;
+}
+
 public partial class IntegrationsViewModel : ObservableObject, IDisposable
 {
     private readonly ConfigService _config;
 
-    public TargetInputTool SelectedTool => _config.Current.InputTool.Tool;
+    private InputToolConfig EffectiveInputTool =>
+        _config.Current.VoiceInputModes.Active is { } active
+            ? new InputToolConfig
+            {
+                Tool = active.Tool,
+                TriggerMode = active.TriggerMode,
+                Shortcut = active.Shortcut,
+                PreferredAudioInputDevice = _config.Current.InputTool.PreferredAudioInputDevice
+            }
+            : _config.Current.InputTool;
+
+    public TargetInputTool SelectedTool => EffectiveInputTool.Tool;
 
     public string CurrentToolDisplayName => VoiceInputToolCatalog.Get(SelectedTool).GetDisplayName();
 
+    public ObservableCollection<VoiceInputModeCardViewModel> VoiceModes { get; } = [];
     public ObservableCollection<IntegrationToolCardViewModel> StandardToolCards { get; } = [];
     public ObservableCollection<IntegrationToolCardViewModel> FullWidthToolCards { get; } = [];
 
-    public string CurrentShortcutDisplay => string.IsNullOrWhiteSpace(_config.Current.InputTool.Shortcut)
-        ? AppLocalization.Get("Common_Unconfigured")
-        : _config.Current.InputTool.Shortcut;
+    public string VoiceModesCountText => $"{VoiceModes.Count} / {VoiceInputModes.Limit}";
+    public bool HasVoiceModes => VoiceModes.Count > 0;
+    public bool IsVoiceConfigurationBusy => _isVoiceBusy?.Invoke() == true;
+    public bool CanAddMode => _config.Current.VoiceInputModes.CanAdd && !IsVoiceConfigurationBusy;
+    public string VoiceModesHintText => AppLocalization.Get(HasVoiceModes ? "VoiceMode_Hint" : "VoiceMode_Empty");
 
-    public string CurrentTriggerModeDisplay => _config.Current.InputTool.TriggerMode == VoiceTriggerMode.HoldToTalk
+    public string CurrentShortcutDisplay => string.IsNullOrWhiteSpace(EffectiveInputTool.Shortcut)
+        ? AppLocalization.Get("Common_Unconfigured")
+        : EffectiveInputTool.Shortcut;
+
+    public string CurrentTriggerModeDisplay => EffectiveInputTool.TriggerMode == VoiceTriggerMode.HoldToTalk
         ? OnboardingViewModel.HoldShortcutLabel : OnboardingViewModel.TapShortcutLabel;
 
     public bool UsesUsbKeyboard => InputToolConfig.UsesUsbIp(SelectedTool);
 
     public bool HasModeCompatibilityWarning =>
-        !VoiceInputToolCatalog.Get(SelectedTool).SupportsTriggerMode(_config.Current.InputTool.TriggerMode);
+        !VoiceInputToolCatalog.Get(SelectedTool).SupportsTriggerMode(EffectiveInputTool.TriggerMode);
 
     public string ModeCompatibilityWarningText => !HasModeCompatibilityWarning
         ? string.Empty
@@ -837,7 +876,13 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
 
     public string InputMethodsFaqUrl => AppLinks.InputMethodsFaqUrl;
 
+    public static Func<VoiceInputMode, bool>? ConfirmVoiceModeRemovalHandler { get; set; }
+
     private readonly Action<WizardMode>? _openWizard;
+    private readonly Action<int?>? _openIntegrationWizard;
+    private readonly Action<int>? _activateVoiceMode;
+    private readonly Action<int>? _deleteVoiceMode;
+    private readonly Func<bool>? _isVoiceBusy;
     private readonly Func<UsbKeyboardDriverViewModel?>? _getUsbKeyboardDriver;
     private readonly Action<string>? _navigate;
     private UsbKeyboardDriverViewModel? _observedUsbKeyboardDriver;
@@ -848,17 +893,114 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         ConfigService config,
         Action<WizardMode>? openWizard = null,
         Func<UsbKeyboardDriverViewModel?>? getUsbKeyboardDriver = null,
-        Action<string>? navigate = null)
+        Action<string>? navigate = null,
+        Action<int?>? openIntegrationWizard = null,
+        Action<int>? activateVoiceMode = null,
+        Action<int>? deleteVoiceMode = null,
+        Func<bool>? isVoiceBusy = null)
     {
         _config = config;
         _openWizard = openWizard;
+        _openIntegrationWizard = openIntegrationWizard;
+        _activateVoiceMode = activateVoiceMode;
+        _deleteVoiceMode = deleteVoiceMode;
+        _isVoiceBusy = isVoiceBusy;
         _getUsbKeyboardDriver = getUsbKeyboardDriver;
         _navigate = navigate;
         Reload();
     }
 
     [RelayCommand]
-    public void RunWizard() => _openWizard?.Invoke(WizardMode.Integration);
+    public void RunWizard()
+    {
+        var modes = _config.Current.VoiceInputModes;
+        if (_openIntegrationWizard != null)
+        {
+            _openIntegrationWizard(modes.Entries.Count > 0 ? modes.ActiveIndex : 0);
+            return;
+        }
+        _openWizard?.Invoke(WizardMode.Integration);
+    }
+
+    [RelayCommand]
+    public void AddMode()
+    {
+        if (!CanAddMode) return;
+        int nextIndex = _config.Current.VoiceInputModes.Entries.Count;
+        if (_openIntegrationWizard != null)
+        {
+            _openIntegrationWizard(nextIndex);
+            return;
+        }
+        _openWizard?.Invoke(WizardMode.Integration);
+    }
+
+    [RelayCommand]
+    public void EditMode(int index)
+    {
+        if (IsVoiceConfigurationBusy) return;
+        var modes = _config.Current.VoiceInputModes;
+        if (index < 0 || index >= modes.Entries.Count) return;
+        if (_openIntegrationWizard != null)
+        {
+            _openIntegrationWizard(index);
+            return;
+        }
+        _openWizard?.Invoke(WizardMode.Integration);
+    }
+
+    [RelayCommand]
+    public void ActivateMode(int index)
+    {
+        if (IsVoiceConfigurationBusy) return;
+        if (_activateVoiceMode != null)
+        {
+            _activateVoiceMode(index);
+            return;
+        }
+        if (_config.TrySelectVoiceInputMode(index, out _))
+        {
+            Reload();
+        }
+    }
+
+    [RelayCommand]
+    public void DeleteMode(int index)
+    {
+        if (IsVoiceConfigurationBusy) return;
+        var modes = _config.Current.VoiceInputModes;
+        if (modes.Entries.Count <= 1 || index < 0 || index >= modes.Entries.Count) return;
+        var target = modes.Entries[index];
+
+        bool confirmed;
+        if (ConfirmVoiceModeRemovalHandler != null)
+        {
+            confirmed = ConfirmVoiceModeRemovalHandler(target);
+        }
+        else if (DevicesViewModel.IsRunningInTestHost())
+        {
+            confirmed = true;
+        }
+        else
+        {
+            confirmed = ModalConfirmationDialog.ConfirmWarning(
+                null,
+                AppLocalization.Format("VoiceMode_RemoveDetail", target.DisplayName),
+                AppLocalization.Get("VoiceMode_RemoveTitle"));
+        }
+
+        if (!confirmed) return;
+
+        if (_deleteVoiceMode != null)
+        {
+            _deleteVoiceMode(index);
+            return;
+        }
+        if (_config.TryRemoveVoiceInputMode(index, out _, out _))
+        {
+            Reload();
+        }
+    }
 
     [RelayCommand]
     public void OpenPermissions() => _navigate?.Invoke("Permissions");
@@ -866,15 +1008,64 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void OpenFaq() => OpenUrlAction(AppLinks.InputMethodsFaqUrl);
 
+    internal void RefreshBusyState()
+    {
+        bool busy = IsVoiceConfigurationBusy;
+        for (int i = 0; i < VoiceModes.Count; i++)
+        {
+            var card = VoiceModes[i];
+            if (card.IsInteractive == !busy) continue;
+            VoiceModes[i] = new VoiceInputModeCardViewModel
+            {
+                Index = card.Index,
+                NumberBadgeText = card.NumberBadgeText,
+                IsActive = card.IsActive,
+                CanDelete = card.CanDelete,
+                IsInteractive = !busy,
+                DisplayName = card.DisplayName,
+                HasCustomName = card.HasCustomName,
+                ToolAndShortcutSummary = card.ToolAndShortcutSummary,
+                TriggerModeLabel = card.TriggerModeLabel,
+                UsesUsbKeyboard = card.UsesUsbKeyboard,
+                UsbKeyboardBadge = card.UsbKeyboardBadge
+            };
+        }
+        OnPropertyChanged(nameof(IsVoiceConfigurationBusy));
+        OnPropertyChanged(nameof(CanAddMode));
+    }
+
     public void Reload()
     {
         EnsureUsbKeyboardDriverSubscription();
+        VoiceModes.Clear();
         StandardToolCards.Clear();
         FullWidthToolCards.Clear();
-        var selected = SelectedTool;
+        var modes = _config.Current.VoiceInputModes;
+        bool busy = IsVoiceConfigurationBusy;
         string holdBadge = AppLocalization.Get("Integrations_Badge_Hold");
         string tapBadge = AppLocalization.Get("Integrations_Badge_Tap");
         string usbBadge = AppLocalization.Get("Integrations_Badge_UsbKeyboard");
+        for (int i = 0; i < modes.Entries.Count; i++)
+        {
+            var entry = modes.Entries[i];
+            bool usesUsb = InputToolConfig.UsesUsbIp(entry.Tool);
+            VoiceModes.Add(new VoiceInputModeCardViewModel
+            {
+                Index = i,
+                NumberBadgeText = (i + 1).ToString(),
+                IsActive = i == modes.ActiveIndex,
+                CanDelete = modes.Entries.Count > 1,
+                IsInteractive = !busy,
+                DisplayName = entry.DisplayName,
+                HasCustomName = !string.IsNullOrEmpty(entry.Name),
+                ToolAndShortcutSummary = VoiceInputMode.DefaultName(entry.Tool, entry.Shortcut),
+                TriggerModeLabel = entry.TriggerMode == VoiceTriggerMode.HoldToTalk ? holdBadge : tapBadge,
+                UsesUsbKeyboard = usesUsb,
+                UsbKeyboardBadge = usesUsb ? usbBadge : string.Empty
+            });
+        }
+
+        var selected = SelectedTool;
         foreach (var definition in VoiceInputToolCatalog.All)
         {
             bool isSelected = definition.Tool == selected;
@@ -898,6 +1089,11 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
                 StandardToolCards.Add(card);
         }
 
+        OnPropertyChanged(nameof(VoiceModesCountText));
+        OnPropertyChanged(nameof(HasVoiceModes));
+        OnPropertyChanged(nameof(IsVoiceConfigurationBusy));
+        OnPropertyChanged(nameof(CanAddMode));
+        OnPropertyChanged(nameof(VoiceModesHintText));
         OnPropertyChanged(nameof(SelectedTool));
         OnPropertyChanged(nameof(CurrentToolDisplayName));
         OnPropertyChanged(nameof(CurrentShortcutDisplay));
@@ -1661,8 +1857,12 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
     {
         get
         {
+            var active = _config.Current.VoiceInputModes.Active;
             var tool = _config.Current.InputTool;
-            string toolName = tool.Tool switch
+            TargetInputTool effectiveTool = active?.Tool ?? tool.Tool;
+            VoiceTriggerMode effectiveTrigger = active?.TriggerMode ?? tool.TriggerMode;
+            string effectiveShortcut = active?.Shortcut ?? tool.Shortcut;
+            string toolName = effectiveTool switch
             {
                 TargetInputTool.WeChatInput => AppLocalization.Get("Integrations_WeChat_Title"),
                 TargetInputTool.DoubaoInput => AppLocalization.Get("Integrations_Doubao_Short"),
@@ -1672,8 +1872,11 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
                 TargetInputTool.WindowsDictation => AppLocalization.Get("Integrations_WinDictation_Compact"),
                 _ => AppLocalization.Get("Integrations_Custom_Title")
             };
-            string mode = AppLocalization.Get(tool.TriggerMode == VoiceTriggerMode.HoldToTalk ? "General_Integration_ModeHold" : "General_Integration_ModeTap");
-            return $"{toolName} ({mode} · {tool.Shortcut})";
+            string mode = AppLocalization.Get(effectiveTrigger == VoiceTriggerMode.HoldToTalk ? "General_Integration_ModeHold" : "General_Integration_ModeTap");
+            string summary = $"{toolName} ({mode} · {effectiveShortcut})";
+            return active != null && !string.IsNullOrEmpty(active.Name)
+                ? $"{active.Name} · {summary}"
+                : summary;
         }
     }
 
@@ -2152,6 +2355,8 @@ public partial class AboutViewModel : ObservableObject
         bool logExists = System.IO.File.Exists(logPath);
         long? logSize = logExists ? new System.IO.FileInfo(logPath).Length : null;
         var input = _config?.Current.InputTool;
+        var modes = _config?.Current.VoiceInputModes;
+        int? activeVoiceModeNumber = modes?.Active == null ? null : modes.ActiveIndex + 1;
         return new WindowsDiagnosticSnapshot(
             AppVersion: AppVersion,
             OsVersion: Environment.OSVersion.VersionString,
@@ -2170,7 +2375,8 @@ public partial class AboutViewModel : ObservableObject
             RuntimeLogEnabled: DiagnosticLoggingEnabled,
             RuntimeLogAvailable: logExists,
             RuntimeLogPath: logPath,
-            RuntimeLogSizeBytes: logSize);
+            RuntimeLogSizeBytes: logSize,
+            ActiveVoiceModeNumber: activeVoiceModeNumber);
     }
 
     private static void WriteTextToClipboard(string text)

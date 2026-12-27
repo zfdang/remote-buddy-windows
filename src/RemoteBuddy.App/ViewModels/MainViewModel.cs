@@ -288,16 +288,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             if (leavingVoiceOnboarding || enteringVoiceOnboarding)
             {
-                ResetVoiceShortcutToPrimary();
+                CancelPendingVoiceModeChange();
             }
             ResetGestures();
             RefreshInputSources();
             UpdateUsbKeyboardRequirement();
             if (value == null)
             {
-                ApplyPendingTemporaryVoiceShortcut();
+                ApplyPendingVoiceInputModeChange();
                 ReconnectDeferredProbeDevicesAfterOnboarding();
             }
+            IntegrationsVm.RefreshBusyState();
         }
     }
 
@@ -305,14 +306,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         var saved = _configService.Current.InputTool;
         if (ActiveOnboardingVm is { } onboarding) return onboarding.ActiveVerificationInputTool ?? saved;
-        if (_voiceShortcutState.IsPrimary) return saved;
-        return new InputToolConfig
-        {
-            Tool = saved.Tool,
-            TriggerMode = saved.TriggerMode,
-            PreferredAudioInputDevice = saved.PreferredAudioInputDevice,
-            Shortcut = _voiceShortcutState.ResolveEffectiveShortcut(saved.Shortcut)
-        };
+        return saved;
     }
 
     private void OnOnboardingPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
@@ -413,6 +407,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         (IsModalConfirmationOpen || (IsMainWindowActive && ActivePageName == "Mapping"));
 
     public event Action<WizardMode>? RequestOpenWizard;
+    public event Action<WizardMode, int?>? RequestOpenWizardWithMode;
     public event Action<object?>? RequestOpenNewRemoteProbe;
     public event Action<RemoteModelType?, CommonPhraseStore>? RequestToggleCommonPhraseOverlay;
     public event Action? RequestCloseCommonPhraseOverlay;
@@ -454,7 +449,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _configService,
             mode => RequestOpenWizard?.Invoke(mode),
             getUsbKeyboardDriver: () => _usbKeyboardDriver,
-            navigate: Navigate);
+            navigate: Navigate,
+            openIntegrationWizard: index => RequestOpenWizardWithMode?.Invoke(WizardMode.Integration, index),
+            activateVoiceMode: index => SwitchVoiceInputMode(index),
+            deleteVoiceMode: index => DeleteVoiceInputMode(index),
+            isVoiceBusy: () => IsVoiceConfigurationBusy);
         EnvironmentVm = new EnvironmentViewModel(() => IsAdministratorForTest())
         {
             UsbKeyboardDriver = _usbKeyboardDriver,
@@ -502,7 +501,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal void RefreshLocalization()
     {
         UpdateConnectedDeviceName(false, string.Empty);
-        OnPropertyChanged(nameof(TemporaryVoiceShortcutStatus));
         if (_activeWarningKind != WarningKind.None)
         {
             ApplyActiveWarningLocalization();
@@ -928,7 +926,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 CurrentAudioLevel = 0;
                 ReleaseHeldVoiceShortcut();
                 CloseCommonPhraseOverlay();
-                ApplyPendingTemporaryVoiceShortcut();
+                ApplyPendingVoiceInputModeChange();
+                IntegrationsVm.RefreshBusyState();
             }
 
             if (!anyConnected || address == 0)
@@ -1016,6 +1015,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             IsVoiceActive = true;
             MappingVm.IsVoiceActive = true;
+            IntegrationsVm.RefreshBusyState();
             if (_activeWarningKind == WarningKind.Audio)
             {
                 _activeWarningKind = WarningKind.None;
@@ -1132,7 +1132,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 MappingVm.IsVoiceActive = false;
                 CurrentAudioLevel = 0f;
             }
-            ApplyPendingTemporaryVoiceShortcut();
+            ApplyPendingVoiceInputModeChange();
+            IntegrationsVm.RefreshBusyState();
         }
 
         if (System.Windows.Application.Current?.Dispatcher != null && !System.Windows.Application.Current.Dispatcher.CheckAccess())
@@ -1763,7 +1764,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         _bluetoothManager.ResetVoiceState();
-        ApplyPendingTemporaryVoiceShortcut();
+        ApplyPendingVoiceInputModeChange();
+        IntegrationsVm.RefreshBusyState();
     });
 
     internal void CancelPendingAppFocus() => _pendingAppFocus?.Cancel();
@@ -2438,7 +2440,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             SavedRemoteCount: cfg.Devices.Count,
             SelectedRemoteId: selectedRemoteId,
             UsbKeyboardStatus: _usbKeyboardDriver.StatusSummary,
-            TemporaryVoiceShortcut: _voiceShortcutState.SecondaryShortcut,
+            ActiveVoiceModeNumber: cfg.VoiceInputModes.Active == null ? null : cfg.VoiceInputModes.ActiveIndex + 1,
             VoiceUsesUsbIp: input.UsesUsbIpShortcut,
             VoiceAutoStopMinutes: cfg.VoiceAutoStopMinutes,
             EnabledAppIntegrations: enabledApps,
@@ -2523,8 +2525,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 DispatchCustomShortcutSequence(address, button, assignment, feedbackActionId, feedbackActionName);
                 break;
 
-            case ButtonAction.TemporaryVoiceShortcut:
-                ToggleTemporaryVoiceShortcut(assignment.Shortcut);
+            case ButtonAction.CycleVoiceInputMode:
+                CycleVoiceInputMode();
                 break;
 
             case ButtonAction.DeleteLine:
@@ -3183,7 +3185,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _hidReaders.Clear();
         DisposeWudfTapReceivers();
 
-        ResetVoiceShortcutToPrimary();
+        CancelPendingVoiceModeChange();
         ReleaseHeldVoiceShortcut();
         CloseCommonPhraseOverlay();
         IntegrationsVm.Dispose();

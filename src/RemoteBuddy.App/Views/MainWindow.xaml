@@ -194,9 +194,6 @@
                             Command="{Binding DismissWarningBannerCommand}"/>
                 </Grid>
             </Border>
-            <TextBlock DockPanel.Dock="Top" Margin="2,0,18,10" Text="{Binding TemporaryVoiceShortcutStatus}"
-                       Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"
-                       Visibility="{Binding TemporaryVoiceShortcutStatus, Converter={StaticResource StringToVisibilityConverter}}"/>
             <!-- Dynamic Page Swap Handled in Code-Behind -->
             <ContentControl x:Name="PageContentContainer"/>
         </DockPanel>

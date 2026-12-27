@@ -72,62 +72,166 @@
                         AutomationProperties.Name="{resources:Loc Integrations_FaqName}"/>
             </Grid>
 
-            <!-- Unified Integration Summary Card (Shortcut Primary, Mode Secondary) -->
-            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,12">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" MinWidth="150"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <!-- Current Tool -->
-                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                        <TextBlock Text="{resources:Loc Integrations_CurrentTool}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,8"/>
-                        <TextBlock Text="{Binding CurrentToolDisplayName}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Palette_4DA6FF}"/>
-                    </StackPanel>
-
-                    <Border Grid.Column="1" Width="1" Background="{DynamicResource BorderColorBrush}" Margin="22,2"/>
-
-                    <!-- Current Settings: Shortcut First, Mode Second, Transport Third -->
-                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                        <TextBlock Text="{resources:Loc Integrations_SettingsTitle}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,8"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-
-                            <!-- Shortcut -->
-                            <TextBlock Grid.Row="0" Text="{resources:Loc Integrations_ShortcutLabel}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" VerticalAlignment="Center" Margin="0,0,14,6"/>
-                            <Border Grid.Row="0" Grid.Column="1" HorizontalAlignment="Left" Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource Palette_3399FF}" BorderThickness="1" CornerRadius="5" Padding="8,2" Margin="0,0,0,6">
-                                <TextBlock Text="{Binding CurrentShortcutDisplay}" Foreground="{DynamicResource PrimaryTextBrush}" FontFamily="Consolas" FontSize="12.5" FontWeight="SemiBold"/>
-                            </Border>
-
-                            <!-- Trigger Mode -->
-                            <TextBlock Grid.Row="1" Text="{resources:Loc Integrations_TriggerModeLabel}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" VerticalAlignment="Center" Margin="0,0,14,6"/>
-                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CurrentTriggerModeDisplay}" Foreground="{DynamicResource PrimaryTextBrush}" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" Margin="0,0,0,6"/>
-
-                            <!-- Key Transport -->
-                            <TextBlock Grid.Row="2" Text="{resources:Loc Integrations_Transport_Label}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" VerticalAlignment="Center" Margin="0,0,14,0"/>
-                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding TransportSummaryText}" Foreground="{DynamicResource PrimaryTextBrush}" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                        </Grid>
-                    </StackPanel>
-
-                    <!-- Primary Action -->
-                    <Button Grid.Column="3" Foreground="White" Padding="18,10" Margin="16,0,0,0" VerticalAlignment="Center"
+            <!-- Voice Integration Modes Panel -->
+            <StackPanel Margin="0,0,0,14">
+                <DockPanel Margin="0,0,0,10" LastChildFill="True">
+                    <Button DockPanel.Dock="Right"
+                            Foreground="White"
+                            Padding="14,7"
                             Background="{DynamicResource Palette_007ACC}"
-                            Command="{Binding RunWizardCommand}"
-                            FontWeight="SemiBold" FontSize="13.5"
-                            Content="{resources:Loc Integrations_RunWizardBtn}"/>
-                </Grid>
-            </Border>
+                            BorderBrush="{DynamicResource Palette_0098FF}"
+                            FontWeight="SemiBold"
+                            FontSize="13"
+                            Command="{Binding AddModeCommand}"
+                            IsEnabled="{Binding CanAddMode}"
+                            AutomationProperties.AutomationId="integration.add-mode">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="+" FontWeight="Bold" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{resources:Loc VoiceMode_Add}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{resources:Loc VoiceMode_Title}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding VoiceModesCountText}" FontSize="13" FontFamily="Consolas" Foreground="{DynamicResource SecondaryTextBrush}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <ItemsControl ItemsSource="{Binding VoiceModes}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="0,0,0,9" Padding="16,13" CornerRadius="12">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource BorderColorBrush}"/>
+                                        <Setter Property="BorderThickness" Value="1"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource Palette_1B2B3F}"/>
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Palette_3399FF}"/>
+                                                <Setter Property="BorderThickness" Value="1.6"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <DockPanel LastChildFill="True" IsEnabled="{Binding IsInteractive}">
+                                    <!-- Leading Status / Index Badge -->
+                                    <Border DockPanel.Dock="Left"
+                                            Width="26" Height="26" CornerRadius="13"
+                                            Margin="0,0,12,0"
+                                            VerticalAlignment="Center">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="Transparent"/>
+                                                <Setter Property="BorderBrush" Value="{DynamicResource SecondaryTextBrush}"/>
+                                                <Setter Property="BorderThickness" Value="1.4"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource Palette_007ACC}"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Palette_007ACC}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="{Binding NumberBadgeText}"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                            <Setter Property="Text" Value="✓"/>
+                                                            <Setter Property="Foreground" Value="White"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Border>
+
+                                    <!-- Trailing Actions -->
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                        <Button Content="{resources:Loc VoiceMode_Activate}"
+                                                Padding="12,5" Margin="0,0,8,0" FontSize="12.5"
+                                                Command="{Binding DataContext.ActivateModeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding Index}"
+                                                Visibility="{Binding ShowActivateButton, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                AutomationProperties.AutomationId="{Binding ActivateAutomationId}"/>
+                                        <Button Content="{resources:Loc VoiceMode_Edit}"
+                                                Padding="12,5" FontSize="12.5"
+                                                Command="{Binding DataContext.EditModeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding Index}"
+                                                AutomationProperties.AutomationId="{Binding EditAutomationId}"/>
+                                        <Button Content="🗑"
+                                                Padding="8,5" Margin="6,0,0,0" FontSize="12.5"
+                                                Background="Transparent" BorderThickness="0"
+                                                Foreground="{DynamicResource Palette_FF6666}"
+                                                ToolTip="{resources:Loc Common_Delete}"
+                                                Command="{Binding DataContext.DeleteModeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding Index}"
+                                                Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                AutomationProperties.Name="{resources:Loc Common_Delete}"
+                                                AutomationProperties.AutomationId="{Binding DeleteAutomationId}"/>
+                                    </StackPanel>
+
+                                    <!-- Mode Info -->
+                                    <StackPanel VerticalAlignment="Center">
+                                        <WrapPanel VerticalAlignment="Center" Margin="0,0,0,4">
+                                            <TextBlock Text="{Binding DisplayName}"
+                                                       FontSize="14.5" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource PrimaryTextBrush}"
+                                                       TextWrapping="Wrap"
+                                                       ToolTip="{Binding DisplayName}"
+                                                       VerticalAlignment="Center"/>
+                                            <Border Background="{DynamicResource Palette_007ACC}"
+                                                    CornerRadius="9"
+                                                    Padding="8,2"
+                                                    Margin="8,0,0,0"
+                                                    VerticalAlignment="Center"
+                                                    Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <TextBlock Text="{resources:Loc Integrations_Badge_InUse}"
+                                                           FontSize="11"
+                                                           FontWeight="Bold"
+                                                           Foreground="White"/>
+                                            </Border>
+                                        </WrapPanel>
+                                        <WrapPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding ToolAndShortcutSummary}"
+                                                       FontSize="12.5"
+                                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                                       Margin="0,0,6,0"
+                                                       Visibility="{Binding HasCustomName, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                            <TextBlock Text="·"
+                                                       FontSize="12.5"
+                                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                                       Margin="0,0,6,0"
+                                                       Visibility="{Binding HasCustomName, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                            <TextBlock Text="{Binding TriggerModeLabel}"
+                                                       FontSize="12.5"
+                                                       Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                            <Border Background="{DynamicResource Palette_2B1D00}"
+                                                    BorderBrush="{DynamicResource Palette_8A5A1A}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="4"
+                                                    Padding="6,1"
+                                                    Margin="8,0,0,0"
+                                                    Visibility="{Binding UsesUsbKeyboard, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <TextBlock Text="{Binding UsbKeyboardBadge}" FontSize="11" Foreground="{DynamicResource Palette_FFB347}"/>
+                                            </Border>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Text="{Binding VoiceModesHintText}"
+                           FontSize="12.5"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           TextWrapping="Wrap"
+                           Margin="2,2,0,0"/>
+            </StackPanel>
 
             <!-- Mode Compatibility Warning Banner -->
             <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="14,10" Margin="0,0,0,12"

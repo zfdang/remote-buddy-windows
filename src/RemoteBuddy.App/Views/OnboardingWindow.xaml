@@ -582,40 +582,116 @@
             </Grid>
 
             <!-- Step 8: Completion -->
-            <StackPanel x:Name="Step8Panel" Visibility="Collapsed">
-                <TextBlock Text="{Binding CompleteSummaryTitle}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource Palette_00CC66}" Margin="0,0,0,10"/>
-                <TextBlock Text="{Binding CompleteSummaryDescription}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,20"/>
-                <Border Background="{DynamicResource CardBackgroundBrush}"
-                        BorderBrush="{DynamicResource BorderColorBrush}"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Padding="16"
-                        Visibility="{Binding HasCompletionRemote, Converter={StaticResource BoolToVisibilityConverter}}">
-                    <DockPanel LastChildFill="True">
-                        <TextBlock DockPanel.Dock="Left"
-                                   Text="{resources:Loc Onboarding_Summary_Remote}"
-                                   FontSize="13"
-                                   Foreground="{DynamicResource SecondaryTextBrush}"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,16,0"/>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding CompletionRemoteDisplayName}"
+            <ScrollViewer x:Name="Step8Panel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="{Binding CompleteSummaryTitle}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource Palette_00CC66}" Margin="0,0,0,10"/>
+                    <TextBlock Text="{Binding CompleteSummaryDescription}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,20"/>
+
+                    <!-- Remote Summary Section -->
+                    <StackPanel Margin="0,0,0,20"
+                                Visibility="{Binding HasCompletionRemote, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Border Background="{DynamicResource Palette_1B2B3F}"
+                                BorderBrush="{DynamicResource Palette_2F5987}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="14,12">
+                            <DockPanel LastChildFill="True">
+                                <TextBlock DockPanel.Dock="Left"
+                                           Text="{resources:Loc Onboarding_Summary_Remote}"
+                                           FontSize="13.5"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource PrimaryTextBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,16,0"/>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding CompletionRemoteDisplayName}"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource PrimaryTextBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               MaxWidth="400"
+                                               VerticalAlignment="Center"/>
+                                    <Button Style="{StaticResource AliasEditIconButtonStyle}"
+                                            Margin="6,0,0,0"
+                                            Click="OnEditCompletionRemoteAliasClick"
+                                            ToolTip="{resources:Loc RemoteAlias_Edit}"
+                                            AutomationProperties.Name="{Binding EditCompletionRemoteAliasAccessibilityName}"
+                                            AutomationProperties.AutomationId="onboarding.complete.remote-alias.edit"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Grid Margin="14,10,14,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{resources:Loc Onboarding_Summary_Model}"
                                        FontSize="13"
-                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       Margin="0,0,16,0"/>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding CompletionRemoteModelName}"
+                                       FontSize="13"
                                        Foreground="{DynamicResource PrimaryTextBrush}"
-                                       TextTrimming="CharacterEllipsis"
-                                       MaxWidth="420"
-                                       VerticalAlignment="Center"/>
-                            <Button Style="{StaticResource AliasEditIconButtonStyle}"
-                                    Margin="6,0,0,0"
-                                    Click="OnEditCompletionRemoteAliasClick"
-                                    ToolTip="{resources:Loc RemoteAlias_Edit}"
-                                    AutomationProperties.Name="{Binding EditCompletionRemoteAliasAccessibilityName}"
-                                    AutomationProperties.AutomationId="onboarding.complete.remote-alias.edit"/>
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
-            </StackPanel>
+                                       HorizontalAlignment="Right"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Voice Integration Mode Summary Section -->
+                    <StackPanel Visibility="{Binding HasCompletionVoiceMode, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Border Background="{DynamicResource Palette_1B2B3F}"
+                                BorderBrush="{DynamicResource Palette_2F5987}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="14,12">
+                            <DockPanel LastChildFill="True">
+                                <TextBlock DockPanel.Dock="Left"
+                                           Text="{resources:Loc Onboarding_Summary_IntegrationMode}"
+                                           FontSize="13.5"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource PrimaryTextBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,16,0"/>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding CompletionVoiceModeDisplayName}"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource PrimaryTextBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               MaxWidth="400"
+                                               VerticalAlignment="Center"/>
+                                    <Button Style="{StaticResource AliasEditIconButtonStyle}"
+                                            Margin="6,0,0,0"
+                                            Click="OnEditCompletionVoiceModeNameClick"
+                                            ToolTip="{resources:Loc VoiceMode_EditName}"
+                                            AutomationProperties.Name="{Binding EditCompletionVoiceModeNameAccessibilityName}"
+                                            AutomationProperties.AutomationId="onboarding.complete.voice-mode.edit"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Grid Margin="14,10,14,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="{resources:Loc Integrations_ShortcutLabel}" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,16,8"/>
+                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding EffectiveShortcutDisplay}" FontFamily="Consolas" FontSize="13" Foreground="{DynamicResource PrimaryTextBrush}" HorizontalAlignment="Right" Margin="0,0,0,8"/>
+
+                            <TextBlock Grid.Row="1" Text="{resources:Loc Integrations_TriggerModeLabel}" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,16,8"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CurrentTriggerModeDisplay}" FontSize="13" Foreground="{DynamicResource PrimaryTextBrush}" HorizontalAlignment="Right" Margin="0,0,0,8"/>
+
+                            <TextBlock Grid.Row="2" Text="{resources:Loc Onboarding_Step_Int_1}" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,16,0"/>
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedToolDisplayName}" FontSize="13" Foreground="{DynamicResource PrimaryTextBrush}" HorizontalAlignment="Right"/>
+                        </Grid>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
 
         <!-- Bottom Navigation & Validation Bar -->

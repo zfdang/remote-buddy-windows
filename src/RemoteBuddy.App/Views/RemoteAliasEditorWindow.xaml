@@ -10,7 +10,8 @@
         ShowInTaskbar="False"
         Background="{DynamicResource PrimaryBackgroundBrush}">
     <StackPanel Margin="22">
-        <TextBlock Text="{resources:Loc RemoteAlias_DialogTitle}"
+        <TextBlock x:Name="DialogTitleText"
+                   Text="{resources:Loc RemoteAlias_DialogTitle}"
                    FontSize="16"
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource PrimaryTextBrush}"/>
@@ -67,7 +68,8 @@
                     Click="OnRestoreDefaultClick"/>
 
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button Content="{resources:Loc Common_Cancel}"
+                <Button x:Name="CancelButton"
+                    Content="{resources:Loc Common_Cancel}"
                         Padding="14,6"
                         Margin="0,0,8,0"
                         IsCancel="True"
