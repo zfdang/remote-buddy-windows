@@ -166,11 +166,11 @@
                                                 Padding="8,5" Margin="6,0,0,0" FontSize="12.5"
                                                 Background="Transparent" BorderThickness="0"
                                                 Foreground="{DynamicResource Palette_FF6666}"
-                                                ToolTip="{resources:Loc Common_Delete}"
+                                                ToolTip="{resources:Loc Button_Delete}"
                                                 Command="{Binding DataContext.DeleteModeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 CommandParameter="{Binding Index}"
                                                 Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                AutomationProperties.Name="{resources:Loc Common_Delete}"
+                                                AutomationProperties.Name="{resources:Loc Button_Delete}"
                                                 AutomationProperties.AutomationId="{Binding DeleteAutomationId}"/>
                                     </StackPanel>
 
