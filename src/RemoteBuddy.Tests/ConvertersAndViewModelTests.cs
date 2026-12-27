@@ -1204,8 +1204,17 @@ public class ConvertersAndViewModelTests
             using var genVm = new GeneralViewModel(config, bt, () => { }, _ => { });
             Assert.Contains("其他语音工具", genVm.IntegrationSummary);
 
-            config.Update(cfg => cfg.InputTool.Tool = TargetInputTool.Chatterfly);
+            Assert.True(config.TrySaveOnboarding(
+                new InputToolConfig
+                {
+                    Tool = TargetInputTool.Chatterfly,
+                    TriggerMode = VoiceTriggerMode.HoldToTalk,
+                    Shortcut = "Ctrl+Shift+V"
+                }, null, null, out _, voiceModeIndex: 1));
             intVm.Reload();
+            Assert.Equal("其他语音工具", intVm.CurrentToolDisplayName);
+            intVm.ActivateMode(1);
+            Assert.Equal(TargetInputTool.Chatterfly, new ConfigService(path).Current.InputTool.Tool);
             Assert.Equal("腾讯 Chatterfly", intVm.CurrentToolDisplayName);
             Assert.Contains("腾讯 Chatterfly", genVm.IntegrationSummary);
         }
