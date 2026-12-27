@@ -79,6 +79,36 @@ public class VoiceInputModesTests
         }
     }
 
+    [Theory]
+    [InlineData(0, "  ")]
+    [InlineData(-1, "RAlt")]
+    [InlineData(2, "RAlt")]
+    public void InvalidWizardModeDoesNotCommitAnySetupChanges(int index, string shortcut)
+    {
+        string dir = Directory.CreateTempSubdirectory("rb-invalid-mode-").FullName;
+        try
+        {
+            string path = Path.Combine(dir, "config.json");
+            var config = new ConfigService(path);
+            Assert.True(config.TrySaveOnboarding(new InputToolConfig { Shortcut = "Ctrl+F5" }, null, null, out _));
+            string before = File.ReadAllText(path);
+
+            Assert.False(config.TrySaveOnboarding(
+                new InputToolConfig { Tool = TargetInputTool.DoubaoInput, Shortcut = shortcut },
+                new RemoteDevice { Id = "new" }, true, out var savedDevice, voiceModeIndex: index));
+
+            Assert.Null(savedDevice);
+            Assert.False(config.Current.HasCompletedOnboarding);
+            Assert.Empty(config.Current.Devices);
+            Assert.Equal("Ctrl+F5", Assert.Single(config.Current.VoiceInputModes.Entries).Shortcut);
+            Assert.Equal(before, File.ReadAllText(path));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [Fact]
     public void ConfigService_SeedsLegacyCompletedInputTool_AndPreservesActiveAcrossInactiveEdits()
     {

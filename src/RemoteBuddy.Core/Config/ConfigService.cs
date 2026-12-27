@@ -776,9 +776,35 @@ public class ConfigService
         lock (_lock)
         {
             var draft = CreateSnapshot(Current);
+            if (tool != null)
+            {
+                var modes = draft.VoiceInputModes;
+                int targetIndex = voiceModeIndex ?? modes.ActiveIndex;
+                string? name = RemoteDeviceNamePolicy.NormalizeAlias(voiceModeName);
+                if (string.Equals(name, VoiceInputMode.DefaultName(tool.Tool, tool.Shortcut), StringComparison.Ordinal))
+                    name = null;
+
+                if (!modes.Save(new VoiceInputMode
+                {
+                    Tool = tool.Tool,
+                    TriggerMode = tool.TriggerMode,
+                    Shortcut = tool.Shortcut,
+                    Name = name ?? string.Empty
+                }, targetIndex)) return false;
+
+                draft.SyncInputToolFromActiveVoiceMode();
+            }
             Apply(draft, cloneIncomingDevice: true);
             saved = SaveLocked(out saveFailureChanged, CreateSnapshot(draft));
-            if (saved) savedDevice = Apply(Current, cloneIncomingDevice: false);
+            if (saved)
+            {
+                if (tool != null)
+                {
+                    Current.VoiceInputModes = draft.VoiceInputModes;
+                    Current.SyncInputToolFromActiveVoiceMode();
+                }
+                savedDevice = Apply(Current, cloneIncomingDevice: false);
+            }
         }
         if (saveFailureChanged) SaveFailureChanged?.Invoke();
         return saved;
@@ -787,37 +813,6 @@ public class ConfigService
         {
             if (completed is true) config.HasCompletedOnboarding = true;
             if (completed.HasValue) config.HasSkippedOnboarding = !completed.Value;
-            if (tool != null)
-            {
-                config.VoiceInputModes ??= new();
-                int targetIndex = voiceModeIndex ??
-                    (config.VoiceInputModes.Entries.Count == 0 ? 0 : config.VoiceInputModes.ActiveIndex);
-                string? normalizedName = RemoteDeviceNamePolicy.NormalizeAlias(voiceModeName);
-                string defaultName = VoiceInputMode.DefaultName(tool.Tool, tool.Shortcut);
-                if (string.Equals(normalizedName, defaultName, StringComparison.Ordinal))
-                {
-                    normalizedName = null;
-                }
-
-                config.VoiceInputModes.Save(new VoiceInputMode
-                {
-                    Tool = tool.Tool,
-                    TriggerMode = tool.TriggerMode,
-                    Shortcut = tool.Shortcut.Trim(),
-                    Name = normalizedName ?? string.Empty
-                }, targetIndex);
-
-                if (config.VoiceInputModes.Active != null)
-                {
-                    config.SyncInputToolFromActiveVoiceMode();
-                }
-                else
-                {
-                    config.InputTool.Tool = tool.Tool;
-                    config.InputTool.TriggerMode = tool.TriggerMode;
-                    config.InputTool.Shortcut = tool.Shortcut;
-                }
-            }
             if (device == null) return null;
             var target = cloneIncomingDevice ? CloneDevice(device) : device;
             return UpsertDeviceLocked(
