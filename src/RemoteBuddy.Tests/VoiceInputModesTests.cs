@@ -52,6 +52,28 @@ public class VoiceInputModesTests
     }
 
     [Fact]
+    public void Sanitize_PreservesSelectedModeWhenEarlierEntryIsInvalid()
+    {
+        var modes = new VoiceInputModes
+        {
+            Entries =
+            [
+                new VoiceInputMode { Shortcut = " " },
+                new VoiceInputMode { Shortcut = "Ctrl+F5" },
+                new VoiceInputMode { Shortcut = " Ctrl+F6 ", Name = " Translate " }
+            ],
+            ActiveIndex = 1
+        };
+
+        modes.Sanitize();
+
+        Assert.Equal(2, modes.Entries.Count);
+        Assert.Equal("Ctrl+F5", modes.Active?.Shortcut);
+        Assert.Equal("Ctrl+F6", modes.Entries[1].Shortcut);
+        Assert.Equal("Translate", modes.Entries[1].Name);
+    }
+
+    [Fact]
     public void DefaultName_UsesCardTitleWithoutDuplicateShortcutForWindowsDictation()
     {
         string previous = AppLocalization.LanguageSetting;

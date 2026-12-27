@@ -118,21 +118,14 @@ public sealed class VoiceInputModes : IEquatable<VoiceInputModes>
 
     public void Sanitize()
     {
-        Entries = (Entries ?? [])
-            .Where(entry => entry is not null && entry.IsValid)
-            .Take(Limit)
-            .Select(entry => new VoiceInputMode
-            {
-                Tool = entry.Tool,
-                TriggerMode = entry.TriggerMode,
-                Shortcut = entry.Shortcut.Trim(),
-                Name = RemoteDeviceNamePolicy.NormalizeAlias(entry.Name) ?? string.Empty
-            })
-            .ToList();
-
-        if (Entries.Count == 0 || ActiveIndex < 0 || ActiveIndex >= Entries.Count)
+        var original = Entries ?? [];
+        int selected = ActiveIndex;
+        Entries = [];
+        ActiveIndex = 0;
+        for (int i = 0; i < original.Count && CanAdd; i++)
         {
-            ActiveIndex = 0;
+            if (Save(original[i], Entries.Count) && i == selected)
+                ActiveIndex = Entries.Count - 1;
         }
     }
 
