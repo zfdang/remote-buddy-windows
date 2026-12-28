@@ -256,6 +256,7 @@ internal sealed class AppSelfUpdater
             Tag = release.Tag,
             ZipPath = zipPath,
             Sha256 = release.Sha256!,
+            Signature = release.Signature,
             InstallDirectory = installDirectory,
             ExeFileName = UpdatePackageApplier.ExeFileName,
             LaunchArgs = _originalLaunchArgs.ToArray(),
@@ -295,6 +296,15 @@ internal sealed class AppSelfUpdater
             throw new InvalidDataException("Invalid update job tag.");
         if (!WindowsRelease.IsSha256Hex(job.Sha256))
             throw new InvalidDataException("Invalid update job SHA-256.");
+        if (job.Signature is null ||
+            job.Signature.Version != UpdateSignatureVerifier.SupportedVersion ||
+            !string.Equals(job.Signature.Algorithm, UpdateSignatureVerifier.SupportedAlgorithm, StringComparison.Ordinal) ||
+            !UpdateSignatureVerifier.IsValidKeyId(job.Signature.KeyId) ||
+            string.IsNullOrWhiteSpace(job.Signature.Value) ||
+            job.Signature.Files is null ||
+            UpdateSignatureVerifier.RequiredSignedFiles.Any(f =>
+                !job.Signature.Files.TryGetValue(f, out string? h) || !WindowsRelease.IsSha256Hex(h)))
+            throw new InvalidDataException("Invalid or missing update job signature.");
         if (!string.Equals(job.ExeFileName, UpdatePackageApplier.ExeFileName, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Invalid update job executable name.");
 
@@ -347,7 +357,8 @@ internal sealed class AppSelfUpdater
     /// </summary>
     internal static void ApplyUpdate(
         string jobPath,
-        Func<string, string, IReadOnlyList<string>, Process?>? launchReplacement = null)
+        Func<string, string, IReadOnlyList<string>, Process?>? launchReplacement = null,
+        IReadOnlyDictionary<string, string>? trustedPublicKeys = null)
     {
         Func<string, string, IReadOnlyList<string>, Process?> launch =
             launchReplacement ?? UpdatePackageApplier.Launch;
@@ -385,20 +396,34 @@ internal sealed class AppSelfUpdater
                 throw new InvalidOperationException("The running Remote Buddy instance did not exit in time.");
             oldProcessExited = true;
 
+            long zipSize = new FileInfo(job.ZipPath).Length;
+            if (!UpdateSignatureVerifier.VerifySignatureMetadata(
+                    job.Tag,
+                    $"Remote_Buddy_Windows_{job.Tag}_x64.zip",
+                    zipSize,
+                    job.Sha256,
+                    job.Signature,
+                    trustedPublicKeys))
+            {
+                throw new InvalidDataException("Update package ECDSA signature verification failed.");
+            }
+
             UpdatePackageApplier.VerifyPackageSha256(job.ZipPath, job.Sha256);
             // Stage under the real executable name so IsRemoteBuddyExecutableIdentity's
             // file-name check validates what will actually be installed.
             string newExe = Path.Combine(tempDirectory, UpdatePackageApplier.ExeFileName);
             UpdatePackageApplier.ExtractExecutable(job.ZipPath, newExe);
-            // Newer packages ship the Gadget DLL beside the executable so self-update
-            // replaces both; older packages omit it and leave the DLL absent (the updated
-            // app then reports an incomplete installation with manual-download guidance).
-            // The release ZIP's SHA-256 was already verified above; do not check the extracted
-            // DLL against the old updater binary's pinned FridaGadgetAssets.DllSha256, or
-            // future releases that upgrade Frida Gadget would fail to self-update. The newly
-            // launched executable verifies its own pinned DLL hash at runtime.
             string newDll = Path.Combine(tempDirectory, FridaGadgetAssets.DllFileName);
             bool hasDll = UpdatePackageApplier.TryExtractFile(job.ZipPath, FridaGadgetAssets.DllFileName, newDll);
+            if (!hasDll)
+                throw new InvalidDataException($"The update package does not contain {FridaGadgetAssets.DllFileName}.");
+
+            // Re-verify the extracted EXE and DLL against the ECDSA-signed file hashes
+            // so any tampering before elevated replacement is rejected.
+            UpdateSignatureVerifier.VerifyExtractedBinarySha256(
+                newExe, job.Signature!.Files[UpdatePackageApplier.ExeFileName], UpdatePackageApplier.ExeFileName);
+            UpdateSignatureVerifier.VerifyExtractedBinarySha256(
+                newDll, job.Signature.Files[FridaGadgetAssets.DllFileName], FridaGadgetAssets.DllFileName);
 
             string targetExe = Path.Combine(installDirectory, exeFileName);
             if (!File.Exists(targetExe) ||
@@ -555,6 +580,7 @@ internal sealed class AppSelfUpdater
         public string Tag { get; set; } = string.Empty;
         public string ZipPath { get; set; } = string.Empty;
         public string Sha256 { get; set; } = string.Empty;
+        public WindowsUpdateSignature? Signature { get; set; }
         public string InstallDirectory { get; set; } = string.Empty;
         public string ExeFileName { get; set; } = UpdatePackageApplier.ExeFileName;
         public string[] LaunchArgs { get; set; } = [];

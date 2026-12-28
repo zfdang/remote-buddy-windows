@@ -210,7 +210,7 @@ public class AppSelfUpdaterTests
             var dllEntry = archive.CreateEntry(FridaGadgetAssets.RelativeDllPath, CompressionLevel.NoCompression);
             using (var stream = dllEntry.Open()) stream.Write(newDllBytes);
         }
-        string sha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zipPath))).ToLowerInvariant();
+        var (sha, signature, publicKeys) = SignTestZip(zipPath, tag);
         string resultDir = Path.Combine(profileDir, "RemoteBuddy");
         Directory.CreateDirectory(resultDir);
         string resultPath = Path.Combine(resultDir, AppSelfUpdater.ResultFileName);
@@ -220,6 +220,7 @@ public class AppSelfUpdaterTests
             Tag = tag,
             ZipPath = zipPath,
             Sha256 = sha,
+            Signature = signature,
             InstallDirectory = installDir,
             ExeFileName = UpdatePackageApplier.ExeFileName,
             LaunchArgs = [],
@@ -253,7 +254,7 @@ public class AppSelfUpdaterTests
                     CreateNoWindow = true
                 };
                 return System.Diagnostics.Process.Start(relaunch);
-            });
+            }, trustedPublicKeys: publicKeys);
 
             Assert.Contains("\"Success\":false", File.ReadAllText(resultPath));
             Assert.Equal(oldExeBytes, File.ReadAllBytes(targetExe));
@@ -299,6 +300,7 @@ public class AppSelfUpdaterTests
                 Tag = "v26-12-23.396",
                 ZipPath = zipPath,
                 Sha256 = validSha,
+                Signature = CreateDummySignature(),
                 InstallDirectory = installDir,
                 ExeFileName = UpdatePackageApplier.ExeFileName,
                 LaunchArgs = ["--minimized", "--apply-update=C:\\evil.json", "--custom"],
@@ -310,6 +312,10 @@ public class AppSelfUpdaterTests
             var valid = CreateValidJob();
             AppSelfUpdater.ValidateJob(valid, jobPath, tempRoot);
             Assert.Equal(["--minimized", "--custom"], valid.LaunchArgs);
+
+            var missingSignature = CreateValidJob();
+            missingSignature.Signature = null;
+            Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(missingSignature, jobPath, tempRoot));
 
             var badTag = CreateValidJob();
             badTag.Tag = "not-a-tag";
@@ -472,6 +478,7 @@ public class AppSelfUpdaterTests
             Tag = tag,
             ZipPath = zipPath,
             Sha256 = new string('b', 64),
+            Signature = CreateDummySignature(),
             InstallDirectory = nonExistentInstallDir,
             ExeFileName = UpdatePackageApplier.ExeFileName,
             LaunchArgs = [],
@@ -521,10 +528,11 @@ public class AppSelfUpdaterTests
         using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
         {
             var entry = archive.CreateEntry(UpdatePackageApplier.ExeFileName);
-            using var stream = entry.Open();
-            stream.Write(validIdentityExe);
+            using (var stream = entry.Open()) stream.Write(validIdentityExe);
+            var dllEntry = archive.CreateEntry(FridaGadgetAssets.RelativeDllPath);
+            using (var stream = dllEntry.Open()) stream.Write(Encoding.UTF8.GetBytes("signed-gadget-dll"));
         }
-        string sha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zipPath))).ToLowerInvariant();
+        var (sha, signature, publicKeys) = SignTestZip(zipPath, tag);
         string resultDir = Path.Combine(profileDir, "RemoteBuddy");
         Directory.CreateDirectory(resultDir);
         string resultPath = Path.Combine(resultDir, AppSelfUpdater.ResultFileName);
@@ -535,6 +543,7 @@ public class AppSelfUpdaterTests
             Tag = tag,
             ZipPath = zipPath,
             Sha256 = sha,
+            Signature = signature,
             InstallDirectory = installDir,
             ExeFileName = UpdatePackageApplier.ExeFileName,
             LaunchArgs = ["--minimized"],
@@ -556,7 +565,7 @@ public class AppSelfUpdaterTests
                     CreateNoWindow = true
                 };
                 return System.Diagnostics.Process.Start(probe);
-            });
+            }, trustedPublicKeys: publicKeys);
 
             Assert.True(File.Exists(resultPath));
             Assert.Contains("\"Success\":true", File.ReadAllText(resultPath));
@@ -614,7 +623,7 @@ public class AppSelfUpdaterTests
             var dllEntry = archive.CreateEntry(FridaGadgetAssets.RelativeDllPath, CompressionLevel.NoCompression);
             using (var stream = dllEntry.Open()) stream.Write(gadgetBytes);
         }
-        string sha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zipPath))).ToLowerInvariant();
+        var (sha, signature, publicKeys) = SignTestZip(zipPath, tag);
         string resultDir = Path.Combine(profileDir, "RemoteBuddy");
         Directory.CreateDirectory(resultDir);
         string resultPath = Path.Combine(resultDir, AppSelfUpdater.ResultFileName);
@@ -624,6 +633,7 @@ public class AppSelfUpdaterTests
             Tag = tag,
             ZipPath = zipPath,
             Sha256 = sha,
+            Signature = signature,
             InstallDirectory = installDir,
             ExeFileName = UpdatePackageApplier.ExeFileName,
             LaunchArgs = [],
@@ -643,7 +653,7 @@ public class AppSelfUpdaterTests
                     CreateNoWindow = true
                 };
                 return System.Diagnostics.Process.Start(probe);
-            });
+            }, trustedPublicKeys: publicKeys);
 
             Assert.Contains("\"Success\":true", File.ReadAllText(resultPath));
             Assert.True(FridaGadgetAssets.VerifyDllHash(targetDll, out _));
@@ -684,7 +694,7 @@ public class AppSelfUpdaterTests
             var dllEntry = archive.CreateEntry(FridaGadgetAssets.RelativeDllPath, CompressionLevel.NoCompression);
             using (var stream = dllEntry.Open()) stream.Write(upgradedGadgetBytes);
         }
-        string sha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zipPath))).ToLowerInvariant();
+        var (sha, signature, publicKeys) = SignTestZip(zipPath, tag);
         string resultDir = Path.Combine(profileDir, "RemoteBuddy");
         Directory.CreateDirectory(resultDir);
         string resultPath = Path.Combine(resultDir, AppSelfUpdater.ResultFileName);
@@ -694,6 +704,7 @@ public class AppSelfUpdaterTests
             Tag = tag,
             ZipPath = zipPath,
             Sha256 = sha,
+            Signature = signature,
             InstallDirectory = installDir,
             ExeFileName = UpdatePackageApplier.ExeFileName,
             LaunchArgs = [],
@@ -713,7 +724,7 @@ public class AppSelfUpdaterTests
                     CreateNoWindow = true
                 };
                 return System.Diagnostics.Process.Start(probe);
-            });
+            }, trustedPublicKeys: publicKeys);
 
             Assert.Contains("\"Success\":true", File.ReadAllText(resultPath));
             Assert.Equal(upgradedGadgetBytes, File.ReadAllBytes(targetDll));
@@ -726,6 +737,114 @@ public class AppSelfUpdaterTests
             if (Directory.Exists(profileDir)) Directory.Delete(profileDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void ApplyUpdateRejectsUntrustedOrTamperedSignature()
+    {
+        string updaterTempRoot = Path.Combine(Path.GetTempPath(), "RemoteBuddy-Updates");
+        string tag = "v26-12-23." + Random.Shared.Next(500, 999);
+        string jobDir = Path.Combine(updaterTempRoot, $"test-{Guid.NewGuid():N}");
+        string profileDir = CreateTempDirectory();
+        string installDir = Path.Combine(profileDir, "install");
+        Directory.CreateDirectory(jobDir);
+        Directory.CreateDirectory(installDir);
+
+        byte[] validIdentityExe = File.ReadAllBytes(typeof(AppSelfUpdater).Assembly.Location);
+        byte[] originalExe = [.. validIdentityExe, .. Encoding.UTF8.GetBytes("original")];
+        string targetExe = Path.Combine(installDir, UpdatePackageApplier.ExeFileName);
+        File.WriteAllBytes(targetExe, originalExe);
+        string targetDll = Path.Combine(installDir, FridaGadgetAssets.DllFileName);
+        File.WriteAllText(targetDll, "old-gadget-dll");
+
+        string zipPath = Path.Combine(jobDir, $"Remote_Buddy_Windows_{tag}_x64.zip");
+        using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            var exeEntry = archive.CreateEntry(UpdatePackageApplier.ExeFileName, CompressionLevel.NoCompression);
+            using (var stream = exeEntry.Open()) stream.Write(validIdentityExe);
+            var dllEntry = archive.CreateEntry(FridaGadgetAssets.RelativeDllPath, CompressionLevel.NoCompression);
+            using (var stream = dllEntry.Open()) stream.Write(Encoding.UTF8.GetBytes("tampered-dll"));
+        }
+        var (sha, signature, _) = SignTestZip(zipPath, tag);
+        var (_, _, differentKeys) = SignTestZip(zipPath, tag);
+        string resultDir = Path.Combine(profileDir, "RemoteBuddy");
+        Directory.CreateDirectory(resultDir);
+        string resultPath = Path.Combine(resultDir, AppSelfUpdater.ResultFileName);
+        string jobPath = Path.Combine(jobDir, AppSelfUpdater.JobFileName);
+        var job = new AppSelfUpdater.UpdateJob
+        {
+            Tag = tag,
+            ZipPath = zipPath,
+            Sha256 = sha,
+            Signature = signature,
+            InstallDirectory = installDir,
+            ExeFileName = UpdatePackageApplier.ExeFileName,
+            LaunchArgs = [],
+            OldPid = int.MaxValue,
+            TempDirectory = jobDir,
+            ResultPath = resultPath
+        };
+        File.WriteAllText(jobPath, System.Text.Json.JsonSerializer.Serialize(job));
+
+        try
+        {
+            AppSelfUpdater.ApplyUpdate(jobPath, trustedPublicKeys: differentKeys);
+
+            Assert.Contains("\"Success\":false", File.ReadAllText(resultPath));
+            Assert.Equal(originalExe, File.ReadAllBytes(targetExe));
+            Assert.Equal("old-gadget-dll", File.ReadAllText(targetDll));
+        }
+        finally
+        {
+            if (Directory.Exists(jobDir)) Directory.Delete(jobDir, recursive: true);
+            if (Directory.Exists(profileDir)) Directory.Delete(profileDir, recursive: true);
+        }
+    }
+
+    private static (string ZipSha256, WindowsUpdateSignature Signature, IReadOnlyDictionary<string, string> PublicKeys) SignTestZip(
+        string zipPath,
+        string tag,
+        string keyId = UpdateSignatureVerifier.DefaultKeyId)
+    {
+        byte[] zipBytes = File.ReadAllBytes(zipPath);
+        string zipSha256 = Convert.ToHexString(SHA256.HashData(zipBytes)).ToLowerInvariant();
+        var files = new Dictionary<string, string>(StringComparer.Ordinal);
+        using (var archive = ZipFile.OpenRead(zipPath))
+        {
+            foreach (var entry in archive.Entries)
+            {
+                string name = entry.FullName.Replace('\\', '/');
+                if (name.EndsWith('/')) continue;
+                if (UpdateSignatureVerifier.RequiredSignedFiles.Contains(name, StringComparer.Ordinal))
+                {
+                    using var stream = entry.Open();
+                    files[name] = UpdateSignatureVerifier.ComputeStreamSha256(stream);
+                }
+            }
+        }
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string publicKeyBase64 = Convert.ToBase64String(ecdsa.ExportSubjectPublicKeyInfo());
+        byte[] payload = UpdateSignatureVerifier.BuildCanonicalPayload(
+            keyId, tag, Path.GetFileName(zipPath), zipBytes.LongLength, zipSha256, files);
+        byte[] sigBytes = ecdsa.SignData(payload, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        var signature = new WindowsUpdateSignature(
+            UpdateSignatureVerifier.SupportedVersion,
+            UpdateSignatureVerifier.SupportedAlgorithm,
+            keyId,
+            files,
+            Convert.ToBase64String(sigBytes));
+        return (zipSha256, signature, new Dictionary<string, string>(StringComparer.Ordinal) { [keyId] = publicKeyBase64 });
+    }
+
+    private static WindowsUpdateSignature CreateDummySignature() => new(
+        UpdateSignatureVerifier.SupportedVersion,
+        UpdateSignatureVerifier.SupportedAlgorithm,
+        UpdateSignatureVerifier.DefaultKeyId,
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [UpdatePackageApplier.ExeFileName] = new string('1', 64),
+            [FridaGadgetAssets.DllFileName] = new string('2', 64)
+        },
+        Convert.ToBase64String(new byte[] { 1, 2, 3, 4 }));
 
     private static string CreateTempDirectory()
     {
