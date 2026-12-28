@@ -319,7 +319,23 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Border Background="{DynamicResource Palette_1B3C5E}" Padding="5,9" CornerRadius="0,0,8,8">
+                    <Border x:Name="BehaviorPanel" Background="{DynamicResource Palette_1B3C5E}" Padding="5,9">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="8"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsEditingSingleClick}" Value="True">
+                                        <Setter Property="CornerRadius" Value="0,8,8,8"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsEditingLongPress}" Value="True">
+                                        <Setter Property="CornerRadius" Value="8,0,8,8"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsEditingSingleClickOnly}" Value="True">
+                                        <Setter Property="CornerRadius" Value="0,0,8,8"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
                         <Grid>
                             <StackPanel Margin="6,2" Visibility="{Binding IsDirectPassthroughLockActive, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <TextBlock Text="{Binding DirectPassthroughActiveNote}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextBrush}"/>

@@ -159,6 +159,12 @@ public sealed class MappingDetailTests : IDisposable
                 Assert.True(bar.Width > 500 && bar.Height >= 38);
                 Assert.Equal(3, page.GestureSelector.Items.Count);
                 Assert.Equal(categoryWidth, page.CategoryColumn.ActualWidth);
+                Assert.Equal(new CornerRadius(0, 8, 8, 8), page.BehaviorPanel.CornerRadius);
+                _vm.ViewGesture(ButtonTrigger.DoubleClick);
+                Assert.Equal(new CornerRadius(8), page.BehaviorPanel.CornerRadius);
+                _vm.ViewGesture(ButtonTrigger.LongPress);
+                Assert.Equal(new CornerRadius(8, 0, 8, 8), page.BehaviorPanel.CornerRadius);
+                _vm.ViewGesture(ButtonTrigger.SingleClick);
                 _vm.SelectAction(ButtonAction.DirectPassthrough);
                 Assert.Equal(bar, Bounds(page.BehaviorBar));
                 _vm.ViewGesture(ButtonTrigger.DoubleClick);
@@ -178,6 +184,9 @@ public sealed class MappingDetailTests : IDisposable
                 Assert.Equal(apply, Bounds(page.ApplyButton));
                 Assert.True(page.ActionScroll.VerticalOffset > 0);
                 Assert.Equal(bar, Bounds(page.BehaviorBar));
+                _vm.DetailDevice = _vm.Devices[1];
+                _vm.EditorKey = RemoteButton.Back;
+                Assert.Equal(new CornerRadius(0, 0, 8, 8), page.BehaviorPanel.CornerRadius);
                 page.DataContext = null;
             }
             catch (Exception ex)
