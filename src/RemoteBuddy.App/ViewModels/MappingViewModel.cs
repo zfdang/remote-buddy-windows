@@ -169,6 +169,7 @@ public partial class MappingGestureViewModel : ObservableObject
         ButtonAction.Disabled or ButtonAction.DirectPassthrough => false,
         ButtonAction.CustomShortcut => !string.IsNullOrWhiteSpace(_configured.Shortcut),
         ButtonAction.CustomShortcutSequence => !string.IsNullOrWhiteSpace(_configured.Shortcut) && !string.IsNullOrWhiteSpace(_configured.SecondaryShortcut),
+        ButtonAction.SelectVoiceMode => _configured.VoiceModeIndex is >= 0 and < VoiceInputModes.Limit,
         ButtonAction.OpenUrl => !string.IsNullOrWhiteSpace(_configured.Url),
         ButtonAction.OpenCustomApplication => !string.IsNullOrWhiteSpace(_configured.ApplicationProfileId),
         ButtonAction.TextSnippet => !string.IsNullOrWhiteSpace(_configured.Text),
@@ -1435,7 +1436,8 @@ public partial class MappingViewModel : ObservableObject
             single,
             ResolveCustomApplicationName,
             detailed,
-            SelectedDevice?.ModelType);
+            SelectedDevice?.ModelType,
+            _config.Current.VoiceInputModes);
     }
 
     private string? ResolveCustomApplicationName(string? profileId)
@@ -1845,7 +1847,9 @@ public partial class MappingViewModel : ObservableObject
 
         var installedApps = _installedAppsOverride ?? WindowsApplicationLauncher.DetectInstalledPresetApplications();
         var currentAction = EditingConfiguredAction.Action;
-        var pickerActions = ButtonActionCatalog.GetPickerActions(installedApps, currentAction, btn, trig, modelType);
+        var modes = _config.Current.VoiceInputModes;
+        var pickerActions = ButtonActionCatalog.GetPickerActions(
+            installedApps, currentAction, btn, trig, modelType, modes.Entries.Count);
 
         OnPropertyChanged(nameof(ActionCategories));
         foreach (var action in pickerActions.OrderByDescending(a => a == ButtonAction.OpenCustomApplication))
@@ -1935,6 +1939,12 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(UseUsbIpForCustomShortcut));
         OnPropertyChanged(nameof(CustomShortcutUsbIpHelpText));
         OnPropertyChanged(nameof(ShowCustomShortcutUsbIpAdminHint));
+        OnPropertyChanged(nameof(ShowVoiceModeEditor));
+        OnPropertyChanged(nameof(VoiceModeChoices));
+        OnPropertyChanged(nameof(TargetVoiceModeIndex));
+        OnPropertyChanged(nameof(HasVoiceModeChoices));
+        OnPropertyChanged(nameof(ShowVoiceModePlaceholder));
+        OnPropertyChanged(nameof(VoiceModePlaceholder));
         OnPropertyChanged(nameof(ShowOpenUrlEditor));
         OnPropertyChanged(nameof(ShowTextSnippetEditor));
         OnPropertyChanged(nameof(ShowCustomApplicationEditor));

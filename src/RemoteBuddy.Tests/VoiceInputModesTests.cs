@@ -27,11 +27,13 @@ public class VoiceInputModesTests
         Assert.True(modes.Save(new VoiceInputMode { Tool = TargetInputTool.WeChatInput, Shortcut = "Ctrl+F5", Name = "  微信听写  " }, 0));
         Assert.True(modes.Save(new VoiceInputMode { Tool = TargetInputTool.DoubaoInput, Shortcut = "RAlt", TriggerMode = VoiceTriggerMode.HoldToTalk }, 1));
         Assert.True(modes.Save(new VoiceInputMode { Tool = TargetInputTool.WindowsDictation, Shortcut = "Win+H", TriggerMode = VoiceTriggerMode.ClickToToggle }, 2));
+        Assert.True(modes.Save(new VoiceInputMode { Tool = TargetInputTool.Typeless, Shortcut = "Ctrl+Alt+V" }, 3));
+        Assert.True(modes.Save(new VoiceInputMode { Tool = TargetInputTool.DoubaoInput, Shortcut = "Ctrl+F8" }, 4));
         Assert.False(modes.CanAdd);
-
-        // A 4th entry is rejected.
-        Assert.False(modes.Save(new VoiceInputMode { Tool = TargetInputTool.Typeless, Shortcut = "Ctrl+Alt+V" }, 3));
-        Assert.Equal(3, modes.Entries.Count);
+        Assert.False(modes.Save(new VoiceInputMode { Tool = TargetInputTool.Typeless, Shortcut = "Ctrl+Alt+V" }, 5));
+        Assert.Equal(5, modes.Entries.Count);
+        Assert.True(modes.RemoveAt(4));
+        Assert.True(modes.RemoveAt(3));
         Assert.Equal("微信听写", modes.Entries[0].Name);
 
         // Selecting index 1 and removing index 0 shifts ActiveIndex to keep Doubao active.
@@ -51,6 +53,31 @@ public class VoiceInputModesTests
         // The final remaining mode cannot be removed.
         Assert.False(modes.RemoveAt(0));
         Assert.Single(modes.Entries);
+    }
+
+    [Fact]
+    public void DirectVoiceActionUsesOneParameterAndOnlyAppearsWithAvailableModes()
+    {
+        const ButtonAction action = ButtonAction.SelectVoiceMode;
+        for (int count = 0; count <= 5; count++)
+        {
+            var choices = ButtonActionCatalog.GetPickerActions(
+                new HashSet<PresetApplication>(), ButtonAction.Disabled, voiceModeCount: count);
+            Assert.Equal(count == 0 ? 0 : 1, choices.Count(a => a == action));
+        }
+        Assert.Equal(ButtonActionCategory.Voice, ButtonActionCatalog.GetCategory(action));
+        Assert.False(ButtonActionCatalog.CanRepeatOnHold(action));
+        Assert.False(ButtonActionCatalog.ShowsSuccessFeedback(action));
+        var configured = new ConfiguredButtonAction { Action = action, VoiceModeIndex = 4 };
+        Assert.Equal(4, configured.Clone().VoiceModeIndex);
+        var changed = configured.Clone();
+        changed.VoiceModeIndex = 0;
+        Assert.NotEqual(configured, changed);
+        changed.Action = ButtonAction.CycleVoiceInputMode;
+        changed.Normalize();
+        Assert.Null(changed.VoiceModeIndex);
+        Assert.Contains(AppLocalization.Get("VoiceMode_Unavailable"),
+            ButtonActionCatalog.VoiceModeSummary(4, new VoiceInputModes()));
     }
 
     [Fact]

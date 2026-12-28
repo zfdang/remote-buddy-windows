@@ -136,7 +136,6 @@
                                                             <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                                    <Setter Property="Text" Value="✓"/>
                                                                     <Setter Property="Foreground" Value="White"/>
                                                                 </DataTrigger>
                                                             </Style.Triggers>

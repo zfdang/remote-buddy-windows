@@ -2489,6 +2489,11 @@ public class MainViewModelTests
                         {
                             Button = RemoteButton.Home,
                             SingleClick = new ConfiguredButtonAction { Action = ButtonAction.CycleVoiceInputMode }
+                        },
+                        new ButtonMapping
+                        {
+                            Button = RemoteButton.Back,
+                            SingleClick = new ConfiguredButtonAction { Action = ButtonAction.SelectVoiceMode, VoiceModeIndex = 4 }
                         }
                     ]
                 });
@@ -2565,6 +2570,45 @@ public class MainViewModelTests
             Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
             Assert.Equal(TargetInputTool.WeChatInput, config.Current.InputTool.Tool);
             Assert.Equal(2, new ConfigService(path).Current.VoiceInputModes.Entries.Count);
+
+            config.Update(cfg =>
+            {
+                for (int i = 2; i < 5; i++)
+                    cfg.VoiceInputModes.Save(new VoiceInputMode
+                    {
+                        Tool = TargetInputTool.DoubaoInput, Shortcut = $"Ctrl+F{i}", Name = $"听写 {i + 1}"
+                    }, i);
+            });
+            bluetooth.RaiseVoiceSessionStarted(address);
+            PressFifthButton();
+            Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
+            PressCycleButton(); // Wrap from the queued fifth mode to the active first mode.
+            Assert.Equal("当前已是「微信听写」", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
+            bluetooth.RaiseVoiceSessionEnded(address);
+            Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
+
+            bluetooth.RaiseVoiceSessionStarted(address);
+            PressFifthButton();
+            Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
+            bluetooth.RaiseVoiceSessionEnded(address);
+            Assert.Equal(4, new ConfigService(path).Current.VoiceInputModes.ActiveIndex);
+            Assert.Contains("听写 5", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
+            PressFifthButton();
+            Assert.Equal(ActionFeedbackKind.Status, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            Assert.Equal("当前已是「听写 5」", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
+            Assert.Equal(4, config.Current.VoiceInputModes.ActiveIndex);
+            PressCycleButton();
+            Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
+            Assert.True(vm.DeleteVoiceInputMode(4));
+            PressFifthButton();
+            Assert.Equal(AppLocalization.Get("VoiceMode_Missing"), vm.ActionFeedbackCenter.CurrentPresentation?.Message);
+            Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
+
+            void PressFifthButton()
+            {
+                vm.HandleDeviceButton(address, RemoteButton.Back, true);
+                vm.HandleDeviceButton(address, RemoteButton.Back, false);
+            }
 
             void PressCycleButton()
             {

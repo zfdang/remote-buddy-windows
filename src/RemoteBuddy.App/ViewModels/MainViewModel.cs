@@ -2547,6 +2547,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 CycleVoiceInputMode();
                 break;
 
+            case ButtonAction.SelectVoiceMode:
+                if (assignment.VoiceModeIndex is not int index || index < 0 ||
+                    index >= _configService.Current.VoiceInputModes.Entries.Count)
+                {
+                    ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName, AppLocalization.Get("VoiceMode_Missing"));
+                    break;
+                }
+                SwitchVoiceInputMode(index);
+                break;
+
             case ButtonAction.DeleteLine:
                 LogDispatch("delete line", NativeInputSender.SendDeleteLine());
                 break;

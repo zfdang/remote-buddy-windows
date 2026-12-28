@@ -571,6 +571,32 @@
                             </Grid>
 
                             <StackPanel Visibility="{Binding ShowParameters, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="0" Margin="0,6,0,2"
+                                        Visibility="{Binding ShowVoiceModeEditor, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="4"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Background="{DynamicResource Palette_007ACC}" CornerRadius="7,0,0,7"/>
+                                        <DockPanel Grid.Column="1" Margin="14,12">
+                                            <TextBlock Text="{resources:Loc VoiceMode_Target}" Foreground="{DynamicResource PrimaryTextBrush}"
+                                                       Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                            <Grid>
+                                                <ComboBox ItemsSource="{Binding VoiceModeChoices}"
+                                                          SelectedIndex="{Binding TargetVoiceModeIndex, Mode=TwoWay}"
+                                                          IsEnabled="{Binding HasVoiceModeChoices}"
+                                                          IsSynchronizedWithCurrentItem="False"
+                                                          AutomationProperties.Name="{resources:Loc VoiceMode_Target}"/>
+                                                <TextBlock Text="{Binding VoiceModePlaceholder}"
+                                                           Foreground="{DynamicResource SecondaryTextBrush}"
+                                                           VerticalAlignment="Center" Margin="10,0,28,0"
+                                                           IsHitTestVisible="False"
+                                                           Visibility="{Binding ShowVoiceModePlaceholder, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                            </Grid>
+                                        </DockPanel>
+                                    </Grid>
+                                </Border>
                                 <!-- Layer 4: Inline Editor: Text Snippet -->
                                 <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="0" Margin="0,6,0,2"
                                         Visibility="{Binding ShowTextSnippetEditor, Converter={StaticResource BoolToVisibilityConverter}}">

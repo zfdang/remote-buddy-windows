@@ -33,6 +33,78 @@ public sealed class MappingDetailTests : IDisposable
     }
 
     [Fact]
+    public void VoiceModeChoiceIsSearchableAndSavesTheNumberedAction()
+    {
+        var config = new ConfigService(_path);
+        config.Current.Devices.Add(new RemoteDevice
+        {
+            Id = "voice", ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+        });
+        config.Current.SelectedDeviceId = "voice";
+        Assert.True(config.Current.VoiceInputModes.Save(new VoiceInputMode
+        {
+            Tool = TargetInputTool.DoubaoInput, Shortcut = "Ctrl+F8", Name = "豆包翻译"
+        }, 0));
+        Assert.True(config.Current.VoiceInputModes.Save(new VoiceInputMode
+        {
+            Tool = TargetInputTool.DoubaoInput, Shortcut = "Ctrl+F9", Name = "豆包整理"
+        }, 1));
+        var vm = new MappingViewModel(config);
+        vm.SetInstalledApplicationsForTest(new HashSet<PresetApplication>());
+        vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
+        vm.SelectCategory(ButtonActionCategory.Voice);
+        Assert.Equal(new[] { ButtonAction.CycleVoiceInputMode, ButtonAction.SelectVoiceMode },
+            vm.VisibleActionOptions.Select(item => item.Action));
+        vm.ActionSearch = "豆包翻译";
+        var option = Assert.Single(vm.VisibleActionOptions);
+        var original = vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).Clone();
+        vm.SelectAction(option.Action);
+        Assert.True(vm.ShowVoiceModeEditor);
+        Assert.True(vm.HasVoiceModeChoices);
+        Assert.True(vm.ShowVoiceModePlaceholder);
+        Assert.Equal(AppLocalization.Get("VoiceMode_Choose"), vm.VoiceModePlaceholder);
+        Assert.Equal(new[] { "1 · 豆包翻译", "2 · 豆包整理" }, vm.VoiceModeChoices);
+        Assert.False(vm.CanApplyForm);
+        vm.TargetVoiceModeIndex = 4;
+        Assert.False(vm.CanApplyForm);
+        vm.TargetVoiceModeIndex = 0;
+        Assert.False(vm.ShowVoiceModePlaceholder);
+        Assert.True(vm.CanApplyForm);
+        vm.CancelForm();
+        Assert.Equal(original, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick));
+        vm.SelectAction(option.Action);
+        vm.TargetVoiceModeIndex = 0;
+        vm.ApplyForm();
+        Assert.Contains("豆包翻译", vm.GetActionSummary(RemoteButton.Back, ButtonTrigger.SingleClick));
+        Assert.Equal(0, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).VoiceModeIndex);
+        vm.BeginEdit(RemoteButton.Back, ButtonTrigger.LongPress);
+        vm.SelectAction(option.Action);
+        vm.TargetVoiceModeIndex = 1;
+        vm.ApplyForm();
+        Assert.Equal(1, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.LongPress).VoiceModeIndex);
+        vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
+        Assert.Equal(0, vm.TargetVoiceModeIndex);
+        Assert.False(vm.ShowVoiceModePlaceholder);
+
+        // A saved direct mode whose slot no longer exists displays the Unavailable placeholder.
+        config.Current.Devices[0].Mappings
+            .Single(m => m.Button == RemoteButton.Back)
+            .SetConfiguredAction(ButtonTrigger.DoubleClick, new ConfiguredButtonAction
+            {
+                Action = ButtonAction.SelectVoiceMode,
+                VoiceModeIndex = 4
+            });
+        var reloadedVm = new MappingViewModel(config);
+        reloadedVm.SetInstalledApplicationsForTest(new HashSet<PresetApplication>());
+        reloadedVm.BeginEdit(RemoteButton.Back, ButtonTrigger.DoubleClick);
+        Assert.True(reloadedVm.ShowVoiceModeEditor);
+        Assert.Equal(-1, reloadedVm.TargetVoiceModeIndex);
+        Assert.True(reloadedVm.ShowVoiceModePlaceholder);
+        Assert.Equal(AppLocalization.Get("VoiceMode_Unavailable"), reloadedVm.VoiceModePlaceholder);
+    }
+
+    [Fact]
     public void BehaviorSwitchesLeaveOtherGesturesIntact()
     {
         _vm.BeginEdit(RemoteButton.Up, ButtonTrigger.DoubleClick);
