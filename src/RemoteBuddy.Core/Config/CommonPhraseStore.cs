@@ -347,6 +347,33 @@ public sealed class CommonPhraseStore
         NotifyChanged();
     }
 
+    public void ApplyMerge(PhraseMerge merge, long expectedRevision)
+    {
+        ArgumentNullException.ThrowIfNull(merge);
+        lock (_lock)
+        {
+            if (Revision != expectedRevision)
+            {
+                throw new BackupErrorException(BackupErrorCode.Stale);
+            }
+
+            try
+            {
+                var candidate = CloneArchive(merge.Draft);
+                PersistLocked(candidate);
+            }
+            catch (BackupErrorException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                throw new BackupErrorException(BackupErrorCode.Save, innerException: ex);
+            }
+        }
+        NotifyChanged();
+    }
+
     public static void ValidateArchive(CommonPhraseArchive archive)
     {
         if (archive.SchemaVersion != 2 || archive.Entries == null || archive.Bindings == null ||

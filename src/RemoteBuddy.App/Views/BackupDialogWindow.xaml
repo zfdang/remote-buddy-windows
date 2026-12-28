@@ -1,0 +1,175 @@
+<Window x:Class="RemoteBuddy.App.Views.BackupDialogWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:resources="clr-namespace:RemoteBuddy.App.Resources"
+        Title="{Binding WindowTitle}"
+        Width="560"
+        SizeToContent="Height"
+        MaxHeight="680"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Background="{DynamicResource PrimaryBackgroundBrush}"
+        Foreground="{DynamicResource PrimaryTextBrush}">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,14">
+            <DockPanel LastChildFill="True">
+                <Border DockPanel.Dock="Right"
+                        Background="{DynamicResource Palette_1B3C5E}"
+                        BorderBrush="{DynamicResource Palette_3399FF}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="8,3"
+                        VerticalAlignment="Center"
+                        Margin="10,0,0,0">
+                    <TextBlock Text="{Binding TargetRemoteBadge}" FontSize="11.5" Foreground="{DynamicResource Palette_4DA6FF}"/>
+                </Border>
+                <TextBlock Text="{Binding WindowTitle}" FontSize="18" FontWeight="SemiBold"
+                           Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <TextBlock Text="{Binding DescriptionText}" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}"
+                       TextWrapping="Wrap" Margin="0,8,0,0"/>
+        </StackPanel>
+
+        <!-- Export Mode -->
+        <StackPanel Grid.Row="1" Visibility="{Binding IsExportMode, Converter={StaticResource BoolToVisibilityConverter}}">
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="{Binding ExportSummaryText}" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,8"/>
+                    <TextBox Text="{Binding ExportJsonText, Mode=OneWay}"
+                             IsReadOnly="True"
+                             FontFamily="Consolas"
+                             FontSize="11.5"
+                             Height="180"
+                             TextWrapping="NoWrap"
+                             VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Auto"
+                             Padding="8,6"/>
+                </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource Palette_FFB347}"
+                    BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,12"
+                    Visibility="{Binding HasOmittedBindings, Converter={StaticResource BoolToVisibilityConverter}}">
+                <TextBlock Text="{Binding OmittedWarningText}" FontSize="12" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap"/>
+            </Border>
+        </StackPanel>
+
+        <!-- Import Mode -->
+        <StackPanel Grid.Row="1" Visibility="{Binding IsImportMode, Converter={StaticResource BoolToVisibilityConverter}}">
+            <DockPanel LastChildFill="False" Margin="0,0,0,10">
+                <Button DockPanel.Dock="Left" Content="{resources:Loc Backup_ChooseFile}" Padding="12,6" Click="OnChooseFileClick"/>
+                <Button DockPanel.Dock="Left" Content="{resources:Loc Backup_PasteClipboard}" Padding="12,6" Margin="8,0,0,0" Click="OnPasteClipboardClick"/>
+                <Button DockPanel.Dock="Right" Content="{resources:Loc Backup_ParsePasted}" Padding="12,6" Click="OnParsePastedClick"/>
+            </DockPanel>
+
+            <TextBox x:Name="PasteJsonTextBox"
+                     Text="{Binding PastedJsonText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     AcceptsReturn="True"
+                     FontFamily="Consolas"
+                     FontSize="11.5"
+                     Height="150"
+                     TextWrapping="Wrap"
+                     VerticalScrollBarVisibility="Auto"
+                     Padding="8,6"
+                     Margin="0,0,0,10"
+                     ToolTip="{resources:Loc Backup_PastePlaceholder}"
+                     AutomationProperties.Name="{resources:Loc Backup_PastePlaceholder}"/>
+
+            <Border Background="{DynamicResource Palette_1B3C5E}" BorderBrush="{DynamicResource Palette_3399FF}"
+                    BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,10"
+                    Visibility="{Binding HasPreview, Converter={StaticResource BoolToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding PreviewSummary}" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding PreviewDetail}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"
+                               TextWrapping="Wrap" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- Share Mode -->
+        <StackPanel Grid.Row="1" Visibility="{Binding IsShareMode, Converter={StaticResource BoolToVisibilityConverter}}">
+            <TextBlock Text="{resources:Loc Backup_Share_TopicLabel}" FontSize="12.5" FontWeight="SemiBold"
+                       Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+            <TextBox Text="{Binding ShareTopic, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     Padding="9,6" Margin="0,0,0,8"
+                     ToolTip="{resources:Loc Backup_Share_TopicPlaceholder}"
+                     AutomationProperties.Name="{resources:Loc Backup_Share_TopicLabel}"/>
+
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock Text="{resources:Loc Backup_Share_TitlePreview}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                    <TextBlock Text="{Binding ShareTitlePreview}" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                    <TextBlock Text="{Binding ExportSummaryText}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,6,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource Palette_FFB347}"
+                    BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10"
+                    Visibility="{Binding HasOmittedBindings, Converter={StaticResource BoolToVisibilityConverter}}">
+                <TextBlock Text="{Binding OmittedWarningText}" FontSize="12" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap"/>
+            </Border>
+
+            <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource Palette_FF6666}"
+                    BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10"
+                    Visibility="{Binding IsTooLargeToShare, Converter={StaticResource BoolToVisibilityConverter}}">
+                <TextBlock Text="{Binding ShareTooLargeWarning}" FontSize="12" Foreground="{DynamicResource Palette_FF6666}" TextWrapping="Wrap"/>
+            </Border>
+
+            <TextBlock Text="{resources:Loc Backup_Share_Hint}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"
+                       TextWrapping="Wrap" Margin="0,0,0,10"/>
+        </StackPanel>
+
+        <!-- Error / Status Messages -->
+        <TextBlock Grid.Row="2" Text="{Binding ErrorMessage}" FontSize="12.5" Foreground="{DynamicResource Palette_FF6666}"
+                   TextWrapping="Wrap" Margin="0,0,0,10"
+                   Visibility="{Binding HasError, Converter={StaticResource BoolToVisibilityConverter}}"/>
+
+        <TextBlock Grid.Row="3" Text="{Binding StatusMessage}" FontSize="12.5" Foreground="{DynamicResource Palette_83D8C4}"
+                   TextWrapping="Wrap" Margin="0,0,0,10"
+                   Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibilityConverter}}"/>
+
+        <!-- Footer Buttons -->
+        <DockPanel Grid.Row="4" LastChildFill="False" Margin="0,6,0,0">
+            <Button DockPanel.Dock="Right" Content="{resources:Loc Common_Close}" Padding="14,7" Margin="8,0,0,0"
+                    Click="OnCloseClick" IsCancel="True"/>
+
+            <!-- Export Actions -->
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
+                        Visibility="{Binding IsExportMode, Converter={StaticResource BoolToVisibilityConverter}}">
+                <Button Content="{resources:Loc Backup_CopyJson}" Padding="14,7" Margin="0,0,8,0" Click="OnCopyJsonClick"/>
+                <Button Content="{resources:Loc Backup_SaveToFile}" Padding="16,7" Foreground="White"
+                        Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
+                        Click="OnSaveToFileClick" IsDefault="True"/>
+            </StackPanel>
+
+            <!-- Import Actions -->
+            <Button DockPanel.Dock="Right" Content="{resources:Loc Backup_ConfirmImport}" Padding="16,7" Foreground="White"
+                    Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
+                    IsEnabled="{Binding CanConfirmImport}"
+                    Visibility="{Binding IsImportMode, Converter={StaticResource BoolToVisibilityConverter}}"
+                    Click="OnConfirmImportClick" IsDefault="True"/>
+
+            <!-- Share Actions -->
+            <Button DockPanel.Dock="Right" Content="{resources:Loc Backup_Share_Action}" Padding="16,7" Foreground="White"
+                    Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
+                    IsEnabled="{Binding CanShare}"
+                    Visibility="{Binding IsShareMode, Converter={StaticResource BoolToVisibilityConverter}}"
+                    Click="OnShareActionClick" IsDefault="True"/>
+        </DockPanel>
+    </Grid>
+</Window>

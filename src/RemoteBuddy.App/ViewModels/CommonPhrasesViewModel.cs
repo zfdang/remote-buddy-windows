@@ -56,7 +56,15 @@ public partial class CommonPhrasesViewModel : ObservableObject
 {
     private readonly CommonPhraseStore _store;
     private readonly Func<RemoteModelType?> _getRemoteModel;
+    private readonly Func<RemoteDevice?>? _getSelectedDevice;
     private readonly Action _returnToMapping;
+
+    internal CommonPhraseStore Store => _store;
+    public RemoteDevice? SelectedDevice => _getSelectedDevice?.Invoke();
+    public string SelectedRemoteDisplayText => SelectedDevice is { } device
+        ? AppLocalization.Format("CommonPhrases_SelectedRemote", device.DisplayName)
+        : string.Empty;
+    public bool HasSelectedRemoteDisplayText => !string.IsNullOrEmpty(SelectedRemoteDisplayText);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AssignInstructionText))]
@@ -147,13 +155,20 @@ public partial class CommonPhrasesViewModel : ObservableObject
         OnPropertyChanged(nameof(CharacterCountText));
         OnPropertyChanged(nameof(WhitespaceHint));
         OnPropertyChanged(nameof(AssignInstructionText));
+        OnPropertyChanged(nameof(SelectedRemoteDisplayText));
+        OnPropertyChanged(nameof(HasSelectedRemoteDisplayText));
         Refresh();
     }
 
-    public CommonPhrasesViewModel(CommonPhraseStore store, Func<RemoteModelType?> getRemoteModel, Action returnToMapping)
+    public CommonPhrasesViewModel(
+        CommonPhraseStore store,
+        Func<RemoteModelType?> getRemoteModel,
+        Action returnToMapping,
+        Func<RemoteDevice?>? getSelectedDevice = null)
     {
         _store = store;
         _getRemoteModel = getRemoteModel;
+        _getSelectedDevice = getSelectedDevice;
         _returnToMapping = returnToMapping;
         _store.Changed += Refresh;
 
@@ -167,10 +182,21 @@ public partial class CommonPhrasesViewModel : ObservableObject
         Refresh();
     }
 
+    public void OnBackupImported()
+    {
+        SelectedButton = null;
+        LoadIntoEditor(_store.Archive.Entries.FirstOrDefault());
+        SetStatus(AppLocalization.Get("CommonPhrases_Imported"), isError: false);
+        Refresh();
+    }
+
     partial void OnSearchTextChanged(string value) => RebuildLibrary();
 
     public void Refresh()
     {
+        OnPropertyChanged(nameof(SelectedDevice));
+        OnPropertyChanged(nameof(SelectedRemoteDisplayText));
+        OnPropertyChanged(nameof(HasSelectedRemoteDisplayText));
         OnPropertyChanged(nameof(IsArchiveReadBlocked));
         OnPropertyChanged(nameof(CanUseArchive));
         OnPropertyChanged(nameof(ArchiveNotice));

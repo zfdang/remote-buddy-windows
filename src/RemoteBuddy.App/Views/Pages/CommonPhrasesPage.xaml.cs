@@ -3,10 +3,9 @@
 
 using System.Windows;
 using System.Windows.Controls;
-using Microsoft.Win32;
+using System.Windows.Controls.Primitives;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
-using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 
@@ -59,78 +58,62 @@ public partial class CommonPhrasesPage : UserControl
         }
     }
 
-    private async void OnImportClick(object sender, RoutedEventArgs e)
+    private void OnBackupMenuClick(object sender, RoutedEventArgs e)
     {
-        if (DataContext is not CommonPhrasesViewModel vm) return;
-        var dialog = new OpenFileDialog
-        {
-            Title = AppLocalization.Get("CommonPhrases_ImportDialogTitle"),
-            Filter = AppLocalization.Get("CommonPhrases_JsonFilter"),
-            CheckFileExists = true,
-            Multiselect = false
-        };
-        var owner = Window.GetWindow(this);
-        bool? picked = owner != null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
-        if (picked != true || string.IsNullOrWhiteSpace(dialog.FileName)) return;
-
-        if (!ModalConfirmationDialog.ConfirmWarning(
-                this,
-                AppLocalization.Get("CommonPhrases_ImportHint"),
-                AppLocalization.Get("CommonPhrases_ImportDialogTitle")))
-        {
-            return;
-        }
-
-        ((Button)sender).IsEnabled = false;
-        try
-        {
-            await vm.ImportFileAsync(dialog.FileName);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error("Failed to import common phrases file", ex, nameof(CommonPhrasesPage));
-            vm.StatusMessage = AppLocalization.Get("CommonPhrases_ImportReadFailed");
-            vm.IsStatusError = true;
-        }
-        finally
-        {
-            ((Button)sender).IsEnabled = true;
-        }
+        if (sender is not Button { ContextMenu: { } menu } button) return;
+        menu.PlacementTarget = button;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
     }
 
-    private async void OnExportClick(object sender, RoutedEventArgs e)
+    private void OnBackupExportClick(object sender, RoutedEventArgs e)
+    {
+        OpenBackupDialog(BackupDialogMode.Export);
+    }
+
+    private void OnBackupImportClick(object sender, RoutedEventArgs e)
+    {
+        OpenBackupDialog(BackupDialogMode.Import);
+    }
+
+    private void OnBackupShareClick(object sender, RoutedEventArgs e)
+    {
+        OpenBackupDialog(BackupDialogMode.Share);
+    }
+
+    private void OpenBackupDialog(BackupDialogMode mode)
     {
         if (DataContext is not CommonPhrasesViewModel vm) return;
-        var dialog = new SaveFileDialog
-        {
-            Title = AppLocalization.Get("CommonPhrases_ExportDialogTitle"),
-            Filter = AppLocalization.Get("CommonPhrases_JsonFilter"),
-            FileName = "common-phrases.json"
-        };
-        var owner = Window.GetWindow(this);
-        bool? picked = owner != null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
-        if (picked != true || string.IsNullOrWhiteSpace(dialog.FileName)) return;
 
-        ((Button)sender).IsEnabled = false;
+        var owner = Window.GetWindow(this);
+        var mainVm = owner?.DataContext as MainViewModel;
+        var dialogVm = BackupDialogViewModel.ForPhrases(
+            vm.Store,
+            vm.SelectedDevice,
+            mode);
+        var dialog = new BackupDialogWindow(dialogVm);
+        if (owner != null)
+        {
+            dialog.Owner = owner;
+        }
+
+        if (mainVm != null)
+        {
+            mainVm.IsModalConfirmationOpen = true;
+        }
         try
         {
-            await vm.ExportFileAsync(dialog.FileName);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error("Failed to export common phrases file", ex, nameof(CommonPhrasesPage));
-            vm.StatusMessage = AppLocalization.Get("CommonPhrases_ExportWriteFailed");
-            vm.IsStatusError = true;
+            if (dialog.ShowDialog() == true && dialog.ImportSucceeded)
+            {
+                vm.OnBackupImported();
+            }
         }
         finally
         {
-            ((Button)sender).IsEnabled = true;
+            if (mainVm != null)
+            {
+                mainVm.IsModalConfirmationOpen = false;
+            }
         }
     }
 }

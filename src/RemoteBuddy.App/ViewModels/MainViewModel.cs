@@ -440,7 +440,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             mode => RequestOpenWizard?.Invoke(mode),
             openNewRemoteProbe: () => RequestOpenNewRemoteProbe?.Invoke(null));
         MappingVm = new MappingViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode), Navigate, () => IsAdministratorForTest());
-        CommonPhrasesVm = new CommonPhrasesViewModel(_commonPhraseStore, () => MappingVm.SelectedDevice?.ModelType, () => Navigate("Mapping"));
+        CommonPhrasesVm = new CommonPhrasesViewModel(
+            _commonPhraseStore,
+            () => MappingVm.SelectedDevice?.ModelType,
+            () => Navigate("Mapping"),
+            () => MappingVm.SelectedDevice);
         DevicesVm.DevicesChanged += OnDevicesChanged;
         MappingVm.UsbKeyboardRequirementChanged += OnMappingsChanged;
         _usbKeyboardDriver = new UsbKeyboardDriverViewModel(
