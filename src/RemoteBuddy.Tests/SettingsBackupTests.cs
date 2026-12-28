@@ -280,6 +280,69 @@ public sealed class SettingsBackupTests : IDisposable
     }
 
     [Fact]
+    public void MappingsV1_RoundTripsVoiceModePositionsWithoutLocalModes()
+    {
+        var source = CreateDevice("source", RemoteModelType.GoogleGY3LE);
+        SetMapping(source, RemoteButton.Back, ButtonTrigger.SingleClick,
+            new ConfiguredButtonAction { Action = ButtonAction.SelectVoiceMode, VoiceModeIndex = 0 });
+        source.ApplicationButtonProfiles.Add(new ApplicationButtonProfile
+        {
+            ExecutablePath = @"C:\Apps\Code.exe",
+            Overrides =
+            [
+                new ButtonMapping
+                {
+                    Button = RemoteButton.Back,
+                    SingleClick = new ConfiguredButtonAction { Action = ButtonAction.SelectVoiceMode, VoiceModeIndex = 4 }
+                }
+            ]
+        });
+
+        var exported = MappingBackupCodec.Export(source, []);
+        Assert.Empty(exported.OmittedBindings);
+        Assert.Contains("\"voiceModeIndex\"", Encoding.UTF8.GetString(exported.Data));
+        var path = Path.Combine(_tempDir, "voice-mapping.json");
+        var config = new ConfigService(path);
+        var target = CreateDevice("target", source.ModelType);
+        config.Update(cfg => cfg.Devices.Add(target), save: true);
+        var envelope = SettingsBackupCodec.Decode(exported.Data, BackupKind.Mappings, target.ModelType);
+        var plan = MappingBackupCodec.PlanImport(target, [], envelope,
+            [new InstalledAppDescriptor("VS Code", @"D:\Tools\Code.exe")]);
+        Assert.Contains(plan.DiffItems, item => item.NewSummary.EndsWith(" 5", StringComparison.Ordinal));
+        MappingBackupCodec.ApplyImport(config, target, plan);
+
+        var saved = Assert.Single(new ConfigService(path).Current.Devices);
+        var global = saved.Mappings.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.SingleClick);
+        Assert.Equal(ButtonAction.SelectVoiceMode, global.Action);
+        Assert.Equal(0, global.VoiceModeIndex);
+        var app = Assert.Single(Assert.Single(saved.ApplicationButtonProfiles).Overrides).SingleClick;
+        Assert.Equal(ButtonAction.SelectVoiceMode, app?.Action);
+        Assert.Equal(4, app?.VoiceModeIndex);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(-1)]
+    [InlineData(VoiceInputModes.Limit)]
+    public void MappingsV1_OmitsInvalidVoiceModeOnExportAndRejectsItOnImport(int? index)
+    {
+        var device = CreateDevice("device", RemoteModelType.XiaomiRC001);
+        SetMapping(device, RemoteButton.Menu, ButtonTrigger.SingleClick,
+            new ConfiguredButtonAction { Action = ButtonAction.SelectVoiceMode, VoiceModeIndex = index });
+        var exported = MappingBackupCodec.Export(device, []);
+        Assert.Single(exported.OmittedBindings);
+        var envelope = SettingsBackupCodec.Decode(exported.Data, BackupKind.Mappings, device.ModelType);
+        var binding = Assert.Single(envelope.Scopes!).Bindings.Single(b => b.Button == "menu" && b.Trigger == "singleClick");
+        Assert.Equal(nameof(ButtonAction.Disabled), binding.Action);
+        Assert.Null(binding.VoiceModeIndex);
+
+        binding.Action = nameof(ButtonAction.SelectVoiceMode);
+        binding.VoiceModeIndex = index;
+        var error = Assert.Throws<BackupErrorException>(() => MappingBackupCodec.PlanImport(device, [], envelope, []));
+        Assert.Equal(BackupErrorCode.InvalidContent, error.Code);
+    }
+
+    [Fact]
     public void MappingsV1_SelectiveScopeExportAndImport_PreservesUnselectedGlobalAndAppScopes()
     {
         var sourceDevice = CreateDevice("dev-sel-src", RemoteModelType.XiaomiRC001);
