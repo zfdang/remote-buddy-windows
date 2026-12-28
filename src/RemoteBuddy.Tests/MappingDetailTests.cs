@@ -198,7 +198,8 @@ public sealed class MappingDetailTests : IDisposable
                 Assert.True(narrow.Right <= size.Width);
                 size = new Size(1050, 500);
                 var wide = Bounds(page.RestoreButton);
-                Assert.True(wide.Width > 260 && wide.Width > narrow.Width);
+                Assert.True(wide.Width > 260 && wide.Width > narrow.Width,
+                    $"language={language} narrow={narrow.Width:F1} wide={wide.Width:F1} cappedDesc={cappedDescription.Width:F1} size={size.Width:F1}");
                 Assert.True(wide.Right <= size.Width);
                 page.DataContext = null;
             }
