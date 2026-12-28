@@ -2583,6 +2583,7 @@ public class MainViewModelTests
             PressFifthButton();
             Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
             PressCycleButton(); // Wrap from the queued fifth mode to the active first mode.
+            Assert.Equal("当前已是「微信听写」", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
             bluetooth.RaiseVoiceSessionEnded(address);
             Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
 
@@ -2593,6 +2594,8 @@ public class MainViewModelTests
             Assert.Equal(4, new ConfigService(path).Current.VoiceInputModes.ActiveIndex);
             Assert.Contains("听写 5", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
             PressFifthButton();
+            Assert.Equal(ActionFeedbackKind.Status, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            Assert.Equal("当前已是「听写 5」", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
             Assert.Equal(4, config.Current.VoiceInputModes.ActiveIndex);
             PressCycleButton();
             Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);

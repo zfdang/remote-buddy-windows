@@ -69,6 +69,10 @@ public partial class MainViewModel
         if (index == modes.ActiveIndex)
         {
             CancelPendingVoiceModeChange();
+            ActionFeedbackCenter.RecordStatus(
+                nameof(ButtonAction.CycleVoiceInputMode),
+                AppLocalization.Format("VoiceMode_AlreadyActive", modes.Entries[index].DisplayName),
+                null);
             return false;
         }
 

@@ -96,6 +96,7 @@
   "VoiceMode_Hint_MappedPrefix": "当前切换按键：",
   "VoiceMode_Hint_MappedSuffix": "切换后持续生效。",
   "VoiceMode_NeedMore": "请先在「输入法集成」中添加第二个语音集成模式。",
+  "VoiceMode_AlreadyActive": "当前已是「{0}」",
   "VoiceMode_Switched": "已切换到 {0}",
   "Common_NotRead": "未读取",
   "Common_BytesFormat": "{0} 字节",

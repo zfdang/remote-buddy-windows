@@ -96,6 +96,7 @@
   "VoiceMode_Hint_MappedPrefix": "Switch shortcut:",
   "VoiceMode_Hint_MappedSuffix": "The selected mode stays active.",
   "VoiceMode_NeedMore": "Add a second voice integration mode in Integration first.",
+  "VoiceMode_AlreadyActive": "{0} is already active",
   "VoiceMode_Switched": "Switched to {0}",
   "Common_NotRead": "Not read",
   "Common_BytesFormat": "{0} bytes",
