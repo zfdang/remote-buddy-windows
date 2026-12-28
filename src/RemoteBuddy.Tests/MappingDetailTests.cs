@@ -95,12 +95,13 @@ public sealed class MappingDetailTests : IDisposable
                 Action = ButtonAction.SelectVoiceMode,
                 VoiceModeIndex = 4
             });
-        vm.LoadMappings();
-        vm.BeginEdit(RemoteButton.Back, ButtonTrigger.DoubleClick);
-        Assert.True(vm.ShowVoiceModeEditor);
-        Assert.Equal(-1, vm.TargetVoiceModeIndex);
-        Assert.True(vm.ShowVoiceModePlaceholder);
-        Assert.Equal(AppLocalization.Get("VoiceMode_Unavailable"), vm.VoiceModePlaceholder);
+        var reloadedVm = new MappingViewModel(config);
+        reloadedVm.SetInstalledApplicationsForTest(new HashSet<PresetApplication>());
+        reloadedVm.BeginEdit(RemoteButton.Back, ButtonTrigger.DoubleClick);
+        Assert.True(reloadedVm.ShowVoiceModeEditor);
+        Assert.Equal(-1, reloadedVm.TargetVoiceModeIndex);
+        Assert.True(reloadedVm.ShowVoiceModePlaceholder);
+        Assert.Equal(AppLocalization.Get("VoiceMode_Unavailable"), reloadedVm.VoiceModePlaceholder);
     }
 
     [Fact]
