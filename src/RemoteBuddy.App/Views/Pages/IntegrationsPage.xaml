@@ -1,6 +1,7 @@
 ﻿<UserControl x:Class="RemoteBuddy.App.Views.Pages.IntegrationsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:RemoteBuddy.App.Views.Controls"
              xmlns:resources="clr-namespace:RemoteBuddy.App.Resources">
     <UserControl.Resources>
         <DataTemplate x:Key="ToolCardTemplate">
@@ -35,40 +36,6 @@
                                FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="18" Margin="0"/>
                 </DockPanel>
             </Border>
-        </DataTemplate>
-        <DataTemplate x:Key="ShortcutScopeTemplate">
-            <StackPanel Margin="2,4,0,0">
-                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}"
-                           TextWrapping="Wrap" Margin="0,0,0,4"/>
-                <ItemsControl ItemsSource="{Binding Groups}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Margin="0,2">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="2*" MaxWidth="220"/>
-                                    <ColumnDefinition Width="3*"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" Margin="0,4,12,0"
-                                           Foreground="{DynamicResource PrimaryTextBrush}"/>
-                                <ItemsControl Grid.Column="1" ItemsSource="{Binding Shortcuts}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Button Content="{Binding DisplayLabel}" CommandParameter="{Binding}"
-                                                    Command="{Binding DataContext.OpenMappingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    ToolTip="{resources:Loc VoiceMode_Shortcuts_Open}"
-                                                    Background="{DynamicResource Palette_28007ACC}" Foreground="{DynamicResource Palette_4DA6FF}"
-                                                    Padding="9,3" Margin="0,0,6,4" FontWeight="SemiBold" FontSize="12"/>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </Grid>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
         </DataTemplate>
     </UserControl.Resources>
 
@@ -280,34 +247,50 @@
                     </ItemsControl>
                 </Border>
 
-                <DockPanel Margin="2,4,0,6" Visibility="{Binding HasVoiceModes, Converter={StaticResource BoolToVisibilityConverter}}">
-                    <Button DockPanel.Dock="Right" Style="{StaticResource HeaderLinkButtonStyle}"
-                            Content="{resources:Loc VoiceMode_Shortcuts_Open}" Command="{Binding OpenMappingCommand}"/>
-                    <TextBlock Text="{resources:Loc VoiceMode_Shortcuts}" FontSize="14" FontWeight="SemiBold"
-                               Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding ShortcutDeviceName}" Margin="10,0,8,0" TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
-                </DockPanel>
                 <TextBlock Text="{Binding VoiceModesHintText}"
                            FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"
+                           Margin="2,2,0,0"
                            Visibility="{Binding HasShortcuts, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
-                <ContentControl Content="{Binding GlobalShortcuts}" HorizontalContentAlignment="Stretch"
-                                ContentTemplate="{StaticResource ShortcutScopeTemplate}">
-                    <ContentControl.Style>
-                        <Style TargetType="ContentControl">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding GlobalShortcuts}" Value="{x:Null}">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </ContentControl.Style>
-                </ContentControl>
-                <Expander Header="{resources:Loc VoiceMode_Shortcuts_Apps}" Margin="0,6,0,0"
-                          Foreground="{DynamicResource PrimaryTextBrush}" HorizontalContentAlignment="Stretch"
-                          Visibility="{Binding HasApplicationShortcuts, Converter={StaticResource BoolToVisibilityConverter}}">
-                    <ItemsControl ItemsSource="{Binding ApplicationShortcuts}" ItemTemplate="{StaticResource ShortcutScopeTemplate}"/>
-                </Expander>
+                <ItemsControl ItemsSource="{Binding VoiceModeShortcutItems}"
+                              Margin="2,2,0,0"
+                              Visibility="{Binding HasShortcuts, Converter={StaticResource BoolToVisibilityConverter}}"
+                              AutomationProperties.AutomationId="integration.voice-mode-shortcuts">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <controls:ClampedWrapPanel HorizontalSpacing="6" VerticalSpacing="6"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid VerticalAlignment="Center"
+                                  AutomationProperties.Name="{Binding AccessibilityText}">
+                                <TextBlock Text="{Binding PrefixText}"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource SecondaryTextBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center"
+                                           Visibility="{Binding IsPill, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                                <Border Background="{DynamicResource Palette_28007ACC}"
+                                        CornerRadius="10"
+                                        Padding="9,3"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding IsPill, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock FontSize="11.5"
+                                               TextTrimming="CharacterEllipsis"
+                                               TextWrapping="NoWrap"
+                                               VerticalAlignment="Center"
+                                               ToolTip="{Binding AccessibilityText}">
+                                        <Run Text="{Binding ScopeTitle, Mode=OneWay}" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                        <Run Text="·" Foreground="{DynamicResource Palette_7A818D}"/>
+                                        <Run Text="{Binding GestureLabel, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource Palette_4DA6FF}"/>
+                                        <Run Text="→" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                        <Run Text="{Binding TargetTitle, Mode=OneWay}" FontWeight="Medium" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                    </TextBlock>
+                                </Border>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </StackPanel>
 
             <!-- Presets Section Header & Microphone Info Strip -->

@@ -459,8 +459,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             activateVoiceMode: index => SwitchVoiceInputMode(index),
             deleteVoiceMode: index => DeleteVoiceInputMode(index),
             isVoiceBusy: () => IsVoiceConfigurationBusy,
-            getSelectedDevice: () => MappingVm.SelectedDevice,
-            openMappingShortcut: MappingVm.OpenVoiceModeShortcut);
+            getSelectedDevice: () => MappingVm.SelectedDevice);
         EnvironmentVm = new EnvironmentViewModel(() => IsAdministratorForTest())
         {
             UsbKeyboardDriver = _usbKeyboardDriver,

@@ -57,11 +57,37 @@ public sealed class VoiceInputMode : IEquatable<VoiceInputMode>
 }
 
 public sealed record VoiceModeShortcut(
-    RemoteDevice Device, ApplicationButtonProfile? Profile, RemoteButton Button, ButtonTrigger Trigger,
-    ButtonAction Action, int? VoiceModeIndex)
+    ApplicationButtonProfile? Profile,
+    RemoteButton Button,
+    ButtonTrigger Trigger,
+    ButtonAction Action,
+    int? VoiceModeIndex)
 {
+    public string ScopeTitle
+    {
+        get
+        {
+            if (Profile == null) return AppLocalization.Get("Mapping_AppScope_All");
+            string name = Path.GetFileNameWithoutExtension(Profile.ExecutablePath);
+            return string.IsNullOrWhiteSpace(name)
+                ? (Profile.PackageFamilyName ?? Profile.ExecutablePath)
+                : name;
+        }
+    }
+
     public string DisplayLabel =>
         $"{RemoteButtonMetadata.GetDisplayName(Button)} · {GetTriggerDisplayName(Trigger)}";
+
+    public string GetTargetTitle(VoiceInputModes modes)
+    {
+        if (Action == ButtonAction.CycleVoiceInputMode)
+            return AppLocalization.Get("VoiceMode_Shortcuts_Cycle");
+        if (VoiceModeIndex is not int index || index < 0 || index >= VoiceInputModes.Limit)
+            return ButtonActionCatalog.GetDisplayName(ButtonAction.SelectVoiceMode);
+        if (index < modes.Entries.Count)
+            return modes.Entries[index].DisplayName;
+        return ButtonActionCatalog.VoiceModeSummary(index, modes);
+    }
 
     private static string GetTriggerDisplayName(ButtonTrigger trigger) => trigger switch
     {
