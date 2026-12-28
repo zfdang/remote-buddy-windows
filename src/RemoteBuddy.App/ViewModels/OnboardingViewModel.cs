@@ -449,6 +449,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowShortcutEditor))]
     [NotifyPropertyChangedFor(nameof(TranscriptionInstructions))]
     [NotifyPropertyChangedFor(nameof(CanConfirmExternalTranscription))]
+    [NotifyPropertyChangedFor(nameof(ExternalConfirmLabel))]
     [NotifyPropertyChangedFor(nameof(UsesUsbKeyboard))]
     [NotifyPropertyChangedFor(nameof(ShowUsbKeyboardWarning))]
     [NotifyPropertyChangedFor(nameof(UsbKeyboardWarningText))]
@@ -527,7 +528,11 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     public string InputToolSetupInstructions =>
         VoiceInputToolCatalog.Get(SelectedTool).FormatSetupInstructions(TriggerMode);
 
-    partial void OnSelectedToolChanged(TargetInputTool value) => RefreshInputToolPresets();
+    partial void OnSelectedToolChanged(TargetInputTool value)
+    {
+        ConfirmExternalTranscription = false;
+        RefreshInputToolPresets();
+    }
 
     private void RefreshInputToolPresets()
     {
@@ -680,6 +685,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public bool CanConfirmExternalTranscription =>
         VoiceInputToolCatalog.Get(SelectedTool).AllowExternalTranscriptionConfirmation;
+    public string ExternalConfirmLabel =>
+        AppLocalization.Get(VoiceInputToolCatalog.Get(SelectedTool).ExternalTranscriptionConfirmationLabelKey);
     public bool CanSkipSetup => Mode == WizardMode.Full && !_config.Current.HasCompletedOnboarding;
     public bool UsesUsbKeyboard => InputToolConfig.UsesUsbIp(SelectedTool);
     public bool ShowUsbKeyboardWarning => UsesUsbKeyboard && UsbKeyboardDriver?.NeedsAttention == true;
@@ -1196,6 +1203,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(VerificationConfigSummary));
         OnPropertyChanged(nameof(VerificationVoicePressHint));
         OnPropertyChanged(nameof(UsbKeyboardWarningText));
+        OnPropertyChanged(nameof(ExternalConfirmLabel));
         RefreshInputToolPresets();
         SyncShortcutOptionFromText(ShortcutText);
         UpdateConnectionStatusText();

@@ -1113,6 +1113,38 @@ public class ConvertersAndViewModelTests
     }
 
     [Fact]
+    public void ChatterflyAllowsExternalTranscriptionWithoutOnScreenText()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"vib-chatterfly-external-{Guid.NewGuid():N}.json"));
+        var bt = new DummyBluetoothManager();
+        using var vm = new OnboardingViewModel(config, bt, WizardMode.Integration);
+        vm.ApplyPreset("Chatterfly");
+        Assert.True(vm.CanConfirmExternalTranscription);
+        Assert.Contains("不把文字上屏", vm.ExternalConfirmLabel);
+        vm.NextStep();
+        Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
+
+        bt.RaiseVoiceSessionStarted();
+        vm.RecordVoiceShortcutDispatch(true);
+        bt.RaiseAudioLevel(0.5f);
+        bt.RaiseVoiceSessionEnded();
+        vm.NextStep();
+        Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
+        Assert.Contains("转写文本框内容不能为空", vm.ValidationError);
+
+        vm.ConfirmExternalTranscription = true;
+        vm.IsTranscriptionVerified = true;
+        Assert.True(vm.IsTranscriptCheckPassed);
+        vm.NextStep();
+        Assert.Equal(WizardStep.Complete, vm.CurrentWizardStep);
+
+        vm.ConfirmExternalTranscription = true;
+        vm.ApplyPreset("Custom");
+        Assert.Equal("第三方工具在自己的窗口显示结果", vm.ExternalConfirmLabel);
+        Assert.False(vm.ConfirmExternalTranscription);
+    }
+
+    [Fact]
     public void OnboardingViewModel_ChatterflyAndCustomTool_ConfigureAndVerifyEndToEnd()
     {
         string path = Path.Combine(Path.GetTempPath(), $"vib-tools-{Guid.NewGuid():N}.json");

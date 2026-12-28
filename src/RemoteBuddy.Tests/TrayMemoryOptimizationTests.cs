@@ -9,10 +9,12 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
+using RemoteBuddy.App.Views;
 using RemoteBuddy.App.Views.Controls;
 using RemoteBuddy.App.Views.Pages;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
+using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 using Xunit;
 
@@ -827,6 +829,190 @@ public class TrayMemoryOptimizationTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         thread.Join();
+
+        if (threadEx != null) throw threadEx;
+    }
+
+    [Fact]
+    public void TrayVoiceModeMenuBuilder_BuildsEmptyAndPopulatedStates()
+    {
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+            var emptyZh = TrayVoiceModeMenuBuilder.Build(new VoiceInputModes(), isEnabled: true);
+            Assert.True(emptyZh.IsEmpty);
+            Assert.Equal(AppLocalization.Get("Tray_Menu_VoiceInputMode_None"), emptyZh.EmptyLabel);
+
+            AppLocalization.SetLanguage(AppLocalization.EnglishCode);
+            var emptyEn = TrayVoiceModeMenuBuilder.Build(new VoiceInputModes(), isEnabled: true);
+            Assert.True(emptyEn.IsEmpty);
+            Assert.Equal(AppLocalization.Get("Tray_Menu_VoiceInputMode_None"), emptyEn.EmptyLabel);
+
+            var modes = new VoiceInputModes();
+            Assert.True(modes.Save(new VoiceInputMode
+            {
+                Tool = TargetInputTool.WeChatInput,
+                TriggerMode = VoiceTriggerMode.HoldToTalk,
+                Shortcut = "Ctrl+F5",
+                Name = "微信语音"
+            }, 0));
+            Assert.True(modes.Save(new VoiceInputMode
+            {
+                Tool = TargetInputTool.DoubaoInput,
+                TriggerMode = VoiceTriggerMode.HoldToTalk,
+                Shortcut = "RAlt",
+                Name = "豆包翻译"
+            }, 1));
+            Assert.True(modes.Select(1));
+
+            var enabledState = TrayVoiceModeMenuBuilder.Build(modes, isEnabled: true);
+            Assert.False(enabledState.IsEmpty);
+            Assert.Equal(["微信语音", "豆包翻译"], enabledState.Items.Select(i => i.DisplayName));
+            Assert.Equal([false, true], enabledState.Items.Select(i => i.IsActive));
+            Assert.All(enabledState.Items, item => Assert.True(item.IsEnabled));
+
+            var disabledState = TrayVoiceModeMenuBuilder.Build(modes, isEnabled: false);
+            Assert.All(disabledState.Items, item => Assert.False(item.IsEnabled));
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
+
+    [Fact]
+    public void TrayContextMenuWindow_VoiceModeSubmenu_PopulatesAndDispatchesSelection()
+    {
+        Exception? threadEx = null;
+        string previousLanguage = AppLocalization.LanguageSetting;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+
+                var emptyMenu = new TrayContextMenuWindow(_ => { }, TrayVoiceModeMenuBuilder.Build(new VoiceInputModes(), isEnabled: true));
+                var emptyBtn = Assert.Single(emptyMenu.VoiceModeSubmenuButtonsForTest);
+                Assert.False(emptyBtn.IsEnabled);
+                Assert.Equal(AppLocalization.Get("Tray_Menu_VoiceInputMode_None"), emptyBtn.Content);
+                emptyMenu.Close();
+
+                var modes = new VoiceInputModes();
+                modes.Save(new VoiceInputMode { Tool = TargetInputTool.WeChatInput, Shortcut = "Ctrl+F5", Name = "微信语音" }, 0);
+                modes.Save(new VoiceInputMode { Tool = TargetInputTool.DoubaoInput, Shortcut = "RAlt", Name = "豆包翻译" }, 1);
+                modes.Select(0);
+
+                var disabledMenu = new TrayContextMenuWindow(_ => { }, TrayVoiceModeMenuBuilder.Build(modes, isEnabled: false));
+                Assert.Equal(2, disabledMenu.VoiceModeSubmenuButtonsForTest.Count);
+                Assert.All(disabledMenu.VoiceModeSubmenuButtonsForTest, btn => Assert.False(btn.IsEnabled));
+                disabledMenu.Close();
+
+                int selected = 0;
+                var menu = new TrayContextMenuWindow(cmd => selected = cmd, TrayVoiceModeMenuBuilder.Build(modes, isEnabled: true));
+                menu.ShowAtCursor(120, 120);
+                menu.OpenVoiceModeSubmenuForTest();
+                Assert.True(menu.IsVoiceModeSubmenuOpenForTest);
+
+                Assert.Equal(2, menu.VoiceModeSubmenuButtonsForTest.Count);
+                var firstGrid = Assert.IsType<Grid>(menu.VoiceModeSubmenuButtonsForTest[0].Content);
+                var secondGrid = Assert.IsType<Grid>(menu.VoiceModeSubmenuButtonsForTest[1].Content);
+                Assert.Equal("✓", Assert.IsType<TextBlock>(firstGrid.Children[0]).Text);
+                Assert.Equal(string.Empty, Assert.IsType<TextBlock>(secondGrid.Children[0]).Text);
+
+                menu.SelectVoiceModeForTest(1);
+                Assert.Equal(TrayContextMenuWindow.CommandSelectVoiceModeBase + 1, selected);
+                Assert.False(menu.IsVoiceModeSubmenuOpenForTest);
+                Assert.False(menu.IsVisible);
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+            finally
+            {
+                AppLocalization.SetLanguage(previousLanguage);
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (threadEx != null) throw threadEx;
+    }
+
+    [Fact]
+    public void TrayMessageHost_VoiceModeCommand_SwitchesVoiceInputMode()
+    {
+        const uint wmTrayIcon = 0x0400 + 101;
+        const int wmRButtonUp = 0x0205;
+
+        Exception? threadEx = null;
+        string configPath = CreateTempConfigPath();
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                static void PumpDispatcher()
+                {
+                    var frame = new DispatcherFrame();
+                    Dispatcher.CurrentDispatcher.BeginInvoke(
+                        DispatcherPriority.Background,
+                        new Action(() => frame.Continue = false));
+                    Dispatcher.PushFrame(frame);
+                }
+
+                var config = new ConfigService(configPath);
+                config.Update(cfg =>
+                {
+                    cfg.HasCompletedOnboarding = true;
+                    cfg.VoiceInputModes.Save(new VoiceInputMode { Tool = TargetInputTool.WeChatInput, Shortcut = "Ctrl+F5", Name = "微信语音" }, 0);
+                    cfg.VoiceInputModes.Save(new VoiceInputMode { Tool = TargetInputTool.DoubaoInput, Shortcut = "RAlt", Name = "豆包翻译" }, 1);
+                    cfg.SyncInputToolFromActiveVoiceMode();
+                });
+
+                var bt = new AudioLevelStubBluetoothManager();
+                using var vm = new MainViewModel(config, bt);
+                Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
+
+                using var host = new TrayMessageHost(
+                    vm,
+                    Dispatcher.CurrentDispatcher,
+                    onShowMainWindow: () => { },
+                    onExitRequested: () => { },
+                    onSystemSettingsChanged: () => { },
+                    onSystemShutdownDetected: () => { },
+                    onSystemShutdownConfirmed: () => { },
+                    ensureUiThemeApplied: () => { },
+                    onTransientWindowClosed: () => { },
+                    createTrayIcon: false)
+                {
+                    TrackContextMenuForTest = () => TrayContextMenuWindow.CommandSelectVoiceModeBase + 1
+                };
+
+                SendMessageW(host.Handle, wmTrayIcon, IntPtr.Zero, (IntPtr)wmRButtonUp);
+                PumpDispatcher();
+                PumpDispatcher();
+
+                Assert.Equal(1, config.Current.VoiceInputModes.ActiveIndex);
+                Assert.Equal(TargetInputTool.DoubaoInput, config.Current.InputTool.Tool);
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+            finally
+            {
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        string? dir = Path.GetDirectoryName(configPath);
+        if (dir != null && Directory.Exists(dir)) Directory.Delete(dir, true);
 
         if (threadEx != null) throw threadEx;
     }

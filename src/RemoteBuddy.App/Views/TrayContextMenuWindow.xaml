@@ -31,6 +31,10 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource Palette_1B3C5E}"/>
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -45,10 +49,41 @@
             Padding="5"
             Margin="4">
         <StackPanel>
-            <Button x:Name="ShowMenuButton" Style="{StaticResource TrayMenuItemButtonStyle}" Click="OnShowClicked"/>
-            <Button x:Name="ResetVoiceMenuButton" Style="{StaticResource TrayMenuItemButtonStyle}" Click="OnResetVoiceClicked"/>
+            <Button x:Name="ShowMenuButton" Style="{StaticResource TrayMenuItemButtonStyle}" Click="OnShowClicked" MouseEnter="OnNonSubmenuItemMouseEnter"/>
+            <Grid>
+                <Button x:Name="VoiceModeMenuButton"
+                        Style="{StaticResource TrayMenuItemButtonStyle}"
+                        HorizontalContentAlignment="Stretch"
+                        Click="OnVoiceModeMenuClicked"
+                        MouseEnter="OnVoiceModeMenuMouseEnter">
+                    <DockPanel LastChildFill="True">
+                        <TextBlock DockPanel.Dock="Right" Text="›" FontSize="14" Foreground="{DynamicResource SecondaryTextBrush}" Margin="16,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="VoiceModeMenuLabel" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
+                <Popup x:Name="VoiceModeSubmenuPopup"
+                       PlacementTarget="{Binding ElementName=VoiceModeMenuButton}"
+                       Placement="Right"
+                       HorizontalOffset="-2"
+                       VerticalOffset="-6"
+                       AllowsTransparency="True"
+                       PopupAnimation="None"
+                       StaysOpen="True">
+                    <Border Background="{DynamicResource CardBackgroundBrush}"
+                            BorderBrush="{DynamicResource Palette_3C4048}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="5"
+                            Margin="4"
+                            MinWidth="188"
+                            MaxWidth="280">
+                        <StackPanel x:Name="VoiceModeSubmenuPanel"/>
+                    </Border>
+                </Popup>
+            </Grid>
+            <Button x:Name="ResetVoiceMenuButton" Style="{StaticResource TrayMenuItemButtonStyle}" Click="OnResetVoiceClicked" MouseEnter="OnNonSubmenuItemMouseEnter"/>
             <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="6,4"/>
-            <Button x:Name="ExitMenuButton" Style="{StaticResource TrayMenuItemButtonStyle}" Click="OnExitClicked"/>
+            <Button x:Name="ExitMenuButton" Style="{StaticResource TrayMenuItemButtonStyle}" Click="OnExitClicked" MouseEnter="OnNonSubmenuItemMouseEnter"/>
         </StackPanel>
     </Border>
 </Window>

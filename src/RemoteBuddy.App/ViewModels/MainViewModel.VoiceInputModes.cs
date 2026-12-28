@@ -26,6 +26,10 @@ public partial class MainViewModel
         }
     }
 
+    internal (VoiceInputModes Modes, bool CanSwitch) GetTrayVoiceModeMenuSnapshot() =>
+        (_configService.Current.VoiceInputModes.Clone(),
+         !_configService.Current.NeedsInitialOnboarding && !IsVoiceConfigurationBusy);
+
     // A mode change can unload the USB keyboard needed by the previous stop tap.
     private bool IsVoiceSessionBusyLocked() =>
         _pendingUsbVoiceEnds != 0 ||

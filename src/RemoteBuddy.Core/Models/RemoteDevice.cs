@@ -832,6 +832,48 @@ public class AppConfig
         InputTool.Shortcut = active.Shortcut;
     }
 
+    public RemoteDevice? ResolveSelectedDevice()
+    {
+        if (Devices == null || Devices.Count == 0) return null;
+        if (!string.IsNullOrWhiteSpace(SelectedDeviceId))
+        {
+            var match = Devices.FirstOrDefault(d =>
+                string.Equals(d.Id, SelectedDeviceId, StringComparison.OrdinalIgnoreCase));
+            if (match != null) return match;
+        }
+        return Devices[0];
+    }
+
+    public IReadOnlyList<CycleVoiceInputModeBinding> GetCycleVoiceInputModeBindings(RemoteDevice? selectedDevice = null)
+    {
+        var device = selectedDevice ?? ResolveSelectedDevice();
+        if (device == null) return [];
+
+        var definition = RemoteCatalog.Get(device.ModelType);
+        var mappings = device.Mappings ?? [];
+        var result = new List<CycleVoiceInputModeBinding>();
+        ButtonTrigger[] allTriggers = [ButtonTrigger.SingleClick, ButtonTrigger.DoubleClick, ButtonTrigger.LongPress];
+
+        foreach (var placement in definition.MappingCanvas.ButtonPlacements)
+        {
+            var button = placement.Button;
+            var mapping = mappings.FirstOrDefault(m => m.Button == button);
+            if (mapping == null) continue;
+
+            bool singleClickOnly = RemoteDevice.IsSingleClickOnlyButton(device.ModelType, button);
+            foreach (var trigger in allTriggers)
+            {
+                if (singleClickOnly && trigger != ButtonTrigger.SingleClick) continue;
+                if (mapping.GetEffectiveAction(trigger).Action == ButtonAction.CycleVoiceInputMode)
+                {
+                    result.Add(new CycleVoiceInputModeBinding(button, trigger));
+                }
+            }
+        }
+
+        return result;
+    }
+
     public bool UsesUsbIpCustomShortcut() =>
         (Devices ?? []).Any(device => device.UsesUsbIpCustomShortcut());
 

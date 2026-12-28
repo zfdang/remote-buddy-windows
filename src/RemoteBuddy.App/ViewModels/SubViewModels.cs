@@ -778,9 +778,12 @@ public sealed class IntegrationToolCardViewModel
     public override string ToString() => Title;
 }
 
+public sealed record VoiceModeHintSegment(string Text, bool IsPill);
+
 public sealed class VoiceInputModeCardViewModel
 {
     public int Index { get; init; }
+    public bool ShowTopDivider => Index > 0;
     public string NumberBadgeText { get; init; } = string.Empty;
     public bool IsActive { get; init; }
     public bool ShowActivateButton => !IsActive;
@@ -821,12 +824,18 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
     public ObservableCollection<VoiceInputModeCardViewModel> VoiceModes { get; } = [];
     public ObservableCollection<IntegrationToolCardViewModel> StandardToolCards { get; } = [];
     public ObservableCollection<IntegrationToolCardViewModel> FullWidthToolCards { get; } = [];
+    public ObservableCollection<CycleVoiceInputModeBinding> CycleVoiceInputModeBindings { get; } = [];
+    public ObservableCollection<VoiceModeHintSegment> VoiceModesHintSegments { get; } = [];
 
-    public string VoiceModesCountText => $"{VoiceModes.Count} / {VoiceInputModes.Limit}";
     public bool HasVoiceModes => VoiceModes.Count > 0;
+    public bool HasMappedCycleBindings => HasVoiceModes && CycleVoiceInputModeBindings.Count > 0;
     public bool IsVoiceConfigurationBusy => _isVoiceBusy?.Invoke() == true;
     public bool CanAddMode => _config.Current.VoiceInputModes.CanAdd && !IsVoiceConfigurationBusy;
     public string VoiceModesHintText => AppLocalization.Get(HasVoiceModes ? "VoiceMode_Hint" : "VoiceMode_Empty");
+    public string VoiceModesMappedHintAccessibilityText =>
+        HasMappedCycleBindings
+            ? string.Join(" ", VoiceModesHintSegments.Select(s => s.Text))
+            : VoiceModesHintText;
 
     public string CurrentShortcutDisplay => string.IsNullOrWhiteSpace(EffectiveInputTool.Shortcut)
         ? AppLocalization.Get("Common_Unconfigured")
@@ -885,6 +894,7 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
     private readonly Func<bool>? _isVoiceBusy;
     private readonly Func<UsbKeyboardDriverViewModel?>? _getUsbKeyboardDriver;
     private readonly Action<string>? _navigate;
+    private readonly Func<RemoteDevice?>? _getSelectedDevice;
     private UsbKeyboardDriverViewModel? _observedUsbKeyboardDriver;
 
     internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
@@ -897,7 +907,8 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         Action<int?>? openIntegrationWizard = null,
         Action<int>? activateVoiceMode = null,
         Action<int>? deleteVoiceMode = null,
-        Func<bool>? isVoiceBusy = null)
+        Func<bool>? isVoiceBusy = null,
+        Func<RemoteDevice?>? getSelectedDevice = null)
     {
         _config = config;
         _openWizard = openWizard;
@@ -907,6 +918,7 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         _isVoiceBusy = isVoiceBusy;
         _getUsbKeyboardDriver = getUsbKeyboardDriver;
         _navigate = navigate;
+        _getSelectedDevice = getSelectedDevice;
         Reload();
     }
 
@@ -1089,11 +1101,11 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
                 StandardToolCards.Add(card);
         }
 
-        OnPropertyChanged(nameof(VoiceModesCountText));
+        RefreshCycleBindings();
+
         OnPropertyChanged(nameof(HasVoiceModes));
         OnPropertyChanged(nameof(IsVoiceConfigurationBusy));
         OnPropertyChanged(nameof(CanAddMode));
-        OnPropertyChanged(nameof(VoiceModesHintText));
         OnPropertyChanged(nameof(SelectedTool));
         OnPropertyChanged(nameof(CurrentToolDisplayName));
         OnPropertyChanged(nameof(CurrentShortcutDisplay));
@@ -1105,6 +1117,39 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowUsbKeyboardWarning));
         OnPropertyChanged(nameof(UsbKeyboardStatusSummary));
         OnPropertyChanged(nameof(InputMethodsFaqUrl));
+    }
+
+    public void RefreshCycleBindings()
+    {
+        CycleVoiceInputModeBindings.Clear();
+        VoiceModesHintSegments.Clear();
+
+        if (HasVoiceModes)
+        {
+            var bindings = _config.Current.GetCycleVoiceInputModeBindings(_getSelectedDevice?.Invoke());
+            foreach (var binding in bindings)
+            {
+                CycleVoiceInputModeBindings.Add(binding);
+            }
+
+            if (CycleVoiceInputModeBindings.Count > 0)
+            {
+                VoiceModesHintSegments.Add(new VoiceModeHintSegment(
+                    AppLocalization.Get("VoiceMode_Hint_MappedPrefix"),
+                    IsPill: false));
+                foreach (var binding in CycleVoiceInputModeBindings)
+                {
+                    VoiceModesHintSegments.Add(new VoiceModeHintSegment(binding.DisplayLabel, IsPill: true));
+                }
+                VoiceModesHintSegments.Add(new VoiceModeHintSegment(
+                    AppLocalization.Get("VoiceMode_Hint_MappedSuffix"),
+                    IsPill: false));
+            }
+        }
+
+        OnPropertyChanged(nameof(HasMappedCycleBindings));
+        OnPropertyChanged(nameof(VoiceModesHintText));
+        OnPropertyChanged(nameof(VoiceModesMappedHintAccessibilityText));
     }
 
     internal void RefreshLocalization() => Reload();

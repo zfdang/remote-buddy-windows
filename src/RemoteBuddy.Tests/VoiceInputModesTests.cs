@@ -1,9 +1,11 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Remotes;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
@@ -196,6 +198,96 @@ public class VoiceInputModesTests
         }
         finally
         {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CycleVoiceInputModeBindings_ReflectsSelectedRemoteBaseMappingsOnly()
+    {
+        string dir = Directory.CreateTempSubdirectory("rb-cycle-hint-").FullName;
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            string path = Path.Combine(dir, "config.json");
+            var config = new ConfigService(path);
+            var device = new RemoteDevice
+            {
+                Id = "g9n9n-test",
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+
+            // Base mapping Home long press cycles voice integration modes.
+            var home = device.Mappings.Single(m => m.Button == RemoteButton.Home);
+            home.SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction { Action = ButtonAction.CycleVoiceInputMode });
+
+            // Locked long press under DirectPassthrough must be ignored.
+            var up = device.Mappings.Single(m => m.Button == RemoteButton.Up);
+            up.SetConfiguredAction(ButtonTrigger.SingleClick, ConfiguredButtonAction.DirectPassthrough);
+            up.SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction { Action = ButtonAction.CycleVoiceInputMode });
+
+            // Per-app override must not appear in the global mode-switch hint.
+            device.ApplicationButtonProfiles.Add(new ApplicationButtonProfile
+            {
+                DisplayName = "Example App",
+                ExecutablePath = @"C:\Apps\Example.exe",
+                Overrides =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Back,
+                        DoubleClick = new ConfiguredButtonAction { Action = ButtonAction.CycleVoiceInputMode }
+                    }
+                ]
+            });
+
+            config.Update(cfg =>
+            {
+                cfg.Devices.Add(device);
+                cfg.SelectedDeviceId = device.Id;
+            });
+
+            var bindings = config.Current.GetCycleVoiceInputModeBindings();
+            var binding = Assert.Single(bindings);
+            Assert.Equal(new CycleVoiceInputModeBinding(RemoteButton.Home, ButtonTrigger.LongPress), binding);
+
+            AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+            Assert.Equal(
+                $"{RemoteButtonMetadata.GetDisplayName(RemoteButton.Home)} · {AppLocalization.Get("Trigger_Long")}",
+                binding.DisplayLabel);
+
+            // Without configured voice modes, IntegrationsViewModel keeps the empty hint (no pills).
+            using var vmEmpty = new IntegrationsViewModel(config, getSelectedDevice: () => device);
+            Assert.False(vmEmpty.HasMappedCycleBindings);
+            Assert.Empty(vmEmpty.VoiceModesHintSegments);
+
+            config.Update(cfg => cfg.VoiceInputModes.Save(new VoiceInputMode
+            {
+                Tool = TargetInputTool.WeChatInput,
+                TriggerMode = VoiceTriggerMode.HoldToTalk,
+                Shortcut = "Ctrl+F5"
+            }, 0));
+
+            using var vm = new IntegrationsViewModel(config, getSelectedDevice: () => device);
+            Assert.True(vm.HasMappedCycleBindings);
+            Assert.Equal(3, vm.VoiceModesHintSegments.Count);
+            Assert.Equal(new VoiceModeHintSegment(AppLocalization.Get("VoiceMode_Hint_MappedPrefix"), false), vm.VoiceModesHintSegments[0]);
+            Assert.Equal(new VoiceModeHintSegment(binding.DisplayLabel, true), vm.VoiceModesHintSegments[1]);
+            Assert.Equal(new VoiceModeHintSegment(AppLocalization.Get("VoiceMode_Hint_MappedSuffix"), false), vm.VoiceModesHintSegments[2]);
+
+            AppLocalization.SetLanguage(AppLocalization.EnglishCode);
+            vm.RefreshLocalization();
+            Assert.Equal(
+                $"{RemoteButtonMetadata.GetDisplayName(RemoteButton.Home)} · {AppLocalization.Get("Trigger_Long")}",
+                Assert.Single(vm.CycleVoiceInputModeBindings).DisplayLabel);
+            Assert.Equal(AppLocalization.Get("VoiceMode_Hint_MappedPrefix"), vm.VoiceModesHintSegments[0].Text);
+            Assert.Equal(AppLocalization.Get("VoiceMode_Hint_MappedSuffix"), vm.VoiceModesHintSegments[2].Text);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
             Directory.Delete(dir, recursive: true);
         }
     }
