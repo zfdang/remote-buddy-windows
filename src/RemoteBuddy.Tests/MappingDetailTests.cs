@@ -319,11 +319,8 @@ public sealed class MappingDetailTests : IDisposable
                 var doubleTab = _vm.GestureTabs.Single(t => t.Trigger == ButtonTrigger.DoubleClick);
                 var longTab = _vm.GestureTabs.Single(t => t.Trigger == ButtonTrigger.LongPress);
                 Assert.False(singleTab.AppOverride);
-                Assert.True(singleTab.HasScope);
                 Assert.False(doubleTab.AppOverride);
-                Assert.True(doubleTab.HasScope);
                 Assert.True(longTab.AppOverride);
-                Assert.True(longTab.HasScope);
 
                 var accentBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#AB94FF"));
                 var accentBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#372951"));
@@ -400,18 +397,16 @@ public sealed class MappingDetailTests : IDisposable
                 var doubleBtn = FindTabButton(page.GestureSelector, ButtonTrigger.DoubleClick);
                 var longBtn = FindTabButton(page.GestureSelector, ButtonTrigger.LongPress);
 
-                var longScopeBadge = FindNamedChild<Border>(longBtn, "ScopeBadge");
                 var longScopeText = FindNamedChild<TextBlock>(longBtn, "ScopeText");
-                Assert.Same(accentBg, longScopeBadge.Background);
-                Assert.Same(accentBorder, longScopeBadge.BorderBrush);
                 Assert.Same(accentBorder, longScopeText.Foreground);
+                Assert.Equal(FontWeights.SemiBold, longScopeText.FontWeight);
 
-                var singleScopeBadge = FindNamedChild<Border>(singleBtn, "ScopeBadge");
                 var singleScopeText = FindNamedChild<TextBlock>(singleBtn, "ScopeText");
-                Assert.Equal(Brushes.Transparent, singleScopeBadge.Background);
                 Assert.Same(secondaryText, singleScopeText.Foreground);
+                Assert.Equal(FontWeights.Normal, singleScopeText.FontWeight);
 
                 // Switch selection to SingleClick so LongPress becomes an unselected app-override tab.
+                // Only the ScopeText label changes color; the tab cell itself remains identical to inherited tabs.
                 _vm.ViewGesture(ButtonTrigger.SingleClick);
                 Layout();
 
@@ -421,8 +416,8 @@ public sealed class MappingDetailTests : IDisposable
 
                 var longTabBorder = (Border)longBtn.Template.FindName("Tab", longBtn);
                 var doubleTabBorder = (Border)doubleBtn.Template.FindName("Tab", doubleBtn);
-                Assert.Same(accentBg, longTabBorder.Background);
-                Assert.Same(accentBorder, longTabBorder.BorderBrush);
+                Assert.Same(cardBg, longTabBorder.Background);
+                Assert.Equal(Brushes.Transparent, longTabBorder.BorderBrush);
                 Assert.Same(cardBg, doubleTabBorder.Background);
 
                 // Voice category and search must omit legacy ToggleVoice.

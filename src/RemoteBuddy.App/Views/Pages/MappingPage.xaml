@@ -76,10 +76,6 @@
                             <ContentPresenter VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <DataTrigger Binding="{Binding AppOverride}" Value="True">
-                                <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Palette_372951}"/>
-                                <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource Palette_AB94FF}"/>
-                            </DataTrigger>
                             <DataTrigger Binding="{Binding Selected}" Value="True">
                                 <Setter TargetName="Tab" Property="Margin" Value="3,0,3,0"/>
                                 <Setter TargetName="Tab" Property="Padding" Value="11,5,11,12"/>
@@ -313,54 +309,24 @@
                                                        VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"
                                                        Visibility="{Binding Locked, Converter={StaticResource BoolToVisibilityConverter}}"/>
                                             <TextBlock Text="{Binding Label}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                                            <Border x:Name="ScopeBadge" Margin="7,0,0,0" VerticalAlignment="Center"
-                                                    Visibility="{Binding HasScope, Converter={StaticResource BoolToVisibilityConverter}}">
-                                                <Border.Style>
-                                                    <Style TargetType="Border">
-                                                        <Setter Property="Background" Value="Transparent"/>
-                                                        <Setter Property="BorderBrush" Value="Transparent"/>
-                                                        <Setter Property="BorderThickness" Value="0"/>
-                                                        <Setter Property="Padding" Value="0"/>
+                                            <TextBlock x:Name="ScopeText" Text="{Binding Scope}" FontSize="11" Margin="7,0,0,0" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                                        <Setter Property="FontWeight" Value="Normal"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding AppOverride}" Value="True">
-                                                                <Setter Property="Background" Value="{DynamicResource Palette_372951}"/>
-                                                                <Setter Property="BorderBrush" Value="{DynamicResource Palette_AB94FF}"/>
-                                                                <Setter Property="BorderThickness" Value="1"/>
-                                                                <Setter Property="CornerRadius" Value="4"/>
-                                                                <Setter Property="Padding" Value="5,1"/>
+                                                                <Setter Property="Foreground" Value="{DynamicResource Palette_AB94FF}"/>
+                                                                <Setter Property="FontWeight" Value="SemiBold"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
-                                                </Border.Style>
-                                                <TextBlock x:Name="ScopeText" Text="{Binding Scope}" FontSize="11"
-                                                           TextTrimming="CharacterEllipsis">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-                                                            <Setter Property="FontWeight" Value="Normal"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding AppOverride}" Value="True">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource Palette_AB94FF}"/>
-                                                                    <Setter Property="FontWeight" Value="SemiBold"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                            </Border>
+                                                </TextBlock.Style>
+                                            </TextBlock>
                                         </DockPanel>
-                                        <TextBlock Text="{Binding Summary}" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding AppOverride}" Value="True">
-                                                            <Setter Property="Foreground" Value="{DynamicResource Palette_AB94FF}"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
+                                        <TextBlock Text="{Binding Summary}" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}"/>
                                     </StackPanel>
                                 </Button>
                             </DataTemplate>

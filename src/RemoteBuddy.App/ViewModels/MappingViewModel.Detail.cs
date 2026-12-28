@@ -15,10 +15,7 @@ public sealed record MappingTab(
     string Scope,
     bool Selected,
     bool Locked,
-    bool AppOverride = false)
-{
-    public bool HasScope => !string.IsNullOrEmpty(Scope);
-}
+    bool AppOverride = false);
 public sealed record MappingActionGroup(string Title, ActionOptionViewModel[] Items);
 
 public partial class MappingViewModel
