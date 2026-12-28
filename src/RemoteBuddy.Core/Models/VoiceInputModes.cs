@@ -56,7 +56,9 @@ public sealed class VoiceInputMode : IEquatable<VoiceInputMode>
     public override int GetHashCode() => HashCode.Combine(Tool, TriggerMode, Shortcut, Name);
 }
 
-public sealed record CycleVoiceInputModeBinding(RemoteButton Button, ButtonTrigger Trigger)
+public sealed record VoiceModeShortcut(
+    RemoteDevice Device, ApplicationButtonProfile? Profile, RemoteButton Button, ButtonTrigger Trigger,
+    ButtonAction Action, int? VoiceModeIndex)
 {
     public string DisplayLabel =>
         $"{RemoteButtonMetadata.GetDisplayName(Button)} · {GetTriggerDisplayName(Trigger)}";

@@ -661,6 +661,28 @@ public partial class RemoteDevice : ObservableObject
 
     public List<ApplicationButtonProfile> ApplicationButtonProfiles { get; set; } = [];
 
+    public IEnumerable<VoiceModeShortcut> GetVoiceModeShortcuts(ApplicationButtonProfile? profile = null)
+    {
+        ButtonTrigger[] triggers = [ButtonTrigger.SingleClick, ButtonTrigger.DoubleClick, ButtonTrigger.LongPress];
+        foreach (var placement in Definition.MappingCanvas.ButtonPlacements)
+        {
+            var button = placement.Button;
+            var inherited = Mappings.FirstOrDefault(m => m.Button == button);
+            if (inherited == null) continue;
+            var mapping = profile?.Resolve(inherited) ?? inherited;
+            foreach (var trigger in triggers)
+            {
+                if (trigger != ButtonTrigger.SingleClick && IsSingleClickOnlyButton(ModelType, button)) continue;
+                // List inherited gestures only once, under Global Mapping.
+                if (profile != null && !profile.OverridesTrigger(button, trigger)) continue;
+                var action = mapping.GetEffectiveAction(trigger);
+                if (action.Action is not (ButtonAction.CycleVoiceInputMode or ButtonAction.SelectVoiceMode)) continue;
+                if (profile != null && action.Equals(inherited.GetConfiguredAction(trigger))) continue;
+                yield return new VoiceModeShortcut(this, profile, button, trigger, action.Action, action.VoiceModeIndex);
+            }
+        }
+    }
+
     public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath) =>
         ResolveButtonMapping(button, applicationPath, null, out _);
 
@@ -842,36 +864,6 @@ public class AppConfig
             if (match != null) return match;
         }
         return Devices[0];
-    }
-
-    public IReadOnlyList<CycleVoiceInputModeBinding> GetCycleVoiceInputModeBindings(RemoteDevice? selectedDevice = null)
-    {
-        var device = selectedDevice ?? ResolveSelectedDevice();
-        if (device == null) return [];
-
-        var definition = RemoteCatalog.Get(device.ModelType);
-        var mappings = device.Mappings ?? [];
-        var result = new List<CycleVoiceInputModeBinding>();
-        ButtonTrigger[] allTriggers = [ButtonTrigger.SingleClick, ButtonTrigger.DoubleClick, ButtonTrigger.LongPress];
-
-        foreach (var placement in definition.MappingCanvas.ButtonPlacements)
-        {
-            var button = placement.Button;
-            var mapping = mappings.FirstOrDefault(m => m.Button == button);
-            if (mapping == null) continue;
-
-            bool singleClickOnly = RemoteDevice.IsSingleClickOnlyButton(device.ModelType, button);
-            foreach (var trigger in allTriggers)
-            {
-                if (singleClickOnly && trigger != ButtonTrigger.SingleClick) continue;
-                if (mapping.GetEffectiveAction(trigger).Action == ButtonAction.CycleVoiceInputMode)
-                {
-                    result.Add(new CycleVoiceInputModeBinding(button, trigger));
-                }
-            }
-        }
-
-        return result;
     }
 
     public bool UsesUsbIpCustomShortcut() =>

@@ -382,7 +382,7 @@ public class VoiceInputToolCatalogTests
             Assert.Equal(2, vm.VoiceModes.Count);
             Assert.False(vm.VoiceModes[0].ShowTopDivider);
             Assert.True(vm.VoiceModes[1].ShowTopDivider);
-            Assert.False(vm.HasMappedCycleBindings);
+            Assert.False(vm.HasShortcuts);
             Assert.True(vm.CanAddMode);
             Assert.True(vm.VoiceModes[0].IsActive);
             Assert.False(vm.VoiceModes[1].IsActive);

@@ -36,6 +36,40 @@
                 </DockPanel>
             </Border>
         </DataTemplate>
+        <DataTemplate x:Key="ShortcutScopeTemplate">
+            <StackPanel Margin="2,4,0,0">
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}"
+                           TextWrapping="Wrap" Margin="0,0,0,4"/>
+                <ItemsControl ItemsSource="{Binding Groups}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*" MaxWidth="220"/>
+                                    <ColumnDefinition Width="3*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" Margin="0,4,12,0"
+                                           Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                <ItemsControl Grid.Column="1" ItemsSource="{Binding Shortcuts}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding DisplayLabel}" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.OpenMappingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    ToolTip="{resources:Loc VoiceMode_Shortcuts_Open}"
+                                                    Background="{DynamicResource Palette_28007ACC}" Foreground="{DynamicResource Palette_4DA6FF}"
+                                                    Padding="9,3" Margin="0,0,6,4" FontWeight="SemiBold" FontSize="12"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </DataTemplate>
     </UserControl.Resources>
 
     <ScrollViewer Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
@@ -61,6 +95,29 @@
                         ToolTip="{Binding InputMethodsFaqUrl}"
                         AutomationProperties.Name="{resources:Loc Integrations_FaqName}"/>
             </Grid>
+
+            <!-- Mode Compatibility Warning Banner -->
+            <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="14,10" Margin="0,0,0,12"
+                    Visibility="{Binding HasModeCompatibilityWarning, Converter={StaticResource BoolToVisibilityConverter}}">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="{resources:Loc Integrations_ModeConflict_OpenWizard}"
+                            Command="{Binding RunWizardCommand}"
+                            Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
+                            Foreground="White" FontWeight="SemiBold" Padding="12,5" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding ModeCompatibilityWarningText}" FontSize="12.5" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center" LineHeight="18"/>
+                </DockPanel>
+            </Border>
+
+            <!-- USB/IP Virtual Keyboard Prerequisite Warning -->
+            <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="14,10" Margin="0,0,0,12"
+                    Visibility="{Binding ShowUsbKeyboardWarning, Converter={StaticResource BoolToVisibilityConverter}}">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="{resources:Loc Warning_Action_OpenPermissions}"
+                            Command="{Binding OpenPermissionsCommand}"
+                            Padding="12,5" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding UsbKeyboardStatusSummary}" FontSize="12.5" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center" LineHeight="18"/>
+                </DockPanel>
+            </Border>
 
             <!-- Voice Integration Modes Panel -->
             <StackPanel Margin="0,0,0,14">
@@ -223,70 +280,35 @@
                     </ItemsControl>
                 </Border>
 
+                <DockPanel Margin="2,4,0,6" Visibility="{Binding HasVoiceModes, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource HeaderLinkButtonStyle}"
+                            Content="{resources:Loc VoiceMode_Shortcuts_Open}" Command="{Binding OpenMappingCommand}"/>
+                    <TextBlock Text="{resources:Loc VoiceMode_Shortcuts}" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding ShortcutDeviceName}" Margin="10,0,8,0" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                </DockPanel>
                 <TextBlock Text="{Binding VoiceModesHintText}"
-                           FontSize="12.5"
-                           Foreground="{DynamicResource SecondaryTextBrush}"
-                           TextWrapping="Wrap"
-                           Margin="2,2,0,0"
-                           Visibility="{Binding HasMappedCycleBindings, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
-
-                <ItemsControl ItemsSource="{Binding VoiceModesHintSegments}"
-                              Margin="2,2,0,0"
-                              Visibility="{Binding HasMappedCycleBindings, Converter={StaticResource BoolToVisibilityConverter}}"
-                              AutomationProperties.AutomationId="integration.cycle-mode-hint"
-                              AutomationProperties.Name="{Binding VoiceModesMappedHintAccessibilityText}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel Orientation="Horizontal"/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Grid VerticalAlignment="Center" Margin="0,2,6,2">
-                                <TextBlock Text="{Binding Text}"
-                                           FontSize="12.5"
-                                           Foreground="{DynamicResource SecondaryTextBrush}"
-                                           VerticalAlignment="Center"
-                                           Visibility="{Binding IsPill, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
-                                <Border Background="{DynamicResource Palette_28007ACC}"
-                                        CornerRadius="10"
-                                        Padding="8,2"
-                                        VerticalAlignment="Center"
-                                        Visibility="{Binding IsPill, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <TextBlock Text="{Binding Text}"
-                                               FontSize="11.5"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource Palette_4DA6FF}"
-                                               VerticalAlignment="Center"/>
-                                </Border>
-                            </Grid>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                           FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"
+                           Visibility="{Binding HasShortcuts, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                <ContentControl Content="{Binding GlobalShortcuts}" HorizontalContentAlignment="Stretch"
+                                ContentTemplate="{StaticResource ShortcutScopeTemplate}">
+                    <ContentControl.Style>
+                        <Style TargetType="ContentControl">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding GlobalShortcuts}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ContentControl.Style>
+                </ContentControl>
+                <Expander Header="{resources:Loc VoiceMode_Shortcuts_Apps}" Margin="0,6,0,0"
+                          Foreground="{DynamicResource PrimaryTextBrush}" HorizontalContentAlignment="Stretch"
+                          Visibility="{Binding HasApplicationShortcuts, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <ItemsControl ItemsSource="{Binding ApplicationShortcuts}" ItemTemplate="{StaticResource ShortcutScopeTemplate}"/>
+                </Expander>
             </StackPanel>
-
-            <!-- Mode Compatibility Warning Banner -->
-            <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="14,10" Margin="0,0,0,12"
-                    Visibility="{Binding HasModeCompatibilityWarning, Converter={StaticResource BoolToVisibilityConverter}}">
-                <DockPanel LastChildFill="True">
-                    <Button DockPanel.Dock="Right" Content="{resources:Loc Integrations_ModeConflict_OpenWizard}"
-                            Command="{Binding RunWizardCommand}"
-                            Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
-                            Foreground="White" FontWeight="SemiBold" Padding="12,5" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding ModeCompatibilityWarningText}" FontSize="12.5" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center" LineHeight="18"/>
-                </DockPanel>
-            </Border>
-
-            <!-- USB/IP Virtual Keyboard Prerequisite Warning -->
-            <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="14,10" Margin="0,0,0,12"
-                    Visibility="{Binding ShowUsbKeyboardWarning, Converter={StaticResource BoolToVisibilityConverter}}">
-                <DockPanel LastChildFill="True">
-                    <Button DockPanel.Dock="Right" Content="{resources:Loc Warning_Action_OpenPermissions}"
-                            Command="{Binding OpenPermissionsCommand}"
-                            Padding="12,5" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding UsbKeyboardStatusSummary}" FontSize="12.5" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center" LineHeight="18"/>
-                </DockPanel>
-            </Border>
 
             <!-- Presets Section Header & Microphone Info Strip -->
             <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,4,0,16"/>
