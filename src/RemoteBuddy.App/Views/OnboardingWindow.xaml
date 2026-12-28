@@ -323,42 +323,49 @@
                                 <StackPanel Margin="0,0,0,8"
                                             Visibility="{Binding ShowShortcutEditor, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <DockPanel LastChildFill="True">
-                                        <ToggleButton x:Name="VoiceShortcutRecordButton" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="12,5"
-                                                      ToolTip="{resources:Loc Onboarding_Step6_RecordTip}"
-                                                      InputMethod.IsInputMethodEnabled="False"
-                                                      Checked="OnVoiceShortcutRecordChecked"
-                                                      PreviewKeyDown="OnVoiceShortcutRecordKeyDown"
-                                                      PreviewKeyUp="OnVoiceShortcutRecordKeyUp"
-                                                      LostKeyboardFocus="OnVoiceShortcutRecordLostFocus">
-                                            <ToggleButton.Style>
-                                                <Style TargetType="ToggleButton">
-                                                    <Setter Property="Background" Value="{DynamicResource Palette_3E3E42}"/>
-                                                    <Setter Property="Foreground" Value="{DynamicResource Palette_FFFFFF}"/>
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_555555}"/>
-                                                    <Setter Property="BorderThickness" Value="1"/>
-                                                    <Setter Property="Cursor" Value="Hand"/>
-                                                    <Style.Triggers>
-                                                        <Trigger Property="IsChecked" Value="True">
-                                                            <Setter Property="Background" Value="{DynamicResource Palette_007ACC}"/>
-                                                            <Setter Property="Foreground" Value="White"/>
-                                                            <Setter Property="BorderBrush" Value="{DynamicResource Palette_0098FF}"/>
-                                                        </Trigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </ToggleButton.Style>
-                                            <TextBlock>
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Setter Property="Text" Value="{resources:Loc Onboarding_Step6_RecordBtn}"/>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button x:Name="VoiceShortcutPickerButton"
+                                                    Content="{resources:Loc Mapping_PickShortcutBtn}"
+                                                    Margin="8,0,0,0" Padding="10,5"
+                                                    ToolTip="{resources:Loc Onboarding_Step6_PickerTip}"
+                                                    Click="OnOpenVoiceShortcutPickerClick"/>
+                                            <ToggleButton x:Name="VoiceShortcutRecordButton" Margin="6,0,0,0" Padding="10,5"
+                                                          ToolTip="{resources:Loc Onboarding_Step6_RecordTip}"
+                                                          InputMethod.IsInputMethodEnabled="False"
+                                                          Checked="OnVoiceShortcutRecordChecked"
+                                                          PreviewKeyDown="OnVoiceShortcutRecordKeyDown"
+                                                          PreviewKeyUp="OnVoiceShortcutRecordKeyUp"
+                                                          LostKeyboardFocus="OnVoiceShortcutRecordLostFocus">
+                                                <ToggleButton.Style>
+                                                    <Style TargetType="ToggleButton">
+                                                        <Setter Property="Background" Value="{DynamicResource Palette_3E3E42}"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource Palette_FFFFFF}"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Palette_555555}"/>
+                                                        <Setter Property="BorderThickness" Value="1"/>
+                                                        <Setter Property="Cursor" Value="Hand"/>
                                                         <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="True">
-                                                                <Setter Property="Text" Value="{resources:Loc Onboarding_Step6_RecordingBtn}"/>
-                                                            </DataTrigger>
+                                                            <Trigger Property="IsChecked" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource Palette_007ACC}"/>
+                                                                <Setter Property="Foreground" Value="White"/>
+                                                                <Setter Property="BorderBrush" Value="{DynamicResource Palette_0098FF}"/>
+                                                            </Trigger>
                                                         </Style.Triggers>
                                                     </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
-                                        </ToggleButton>
+                                                </ToggleButton.Style>
+                                                <TextBlock>
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Text" Value="{resources:Loc Onboarding_Step6_RecordBtn}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="True">
+                                                                    <Setter Property="Text" Value="{resources:Loc Onboarding_Step6_RecordingBtn}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </ToggleButton>
+                                        </StackPanel>
                                         <TextBox Text="{Binding ShortcutText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                  Background="{DynamicResource Palette_1E1E1E}" Foreground="{DynamicResource Palette_FFF}" Padding="8,5"
                                                  VerticalContentAlignment="Center"
