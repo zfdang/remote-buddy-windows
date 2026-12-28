@@ -45,6 +45,10 @@ public sealed class MappingBindingBackup
     [JsonPropertyName("action")]
     public string Action { get; set; } = string.Empty;
 
+    [JsonPropertyName("voiceModeIndex")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? VoiceModeIndex { get; set; }
+
     [JsonPropertyName("shortcut")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Shortcut { get; set; }
@@ -900,6 +904,21 @@ public static class MappingBackupCodec
             return true;
         }
 
+        if (action.Action == ButtonAction.SelectVoiceMode)
+        {
+            if (action.VoiceModeIndex is not (>= 0 and < VoiceInputModes.Limit))
+                return false;
+
+            exported = new MappingBindingBackup
+            {
+                Button = v1ButtonKey,
+                Trigger = ToTriggerWire(trigger),
+                Action = nameof(ButtonAction.SelectVoiceMode),
+                VoiceModeIndex = action.VoiceModeIndex
+            };
+            return true;
+        }
+
         if (action.Action == ButtonAction.CustomShortcut)
         {
             string? shortcut = NormalizeOptional(action.Shortcut);
@@ -1079,6 +1098,11 @@ public static class MappingBackupCodec
                 if (trigger != ButtonTrigger.LongPress)
                     throw new BackupErrorException(BackupErrorCode.InvalidContent);
                 return new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick };
+
+            case ButtonAction.SelectVoiceMode:
+                if (binding.VoiceModeIndex is not (>= 0 and < VoiceInputModes.Limit))
+                    throw new BackupErrorException(BackupErrorCode.InvalidContent);
+                return new ConfiguredButtonAction { Action = action, VoiceModeIndex = binding.VoiceModeIndex };
 
             case ButtonAction.CustomShortcut:
                 string? shortcut = NormalizeOptional(binding.Shortcut);
@@ -1337,6 +1361,8 @@ public static class MappingBackupCodec
         IReadOnlyList<CustomApplicationProfile> customApps) => action.Action switch
     {
         ButtonAction.Disabled => AppLocalization.Get("Action_Disabled"),
+        ButtonAction.SelectVoiceMode when action.VoiceModeIndex is int index =>
+            $"{AppLocalization.Get("VoiceMode_Target")} {index + 1}",
         ButtonAction.CustomShortcut => !string.IsNullOrWhiteSpace(action.Shortcut)
             ? action.Shortcut
             : AppLocalization.Get("Action_CustomShortcut"),
