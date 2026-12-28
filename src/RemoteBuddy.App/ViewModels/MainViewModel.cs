@@ -2578,14 +2578,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 LogDispatch("context menu", menuDown && menuUp);
                 break;
 
-            case ButtonAction.ToggleVoice:
-                if (_bluetoothManager.IsStreaming || _bluetoothManager.SessionState == BluetoothSessionState.Opening)
-                    _ = _bluetoothManager.StopVoiceSessionAsync(address);
-                else
-                    _ = _bluetoothManager.StartVoiceSessionAsync(address);
-                LogDispatch("toggle voice", true, reportSuccess: false);
-                break;
-
             case ButtonAction.OpenCommonPhrases:
                 ToggleCommonPhraseOverlay(address);
                 LogDispatch("open common phrases", true, reportSuccess: false);

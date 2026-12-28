@@ -72,6 +72,7 @@ public enum ButtonAction
     Screenshot = 58,
     FocusInput = 59,
     ContextMenu = 60,
+    // Legacy action retained for JSON deserialization; normalized to Disabled on load.
     ToggleVoice = 61,
     PlayPause = 62,
     PreviousTrack = 63,
@@ -194,6 +195,11 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
 
     public void Normalize()
     {
+        if (Action == ButtonAction.ToggleVoice || !Enum.IsDefined(Action))
+        {
+            Action = ButtonAction.Disabled;
+        }
+
         if (Action != ButtonAction.CustomShortcut ||
             !Enum.IsDefined(DeliveryMode) ||
             string.IsNullOrWhiteSpace(Shortcut))
@@ -374,7 +380,8 @@ public static class ButtonActionCatalog
 
     public static bool CanRepeatOnHold(ButtonAction action) =>
         action is not (ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough or
-            ButtonAction.SystemPower or ButtonAction.CycleVoiceInputMode or ButtonAction.CustomShortcutSequence);
+            ButtonAction.SystemPower or ButtonAction.ToggleVoice or ButtonAction.CycleVoiceInputMode or
+            ButtonAction.CustomShortcutSequence);
 
     public static bool CanRepeatOnHold(ConfiguredButtonAction configured) =>
         configured is not null &&
@@ -556,7 +563,7 @@ public static class ButtonActionCatalog
                 ButtonAction.VolumeUp or ButtonAction.VolumeDown or ButtonAction.VolumeMute or
                 ButtonAction.SystemPower => ButtonActionCategory.SystemAndMedia,
             ButtonAction.OpenCommonPhrases or ButtonAction.TextSnippet => ButtonActionCategory.CommonPhrases,
-            ButtonAction.ToggleVoice or ButtonAction.CycleVoiceInputMode => ButtonActionCategory.Voice,
+            ButtonAction.CycleVoiceInputMode => ButtonActionCategory.Voice,
             ButtonAction.OpenUrl => ButtonActionCategory.Links,
             ButtonAction.CustomShortcut or ButtonAction.CustomShortcutSequence or ButtonAction.RepeatSingleClick => ButtonActionCategory.Custom,
             _ => ButtonActionCategory.BasicKeys
@@ -620,7 +627,7 @@ public static class ButtonActionCatalog
         ButtonAction.Screenshot => AppLocalization.Get("Action_Screenshot"),
         ButtonAction.FocusInput => AppLocalization.Get("Action_FocusInput"),
         ButtonAction.ContextMenu => AppLocalization.Get("Action_ContextMenu"),
-        ButtonAction.ToggleVoice => AppLocalization.Get("Action_ToggleVoice"),
+        ButtonAction.ToggleVoice => AppLocalization.Get("Action_Disabled"),
         ButtonAction.PlayPause => AppLocalization.Get("Action_PlayPause"),
         ButtonAction.PreviousTrack => AppLocalization.Get("Action_PreviousTrack"),
         ButtonAction.NextTrack => AppLocalization.Get("Action_NextTrack"),
@@ -775,7 +782,8 @@ public static class ButtonActionCatalog
 
         foreach (var action in Enum.GetValues<ButtonAction>())
         {
-            if (action is ButtonAction.Disabled or ButtonAction.RepeatSingleClick or ButtonAction.OpenCustomApplication or ButtonAction.CustomShortcutSequence)
+            if (action is ButtonAction.Disabled or ButtonAction.RepeatSingleClick or ButtonAction.OpenCustomApplication or
+                ButtonAction.CustomShortcutSequence or ButtonAction.ToggleVoice)
             {
                 continue;
             }

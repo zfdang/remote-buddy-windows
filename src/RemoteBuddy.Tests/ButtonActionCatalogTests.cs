@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Models;
 using Xunit;
 
@@ -363,6 +364,77 @@ public sealed class ButtonActionCatalogTests
         finally
         {
             RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(previous);
+        }
+    }
+
+    [Fact]
+    public void ToggleVoice_IsRemovedFromPickerAndNormalizedToDisabledOnLoad()
+    {
+        var actions = ButtonActionCatalog.GetPickerActions(
+            new HashSet<PresetApplication>(),
+            currentAction: ButtonAction.ToggleVoice,
+            button: RemoteButton.Input,
+            trigger: ButtonTrigger.SingleClick);
+        Assert.DoesNotContain(ButtonAction.ToggleVoice, actions);
+        Assert.False(ButtonActionCatalog.CanRepeatOnHold(ButtonAction.ToggleVoice));
+        Assert.False(ButtonActionCatalog.ShowsSuccessFeedback(ButtonAction.ToggleVoice));
+
+        var direct = new ConfiguredButtonAction { Action = ButtonAction.ToggleVoice, Shortcut = "Ctrl+F5" };
+        direct.Normalize();
+        Assert.Equal(ButtonAction.Disabled, direct.Action);
+        Assert.Null(direct.Shortcut);
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"rb-legacy-toggle-voice-{Guid.NewGuid():N}");
+        string configPath = Path.Combine(tempDir, "config.json");
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            File.WriteAllText(configPath, """
+            {
+              "Version": 2,
+              "Devices": [
+                {
+                  "Id": "g9",
+                  "ModelType": "GoogleG9N9N",
+                  "Mappings": [
+                    {
+                      "Button": "Input",
+                      "SingleClick": { "Action": "ToggleVoice" },
+                      "DoubleClick": { "Action": "Disabled" },
+                      "LongPress": { "Action": "Disabled" }
+                    }
+                  ],
+                  "ApplicationButtonProfiles": [
+                    {
+                      "Id": "p1",
+                      "ExecutablePath": "C:\\Apps\\chrome.exe",
+                      "Overrides": [
+                        {
+                          "Button": "Input",
+                          "LongPress": { "Action": "ToggleVoice" }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+            """);
+
+            var config = new ConfigService(configPath);
+            Assert.Empty(Directory.GetFiles(tempDir, "*.corrupt.*"));
+
+            var device = Assert.Single(config.Current.Devices);
+            var mapping = Assert.Single(device.Mappings);
+            Assert.Equal(ButtonAction.Disabled, mapping.SingleClick!.Action);
+
+            var profile = Assert.Single(device.ApplicationButtonProfiles);
+            var ov = Assert.Single(profile.Overrides);
+            Assert.Equal(ButtonAction.Disabled, ov.LongPress!.Action);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
 }
