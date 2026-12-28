@@ -15,6 +15,8 @@ public sealed class TypelessInputTool : VoiceInputToolDefinition
     public override string DefaultShortcut => "Ctrl+Alt+V";
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.ClickToToggle;
     public override IReadOnlyList<VoiceTriggerMode> SupportedTriggerModes => [VoiceTriggerMode.ClickToToggle];
+    public override bool AllowExternalTranscriptionConfirmation => true;
+    public override string ExternalTranscriptionConfirmationLabelKey => "Onboarding_Step7_ExternalConfirm_Typeless";
 
     public override VoiceInputToolSetupSteps BuildSetupSteps(VoiceTriggerMode triggerMode) => new(
         AppLocalization.Get("Onboarding_Setup_Typeless_1"),
