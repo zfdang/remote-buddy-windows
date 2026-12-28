@@ -62,6 +62,29 @@
                         AutomationProperties.Name="{resources:Loc Integrations_FaqName}"/>
             </Grid>
 
+            <!-- Mode Compatibility Warning Banner -->
+            <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="14,10" Margin="0,0,0,12"
+                    Visibility="{Binding HasModeCompatibilityWarning, Converter={StaticResource BoolToVisibilityConverter}}">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="{resources:Loc Integrations_ModeConflict_OpenWizard}"
+                            Command="{Binding RunWizardCommand}"
+                            Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
+                            Foreground="White" FontWeight="SemiBold" Padding="12,5" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding ModeCompatibilityWarningText}" FontSize="12.5" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center" LineHeight="18"/>
+                </DockPanel>
+            </Border>
+
+            <!-- USB/IP Virtual Keyboard Prerequisite Warning -->
+            <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="14,10" Margin="0,0,0,12"
+                    Visibility="{Binding ShowUsbKeyboardWarning, Converter={StaticResource BoolToVisibilityConverter}}">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="{resources:Loc Warning_Action_OpenPermissions}"
+                            Command="{Binding OpenPermissionsCommand}"
+                            Padding="12,5" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding UsbKeyboardStatusSummary}" FontSize="12.5" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center" LineHeight="18"/>
+                </DockPanel>
+            </Border>
+
             <!-- Voice Integration Modes Panel -->
             <StackPanel Margin="0,0,0,14">
                 <DockPanel Margin="0,0,0,10" LastChildFill="True">
@@ -264,29 +287,6 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </StackPanel>
-
-            <!-- Mode Compatibility Warning Banner -->
-            <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="14,10" Margin="0,0,0,12"
-                    Visibility="{Binding HasModeCompatibilityWarning, Converter={StaticResource BoolToVisibilityConverter}}">
-                <DockPanel LastChildFill="True">
-                    <Button DockPanel.Dock="Right" Content="{resources:Loc Integrations_ModeConflict_OpenWizard}"
-                            Command="{Binding RunWizardCommand}"
-                            Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
-                            Foreground="White" FontWeight="SemiBold" Padding="12,5" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding ModeCompatibilityWarningText}" FontSize="12.5" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center" LineHeight="18"/>
-                </DockPanel>
-            </Border>
-
-            <!-- USB/IP Virtual Keyboard Prerequisite Warning -->
-            <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="14,10" Margin="0,0,0,12"
-                    Visibility="{Binding ShowUsbKeyboardWarning, Converter={StaticResource BoolToVisibilityConverter}}">
-                <DockPanel LastChildFill="True">
-                    <Button DockPanel.Dock="Right" Content="{resources:Loc Warning_Action_OpenPermissions}"
-                            Command="{Binding OpenPermissionsCommand}"
-                            Padding="12,5" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding UsbKeyboardStatusSummary}" FontSize="12.5" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center" LineHeight="18"/>
-                </DockPanel>
-            </Border>
 
             <!-- Presets Section Header & Microphone Info Strip -->
             <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,4,0,16"/>
