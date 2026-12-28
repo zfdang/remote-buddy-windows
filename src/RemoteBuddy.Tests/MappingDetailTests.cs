@@ -46,17 +46,41 @@ public sealed class MappingDetailTests : IDisposable
         {
             Tool = TargetInputTool.DoubaoInput, Shortcut = "Ctrl+F8", Name = "豆包翻译"
         }, 0));
+        Assert.True(config.Current.VoiceInputModes.Save(new VoiceInputMode
+        {
+            Tool = TargetInputTool.DoubaoInput, Shortcut = "Ctrl+F9", Name = "豆包整理"
+        }, 1));
         var vm = new MappingViewModel(config);
         vm.SetInstalledApplicationsForTest(new HashSet<PresetApplication>());
         vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
         vm.SelectCategory(ButtonActionCategory.Voice);
-        Assert.Equal(new[] { ButtonAction.CycleVoiceInputMode, ButtonAction.SelectVoiceMode1 },
+        Assert.Equal(new[] { ButtonAction.CycleVoiceInputMode, ButtonAction.SelectVoiceMode },
             vm.VisibleActionOptions.Select(item => item.Action));
         vm.ActionSearch = "豆包翻译";
         var option = Assert.Single(vm.VisibleActionOptions);
+        var original = vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).Clone();
         vm.SelectAction(option.Action);
+        Assert.True(vm.ShowVoiceModeEditor);
+        Assert.Equal(new[] { "1 · 豆包翻译", "2 · 豆包整理" }, vm.VoiceModeChoices);
+        Assert.False(vm.CanApplyForm);
+        vm.TargetVoiceModeIndex = 4;
+        Assert.False(vm.CanApplyForm);
+        vm.TargetVoiceModeIndex = 0;
+        Assert.True(vm.CanApplyForm);
+        vm.CancelForm();
+        Assert.Equal(original, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick));
+        vm.SelectAction(option.Action);
+        vm.TargetVoiceModeIndex = 0;
+        vm.ApplyForm();
         Assert.Contains("豆包翻译", vm.GetActionSummary(RemoteButton.Back, ButtonTrigger.SingleClick));
-        Assert.Equal(ButtonAction.SelectVoiceMode1, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).Action);
+        Assert.Equal(0, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).VoiceModeIndex);
+        vm.BeginEdit(RemoteButton.Back, ButtonTrigger.LongPress);
+        vm.SelectAction(option.Action);
+        vm.TargetVoiceModeIndex = 1;
+        vm.ApplyForm();
+        Assert.Equal(1, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.LongPress).VoiceModeIndex);
+        vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
+        Assert.Equal(0, vm.TargetVoiceModeIndex);
     }
 
     [Fact]

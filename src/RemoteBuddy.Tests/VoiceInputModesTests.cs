@@ -56,30 +56,28 @@ public class VoiceInputModesTests
     }
 
     [Fact]
-    public void DirectVoiceActionsOnlyOfferExistingPositionsAndShowCurrentNames()
+    public void DirectVoiceActionUsesOneParameterAndOnlyAppearsWithAvailableModes()
     {
-        var modes = new VoiceInputModes();
+        const ButtonAction action = ButtonAction.SelectVoiceMode;
         for (int count = 0; count <= 5; count++)
         {
             var choices = ButtonActionCatalog.GetPickerActions(
-                new HashSet<PresetApplication>(), ButtonAction.SelectVoiceMode5, voiceModeCount: count);
-            var direct = choices.Where(a => ButtonActionCatalog.VoiceModeIndex(a) != null).ToArray();
-            Assert.Equal(Enumerable.Range(0, count), direct.Select(a => ButtonActionCatalog.VoiceModeIndex(a)!.Value));
-            Assert.All(direct, action =>
-            {
-                Assert.Equal(ButtonActionCategory.Voice, ButtonActionCatalog.GetCategory(action));
-                Assert.False(ButtonActionCatalog.CanRepeatOnHold(action));
-                Assert.False(ButtonActionCatalog.ShowsSuccessFeedback(action));
-            });
+                new HashSet<PresetApplication>(), ButtonAction.Disabled, voiceModeCount: count);
+            Assert.Equal(count == 0 ? 0 : 1, choices.Count(a => a == action));
         }
-
-        var action = ButtonAction.SelectVoiceMode1;
-        Assert.Contains(AppLocalization.Get("VoiceMode_Unavailable"), ButtonActionCatalog.GetDisplayName(action, modes));
-        Assert.True(modes.Save(new VoiceInputMode
-        {
-            Tool = TargetInputTool.DoubaoInput, Shortcut = "Ctrl+F8", Name = "豆包翻译"
-        }, 0));
-        Assert.Contains("豆包翻译", ButtonActionCatalog.GetDisplayName(action, modes));
+        Assert.Equal(ButtonActionCategory.Voice, ButtonActionCatalog.GetCategory(action));
+        Assert.False(ButtonActionCatalog.CanRepeatOnHold(action));
+        Assert.False(ButtonActionCatalog.ShowsSuccessFeedback(action));
+        var configured = new ConfiguredButtonAction { Action = action, VoiceModeIndex = 4 };
+        Assert.Equal(4, configured.Clone().VoiceModeIndex);
+        var changed = configured.Clone();
+        changed.VoiceModeIndex = 0;
+        Assert.NotEqual(configured, changed);
+        changed.Action = ButtonAction.CycleVoiceInputMode;
+        changed.Normalize();
+        Assert.Null(changed.VoiceModeIndex);
+        Assert.Contains(AppLocalization.Get("VoiceMode_Unavailable"),
+            ButtonActionCatalog.VoiceModeSummary(4, new VoiceInputModes()));
     }
 
     [Fact]

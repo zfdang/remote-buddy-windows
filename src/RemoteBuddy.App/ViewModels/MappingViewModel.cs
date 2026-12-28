@@ -169,6 +169,7 @@ public partial class MappingGestureViewModel : ObservableObject
         ButtonAction.Disabled or ButtonAction.DirectPassthrough => false,
         ButtonAction.CustomShortcut => !string.IsNullOrWhiteSpace(_configured.Shortcut),
         ButtonAction.CustomShortcutSequence => !string.IsNullOrWhiteSpace(_configured.Shortcut) && !string.IsNullOrWhiteSpace(_configured.SecondaryShortcut),
+        ButtonAction.SelectVoiceMode => _configured.VoiceModeIndex is >= 0 and < VoiceInputModes.Limit,
         ButtonAction.OpenUrl => !string.IsNullOrWhiteSpace(_configured.Url),
         ButtonAction.OpenCustomApplication => !string.IsNullOrWhiteSpace(_configured.ApplicationProfileId),
         ButtonAction.TextSnippet => !string.IsNullOrWhiteSpace(_configured.Text),
@@ -1840,7 +1841,7 @@ public partial class MappingViewModel : ObservableObject
         {
             var preset = ButtonActionCatalog.GetPresetApplication(action);
             bool available = preset == null || installedApps.Contains(preset.Value);
-            string title = ButtonActionCatalog.GetDisplayName(action, modes) + (available ? string.Empty : AppLocalization.Get("Mapping_NotInstalledSuffix"));
+            string title = ButtonActionCatalog.GetDisplayName(action) + (available ? string.Empty : AppLocalization.Get("Mapping_NotInstalledSuffix"));
             string? badge = action == ButtonAction.DirectPassthrough
                 ? ButtonActionCatalog.GetDirectPassthroughBadgeLabel(btn, modelType, EditingSingleClick)
                 : ButtonActionCatalog.GetShortcutBadge(action);
@@ -1923,6 +1924,9 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(UseUsbIpForCustomShortcut));
         OnPropertyChanged(nameof(CustomShortcutUsbIpHelpText));
         OnPropertyChanged(nameof(ShowCustomShortcutUsbIpAdminHint));
+        OnPropertyChanged(nameof(ShowVoiceModeEditor));
+        OnPropertyChanged(nameof(VoiceModeChoices));
+        OnPropertyChanged(nameof(TargetVoiceModeIndex));
         OnPropertyChanged(nameof(ShowOpenUrlEditor));
         OnPropertyChanged(nameof(ShowTextSnippetEditor));
         OnPropertyChanged(nameof(ShowCustomApplicationEditor));

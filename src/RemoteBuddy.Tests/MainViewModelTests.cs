@@ -2493,7 +2493,7 @@ public class MainViewModelTests
                         new ButtonMapping
                         {
                             Button = RemoteButton.Back,
-                            SingleClick = new ConfiguredButtonAction { Action = ButtonAction.SelectVoiceMode5 }
+                            SingleClick = new ConfiguredButtonAction { Action = ButtonAction.SelectVoiceMode, VoiceModeIndex = 4 }
                         }
                     ]
                 });

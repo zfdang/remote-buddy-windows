@@ -22,7 +22,28 @@ public partial class MappingViewModel
 
     private static bool HasParameters(ButtonAction action) => action is ButtonAction.CustomShortcut
         or ButtonAction.CustomShortcutSequence or ButtonAction.OpenCustomApplication
-        or ButtonAction.TextSnippet or ButtonAction.OpenUrl;
+        or ButtonAction.TextSnippet or ButtonAction.OpenUrl or ButtonAction.SelectVoiceMode;
+
+    public bool ShowVoiceModeEditor => SelectedCategory == ButtonActionCategory.Voice &&
+        _edit?.Field.Action == ButtonAction.SelectVoiceMode;
+
+    public string[] VoiceModeChoices => _config.Current.VoiceInputModes.Entries
+        .Select((mode, index) => $"{index + 1} · {mode.DisplayName}").ToArray();
+
+    public int TargetVoiceModeIndex
+    {
+        get => _edit?.Field.Configured.VoiceModeIndex is int index &&
+            index >= 0 && index < _config.Current.VoiceInputModes.Entries.Count ? index : -1;
+        set
+        {
+            if (!ShowVoiceModeEditor || _edit is not { } edit || value == TargetVoiceModeIndex ||
+                value < 0 || value >= _config.Current.VoiceInputModes.Entries.Count) return;
+            var next = edit.Field.Configured.Clone();
+            next.VoiceModeIndex = value;
+            edit.Field.SetConfigured(next);
+            OnPropertyChanged();
+        }
+    }
 
     private void StartForm(ButtonAction action)
     {
@@ -54,6 +75,7 @@ public partial class MappingViewModel
         !HasShortcutError && edit.Field.Action switch
         {
             ButtonAction.CustomShortcutSequence => edit.Field.IsConfigured && CanApplySequenceCustomDelay,
+            ButtonAction.SelectVoiceMode => TargetVoiceModeIndex >= 0,
             ButtonAction.OpenUrl => IsUrlValid,
             ButtonAction.OpenCustomApplication => HasSelectedCustomApplication,
             _ => edit.Field.IsConfigured
@@ -62,8 +84,10 @@ public partial class MappingViewModel
     public string FormSummary => _edit is not { } edit ? "" : !MatchesDestination(edit)
         ? AppLocalization.Get("Mapping_Conflict")
         : $"{AppLocalization.Get("Mapping_Pending")} · {EditingButtonDisplayName} · {EditingTriggerDisplayName} → " +
-          (edit.PendingApplication?.DisplayName ??
-           ButtonActionCatalog.FormatFeedbackActionName(edit.Field.Configured, ResolveCustomApplicationName));
+          (edit.Field.Action == ButtonAction.SelectVoiceMode
+              ? ButtonActionCatalog.VoiceModeSummary(edit.Field.Configured.VoiceModeIndex, _config.Current.VoiceInputModes)
+              : edit.PendingApplication?.DisplayName ??
+                ButtonActionCatalog.FormatFeedbackActionName(edit.Field.Configured, ResolveCustomApplicationName));
 
     private void NotifyForm()
     {

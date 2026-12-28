@@ -193,7 +193,9 @@ public partial class MappingViewModel
         {
             if (Searching
                 ? option.Action != ButtonAction.DirectPassthrough &&
-                  (Matches(option.DisplayName) || Matches(option.ShortcutBadge) || Matches(option.Action.ToString()))
+                  (Matches(option.DisplayName) || Matches(option.ShortcutBadge) || Matches(option.Action.ToString()) ||
+                   (option.Action == ButtonAction.SelectVoiceMode &&
+                    _config.Current.VoiceInputModes.Entries.Any(mode => Matches(mode.DisplayName))))
                 : ButtonActionCatalog.GetCategory(option.Action) == SelectedCategory)
                 VisibleActionOptions.Add(option);
         }

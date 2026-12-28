@@ -550,6 +550,16 @@
                             </Grid>
 
                             <StackPanel Visibility="{Binding ShowParameters, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Border Background="{DynamicResource CardBackgroundBrush}" CornerRadius="8" Padding="12" Margin="0,6,0,2"
+                                        Visibility="{Binding ShowVoiceModeEditor, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <DockPanel>
+                                        <TextBlock Text="{resources:Loc VoiceMode_Target}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                        <ComboBox ItemsSource="{Binding VoiceModeChoices}"
+                                                  SelectedIndex="{Binding TargetVoiceModeIndex, Mode=TwoWay}"
+                                                  IsSynchronizedWithCurrentItem="False"
+                                                  AutomationProperties.Name="{resources:Loc VoiceMode_Target}"/>
+                                    </DockPanel>
+                                </Border>
                                 <!-- Layer 4: Inline Editor: Text Snippet -->
                                 <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="0" Margin="0,6,0,2"
                                         Visibility="{Binding ShowTextSnippetEditor, Converter={StaticResource BoolToVisibilityConverter}}">
