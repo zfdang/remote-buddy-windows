@@ -19,7 +19,9 @@ public enum ButtonActionCategory
     SystemAndMedia = 2,
     Applications = 3,
     CommonPhrases = 4,
-    Custom = 5
+    Custom = 5,
+    Voice = 6,
+    Links = 7
 }
 
 public enum ButtonAction
@@ -549,12 +551,14 @@ public static class ButtonActionCatalog
             ButtonAction.AppSwitcher or ButtonAction.TaskView or ButtonAction.ShowDesktop or
                 ButtonAction.NotificationCenter or ButtonAction.SystemSearch or ButtonAction.DesktopLeft or
                 ButtonAction.DesktopRight or ButtonAction.LockScreen or ButtonAction.Screenshot or
-                ButtonAction.FocusInput or ButtonAction.ContextMenu or ButtonAction.ToggleVoice or
+                ButtonAction.FocusInput or ButtonAction.ContextMenu or
                 ButtonAction.PlayPause or ButtonAction.PreviousTrack or ButtonAction.NextTrack or
                 ButtonAction.VolumeUp or ButtonAction.VolumeDown or ButtonAction.VolumeMute or
                 ButtonAction.SystemPower => ButtonActionCategory.SystemAndMedia,
             ButtonAction.OpenCommonPhrases or ButtonAction.TextSnippet => ButtonActionCategory.CommonPhrases,
-            ButtonAction.CustomShortcut or ButtonAction.CustomShortcutSequence or ButtonAction.CycleVoiceInputMode or ButtonAction.OpenUrl or ButtonAction.RepeatSingleClick => ButtonActionCategory.Custom,
+            ButtonAction.ToggleVoice or ButtonAction.CycleVoiceInputMode => ButtonActionCategory.Voice,
+            ButtonAction.OpenUrl => ButtonActionCategory.Links,
+            ButtonAction.CustomShortcut or ButtonAction.CustomShortcutSequence or ButtonAction.RepeatSingleClick => ButtonActionCategory.Custom,
             _ => ButtonActionCategory.BasicKeys
         };
     }
@@ -567,6 +571,8 @@ public static class ButtonActionCatalog
         ButtonActionCategory.Applications => AppLocalization.Get("Category_Applications"),
         ButtonActionCategory.CommonPhrases => AppLocalization.Get("Category_CommonPhrases"),
         ButtonActionCategory.Custom => AppLocalization.Get("Category_Custom"),
+        ButtonActionCategory.Voice => AppLocalization.Get("Category_Voice"),
+        ButtonActionCategory.Links => AppLocalization.Get("Category_Links"),
         _ => category.ToString()
     };
 
@@ -744,29 +750,15 @@ public static class ButtonActionCatalog
         ButtonTrigger? trigger = null,
         RemoteModelType? modelType = null)
     {
-        if (button is { } btn &&
-            SupportsDirectPassthrough(btn, modelType) &&
-            (trigger == null || trigger == ButtonTrigger.SingleClick))
-        {
-            return
-            [
-                ButtonActionCategory.DirectPassthrough,
-                ButtonActionCategory.BasicKeys,
-                ButtonActionCategory.SystemAndMedia,
-                ButtonActionCategory.Applications,
-                ButtonActionCategory.CommonPhrases,
-                ButtonActionCategory.Custom
-            ];
-        }
-
-        return
+        ButtonActionCategory[] categories =
         [
-            ButtonActionCategory.BasicKeys,
-            ButtonActionCategory.SystemAndMedia,
-            ButtonActionCategory.Applications,
-            ButtonActionCategory.CommonPhrases,
-            ButtonActionCategory.Custom
+            ButtonActionCategory.BasicKeys, ButtonActionCategory.Custom, ButtonActionCategory.Voice,
+            ButtonActionCategory.CommonPhrases, ButtonActionCategory.Applications, ButtonActionCategory.Links,
+            ButtonActionCategory.SystemAndMedia
         ];
+        return button is { } btn && SupportsDirectPassthrough(btn, modelType) &&
+               (trigger == null || trigger == ButtonTrigger.SingleClick)
+            ? [ButtonActionCategory.DirectPassthrough, .. categories] : categories;
     }
 
     public static IReadOnlyList<ButtonAction> GetPickerActions(

@@ -340,7 +340,7 @@ public sealed class ButtonActionCatalogTests
         string previous = RemoteBuddy.Core.Localization.AppLocalization.LanguageSetting;
         try
         {
-            Assert.Equal(ButtonActionCategory.Custom, ButtonActionCatalog.GetCategory(ButtonAction.CycleVoiceInputMode));
+            Assert.Equal(ButtonActionCategory.Voice, ButtonActionCatalog.GetCategory(ButtonAction.CycleVoiceInputMode));
             Assert.False(ButtonActionCatalog.UsesShortcut(ButtonAction.CycleVoiceInputMode));
             Assert.False(ButtonActionCatalog.CanRepeatOnHold(ButtonAction.CycleVoiceInputMode));
             Assert.False(ButtonActionCatalog.ShowsSuccessFeedback(ButtonAction.CycleVoiceInputMode));

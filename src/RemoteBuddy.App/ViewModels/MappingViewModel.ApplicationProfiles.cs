@@ -211,15 +211,17 @@ public partial class MappingViewModel
     {
         if (!_refreshingApplicationScopes)
         {
-            FlushPendingSaves();
-            CloseEditor();
+            _edit = null;
             NotifyApplicationScopeChanged();
             LoadMappings();
+            if (EditingButton is { } key && EditingTrigger is { } trigger)
+                BeginEdit(key, trigger);
         }
     }
 
     private void NotifyApplicationScopeChanged()
     {
+        OnPropertyChanged(nameof(DetailScope));
         OnPropertyChanged(nameof(IsApplicationMapping));
         OnPropertyChanged(nameof(ApplicationMappingPath));
         OnPropertyChanged(nameof(ApplicationMappingIdentity));
@@ -306,6 +308,7 @@ public partial class MappingViewModel
         if (!ReferenceEquals(SelectedDevice, device) || !ReferenceEquals(ActiveApplicationProfile, profile)) return;
         MappingRevision++;
         OnPropertyChanged(nameof(MappingRevision));
+        OnPropertyChanged(nameof(GestureTabs));
         OnPropertyChanged(nameof(CanRestoreEditingDefault));
         CanvasStateChanged?.Invoke();
     }
