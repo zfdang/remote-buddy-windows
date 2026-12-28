@@ -97,6 +97,16 @@ public partial class MappingViewModel
         SelectCategory(category);
     }
 
+    internal void HandleEscape()
+    {
+        if (ActionSearch.Length > 0) ActionSearch = string.Empty;
+        else if (ShowFormFooter)
+        {
+            if (MayLeaveForm()) CancelForm();
+        }
+        else ReturnToOverview();
+    }
+
     [RelayCommand]
     private void ReturnToOverview()
     {

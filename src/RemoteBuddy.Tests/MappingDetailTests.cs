@@ -207,6 +207,27 @@ public sealed class MappingDetailTests : IDisposable
         Assert.Equal(saved, _vm.GetConfiguredAction(RemoteButton.Up, trigger).Action);
     }
 
+    [Fact]
+    public void EscapeClearsSearchThenDiscardsDraftBeforeClosingDetail()
+    {
+        _vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
+        _vm.SelectCategory(ButtonActionCategory.Links);
+        _vm.UrlInput = "https://example.org";
+        _vm.ActionSearch = "copy";
+        _vm.ConfirmDiscard = () => false;
+        _vm.HandleEscape();
+        Assert.False(_vm.Searching);
+        _vm.HandleEscape();
+        Assert.True(_vm.ShowFormFooter);
+        _vm.ConfirmDiscard = () => true;
+        _vm.HandleEscape();
+        Assert.False(_vm.ShowFormFooter);
+        Assert.True(_vm.IsEditorOpen);
+        Assert.Equal(ButtonAction.Escape, _vm.EditingConfiguredAction.Action);
+        _vm.HandleEscape();
+        Assert.True(_vm.ShowOverview);
+    }
+
     public void Dispose()
     {
         File.Delete(_path);

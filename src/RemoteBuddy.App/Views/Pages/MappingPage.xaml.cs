@@ -91,8 +91,7 @@ public partial class MappingPage : UserControl
         }
         else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
         {
-            if (vm.ActionSearch.Length > 0) vm.ActionSearch = "";
-            else vm.ReturnToOverviewCommand.Execute(null);
+            vm.HandleEscape();
             e.Handled = true;
         }
     }
