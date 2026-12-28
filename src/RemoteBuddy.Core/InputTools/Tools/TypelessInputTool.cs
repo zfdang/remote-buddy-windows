@@ -15,6 +15,7 @@ public sealed class TypelessInputTool : VoiceInputToolDefinition
     public override string DefaultShortcut => "Ctrl+Alt+V";
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.ClickToToggle;
     public override IReadOnlyList<VoiceTriggerMode> SupportedTriggerModes => [VoiceTriggerMode.ClickToToggle];
+    // Command and own-window modes act without inserting text into the focused window.
     public override bool AllowExternalTranscriptionConfirmation => true;
     public override string ExternalTranscriptionConfirmationLabelKey => "Onboarding_Step7_ExternalConfirm_Typeless";
 
