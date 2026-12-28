@@ -77,6 +77,14 @@ public class RemoteCatalogTests
         }
     }
 
+    [Fact]
+    public void RemoteButtonMetadata_ShortGlyphsMatchPhysicalRemoteLabels()
+    {
+        Assert.Equal("Y", RemoteButtonMetadata.GetShortGlyph(RemoteButton.YouTube));
+        Assert.Equal("N", RemoteButtonMetadata.GetShortGlyph(RemoteButton.Netflix));
+        Assert.NotEqual("⏏", RemoteButtonMetadata.GetShortGlyph(RemoteButton.Input));
+    }
+
     [Theory]
     [InlineData("T1-Remote", RemoteModelType.T1Remote)]
     [InlineData("Xiaomi Bluetooth Remote 2 Pro", RemoteModelType.XiaomiRC003)]

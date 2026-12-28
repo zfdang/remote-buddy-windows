@@ -36,9 +36,11 @@ internal static class RemoteButtonIcons
             ["input"] = Geometry.Parse("M12,4 H21 V20 H12 M2,12 H16 M11,7 L16,12 11,17"),
             ["playPause"] = Geometry.Parse("M3,5 L14,12 3,19 Z M17,5 V19 M21,5 V19"),
             ["back"] = Geometry.Parse("M20,6 V12 H4 M10,6 L4,12 10,18"),
-            ["youtube"] = Geometry.Parse("F0 M5,5 H19 Q22,5 22,8 V16 Q22,19 19,19 H5 Q2,19 2,16 V8 Q2,5 5,5 Z M10,8 L16,12 10,16 Z"),
             ["star"] = Geometry.Parse("M12,2 L15,9 22,9 16,14 18,22 12,17 6,22 8,14 2,9 9,9 Z")
         };
+
+    public static FrameworkElement Create(RemoteButton button, double size, Brush foreground) =>
+        Create(null, button, size, foreground);
 
     public static FrameworkElement Create(RemoteModelType? model, RemoteButton button, double size, Brush foreground)
     {
@@ -56,7 +58,6 @@ internal static class RemoteButtonIcons
             RemoteButton.Mute => "mute",
             RemoteButton.Input => "input",
             RemoteButton.PlayPause => "playPause",
-            RemoteButton.YouTube => "youtube",
             RemoteButton.Custom => "star",
             RemoteButton.Back => "back",
             _ => null
@@ -90,7 +91,7 @@ internal static class RemoteButtonIcons
             };
         }
 
-        bool filled = shape.StartsWith("triangle", StringComparison.Ordinal) || shape is "home" or "youtube" or "star";
+        bool filled = shape.StartsWith("triangle", StringComparison.Ordinal) || shape is "home" or "star";
         var drawing = new GeometryDrawing(
             filled ? foreground : null,
             filled ? null : new Pen(foreground, 2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round },

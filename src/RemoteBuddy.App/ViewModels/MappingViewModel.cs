@@ -4,9 +4,12 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using RemoteBuddy.App.Resources;
 using RemoteBuddy.App.Services;
+using RemoteBuddy.App.Views;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
@@ -254,9 +257,9 @@ public partial class MappingItemViewModel : ObservableObject
         RemoteButton.VolumeDown => "🔉",
         RemoteButton.LiveTv => "📺",
         RemoteButton.Mute => "🔇",
-        RemoteButton.YouTube => "▶",
+        RemoteButton.YouTube => "Y",
         RemoteButton.Netflix => "N",
-        RemoteButton.Input => "⏏",
+        RemoteButton.Input => "IN",
         RemoteButton.Custom => "★",
         RemoteButton.PlayPause => "⏯",
         RemoteButton.PageUp => "⇞",
@@ -266,6 +269,7 @@ public partial class MappingItemViewModel : ObservableObject
     };
 
     public string ButtonGlyph => GetButtonGlyph(Button);
+    public FrameworkElement ButtonIcon => RemoteButtonIcons.Create(Button, 18, UiTheme.Brush("#FFFFFF"));
     public string ButtonName => GetButtonDisplayName(Button);
 
     public MappingGestureViewModel SingleClick { get; }

@@ -423,14 +423,13 @@ public partial class RemoteMappingCanvasControl : UserControl
 
         var root = new StackPanel();
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
-        header.Children.Add(new TextBlock
-        {
-            Text = MappingItemViewModel.GetButtonGlyph(button),
-            FontSize = 12,
-            Foreground = active ? AnchorActiveBrush : (selected ? ChipSelectedBorder : SecondaryText),
-            Width = 18,
-            VerticalAlignment = VerticalAlignment.Center
-        });
+        var icon = RemoteButtonIcons.Create(
+            button,
+            16,
+            active ? AnchorActiveBrush : (selected ? ChipSelectedBorder : SecondaryText));
+        icon.Width = 18;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        header.Children.Add(icon);
         if (hasOverride)
         {
             var marker = new Ellipse
