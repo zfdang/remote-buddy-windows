@@ -196,7 +196,7 @@ dotnet test RemoteBuddy.sln -c Release
 
 发布包通过 GitHub Actions 工作流使用 `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true` 生成免安装 `.zip` 压缩包（附带 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`）。同一 Release 的 `_source.zip` 包含应用、HIDMaestro SDK、usbip-win2 驱动及其固定 vcpkg 子模块的对应源码。包内清单记录对应提交、源码与二进制包的 SHA-256。发布工作流固定 .NET SDK 补丁版本，解压最终 ZIP 并验证 EXE 可启动和退出。同一标签只接受提交及附件摘要均一致的重跑。Windows 10 验收可在支持的实体机或虚拟机上运行 `scripts/Test-WindowsReleasePackage.ps1 -Package <ZIP> -ExtractTo <新目录>`。
 
-当前公开 Release 中的 `RemoteBuddy.App.exe` 仍未签名。
+当前公开 Release 中的 `RemoteBuddy.App.exe` 仍未进行商业 Authenticode 签名。为防止更新包在分发链路中被篡改，发布工作流使用 ECDSA P-256 私钥对发布 ZIP 及其中的 `RemoteBuddy.App.exe`、`RemoteBuddyHidTap.dll` 摘要生成 `Remote_Buddy_Windows_<tag>_x64.sig.json` 签名清单，并在构建期将对应公钥写入客户端；应用内「一键更新」在下载与提权替换阶段均会强制校验该签名，验证失败则拒绝升级。维护者需在 GitHub Actions 配置仓库 Secret `WINDOWS_UPDATE_SIGNING_PRIVATE_KEY` 和变量 `WINDOWS_UPDATE_SIGNING_PUBLIC_KEY`（同时在 `zfdang/remote-buddy` 配置同名公钥变量供官网镜像校验）。
 
 ---
 

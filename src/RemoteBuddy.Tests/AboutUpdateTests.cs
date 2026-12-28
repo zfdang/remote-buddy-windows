@@ -3,10 +3,12 @@
 
 using System.IO;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text.Json;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Config;
+using RemoteBuddy.Platform.Windows.Input;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
@@ -58,7 +60,7 @@ public class AboutUpdateTests
         Assert.Same(Published, WindowsRelease.MergeOfficialWithGitHubBackup(Published, null));
         Assert.Equal("https://github.com/zfdang/remote-buddy-windows/releases/tag/v26-11-25.118", github.DownloadPage);
 
-        var withBackup = Published with { Sha256 = SampleSha256, BackupDownloadUrl = DownloadUrl };
+        var withBackup = WithTestSignature(Published with { Sha256 = SampleSha256, BackupDownloadUrl = DownloadUrl });
         Assert.Equal(
             new[] { Published.DownloadUrl!, DownloadUrl },
             withBackup.DownloadCandidates);
@@ -256,17 +258,22 @@ public class AboutUpdateTests
     [Fact]
     public void GitHubReleaseProvidesDirectDownloadUrlAndDigest()
     {
+        string signatureUrl = DownloadUrl.Replace(".zip", ".sig.json", StringComparison.Ordinal);
         using var json = JsonDocument.Parse($$"""
             {"tag_name":"v26-11-25.118","draft":false,"prerelease":false,"assets":[
               {"name":"Remote_Buddy_Windows_v26-11-25.118_x64.zip","size":76539880,
-               "browser_download_url":"{{DownloadUrl}}","digest":"sha256:{{SampleSha256.ToUpperInvariant()}}"}
+               "browser_download_url":"{{DownloadUrl}}","digest":"sha256:{{SampleSha256.ToUpperInvariant()}}"},
+              {"name":"Remote_Buddy_Windows_v26-11-25.118_x64.sig.json","size":512,
+               "browser_download_url":"{{signatureUrl}}"}
             ]}
             """);
         var release = WindowsRelease.ParseGitHubRelease(json.RootElement);
 
-        Assert.True(release.CanInstall);
+        Assert.False(release.CanInstall);
         Assert.Equal(DownloadUrl, release.DownloadUrl);
+        Assert.Equal(signatureUrl, release.SignatureUrl);
         Assert.Equal(SampleSha256, release.Sha256);
+        Assert.True(WithTestSignature(release).CanInstall);
     }
 
     [Fact]
@@ -302,7 +309,33 @@ public class AboutUpdateTests
                 }
             }
         });
-        Assert.True(WindowsRelease.Parse(manifest).CanInstall);
+        Assert.False(WindowsRelease.Parse(manifest).CanInstall);
+
+        var (signature, keys) = CreateTestSignature("v26-11-24.117", 76539880, SampleSha256);
+        var signedManifest = JsonSerializer.SerializeToElement(new
+        {
+            tag = "v26-11-24.117",
+            packages = new
+            {
+                x64 = new
+                {
+                    name = "Remote_Buddy_Windows_v26-11-24.117_x64.zip",
+                    size = 76539880,
+                    url = Published.DownloadUrl,
+                    sha256 = SampleSha256,
+                    signature = new
+                    {
+                        version = signature.Version,
+                        algorithm = signature.Algorithm,
+                        keyId = signature.KeyId,
+                        files = signature.Files,
+                        value = signature.Value
+                    }
+                }
+            }
+        });
+        var parsed = WindowsRelease.Parse(signedManifest) with { TrustedPublicKeys = keys };
+        Assert.True(parsed.CanInstall);
     }
 
     [Fact]
@@ -315,7 +348,8 @@ public class AboutUpdateTests
             """);
         var site = WindowsRelease.Parse(manifest.RootElement);
 
-        Assert.True(site.CanInstall);
+        Assert.False(site.CanInstall);
+        Assert.True(WithTestSignature(site).CanInstall);
         Assert.Equal(SampleSha256, site.Sha256);
         Assert.Equal(
             new[] { "https://remote.zfdang.com/downloads/Remote_Buddy_Windows_v26-11-24.117_x64.zip" },
@@ -344,7 +378,8 @@ public class AboutUpdateTests
         Assert.False(site.CanInstall);
 
         var withDigest = site with { Sha256 = SampleSha256, BackupDownloadUrl = "https://evil.example/package.zip" };
-        Assert.True(withDigest.CanInstall);
+        Assert.False(withDigest.CanInstall);
+        Assert.True(WithTestSignature(withDigest).CanInstall);
         Assert.Equal(new[] { site.DownloadUrl! }, withDigest.DownloadCandidates);
     }
 
@@ -370,7 +405,7 @@ public class AboutUpdateTests
     [Fact]
     public void MergeOfficialWithGitHubBackupDerivesBackupUrlAndRejectsConflictingDigests()
     {
-        var siteWithDigest = Published with { Sha256 = SampleSha256 };
+        var siteWithDigest = WithTestSignature(Published with { Sha256 = SampleSha256 });
         var mergedWithoutGithub = WindowsRelease.MergeOfficialWithGitHubBackup(siteWithDigest, null);
         Assert.NotNull(mergedWithoutGithub);
         Assert.True(mergedWithoutGithub!.CanInstall);
@@ -427,7 +462,7 @@ public class AboutUpdateTests
     [Fact]
     public async Task AboutViewModelCanInstallRequiresApplyUpdateDelegate()
     {
-        var verifiable = Published with { Sha256 = SampleSha256 };
+        var verifiable = WithTestSignature(Published with { Sha256 = SampleSha256 });
         var withoutDelegate = new AboutViewModel(null, _ => Task.FromResult(verifiable)) { AppVersion = "v26.11.24.116" };
         await withoutDelegate.CheckForUpdatesCommand.ExecuteAsync(null);
         Assert.False(withoutDelegate.CanInstallUpdate);
@@ -446,7 +481,7 @@ public class AboutUpdateTests
     [Fact]
     public async Task AboutViewModelPreservesInstallStateAcrossNavigationAndSupportsCancel()
     {
-        var verifiable = Published with { Sha256 = SampleSha256 };
+        var verifiable = WithTestSignature(Published with { Sha256 = SampleSha256 });
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var vm = new AboutViewModel(
             null,
@@ -676,5 +711,81 @@ public class AboutUpdateTests
         Assert.Equal(fullNotes, sections[0].Notes);
         Assert.Equal("v26-12-25.531", sections[1].Tag);
         Assert.Equal("- [新增] earlier feat", sections[1].Notes);
+    }
+
+    [Fact]
+    public void SignatureVerificationRejectsMissingTamperedOrWrongKeySignatures()
+    {
+        var signed = WithTestSignature(Published with { Sha256 = SampleSha256 });
+        Assert.True(signed.HasVerifiedSignature);
+        Assert.True(signed.CanInstall);
+
+        Assert.False((signed with { Signature = null }).HasVerifiedSignature);
+        Assert.False((signed with { PackageSize = signed.PackageSize + 1 }).HasVerifiedSignature);
+        Assert.False((signed with { Tag = "v26-11-24.118" }).HasVerifiedSignature);
+
+        var (_, otherKeys) = CreateTestSignature(signed.Tag, signed.PackageSize, signed.Sha256!);
+        Assert.False((signed with { TrustedPublicKeys = otherKeys }).HasVerifiedSignature);
+
+        var sigAssetJson = JsonSerializer.SerializeToElement(new
+        {
+            version = signed.Signature!.Version,
+            algorithm = signed.Signature.Algorithm,
+            keyId = signed.Signature.KeyId,
+            tag = signed.Tag,
+            package = new
+            {
+                name = $"Remote_Buddy_Windows_{signed.Tag}_x64.zip",
+                size = signed.PackageSize,
+                sha256 = signed.Sha256
+            },
+            files = signed.Signature.Files,
+            signature = signed.Signature.Value
+        });
+        var parsed = UpdateSignatureVerifier.ParseReleaseSignatureAsset(
+            sigAssetJson,
+            signed.Tag,
+            $"Remote_Buddy_Windows_{signed.Tag}_x64.zip",
+            signed.PackageSize,
+            signed.Sha256!);
+        Assert.Equal(signed.Signature.Value, parsed.Value);
+
+        Assert.Throws<InvalidDataException>(() => UpdateSignatureVerifier.ParseReleaseSignatureAsset(
+            sigAssetJson,
+            signed.Tag,
+            $"Remote_Buddy_Windows_{signed.Tag}_x64.zip",
+            signed.PackageSize,
+            new string('f', 64)));
+    }
+
+    private static (WindowsUpdateSignature Signature, IReadOnlyDictionary<string, string> PublicKeys) CreateTestSignature(
+        string tag,
+        long packageSize,
+        string packageSha256,
+        string keyId = UpdateSignatureVerifier.DefaultKeyId)
+    {
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string publicKeyBase64 = Convert.ToBase64String(ecdsa.ExportSubjectPublicKeyInfo());
+        var files = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [UpdatePackageApplier.ExeFileName] = new string('1', 64),
+            [FridaGadgetAssets.DllFileName] = new string('2', 64)
+        };
+        byte[] payload = UpdateSignatureVerifier.BuildCanonicalPayload(
+            keyId, tag, $"Remote_Buddy_Windows_{tag}_x64.zip", packageSize, packageSha256, files);
+        byte[] sigBytes = ecdsa.SignData(payload, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        var signature = new WindowsUpdateSignature(
+            UpdateSignatureVerifier.SupportedVersion,
+            UpdateSignatureVerifier.SupportedAlgorithm,
+            keyId,
+            files,
+            Convert.ToBase64String(sigBytes));
+        return (signature, new Dictionary<string, string>(StringComparer.Ordinal) { [keyId] = publicKeyBase64 });
+    }
+
+    private static WindowsRelease WithTestSignature(WindowsRelease release)
+    {
+        var (signature, publicKeys) = CreateTestSignature(release.Tag, release.PackageSize, release.Sha256!);
+        return release with { Signature = signature, TrustedPublicKeys = publicKeys };
     }
 }

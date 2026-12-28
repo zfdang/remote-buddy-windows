@@ -34,7 +34,10 @@ internal sealed record WindowsRelease(
     DateTimeOffset? PublishedAt = null,
     string? ReleaseNotes = null,
     IReadOnlyList<WindowsReleaseNoteEntry>? RecentReleases = null,
-    string? ReleasesUrl = null)
+    string? ReleasesUrl = null,
+    WindowsUpdateSignature? Signature = null,
+    string? SignatureUrl = null,
+    IReadOnlyDictionary<string, string>? TrustedPublicKeys = null)
 {
     internal const string DownloadsBaseUrl = "https://remote.zfdang.com/downloads";
     internal const string DownloadsUrl = DownloadsBaseUrl + "/#platform-windows";
@@ -65,7 +68,18 @@ internal sealed record WindowsRelease(
         Timeout = Timeout.InfiniteTimeSpan
     };
 
-    internal bool CanInstall => DownloadCandidates.Count > 0 && IsSha256Hex(Sha256);
+    internal bool HasVerifiedSignature =>
+        Signature is not null &&
+        IsSha256Hex(Sha256) &&
+        UpdateSignatureVerifier.VerifySignatureMetadata(
+            Tag,
+            $"Remote_Buddy_Windows_{Tag}_x64.zip",
+            PackageSize,
+            Sha256!,
+            Signature,
+            TrustedPublicKeys);
+
+    internal bool CanInstall => DownloadCandidates.Count > 0 && IsSha256Hex(Sha256) && HasVerifiedSignature;
 
     /// <summary>
     /// Ordered, deduplicated download sources: the official website first, GitHub as backup.
@@ -209,7 +223,10 @@ internal sealed record WindowsRelease(
                 BackupDownloadUrl = site.BackupDownloadUrl ?? github.DownloadUrl,
                 PublishedAt = site.PublishedAt ?? github.PublishedAt,
                 ReleaseNotes = site.ReleaseNotes ?? github.ReleaseNotes,
-                ReleasesUrl = site.ReleasesUrl ?? github.ReleasesUrl
+                ReleasesUrl = site.ReleasesUrl ?? github.ReleasesUrl,
+                Signature = site.Signature ?? github.Signature,
+                SignatureUrl = site.SignatureUrl ?? github.SignatureUrl,
+                TrustedPublicKeys = site.TrustedPublicKeys ?? github.TrustedPublicKeys
             };
         }
 
@@ -230,14 +247,31 @@ internal sealed record WindowsRelease(
         cancellationToken.ThrowIfCancellationRequested();
 
         WindowsRelease? github = null;
-        if (site is null || (site.Sha256 is null && !site.HasDigestConflict))
+        if (site is null || (!site.HasDigestConflict && (site.Sha256 is null || site.Signature is null)))
         {
             github = await FetchSourceAsync(GitHubReleaseUrl, ParseGitHubRelease, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
         }
 
-        return MergeOfficialWithGitHubBackup(site, github)
+        var merged = MergeOfficialWithGitHubBackup(site, github)
             ?? throw new HttpRequestException("Neither the Windows download manifest nor the official GitHub release was available.");
+
+        if (merged.Signature is null && merged.Sha256 is not null && merged.SignatureUrl is not null)
+        {
+            var fetchedSig = await FetchSignatureAssetAsync(
+                merged.SignatureUrl,
+                merged.Tag,
+                $"Remote_Buddy_Windows_{merged.Tag}_x64.zip",
+                merged.PackageSize,
+                merged.Sha256,
+                cancellationToken).ConfigureAwait(false);
+            if (fetchedSig is not null)
+            {
+                merged = merged with { Signature = fetchedSig };
+            }
+        }
+
+        return merged;
     }
 
     internal static async Task DownloadAndVerifyAsync(
@@ -359,6 +393,9 @@ internal sealed record WindowsRelease(
                     throw new InvalidDataException("Update package SHA-256 mismatch.");
                 if (total != release.PackageSize)
                     throw new InvalidDataException("Update package size mismatch.");
+                if (!release.HasVerifiedSignature)
+                    throw new InvalidDataException("Update package ECDSA signature verification failed.");
+                UpdateSignatureVerifier.VerifyZipSignedFiles(partPath, release.Signature!);
                 File.Move(partPath, destinationPath, overwrite: true);
                 progress?.Report(100);
                 return;
@@ -430,6 +467,68 @@ internal sealed record WindowsRelease(
         }
     }
 
+    private static async Task<WindowsUpdateSignature?> FetchSignatureAssetAsync(
+        string url,
+        string tag,
+        string packageName,
+        long packageSize,
+        string packageSha256,
+        CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var currentUri = new Uri(url);
+            if (!IsTrustedDownloadUri(currentUri))
+                throw new HttpRequestException($"Blocked untrusted signature asset host: {currentUri.Host}");
+
+            HttpResponseMessage? response = null;
+            try
+            {
+                for (int hop = 0; hop <= 3; hop++)
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
+                    request.Headers.UserAgent.ParseAdd("RemoteBuddy-Windows/1.0");
+                    response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+                        .ConfigureAwait(false);
+                    int code = (int)response.StatusCode;
+                    if (code is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is { } location)
+                    {
+                        var nextUri = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
+                        response.Dispose();
+                        response = null;
+                        if (!IsTrustedDownloadUri(nextUri))
+                            throw new HttpRequestException($"Blocked untrusted signature redirect host: {nextUri.Host}");
+                        currentUri = nextUri;
+                        continue;
+                    }
+                    break;
+                }
+
+                if (response == null)
+                    throw new HttpRequestException("Exceeded maximum signature redirects.");
+
+                response.EnsureSuccessStatusCode();
+                await response.Content.LoadIntoBufferAsync(MaxManifestBytes, deadline.Token).ConfigureAwait(false);
+                using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+                using var json = await JsonDocument.ParseAsync(stream, cancellationToken: deadline.Token).ConfigureAwait(false);
+                return UpdateSignatureVerifier.ParseReleaseSignatureAsset(
+                    json.RootElement, tag, packageName, packageSize, packageSha256);
+            }
+            finally
+            {
+                response?.Dispose();
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or JsonException or
+            OperationCanceledException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            AppLogger.Warn($"Windows update signature asset unavailable or invalid: {ex.Message}", "WindowsRelease");
+            return null;
+        }
+    }
+
     internal static WindowsRelease ParseGitHubRelease(JsonElement release)
     {
         string? tag = release.GetProperty("tag_name").GetString();
@@ -442,21 +541,40 @@ internal sealed record WindowsRelease(
         string? releasesUrl = TrustedReleasesUrl(ReadString(release, "html_url"));
 
         string name = $"Remote_Buddy_Windows_{tag}_x64.zip";
+        string sigName = $"Remote_Buddy_Windows_{tag}_x64.sig.json";
+        long matchedSize = 0;
+        string? matchedUrl = null;
+        string? matchedSha = null;
+        string? signatureUrl = null;
         foreach (var asset in release.GetProperty("assets").EnumerateArray())
         {
-            if (asset.GetProperty("name").GetString() != name) continue;
-            long size = asset.GetProperty("size").GetInt64();
-            if (size <= 0) continue;
-
-            string? url = TrustedDownloadUrl(ReadString(asset, "browser_download_url"));
-            string? sha = NormalizeSha256(ReadString(asset, "digest"));
-            return new WindowsRelease(
-                tag!, size, version, FromGitHub: true, url, sha,
-                PublishedAt: publishedAt,
-                ReleaseNotes: notes,
-                ReleasesUrl: releasesUrl);
+            string? assetName = asset.GetProperty("name").GetString();
+            if (assetName == name)
+            {
+                long size = asset.GetProperty("size").GetInt64();
+                if (size <= 0) continue;
+                matchedSize = size;
+                matchedUrl = TrustedDownloadUrl(ReadString(asset, "browser_download_url"));
+                matchedSha = NormalizeSha256(ReadString(asset, "digest"));
+            }
+            else if (assetName == sigName)
+            {
+                long sigSize = asset.GetProperty("size").GetInt64();
+                if (sigSize > 0 && sigSize <= MaxManifestBytes)
+                {
+                    signatureUrl = TrustedDownloadUrl(ReadString(asset, "browser_download_url"));
+                }
+            }
         }
-        throw new InvalidDataException("The GitHub release has no matching Windows x64 package.");
+        if (matchedSize <= 0)
+            throw new InvalidDataException("The GitHub release has no matching Windows x64 package.");
+
+        return new WindowsRelease(
+            tag!, matchedSize, version, FromGitHub: true, matchedUrl, matchedSha,
+            PublishedAt: publishedAt,
+            ReleaseNotes: notes,
+            ReleasesUrl: releasesUrl,
+            SignatureUrl: signatureUrl);
     }
 
     internal static WindowsRelease Parse(JsonElement manifest)
@@ -482,6 +600,18 @@ internal sealed record WindowsRelease(
         // forward/backward compatibility, and refuse conflicting values.
         bool hasConflict = sha256 is not null && digest is not null && sha256 != digest;
         string? sha = hasConflict ? null : (sha256 ?? digest);
+        WindowsUpdateSignature? signature = null;
+        if (package.TryGetProperty("signature", out var sigElement) && sigElement.ValueKind != JsonValueKind.Null)
+        {
+            try
+            {
+                signature = UpdateSignatureVerifier.ParseManifestSignature(sigElement);
+            }
+            catch (InvalidDataException ex)
+            {
+                AppLogger.Warn($"Ignoring invalid update signature in website manifest: {ex.Message}", "WindowsRelease");
+            }
+        }
         DateTimeOffset? publishedAt = ParsePublishedAt(manifest, "publishedAt");
         string? notes = NormalizeReleaseNotes(ReadString(manifest, "notes"));
         var recentReleases = ParseRecentReleases(manifest);
@@ -491,7 +621,8 @@ internal sealed record WindowsRelease(
             PublishedAt: publishedAt,
             ReleaseNotes: notes,
             RecentReleases: recentReleases,
-            ReleasesUrl: releasesUrl);
+            ReleasesUrl: releasesUrl,
+            Signature: signature);
     }
 
     internal static string? NormalizeReleaseNotes(string? raw, int maxChars = MaxReleaseNotesChars)

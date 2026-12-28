@@ -102,10 +102,15 @@ jobs:
       - name: Test release notes generator
         run: python scripts/test-release-notes.py
 
+      - name: Test update signing script
+        run: python scripts/test-update-signing.py
+
       - name: Run unit tests
         run: dotnet test RemoteBuddy.sln -c Release --no-build --verbosity normal
 
       - name: Publish self-contained executable
+        env:
+          UPDATE_SIGNING_PUBLIC_KEY: ${{ vars.WINDOWS_UPDATE_SIGNING_PUBLIC_KEY }}
         run: |
           dotnet publish src/RemoteBuddy.App/RemoteBuddy.App.csproj `
             -c Release `
@@ -116,6 +121,7 @@ jobs:
             -p:EnableCompressionInSingleFile=true `
             -p:DebugType=none `
             -p:Version="${{ env.RELEASE_PACKAGE_VERSION }}" `
+            -p:UpdateSigningPublicKey="$env:UPDATE_SIGNING_PUBLIC_KEY" `
             -o dist/publish/win-x64
 
       - name: Archive publication artifacts
@@ -163,6 +169,31 @@ jobs:
             $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $(Split-Path -Leaf $file)"
           } | Set-Content -Path dist/release/SHA256SUMS.txt -Encoding ascii
+
+      - name: Sign and verify Windows update package
+        if: github.repository == 'zfdang/remote-buddy-windows' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: bash
+        env:
+          WINDOWS_UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.WINDOWS_UPDATE_SIGNING_PRIVATE_KEY }}
+          WINDOWS_UPDATE_SIGNING_PUBLIC_KEY: ${{ vars.WINDOWS_UPDATE_SIGNING_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${WINDOWS_UPDATE_SIGNING_PRIVATE_KEY}" && -z "${WINDOWS_UPDATE_SIGNING_PUBLIC_KEY}" ]]; then
+            echo "::warning::WINDOWS_UPDATE_SIGNING_PRIVATE_KEY and WINDOWS_UPDATE_SIGNING_PUBLIC_KEY are unset; skipping update signature generation."
+            exit 0
+          fi
+          if [[ -z "${WINDOWS_UPDATE_SIGNING_PRIVATE_KEY}" || -z "${WINDOWS_UPDATE_SIGNING_PUBLIC_KEY}" ]]; then
+            echo "::error::Both WINDOWS_UPDATE_SIGNING_PRIVATE_KEY secret and WINDOWS_UPDATE_SIGNING_PUBLIC_KEY variable must be configured together."
+            exit 1
+          fi
+          zip_path="dist/release/Remote_Buddy_Windows_${RELEASE_TAG}_x64.zip"
+          sig_path="dist/release/Remote_Buddy_Windows_${RELEASE_TAG}_x64.sig.json"
+          printf '%s' "${WINDOWS_UPDATE_SIGNING_PRIVATE_KEY}" | python scripts/sign-windows-update.py sign \
+            --zip "$zip_path" --tag "$RELEASE_TAG" --key-id v1 --output "$sig_path" --private-key-stdin
+          python scripts/sign-windows-update.py verify \
+            --zip "$zip_path" --sig "$sig_path" --tag "$RELEASE_TAG"
+          sig_sha=$(sha256sum "$sig_path" | awk '{print $1}')
+          printf '%s  %s\n' "$sig_sha" "$(basename "$sig_path")" >> dist/release/SHA256SUMS.txt
 
       - name: Upload Windows build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
