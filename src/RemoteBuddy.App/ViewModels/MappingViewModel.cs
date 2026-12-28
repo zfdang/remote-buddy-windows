@@ -1036,7 +1036,6 @@ public partial class MappingViewModel : ObservableObject
     public void SelectAction(ButtonAction action)
     {
         if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetSavedGesture() is not { } gesture) return;
-        if (action == ButtonAction.DirectPassthrough && !CanUsePassthrough) return;
         if (_edit?.Field.Action == action)
         {
             ActionSearch = string.Empty;
@@ -1047,8 +1046,13 @@ public partial class MappingViewModel : ObservableObject
         SelectedCategory = ButtonActionCatalog.GetCategory(action);
         if (HasParameters(action))
             StartForm(action);
-        else if (gesture.Action != action)
-            gesture.SetConfigured(new ConfiguredButtonAction { Action = action });
+        else
+        {
+            // A default may still be in memory only. Selecting it explicitly must persist it
+            // without resetting a previously chosen passthrough key.
+            gesture.SetConfigured(gesture.Action == action
+                ? gesture.Configured : new ConfiguredButtonAction { Action = action });
+        }
         SyncSubEditorInputs(EditingConfiguredAction);
         RefreshEditorCollections();
         NotifyEditorProperties();
