@@ -12,7 +12,10 @@ public partial class MappingViewModel
     // Field editors write to an isolated gesture. The live mapping changes once, on Apply.
     private sealed record ParameterEdit(RemoteDevice Device, ApplicationButtonProfile? Scope,
         RemoteButton Button, ButtonTrigger Trigger, ConfiguredButtonAction Original,
-        ConfiguredButtonAction Initial, MappingGestureViewModel Field);
+        ConfiguredButtonAction Initial, MappingGestureViewModel Field)
+    {
+        public CustomApplicationProfile? PendingApplication { get; set; }
+    }
 
     private ParameterEdit? _edit;
     internal Func<bool>? ConfirmDiscard { get; set; }
@@ -33,7 +36,8 @@ public partial class MappingViewModel
             new MappingGestureViewModel(isolated, trigger, NotifyForm));
     }
 
-    public bool HasFieldChanges => _edit is { } edit && (!edit.Initial.Equals(edit.Field.Configured) ||
+    public bool HasFieldChanges => _edit is { } edit && (edit.PendingApplication != null ||
+        !edit.Initial.Equals(edit.Field.Configured) ||
         HasShortcutError || (edit.Field.Action == ButtonAction.CustomShortcutSequence &&
         (!TryParseValidSequenceCustomDelay(out var delay) || delay != SequenceEffectiveDelayMs)));
 
@@ -58,7 +62,8 @@ public partial class MappingViewModel
     public string FormSummary => _edit is not { } edit ? "" : !MatchesDestination(edit)
         ? AppLocalization.Get("Mapping_Conflict")
         : $"{AppLocalization.Get("Mapping_Pending")} · {EditingButtonDisplayName} · {EditingTriggerDisplayName} → " +
-          ButtonActionCatalog.FormatFeedbackActionName(edit.Field.Configured, ResolveCustomApplicationName);
+          (edit.PendingApplication?.DisplayName ??
+           ButtonActionCatalog.FormatFeedbackActionName(edit.Field.Configured, ResolveCustomApplicationName));
 
     private void NotifyForm()
     {
@@ -79,6 +84,16 @@ public partial class MappingViewModel
         var value = edit.Field.Configured.Clone();
         if (value.Action == ButtonAction.CustomShortcutSequence && TryParseValidSequenceCustomDelay(out int delay))
             value.SecondaryShortcutDelayMs = ShortcutSequenceDelayPolicy.StoredValue(delay, value.Action);
+        if (edit.PendingApplication is { } pending)
+        {
+            // The mapping callback persists the profile and its reference together.
+            _config.Update(cfg =>
+            {
+                var existing = cfg.CustomApplications.FirstOrDefault(app => app.Id == pending.Id);
+                if (existing == null) cfg.CustomApplications.Add(pending);
+                else existing.ApplicationUserModelId = pending.ApplicationUserModelId;
+            }, save: false);
+        }
         _edit = null;
         saved.SetConfigured(value);
         BeginEdit(edit.Button, edit.Trigger);

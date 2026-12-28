@@ -533,12 +533,23 @@ public class MappingDeviceTests
             vm.BeginEdit(RemoteButton.YouTube, ButtonTrigger.SingleClick);
             const string id = "Vendor.Editor_abcd123456789!Editor";
             const string executable = @"C:\Program Files\WindowsApps\Vendor.Editor_1.0.0.0_x64__abcd123456789\Editor.exe";
-            if (existingPathOnlyProfile) vm.AddCustomApplication(executable, catalogName: "Example Editor");
+            if (existingPathOnlyProfile)
+            {
+                vm.AddCustomApplication(executable, catalogName: "Example Editor");
+                vm.ApplyForm();
+            }
             var original = config.Current.CustomApplications.SingleOrDefault();
             vm.SelectedCustomApplicationCandidate = new InstalledApplication("Example Editor", executable,
                 "MSIX", "Vendor.Editor_abcd123456789", id);
             vm.AddSelectedCustomApplicationCommand.Execute(null);
 
+            Assert.Null(original?.ApplicationUserModelId);
+            Assert.True(vm.CanApplyForm);
+            vm.CancelForm();
+            Assert.Null(original?.ApplicationUserModelId);
+            Assert.Same(original, config.Current.CustomApplications.SingleOrDefault());
+            vm.AddSelectedCustomApplicationCommand.Execute(null);
+            vm.ApplyForm();
             var first = Assert.Single(config.Current.CustomApplications);
             if (original != null) Assert.Same(original, first);
             Assert.Equal(id, first.ApplicationUserModelId);

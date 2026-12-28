@@ -59,6 +59,7 @@ public sealed class CustomApplicationItemViewModel
     public string DisplayName { get; init; } = string.Empty;
     public string ExecutablePath { get; init; } = string.Empty;
     public bool IsSelected { get; init; }
+    public bool IsPending { get; init; }
     public bool IsInstalled { get; init; } = true;
     public string Label => IsInstalled
         ? DisplayName
@@ -709,9 +710,20 @@ public partial class MappingViewModel : ObservableObject
     public bool IsUrlValid => CustomActionUrlPolicy.TryValidateUrl(UrlInput, out _);
     public bool ShowInvalidUrlHint => HasUrlInput && !IsUrlValid;
 
+    private IEnumerable<CustomApplicationProfile> EditorApplications
+    {
+        get
+        {
+            var pending = _edit?.PendingApplication;
+            foreach (var app in _config.Current.CustomApplications)
+                if (app.Id != pending?.Id) yield return app;
+            if (pending != null) yield return pending;
+        }
+    }
+
     public CustomApplicationProfile? SelectedCustomApplication =>
         EditingConfiguredAction.ApplicationProfileId is { } id
-            ? _config.Current.CustomApplications.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.Ordinal))
+            ? EditorApplications.FirstOrDefault(a => a.Id == id)
             : null;
 
     public bool HasSelectedCustomApplication => SelectedCustomApplication != null;
@@ -1276,50 +1288,50 @@ public partial class MappingViewModel : ObservableObject
 
     public void AddCustomApplication(string executablePath, string? applicationUserModelId = null, string? catalogName = null)
     {
-        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || string.IsNullOrWhiteSpace(executablePath) || GetEditingGesture() is not { } gesture) return;
-        string normalizedPath = executablePath.Trim();
-        var applications = _config.Current.CustomApplications;
-        var existing = applicationUserModelId == null ? null : applications.FirstOrDefault(a =>
-            string.Equals(a.ApplicationUserModelId, applicationUserModelId, StringComparison.OrdinalIgnoreCase));
-        existing ??= applications.FirstOrDefault(a => a.ApplicationUserModelId == null &&
-            string.Equals(a.ExecutablePath, normalizedPath, StringComparison.OrdinalIgnoreCase));
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || string.IsNullOrWhiteSpace(executablePath)) return;
+        if (_edit?.Field.Action != ButtonAction.OpenCustomApplication) SelectAction(ButtonAction.OpenCustomApplication);
+        if (_edit is not { Field.Action: ButtonAction.OpenCustomApplication } edit) return;
 
-        string profileId;
-        if (existing != null)
+        string path = executablePath.Trim();
+        var existing = applicationUserModelId == null ? null : EditorApplications.FirstOrDefault(a =>
+            string.Equals(a.ApplicationUserModelId, applicationUserModelId, StringComparison.OrdinalIgnoreCase));
+        existing ??= EditorApplications.FirstOrDefault(a => a.ApplicationUserModelId == null &&
+            string.Equals(a.ExecutablePath, path, StringComparison.OrdinalIgnoreCase));
+
+        if (existing == null)
         {
-            if (existing.ApplicationUserModelId == null && applicationUserModelId != null)
-                _config.Update(_ => existing.ApplicationUserModelId = applicationUserModelId);
-            profileId = existing.Id;
-        }
-        else
-        {
-            string displayName = catalogName ?? Path.GetFileNameWithoutExtension(normalizedPath);
-            if (string.IsNullOrWhiteSpace(displayName)) displayName = normalizedPath;
-            var profile = new CustomApplicationProfile
+            string name = catalogName ?? Path.GetFileNameWithoutExtension(path);
+            edit.PendingApplication = new CustomApplicationProfile
             {
-                Id = Guid.NewGuid().ToString("N"),
-                DisplayName = displayName,
-                ExecutablePath = normalizedPath,
+                DisplayName = string.IsNullOrWhiteSpace(name) ? path : name,
+                ExecutablePath = path,
                 ApplicationUserModelId = applicationUserModelId
             };
-            _config.Update(cfg => cfg.CustomApplications.Add(profile));
-            profileId = profile.Id;
+        }
+        else if (existing.ApplicationUserModelId == null && applicationUserModelId != null)
+        {
+            // An MSIX identity upgrade also belongs to the draft, even if the ID stays the same.
+            edit.PendingApplication = existing.Clone();
+            edit.PendingApplication.ApplicationUserModelId = applicationUserModelId;
         }
 
-        SelectCustomApplication(profileId);
+        SelectCustomApplication(existing?.Id ?? edit.PendingApplication!.Id);
     }
 
     [RelayCommand]
     public void SelectCustomApplication(string profileId)
     {
-        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
-        var targetProfile = _config.Current.CustomApplications
-            .FirstOrDefault(a => string.Equals(a.Id, profileId, StringComparison.Ordinal));
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive ||
+            _edit is not { Field.Action: ButtonAction.OpenCustomApplication } edit) return;
+        var targetProfile = EditorApplications.FirstOrDefault(app => app.Id == profileId);
+        if (targetProfile == null) return;
+        if (edit.PendingApplication?.Id != profileId) edit.PendingApplication = null;
+        var gesture = edit.Field;
         var next = gesture.Configured.Clone();
         bool switchedProfile = !string.Equals(next.ApplicationProfileId, profileId, StringComparison.Ordinal);
         next.Action = ButtonAction.OpenCustomApplication;
         next.ApplicationProfileId = profileId;
-        if (switchedProfile || targetProfile?.ApplicationUserModelId != null)
+        if (switchedProfile || targetProfile.ApplicationUserModelId != null)
         {
             next.Arguments = null;
         }
@@ -1344,6 +1356,11 @@ public partial class MappingViewModel : ObservableObject
         if (string.IsNullOrWhiteSpace(profileId)) return;
         var editingButton = EditingButton;
         var edit = _edit;
+        if (edit?.PendingApplication?.Id == profileId)
+        {
+            CancelForm();
+            return;
+        }
         _config.Update(cfg => cfg.RemoveCustomApplicationProfile(profileId));
         _drafts.Clear();
         LoadMappings();
@@ -1355,7 +1372,11 @@ public partial class MappingViewModel : ObservableObject
             {
                 var proposed = edit.Field.Configured;
                 StartForm(edit.Field.Action);
-                if (proposed.ApplicationProfileId != profileId) _edit?.Field.SetConfigured(proposed);
+                if (proposed.ApplicationProfileId != profileId && _edit is { } refreshed)
+                {
+                    refreshed.PendingApplication = edit.PendingApplication;
+                    refreshed.Field.SetConfigured(proposed);
+                }
             }
         }
         MappingRevision++;
@@ -1828,7 +1849,7 @@ public partial class MappingViewModel : ObservableObject
 
         FilterPickerOptions();
         string? selectedProfileId = EditingConfiguredAction.ApplicationProfileId;
-        foreach (var profile in _config.Current.CustomApplications)
+        foreach (var profile in EditorApplications)
         {
             CustomApplications.Add(new CustomApplicationItemViewModel
             {
@@ -1836,6 +1857,7 @@ public partial class MappingViewModel : ObservableObject
                 DisplayName = profile.DisplayName,
                 ExecutablePath = profile.ExecutablePath,
                 IsSelected = string.Equals(profile.Id, selectedProfileId, StringComparison.Ordinal),
+                IsPending = profile == _edit?.PendingApplication,
                 IsInstalled = IsCustomApplicationInstalled(profile)
             });
         }

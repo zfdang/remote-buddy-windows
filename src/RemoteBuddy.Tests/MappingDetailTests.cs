@@ -228,6 +228,29 @@ public sealed class MappingDetailTests : IDisposable
         Assert.True(_vm.ShowOverview);
     }
 
+    [Fact]
+    public void NewApplicationIsLocalToTheDraftUntilApply()
+    {
+        _vm.BeginEdit(RemoteButton.Up, ButtonTrigger.SingleClick);
+        _vm.SelectAction(ButtonAction.Copy);
+        _vm.SelectAction(ButtonAction.OpenCustomApplication);
+        _vm.AddCustomApplication(@"C:\Apps\Draft.exe");
+        Assert.True(Assert.Single(_vm.CustomApplications).IsPending);
+        Assert.Empty(new ConfigService(_path).Current.CustomApplications);
+        _vm.CancelForm();
+        Assert.Empty(_vm.CustomApplications);
+        Assert.Equal(ButtonAction.Copy, _vm.EditingConfiguredAction.Action);
+        _vm.SelectAction(ButtonAction.OpenCustomApplication);
+        _vm.AddCustomApplication(@"C:\Apps\Previous.exe");
+        _vm.AddCustomApplication(@"C:\Apps\Final.exe");
+        _vm.ApplyForm();
+        var config = new ConfigService(_path).Current;
+        var profile = Assert.Single(config.CustomApplications);
+        Assert.Equal("Final", profile.DisplayName);
+        Assert.Equal(profile.Id, config.Devices[0].Mappings.Single(m => m.Button == RemoteButton.Up)
+            .GetConfiguredAction(ButtonTrigger.SingleClick).ApplicationProfileId);
+    }
+
     public void Dispose()
     {
         File.Delete(_path);
