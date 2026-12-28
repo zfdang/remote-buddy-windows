@@ -272,9 +272,11 @@
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <Button DockPanel.Dock="Right" Content="{Binding RestoreEditingActionLabel}" Style="{StaticResource HeaderLinkButtonStyle}"
+                    <Button DockPanel.Dock="Right" ToolTip="{Binding RestoreSummary}" Style="{StaticResource HeaderLinkButtonStyle}"
                             Command="{Binding RestoreDefaultActionCommand}" VerticalAlignment="Center"
-                            Visibility="{Binding CanRestoreEditingDefault, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                            Visibility="{Binding CanRestoreEditingDefault, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock Text="{Binding RestoreSummary}" MaxWidth="190" TextTrimming="CharacterEllipsis"/>
+                    </Button>
                     <TextBlock Text="{Binding DetailDescription}" Margin="12,0" Foreground="{DynamicResource SecondaryTextBrush}"
                                FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap"/>
                 </DockPanel>
@@ -286,13 +288,15 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Button Style="{StaticResource GestureTab}" ToolTip="{Binding Summary}"
-                                        Command="{Binding DataContext.SwitchEditingTriggerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                        CommandParameter="{Binding Trigger}" AutomationProperties.Name="{Binding Label}"
-                                        IsEnabled="{Binding Enabled}">
+                                        Command="{Binding DataContext.ViewGestureCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding Trigger}" AutomationProperties.Name="{Binding Label}">
                                     <StackPanel>
                                         <DockPanel>
                                             <TextBlock DockPanel.Dock="Right" Text="✓" FontWeight="Bold" Foreground="{DynamicResource Palette_4DA6FF}"
                                                        Visibility="{Binding Selected, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                            <TextBlock DockPanel.Dock="Right" Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" Margin="4,0"
+                                                       VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"
+                                                       Visibility="{Binding Locked, Converter={StaticResource BoolToVisibilityConverter}}"/>
                                             <TextBlock Text="{Binding Label}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
                                             <TextBlock Text="{Binding Scope}" FontSize="11" Margin="7,0,0,0" VerticalAlignment="Center"
                                                        TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SecondaryTextBrush}"/>
@@ -305,19 +309,25 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <Border Background="{DynamicResource Palette_1B3C5E}" Padding="5,9" CornerRadius="0,0,8,8">
-                        <UniformGrid x:Name="BehaviorBar" Rows="1">
-                            <Button Style="{StaticResource Behavior}" Content="{resources:Loc Mapping_Run}" Tag="{Binding ShowBrowser}"
-                                    Command="{Binding BrowseActionsCommand}"/>
-                            <Button Style="{StaticResource Behavior}" Content="{resources:Loc Category_DirectPassthrough}" Tag="{Binding ShowPassthrough}"
-                                    Visibility="{Binding CanUsePassthrough, Converter={StaticResource BoolToVisibilityConverter}}"
-                                    Command="{Binding SelectActionCommand}" CommandParameter="{x:Static models:ButtonAction.DirectPassthrough}"/>
-                            <Button Style="{StaticResource Behavior}" Content="{resources:Loc Action_RepeatSingleClick}" Tag="{Binding ShowRepeat}"
-                                    Visibility="{Binding ShowLongPressHoldRepeatOption, Converter={StaticResource BoolToVisibilityConverter}}"
-                                    IsEnabled="{Binding CanUseRepeat}" ToolTipService.ShowOnDisabled="True" ToolTip="{Binding RepeatTip}"
-                                    Command="{Binding SelectHoldRepeatCommand}"/>
-                            <Button Style="{StaticResource Behavior}" Content="{resources:Loc Mapping_NoAction}" Tag="{Binding ShowDisabled}"
-                                    Command="{Binding ClearEditingActionCommand}"/>
-                        </UniformGrid>
+                        <Grid>
+                            <StackPanel Margin="6,2" Visibility="{Binding IsDirectPassthroughLockActive, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="{Binding DirectPassthroughActiveNote}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                <TextBlock Text="{Binding RetainedGestureSummary}" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                            </StackPanel>
+                            <UniformGrid x:Name="BehaviorBar" Rows="1" Visibility="{Binding IsDirectPassthroughLockActive, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
+                                <Button Style="{StaticResource Behavior}" Content="{resources:Loc Mapping_Run}" Tag="{Binding ShowBrowser}"
+                                        Command="{Binding BrowseActionsCommand}"/>
+                                <Button Style="{StaticResource Behavior}" Content="{resources:Loc Category_DirectPassthrough}" Tag="{Binding ShowPassthrough}"
+                                        Visibility="{Binding CanUsePassthrough, Converter={StaticResource BoolToVisibilityConverter}}"
+                                        Command="{Binding SelectActionCommand}" CommandParameter="{x:Static models:ButtonAction.DirectPassthrough}"/>
+                                <Button Style="{StaticResource Behavior}" Content="{resources:Loc Action_RepeatSingleClick}" Tag="{Binding ShowRepeat}"
+                                        Visibility="{Binding ShowLongPressHoldRepeatOption, Converter={StaticResource BoolToVisibilityConverter}}"
+                                        IsEnabled="{Binding CanUseRepeat}" ToolTipService.ShowOnDisabled="True" ToolTip="{Binding RepeatTip}"
+                                        Command="{Binding SelectHoldRepeatCommand}"/>
+                                <Button Style="{StaticResource Behavior}" Content="{resources:Loc Mapping_NoAction}" Tag="{Binding ShowDisabled}"
+                                        Command="{Binding ClearEditingActionCommand}"/>
+                            </UniformGrid>
+                        </Grid>
                     </Border>
                 </StackPanel>
                 <StackPanel Grid.Row="3" Margin="0,12,0,0">

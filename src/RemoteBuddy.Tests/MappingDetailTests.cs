@@ -48,9 +48,18 @@ public sealed class MappingDetailTests : IDisposable
         _vm.SelectAction(ButtonAction.DirectPassthrough);
         Assert.True(_vm.ShowPassthrough);
         Assert.False(_vm.ShowBrowser);
-        Assert.All(_vm.GestureTabs.Skip(1), tab => Assert.False(tab.Enabled));
+        Assert.All(_vm.GestureTabs.Skip(1), tab => Assert.True(tab.Locked));
+        _vm.ViewGesture(ButtonTrigger.DoubleClick);
+        Assert.True(_vm.IsDirectPassthroughLockActive);
+        Assert.Contains("Ctrl+C", _vm.RetainedGestureSummary);
+        Assert.False(_vm.ShowBrowser);
+        _vm.ClearEditingAction();
+        _vm.ViewGesture(ButtonTrigger.LongPress);
+        Assert.True(_vm.IsDirectPassthroughLockActive);
+        Assert.False(_vm.ShowRepeat);
+        _vm.ViewGesture(ButtonTrigger.SingleClick);
         _vm.SelectAction(ButtonAction.ArrowUp);
-        Assert.All(_vm.GestureTabs, tab => Assert.True(tab.Enabled));
+        Assert.All(_vm.GestureTabs, tab => Assert.False(tab.Locked));
         Assert.Equal(ButtonAction.Copy, _vm.GetConfiguredAction(RemoteButton.Up, ButtonTrigger.DoubleClick).Action);
     }
 
@@ -146,6 +155,9 @@ public sealed class MappingDetailTests : IDisposable
                 Assert.Equal(3, page.GestureSelector.Items.Count);
                 _vm.SelectAction(ButtonAction.DirectPassthrough);
                 Assert.Equal(bar, Bounds(page.BehaviorBar));
+                _vm.ViewGesture(ButtonTrigger.DoubleClick);
+                Assert.Equal(Visibility.Collapsed, page.BehaviorBar.Visibility);
+                _vm.ViewGesture(ButtonTrigger.SingleClick);
                 _vm.ClearEditingAction();
                 Assert.Equal(bar, Bounds(page.BehaviorBar));
                 Assert.Equal(Visibility.Collapsed, ((FrameworkElement)page.ActionScroll.Parent).Visibility);

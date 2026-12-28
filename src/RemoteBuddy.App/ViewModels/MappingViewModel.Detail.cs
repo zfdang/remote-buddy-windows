@@ -8,7 +8,7 @@ using RemoteBuddy.Core.Models;
 
 namespace RemoteBuddy.App.ViewModels;
 
-public sealed record MappingTab(ButtonTrigger Trigger, string Label, string Summary, string Scope, bool Selected, bool Enabled);
+public sealed record MappingTab(ButtonTrigger Trigger, string Label, string Summary, string Scope, bool Selected, bool Locked);
 public sealed record MappingActionGroup(string Title, ActionOptionViewModel[] Items);
 
 public partial class MappingViewModel
@@ -32,7 +32,7 @@ public partial class MappingViewModel
         ButtonActionCatalog.CanRepeatOnHold(single);
     public string RepeatTip => AppLocalization.Get(CanUseRepeat ? "Mapping_HoldRepeatHelp" : "Mapping_RepeatNeedsClick");
     public bool ShowDisabled => !_browsing && IsEditingDisabled;
-    public bool ShowRepeat => !_browsing && IsHoldRepeatSelected;
+    public bool ShowRepeat => !_browsing && ShowLongPressHoldRepeatOption && IsHoldRepeatSelected;
     public bool ShowPassthrough => !_browsing && EditingConfiguredAction.Action == ButtonAction.DirectPassthrough &&
         CanUsePassthrough;
     public bool ShowBrowser => IsEditorOpen && ShowCategoryGrid && !ShowDisabled && !ShowPassthrough && !ShowRepeat;
@@ -69,13 +69,52 @@ public partial class MappingViewModel
                         ButtonTrigger.LongPress => "Trigger_Long",
                         _ => "Trigger_Single"
                     });
-                    var scope = !IsApplicationMapping ? "" : AppLocalization.Get(
+                    var scope = locked || !IsApplicationMapping ? "" : AppLocalization.Get(
                         ActiveApplicationProfile!.OverridesTrigger(key, t) ? "Mapping_AppOnly" : "Mapping_Inherited");
                     var summary = locked ? AppLocalization.Get("Mapping_Locked") : GetActionSummary(key, t, detailed: true);
-                    return new MappingTab(t, label, summary, scope, EditingTrigger == t, !locked);
+                    return new MappingTab(t, label, summary, scope, EditingTrigger == t, locked);
                 }).ToArray();
         }
     }
+
+    // A locked tab is a read-only view of the saved gesture. It must never open an editor.
+    [RelayCommand]
+    public void ViewGesture(ButtonTrigger trigger)
+    {
+        if (EditingButton is not { } key || trigger == EditingTrigger) return;
+        if (!IsGestureLockedByDirectPassthrough(key, trigger))
+        {
+            SwitchEditingTrigger(trigger);
+            return;
+        }
+        if (IsEditingSingleClickOnly || !MayLeaveForm()) return;
+        ResetBrowser();
+        EditingTrigger = trigger;
+        NotifyEditorProperties();
+    }
+
+    public string RetainedGestureSummary => IsDirectPassthroughLockActive &&
+        EditingButton is { } key && EditingTrigger is { } trigger
+        ? AppLocalization.Get("Mapping_Retained") + " · " + ButtonActionCatalog.FormatActionSummary(
+            key, trigger, GetConfiguredAction(key, trigger), ConfiguredButtonAction.Disabled,
+            ResolveCustomApplicationName, detailed: true, modelType: SelectedDevice?.ModelType)
+        : "";
+
+    public string RestoreSummary
+    {
+        get
+        {
+            if (EditingButton is not { } key || EditingTrigger is not { } trigger || SelectedDevice == null) return "";
+            var fallback = FallbackAction(SelectedDevice, key, trigger);
+            return RestoreEditingActionLabel + " · " + ButtonActionCatalog.FormatActionSummary(
+                key, trigger, fallback, ConfiguredButtonAction.Disabled, ResolveCustomApplicationName);
+        }
+    }
+
+    private ConfiguredButtonAction FallbackAction(RemoteDevice device, RemoteButton key, ButtonTrigger trigger) =>
+        IsApplicationMapping
+            ? device.ResolveButtonMapping(key, null)?.GetConfiguredAction(trigger) ?? ConfiguredButtonAction.Disabled
+            : RemoteDevice.GetDefaultAction(device.ModelType, key, trigger);
 
     public IEnumerable<CategoryFilterItemViewModel> ActionCategories =>
         VisibleCategories.Where(c => c.Category != ButtonActionCategory.DirectPassthrough);
@@ -170,6 +209,8 @@ public partial class MappingViewModel
         OnPropertyChanged(nameof(DetailDescription));
         OnPropertyChanged(nameof(DisabledDescription));
         OnPropertyChanged(nameof(GestureTabs));
+        OnPropertyChanged(nameof(RetainedGestureSummary));
+        OnPropertyChanged(nameof(RestoreSummary));
         OnPropertyChanged(nameof(CanUsePassthrough));
         OnPropertyChanged(nameof(CanUseRepeat));
         OnPropertyChanged(nameof(RepeatTip));

@@ -524,6 +524,7 @@
   "Mapping_SingleDescription": "Choose what a single press of this button does.",
   "Mapping_AppOnly": "App only",
   "Mapping_Inherited": "Global",
+  "Mapping_Retained": "Retained setting",
   "Mapping_Locked": "Pass-through · Settings retained",
   "Mapping_Run": "Run Action",
   "Mapping_NoAction": "No Action",

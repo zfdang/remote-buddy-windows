@@ -1073,9 +1073,7 @@ public partial class MappingViewModel : ObservableObject
         if (GetSavedGesture() is not { } gesture || !MayLeaveForm()) return;
 
         ResetBrowser();
-        var def = IsApplicationMapping
-            ? SelectedDevice.ResolveButtonMapping(btn, null)?.GetConfiguredAction(trig) ?? ConfiguredButtonAction.Disabled
-            : RemoteDevice.GetDefaultAction(SelectedDevice.ModelType, btn, trig);
+        var def = FallbackAction(SelectedDevice, btn, trig);
         gesture.SetConfigured(def);
         var visibleFilters = ButtonActionCatalog.GetVisibleCategories(btn, trig, SelectedDevice.ModelType);
         var targetCat = ButtonActionCatalog.GetCategory(def.Action);

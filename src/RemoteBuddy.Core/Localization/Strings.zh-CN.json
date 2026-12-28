@@ -524,6 +524,7 @@
   "Mapping_SingleDescription": "设置单击此键时执行的动作",
   "Mapping_AppOnly": "应用专属",
   "Mapping_Inherited": "沿用全局",
+  "Mapping_Retained": "已保留的设置",
   "Mapping_Locked": "直通中 · 已保留原设置",
   "Mapping_Run": "执行动作",
   "Mapping_NoAction": "不执行",
