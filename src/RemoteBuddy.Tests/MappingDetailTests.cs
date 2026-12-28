@@ -1,6 +1,10 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Windows;
+using System.Windows.Controls;
+using RemoteBuddy.App.Converters;
+using RemoteBuddy.App.Views.Pages;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Models;
@@ -108,6 +112,65 @@ public sealed class MappingDetailTests : IDisposable
         Assert.True(_vm.CanApplyForm);
         _vm.ApplyForm();
         Assert.Equal(third, _vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).ApplicationProfileId);
+    }
+
+    [Fact]
+    public void NarrowDetailKeepsBehaviorBarAndApplyButtonInPlace()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var resources = new ResourceDictionary
+                {
+                    [typeof(Button)] = new Style(typeof(Button)),
+                    ["HeaderLinkButtonStyle"] = new Style(typeof(Button)),
+                    ["DangerOutlineButtonStyle"] = new Style(typeof(Button)),
+                    ["BoolToVisibilityConverter"] = new BoolToVisibilityConverter(),
+                    ["StringToVisibilityConverter"] = new StringToVisibilityConverter()
+                };
+                _vm.BeginEdit(RemoteButton.Up, ButtonTrigger.SingleClick);
+                var page = new MappingPage(resources) { DataContext = _vm };
+                var size = new Size(600, 500);
+                Rect Bounds(FrameworkElement element)
+                {
+                    page.Measure(size);
+                    page.Arrange(new Rect(size));
+                    page.UpdateLayout();
+                    return new Rect(element.TranslatePoint(new Point(), page), element.RenderSize);
+                }
+
+                var bar = Bounds(page.BehaviorBar);
+                Assert.True(bar.Width > 500 && bar.Height >= 38);
+                Assert.Equal(3, page.GestureSelector.Items.Count);
+                _vm.SelectAction(ButtonAction.DirectPassthrough);
+                Assert.Equal(bar, Bounds(page.BehaviorBar));
+                _vm.ClearEditingAction();
+                Assert.Equal(bar, Bounds(page.BehaviorBar));
+                Assert.Equal(Visibility.Collapsed, ((FrameworkElement)page.ActionScroll.Parent).Visibility);
+
+                _vm.BrowseActionsCommand.Execute(null);
+                _vm.SelectAction(ButtonAction.CustomShortcutSequence);
+                _vm.ToggleSequenceDelayEditor();
+                var apply = Bounds(page.ApplyButton);
+                Assert.True(apply.Height > 0 && apply.Bottom <= size.Height);
+                Assert.True(page.ActionScroll.ScrollableHeight > 0);
+                page.ActionScroll.ScrollToEnd();
+                Assert.Equal(apply, Bounds(page.ApplyButton));
+                Assert.True(page.ActionScroll.VerticalOffset > 0);
+                Assert.Equal(bar, Bounds(page.BehaviorBar));
+                page.DataContext = null;
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
     }
 
     public void Dispose()

@@ -20,8 +20,11 @@ public partial class MappingPage : UserControl
     private MappingViewModel? _mappingViewModel;
     private readonly VoiceShortcutRecorder _shortcutRecorder = new();
 
-    public MappingPage()
+    public MappingPage() : this(null) { }
+
+    internal MappingPage(ResourceDictionary? testResources)
     {
+        if (testResources != null) Resources.MergedDictionaries.Add(testResources);
         InitializeComponent();
         MappingCanvasControl.DeferBuildUntilLoaded = true;
         DataContextChanged += OnDataContextChanged;

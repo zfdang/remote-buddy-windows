@@ -279,7 +279,7 @@
                                FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap"/>
                 </DockPanel>
                 <StackPanel Grid.Row="2">
-                    <ItemsControl ItemsSource="{Binding GestureTabs}" Height="64" Margin="-3,0">
+                    <ItemsControl x:Name="GestureSelector" ItemsSource="{Binding GestureTabs}" Height="64" Margin="-3,0">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
@@ -305,7 +305,7 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <Border Background="{DynamicResource Palette_1B3C5E}" Padding="5,9" CornerRadius="0,0,8,8">
-                        <UniformGrid Rows="1">
+                        <UniformGrid x:Name="BehaviorBar" Rows="1">
                             <Button Style="{StaticResource Behavior}" Content="{resources:Loc Mapping_Run}" Tag="{Binding ShowBrowser}"
                                     Command="{Binding BrowseActionsCommand}"/>
                             <Button Style="{StaticResource Behavior}" Content="{resources:Loc Category_DirectPassthrough}" Tag="{Binding ShowPassthrough}"
@@ -424,7 +424,7 @@
                     <Border DockPanel.Dock="Bottom" Margin="0,8,0,0"
                             Visibility="{Binding ShowFormFooter, Converter={StaticResource BoolToVisibilityConverter}}">
                         <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="{resources:Loc Mapping_Apply}" Command="{Binding ApplyFormCommand}"
+                            <Button x:Name="ApplyButton" DockPanel.Dock="Right" Content="{resources:Loc Mapping_Apply}" Command="{Binding ApplyFormCommand}"
                                     IsEnabled="{Binding CanApplyForm}" Background="{DynamicResource Palette_007ACC}" Foreground="White" Padding="16,5"/>
                             <Button DockPanel.Dock="Right" Content="{resources:Loc Common_Cancel}" Command="{Binding CancelFormCommand}" Margin="8,0" Padding="16,5"/>
                             <Button DockPanel.Dock="Right" Content="{resources:Loc Mapping_Continue}" Command="{Binding ClearActionSearchCommand}"
