@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Remotes;
@@ -30,7 +31,85 @@ public enum BackupErrorCode
     Capacity,
     UnresolvedApp,
     Stale,
-    Save
+    Save,
+    EmptySelection,
+    Clipboard
+}
+
+public static class BackupErrorCodeExtensions
+{
+    public static string ToLogReason(this BackupErrorCode code) => code switch
+    {
+        BackupErrorCode.TooLarge => "too_large",
+        BackupErrorCode.InvalidJson => "invalid",
+        BackupErrorCode.UnsupportedVersion => "version",
+        BackupErrorCode.WrongKind => "kind",
+        BackupErrorCode.WrongPlatform => "platform",
+        BackupErrorCode.WrongModel => "model",
+        BackupErrorCode.LayoutMismatch => "layout",
+        BackupErrorCode.InvalidContent => "invalid",
+        BackupErrorCode.Capacity => "capacity_exceeded",
+        BackupErrorCode.UnresolvedApp => "unresolved_app",
+        BackupErrorCode.Stale => "stale",
+        BackupErrorCode.Save => "save_failed",
+        BackupErrorCode.EmptySelection => "empty_selection",
+        BackupErrorCode.Clipboard => "clipboard_failed",
+        _ => "invalid"
+    };
+}
+
+public static class BackupDiagnostics
+{
+    public static string NewOperationId() => Guid.NewGuid().ToString("N")[..8];
+
+    public static void Log(
+        string operationId,
+        BackupKind kind,
+        string op,
+        RemoteModelType? model,
+        string phase,
+        string result,
+        int bytes = 0,
+        int scopes = 0,
+        int omitted = 0,
+        string? reason = null,
+        IReadOnlyList<string>? omittedDetails = null)
+    {
+        var sb = new StringBuilder();
+        sb.Append("BACKUP operation_id=").Append(operationId)
+          .Append(" kind=").Append(kind.ToWireValue())
+          .Append(" op=").Append(op)
+          .Append(" model=").Append(RemoteBackupModel.ToBackupModelId(model))
+          .Append(" phase=").Append(phase)
+          .Append(" result=").Append(result)
+          .Append(" bytes=").Append(bytes)
+          .Append(" scopes=").Append(scopes)
+          .Append(" omitted=").Append(omitted);
+        if (!string.IsNullOrWhiteSpace(reason))
+        {
+            sb.Append(" reason=").Append(reason);
+        }
+        if (omittedDetails is { Count: > 0 })
+        {
+            sb.Append(" omitted_details=[")
+              .Append(string.Join(", ", omittedDetails.Take(16)))
+              .Append(']');
+            if (omittedDetails.Count > 16)
+            {
+                sb.Append($"(+{omittedDetails.Count - 16})");
+            }
+        }
+
+        string line = sb.ToString();
+        if (string.Equals(result, "ok", StringComparison.Ordinal) && omitted == 0)
+        {
+            AppLogger.Info(line, "SettingsBackup");
+        }
+        else
+        {
+            AppLogger.Warn(line, "SettingsBackup");
+        }
+    }
 }
 
 public sealed class BackupErrorException : Exception
@@ -80,6 +159,8 @@ public sealed class BackupErrorException : Exception
         BackupErrorCode.UnresolvedApp => AppLocalization.Format("Backup_Error_UnresolvedApp", appName ?? string.Empty),
         BackupErrorCode.Stale => AppLocalization.Get("Backup_Error_Stale"),
         BackupErrorCode.Save => AppLocalization.Get("Backup_Error_Save"),
+        BackupErrorCode.EmptySelection => AppLocalization.Get("Backup_Error_EmptySelection"),
+        BackupErrorCode.Clipboard => AppLocalization.Get("Backup_Error_Clipboard"),
         _ => AppLocalization.Get("Backup_Error_InvalidContent")
     };
 }
@@ -211,6 +292,7 @@ public static class RemoteBackupModel
 
     public static bool AreCompatible(string? incomingModelId, RemoteModelType? targetModel)
     {
+        if (targetModel is null or RemoteModelType.Unknown) return false;
         if (string.IsNullOrWhiteSpace(incomingModelId)) return false;
         string incoming = incomingModelId.Trim().ToLowerInvariant();
         string target = ToBackupModelId(targetModel);
@@ -264,6 +346,9 @@ public static class BackupButtonKeys
 
         return RemoteButtonMetadata.TryFromPhraseKey(trimmed, out button);
     }
+
+    public static string DisplayNameForV1Key(string v1Key) =>
+        TryFromV1Key(v1Key, out var button) ? RemoteButtonMetadata.GetDisplayName(button) : v1Key;
 
     public static IReadOnlyList<string> GetPhraseLayout(RemoteModelType? model) =>
         CommonPhraseStore.GetButtons(model)
@@ -319,8 +404,14 @@ public static class BackupButtonKeys
             .ToArray();
 }
 
+/// <summary>
+/// Matches macOS <c>CommonPhrase</c> wire representation in v1 phrase backups (<c>id</c> is 1-based string ID).
+/// </summary>
 public sealed class PhraseBackupEntry
 {
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
     [JsonPropertyName("label")]
     public string Label { get; set; } = string.Empty;
 
@@ -333,8 +424,12 @@ public sealed class PhraseBackupPayload
     [JsonPropertyName("entries")]
     public List<PhraseBackupEntry> Entries { get; set; } = [];
 
+    /// <summary>
+    /// Maps canonical v1 button keys (e.g. <c>"ok"</c>, <c>"star"</c>) to entry <see cref="PhraseBackupEntry.Id"/>
+    /// (1-based string IDs such as <c>"1"</c>, <c>"2"</c>) for full cross-platform compatibility with macOS.
+    /// </summary>
     [JsonPropertyName("bindings")]
-    public Dictionary<string, int> Bindings { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, string> Bindings { get; set; } = new(StringComparer.Ordinal);
 
     [JsonPropertyName("unassigned")]
     public List<string> Unassigned { get; set; } = [];
@@ -374,12 +469,23 @@ public sealed class SettingsBackupEnvelope
     public string? Github { get; set; }
 }
 
+public sealed record PhraseBindingChange(
+    string V1Key,
+    string ButtonName,
+    string OldLabel,
+    string NewLabel)
+{
+    public string SummaryLine => $"{ButtonName}: {OldLabel} → {NewLabel}";
+}
+
 public sealed class PhraseMerge
 {
     public CommonPhraseArchive Draft { get; init; } = new();
+    public int TotalIncoming { get; init; }
     public int Added { get; init; }
     public int Reused { get; init; }
     public IReadOnlyList<string> ChangedKeys { get; init; } = [];
+    public IReadOnlyList<PhraseBindingChange> BindingChanges { get; init; } = [];
 }
 
 public static class SettingsBackupCodec
@@ -392,38 +498,43 @@ public static class SettingsBackupCodec
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    public static byte[] EncodePhrases(CommonPhraseArchive archive, RemoteModelType? model)
+    public static byte[] EncodePhrases(CommonPhraseArchive archive, RemoteModelType? model, string? operationId = null)
     {
         ArgumentNullException.ThrowIfNull(archive);
+        if (model is null or RemoteModelType.Unknown)
+        {
+            throw new BackupErrorException(BackupErrorCode.LayoutMismatch);
+        }
+
         var layout = BackupButtonKeys.GetPhraseLayout(model);
         var entriesById = archive.Entries.ToDictionary(e => e.Id, StringComparer.Ordinal);
 
-        var exportedEntries = new List<PhraseBackupEntry>();
-        var entryIndexById = new Dictionary<string, int>(StringComparer.Ordinal);
+        var exportedEntries = new List<PhraseBackupEntry>(archive.Entries.Count);
+        var exportIdByLocalId = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        // Preserve library order for entries referenced by this layout, then any remaining entries?
-        // Match macOS PR #557: export all entries in archive order, and bind layout keys to their indices.
         for (int i = 0; i < archive.Entries.Count; i++)
         {
             var entry = archive.Entries[i];
-            entryIndexById[entry.Id] = i;
+            string exportId = (i + 1).ToString();
+            exportIdByLocalId[entry.Id] = exportId;
             exportedEntries.Add(new PhraseBackupEntry
             {
+                Id = exportId,
                 Label = entry.Label,
                 Text = entry.Text
             });
         }
 
-        var bindings = new Dictionary<string, int>(StringComparer.Ordinal);
+        var bindings = new Dictionary<string, string>(StringComparer.Ordinal);
         var unassigned = new List<string>();
         foreach (string v1Key in layout)
         {
             string internalKey = RemoteButtonMetadata.NormalizePhraseKey(v1Key);
             if (archive.Bindings.TryGetValue(internalKey, out string? phraseId) &&
                 entriesById.ContainsKey(phraseId) &&
-                entryIndexById.TryGetValue(phraseId, out int index))
+                exportIdByLocalId.TryGetValue(phraseId, out string? exportId))
             {
-                bindings[v1Key] = index;
+                bindings[v1Key] = exportId;
             }
             else
             {
@@ -448,7 +559,18 @@ public static class SettingsBackupCodec
             Github = SettingsBackupConstants.ExportGithub
         };
 
-        return SerializeEnvelope(envelope);
+        byte[] data = SerializeEnvelope(envelope);
+        if (data.Length > SettingsBackupConstants.ByteLimit)
+        {
+            throw new BackupErrorException(BackupErrorCode.TooLarge);
+        }
+
+        if (!string.IsNullOrEmpty(operationId))
+        {
+            BackupDiagnostics.Log(operationId, BackupKind.Phrases, "export", model, "encode", "ok", bytes: data.Length);
+        }
+
+        return data;
     }
 
     internal static byte[] SerializeEnvelope(SettingsBackupEnvelope envelope)
@@ -523,6 +645,10 @@ public static class SettingsBackupCodec
         {
             throw new BackupErrorException(BackupErrorCode.InvalidJson);
         }
+        if (targetModel is null or RemoteModelType.Unknown)
+        {
+            throw new BackupErrorException(BackupErrorCode.LayoutMismatch);
+        }
 
         SettingsBackupEnvelope envelope;
         try
@@ -533,11 +659,33 @@ public static class SettingsBackupCodec
                 throw new BackupErrorException(BackupErrorCode.InvalidJson);
             }
 
-            // Check version before full deserialization so future schemas report UnsupportedVersion cleanly.
+            // Check header fields before full deserialization so future schemas or cross-platform
+            // payloads report specific errors instead of generic InvalidJson.
             if (TryReadVersion(doc.RootElement, out int parsedVersion) &&
                 parsedVersion != SettingsBackupConstants.CurrentVersion)
             {
                 throw new BackupErrorException(BackupErrorCode.UnsupportedVersion, version: parsedVersion);
+            }
+
+            if (TryReadStringProperty(doc.RootElement, "kind", out string? rawKind))
+            {
+                if (!BackupKindExtensions.TryParseWireValue(rawKind, out var headerKind) ||
+                    headerKind != expectedKind)
+                {
+                    throw new BackupErrorException(BackupErrorCode.WrongKind);
+                }
+            }
+
+            if (TryReadStringProperty(doc.RootElement, "platform", out string? rawPlatform))
+            {
+                bool headerPlatformOk = expectedKind == BackupKind.Phrases
+                    ? string.Equals(rawPlatform, SettingsBackupConstants.PlatformWindows, StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(rawPlatform, SettingsBackupConstants.PlatformMacOS, StringComparison.OrdinalIgnoreCase)
+                    : string.Equals(rawPlatform, SettingsBackupConstants.PlatformWindows, StringComparison.OrdinalIgnoreCase);
+                if (!headerPlatformOk)
+                {
+                    throw new BackupErrorException(BackupErrorCode.WrongPlatform, actualPlatform: rawPlatform);
+                }
             }
 
             envelope = JsonSerializer.Deserialize<SettingsBackupEnvelope>(data, SerializerOptions)
@@ -582,11 +730,11 @@ public static class SettingsBackupCodec
 
         var expectedLayout = expectedKind == BackupKind.Phrases
             ? BackupButtonKeys.GetPhraseLayout(targetModel)
-            : BackupButtonKeys.GetMappingLayout(targetModel ?? RemoteModelType.XiaomiRC001);
+            : BackupButtonKeys.GetMappingLayout(targetModel.Value);
 
         if (envelope.Layout == null ||
             envelope.Layout.Count != expectedLayout.Count ||
-            !envelope.Layout.SequenceEqual(expectedLayout, StringComparer.Ordinal))
+            !envelope.Layout.OrderBy(k => k, StringComparer.Ordinal).SequenceEqual(expectedLayout, StringComparer.Ordinal))
         {
             throw new BackupErrorException(BackupErrorCode.LayoutMismatch);
         }
@@ -628,10 +776,14 @@ public static class SettingsBackupCodec
             throw new BackupErrorException(BackupErrorCode.InvalidContent);
         }
 
-        // Validate every incoming phrase entry.
+        // Validate every incoming phrase entry and ensure unique non-empty IDs.
+        var seenIncomingIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in payload.Entries)
         {
             if (entry == null ||
+                string.IsNullOrWhiteSpace(entry.Id) ||
+                entry.Id.Length > CommonPhrase.MaximumIdLength ||
+                !seenIncomingIds.Add(entry.Id) ||
                 string.IsNullOrWhiteSpace(entry.Label) ||
                 string.IsNullOrWhiteSpace(entry.Text) ||
                 entry.Label.Trim().Length > CommonPhrase.MaximumLabelLength ||
@@ -641,7 +793,7 @@ public static class SettingsBackupCodec
             }
         }
 
-        // Validate bindings and unassigned sets against layout.
+        // Validate bindings and unassigned sets against layout and entry IDs.
         var unassignedSet = new HashSet<string>(StringComparer.Ordinal);
         foreach (string key in payload.Unassigned)
         {
@@ -651,18 +803,18 @@ public static class SettingsBackupCodec
             }
         }
 
-        foreach (var (key, index) in payload.Bindings)
+        foreach (var (key, entryId) in payload.Bindings)
         {
             if (!layoutSet.Contains(key) ||
                 unassignedSet.Contains(key) ||
-                index < 0 ||
-                index >= payload.Entries.Count)
+                string.IsNullOrWhiteSpace(entryId) ||
+                !seenIncomingIds.Contains(entryId))
             {
                 throw new BackupErrorException(BackupErrorCode.InvalidContent);
             }
         }
 
-        // Merge entries by exact Text match (whitespace-preserving).
+        // Merge entries by exact Text match (whitespace-preserving). Never trust foreign IDs.
         var draftEntries = current.Entries.Select(e => e.Clone()).ToList();
         var idByExactText = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var existing in draftEntries)
@@ -670,16 +822,15 @@ public static class SettingsBackupCodec
             idByExactText.TryAdd(existing.Text, existing.Id);
         }
 
-        var indexToLocalId = new string[payload.Entries.Count];
+        var localIdByIncomingId = new Dictionary<string, string>(StringComparer.Ordinal);
         int added = 0;
         int reused = 0;
 
-        for (int i = 0; i < payload.Entries.Count; i++)
+        foreach (var incoming in payload.Entries)
         {
-            var incoming = payload.Entries[i];
             if (idByExactText.TryGetValue(incoming.Text, out string? existingId))
             {
-                indexToLocalId[i] = existingId;
+                localIdByIncomingId[incoming.Id] = existingId;
                 reused++;
             }
             else
@@ -697,7 +848,7 @@ public static class SettingsBackupCodec
                 }
                 draftEntries.Add(created);
                 idByExactText[incoming.Text] = newId;
-                indexToLocalId[i] = newId;
+                localIdByIncomingId[incoming.Id] = newId;
                 added++;
             }
         }
@@ -713,33 +864,43 @@ public static class SettingsBackupCodec
         var currentEntriesById = current.Entries.ToDictionary(e => e.Id, StringComparer.Ordinal);
         var draftEntriesById = draftEntries.ToDictionary(e => e.Id, StringComparer.Ordinal);
         var changedKeys = new List<string>();
+        var bindingChanges = new List<PhraseBindingChange>();
+        string unassignedText = AppLocalization.Get("CommonPhrases_Unassigned");
 
         foreach (string v1Key in layoutSet.OrderBy(k => k, StringComparer.Ordinal))
         {
             string internalKey = RemoteButtonMetadata.NormalizePhraseKey(v1Key);
-            string? oldText = current.Bindings.TryGetValue(internalKey, out string? oldId) &&
-                              currentEntriesById.TryGetValue(oldId, out var oldEntry)
-                ? oldEntry.Text
+            CommonPhrase? oldEntry = current.Bindings.TryGetValue(internalKey, out string? oldId) &&
+                                     currentEntriesById.TryGetValue(oldId, out var oe)
+                ? oe
                 : null;
 
-            if (payload.Bindings.TryGetValue(v1Key, out int entryIndex))
+            if (payload.Bindings.TryGetValue(v1Key, out string? incomingEntryId))
             {
-                string targetId = indexToLocalId[entryIndex];
+                string targetId = localIdByIncomingId[incomingEntryId];
                 draftBindings[internalKey] = targetId;
-                string? newText = draftEntriesById.TryGetValue(targetId, out var newEntry)
-                    ? newEntry.Text
-                    : null;
-                if (!string.Equals(oldText, newText, StringComparison.Ordinal))
+                CommonPhrase? newEntry = draftEntriesById.TryGetValue(targetId, out var ne) ? ne : null;
+                if (!string.Equals(oldEntry?.Text, newEntry?.Text, StringComparison.Ordinal))
                 {
                     changedKeys.Add(v1Key);
+                    bindingChanges.Add(new PhraseBindingChange(
+                        v1Key,
+                        BackupButtonKeys.DisplayNameForV1Key(v1Key),
+                        oldEntry?.Label ?? unassignedText,
+                        newEntry?.Label ?? unassignedText));
                 }
             }
             else if (unassignedSet.Contains(v1Key))
             {
                 draftBindings.Remove(internalKey);
-                if (oldText != null)
+                if (oldEntry != null)
                 {
                     changedKeys.Add(v1Key);
+                    bindingChanges.Add(new PhraseBindingChange(
+                        v1Key,
+                        BackupButtonKeys.DisplayNameForV1Key(v1Key),
+                        oldEntry.Label,
+                        unassignedText));
                 }
             }
         }
@@ -756,9 +917,11 @@ public static class SettingsBackupCodec
         return new PhraseMerge
         {
             Draft = draft,
+            TotalIncoming = payload.Entries.Count,
             Added = added,
             Reused = reused,
-            ChangedKeys = changedKeys
+            ChangedKeys = changedKeys,
+            BindingChanges = bindingChanges
         };
     }
 
@@ -793,6 +956,22 @@ public static class SettingsBackupCodec
             if (!string.Equals(prop.Name, "version", StringComparison.OrdinalIgnoreCase)) continue;
             if (prop.Value.ValueKind == JsonValueKind.Number && prop.Value.TryGetInt32(out version))
             {
+                return true;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    private static bool TryReadStringProperty(JsonElement root, string name, out string? value)
+    {
+        value = null;
+        foreach (var prop in root.EnumerateObject())
+        {
+            if (!string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (prop.Value.ValueKind == JsonValueKind.String)
+            {
+                value = prop.Value.GetString();
                 return true;
             }
             return false;

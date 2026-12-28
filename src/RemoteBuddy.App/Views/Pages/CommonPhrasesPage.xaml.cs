@@ -83,13 +83,13 @@ public partial class CommonPhrasesPage : UserControl
 
     private void OpenBackupDialog(BackupDialogMode mode)
     {
-        if (DataContext is not CommonPhrasesViewModel vm) return;
+        if (DataContext is not CommonPhrasesViewModel { CanOpenBackup: true, SelectedDevice: { } device } vm) return;
 
         var owner = Window.GetWindow(this);
         var mainVm = owner?.DataContext as MainViewModel;
         var dialogVm = BackupDialogViewModel.ForPhrases(
             vm.Store,
-            vm.SelectedDevice,
+            device,
             mode);
         var dialog = new BackupDialogWindow(dialogVm);
         if (owner != null)

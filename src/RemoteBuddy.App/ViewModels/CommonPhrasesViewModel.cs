@@ -112,6 +112,7 @@ public partial class CommonPhrasesViewModel : ObservableObject
     public bool ShowBasePadButtons => CommonPhraseStore.SupportsBaseButtons(_getRemoteModel());
     public bool IsArchiveReadBlocked => _store.IsReadBlocked;
     public bool CanUseArchive => !IsArchiveReadBlocked;
+    public bool CanOpenBackup => CanUseArchive && SelectedDevice is { ModelType: not RemoteModelType.Unknown };
     public string ArchiveNotice => IsArchiveReadBlocked
         ? AppLocalization.Get("CommonPhrases_ReadBlocked")
         : _store.DamagedArchiveBackupPath is { } backup
@@ -199,6 +200,7 @@ public partial class CommonPhrasesViewModel : ObservableObject
         OnPropertyChanged(nameof(HasSelectedRemoteDisplayText));
         OnPropertyChanged(nameof(IsArchiveReadBlocked));
         OnPropertyChanged(nameof(CanUseArchive));
+        OnPropertyChanged(nameof(CanOpenBackup));
         OnPropertyChanged(nameof(ArchiveNotice));
         OnPropertyChanged(nameof(HasArchiveNotice));
         OnPropertyChanged(nameof(CanDelete));

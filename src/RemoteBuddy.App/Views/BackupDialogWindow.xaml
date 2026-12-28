@@ -3,9 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:resources="clr-namespace:RemoteBuddy.App.Resources"
         Title="{Binding WindowTitle}"
-        Width="560"
+        Width="600"
         SizeToContent="Height"
-        MaxHeight="680"
+        MaxHeight="740"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
@@ -21,7 +21,7 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,14">
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
             <DockPanel LastChildFill="True">
                 <Border DockPanel.Dock="Right"
                         Background="{DynamicResource Palette_1B3C5E}"
@@ -42,8 +42,40 @@
 
         <!-- Export Mode -->
         <StackPanel Grid.Row="1" Visibility="{Binding IsExportMode, Converter={StaticResource BoolToVisibilityConverter}}">
+            <!-- Mapping Export Scope Selector -->
             <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
-                    BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
+                    BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10"
+                    Visibility="{Binding ShowExportScopeSelector, Converter={StaticResource BoolToVisibilityConverter}}">
+                <StackPanel>
+                    <DockPanel LastChildFill="True" Margin="0,0,0,6">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="{resources:Loc Backup_SelectAll}" Padding="8,2" FontSize="11.5" Margin="0,0,6,0" Click="OnSelectAllExportScopesClick"/>
+                            <Button Content="{resources:Loc Backup_SelectNone}" Padding="8,2" FontSize="11.5" Click="OnSelectNoExportScopesClick"/>
+                        </StackPanel>
+                        <TextBlock Text="{resources:Loc Backup_ScopeSelectorTitle}" FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ScrollViewer MaxHeight="110" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding ExportScopeOptions}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,2">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding DetailText}" FontSize="11.5"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                                        <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                  Content="{Binding DisplayName}"
+                                                  Foreground="{DynamicResource PrimaryTextBrush}"
+                                                  FontSize="12.5" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10">
                 <StackPanel>
                     <TextBlock Text="{Binding ExportSummaryText}" FontSize="13" FontWeight="SemiBold"
                                Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,8"/>
@@ -51,7 +83,7 @@
                              IsReadOnly="True"
                              FontFamily="Consolas"
                              FontSize="11.5"
-                             Height="180"
+                             Height="170"
                              TextWrapping="NoWrap"
                              VerticalScrollBarVisibility="Auto"
                              HorizontalScrollBarVisibility="Auto"
@@ -60,7 +92,7 @@
             </Border>
 
             <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource Palette_FFB347}"
-                    BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,12"
+                    BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10"
                     Visibility="{Binding HasOmittedBindings, Converter={StaticResource BoolToVisibilityConverter}}">
                 <TextBlock Text="{Binding OmittedWarningText}" FontSize="12" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap"/>
             </Border>
@@ -68,7 +100,7 @@
 
         <!-- Import Mode -->
         <StackPanel Grid.Row="1" Visibility="{Binding IsImportMode, Converter={StaticResource BoolToVisibilityConverter}}">
-            <DockPanel LastChildFill="False" Margin="0,0,0,10">
+            <DockPanel LastChildFill="False" Margin="0,0,0,8">
                 <Button DockPanel.Dock="Left" Content="{resources:Loc Backup_ChooseFile}" Padding="12,6" Click="OnChooseFileClick"/>
                 <Button DockPanel.Dock="Left" Content="{resources:Loc Backup_PasteClipboard}" Padding="12,6" Margin="8,0,0,0" Click="OnPasteClipboardClick"/>
                 <Button DockPanel.Dock="Right" Content="{resources:Loc Backup_ParsePasted}" Padding="12,6" Click="OnParsePastedClick"/>
@@ -79,7 +111,7 @@
                      AcceptsReturn="True"
                      FontFamily="Consolas"
                      FontSize="11.5"
-                     Height="150"
+                     Height="110"
                      TextWrapping="Wrap"
                      VerticalScrollBarVisibility="Auto"
                      Padding="8,6"
@@ -87,6 +119,50 @@
                      ToolTip="{resources:Loc Backup_PastePlaceholder}"
                      AutomationProperties.Name="{resources:Loc Backup_PastePlaceholder}"/>
 
+            <!-- Mapping Import Scope Selector -->
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10"
+                    Visibility="{Binding ShowImportScopeSelector, Converter={StaticResource BoolToVisibilityConverter}}">
+                <StackPanel>
+                    <DockPanel LastChildFill="True" Margin="0,0,0,6">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="{resources:Loc Backup_SelectAll}" Padding="8,2" FontSize="11.5" Margin="0,0,6,0" Click="OnSelectAllImportScopesClick"/>
+                            <Button Content="{resources:Loc Backup_SelectNone}" Padding="8,2" FontSize="11.5" Click="OnSelectNoImportScopesClick"/>
+                        </StackPanel>
+                        <TextBlock Text="{resources:Loc Backup_ScopeSelectorTitle}" FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ScrollViewer MaxHeight="105" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding ImportScopeOptions}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,2">
+                                        <Border DockPanel.Dock="Right" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                Background="{DynamicResource Palette_1B3C5E}" BorderBrush="{DynamicResource Palette_3399FF}" BorderThickness="1">
+                                            <TextBlock Text="{Binding ActionTagText}" FontSize="11" Foreground="{DynamicResource Palette_4DA6FF}"/>
+                                        </Border>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding DetailText}" FontSize="11.5"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                                        <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                  Content="{Binding DisplayName}"
+                                                  Foreground="{DynamicResource PrimaryTextBrush}"
+                                                  FontSize="12.5" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
+
+            <!-- Phrase Shared Binding Warning -->
+            <Border Background="{DynamicResource Palette_23252A}" BorderBrush="{DynamicResource Palette_FFB347}"
+                    BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10"
+                    Visibility="{Binding HasPhraseBindingWarning, Converter={StaticResource BoolToVisibilityConverter}}">
+                <TextBlock Text="{Binding PhraseBindingWarningText}" FontSize="12" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap"/>
+            </Border>
+
+            <!-- Preview & Diff -->
             <Border Background="{DynamicResource Palette_1B3C5E}" BorderBrush="{DynamicResource Palette_3399FF}"
                     BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,10"
                     Visibility="{Binding HasPreview, Converter={StaticResource BoolToVisibilityConverter}}">
@@ -95,12 +171,58 @@
                                Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding PreviewDetail}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"
                                TextWrapping="Wrap" Margin="0,4,0,0"/>
+                    <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
+                            BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,8,0,0"
+                            Visibility="{Binding HasDiffLines, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <ScrollViewer MaxHeight="110" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding DiffLines}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" FontSize="11.5" Foreground="{DynamicResource PrimaryTextBrush}"
+                                                   TextWrapping="Wrap" Margin="0,1"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
                 </StackPanel>
             </Border>
         </StackPanel>
 
         <!-- Share Mode -->
         <StackPanel Grid.Row="1" Visibility="{Binding IsShareMode, Converter={StaticResource BoolToVisibilityConverter}}">
+            <!-- Mapping Share Scope Selector -->
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10"
+                    Visibility="{Binding ShowExportScopeSelector, Converter={StaticResource BoolToVisibilityConverter}}">
+                <StackPanel>
+                    <DockPanel LastChildFill="True" Margin="0,0,0,6">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="{resources:Loc Backup_SelectAll}" Padding="8,2" FontSize="11.5" Margin="0,0,6,0" Click="OnSelectAllExportScopesClick"/>
+                            <Button Content="{resources:Loc Backup_SelectNone}" Padding="8,2" FontSize="11.5" Click="OnSelectNoExportScopesClick"/>
+                        </StackPanel>
+                        <TextBlock Text="{resources:Loc Backup_ScopeSelectorTitle}" FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ScrollViewer MaxHeight="95" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding ExportScopeOptions}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,2">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding DetailText}" FontSize="11.5"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                                        <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                  Content="{Binding DisplayName}"
+                                                  Foreground="{DynamicResource PrimaryTextBrush}"
+                                                  FontSize="12.5" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="{resources:Loc Backup_Share_TopicLabel}" FontSize="12.5" FontWeight="SemiBold"
                        Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
             <TextBox Text="{Binding ShareTopic, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -111,10 +233,23 @@
             <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10">
                 <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Text="{resources:Loc Backup_Share_CategoryLabel}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                        <TextBlock Text="{Binding ShareCategoryText}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Palette_4DA6FF}" Margin="4,0,0,0"/>
+                    </StackPanel>
                     <TextBlock Text="{resources:Loc Backup_Share_TitlePreview}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"/>
                     <TextBlock Text="{Binding ShareTitlePreview}" FontSize="13" FontWeight="SemiBold"
-                               Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" Margin="0,3,0,0"/>
-                    <TextBlock Text="{Binding ExportSummaryText}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,6,0,0"/>
+                               Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" Margin="0,2,0,6"/>
+                    <TextBlock Text="{Binding ExportSummaryText}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,6"/>
+                    <TextBox Text="{Binding ExportJsonText, Mode=OneWay}"
+                             IsReadOnly="True"
+                             FontFamily="Consolas"
+                             FontSize="11"
+                             Height="110"
+                             TextWrapping="NoWrap"
+                             VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Auto"
+                             Padding="8,6"/>
                 </StackPanel>
             </Border>
 
@@ -151,10 +286,11 @@
             <!-- Export Actions -->
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
                         Visibility="{Binding IsExportMode, Converter={StaticResource BoolToVisibilityConverter}}">
-                <Button Content="{resources:Loc Backup_CopyJson}" Padding="14,7" Margin="0,0,8,0" Click="OnCopyJsonClick"/>
+                <Button Content="{resources:Loc Backup_CopyJson}" Padding="14,7" Margin="0,0,8,0"
+                        IsEnabled="{Binding CanExport}" Click="OnCopyJsonClick"/>
                 <Button Content="{resources:Loc Backup_SaveToFile}" Padding="16,7" Foreground="White"
                         Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
-                        Click="OnSaveToFileClick" IsDefault="True"/>
+                        IsEnabled="{Binding CanExport}" Click="OnSaveToFileClick" IsDefault="True"/>
             </StackPanel>
 
             <!-- Import Actions -->

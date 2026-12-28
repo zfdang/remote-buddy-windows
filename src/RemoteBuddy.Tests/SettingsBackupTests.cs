@@ -26,7 +26,7 @@ public sealed class SettingsBackupTests : IDisposable
     }
 
     [Fact]
-    public void PhrasesV1_ExportAndImportRoundTrip_AlignsStarAndPreservesExistingEntries()
+    public void PhrasesV1_ExportAndImportRoundTrip_AlignsStarStringIdsAndPreservesExistingEntries()
     {
         var source = new CommonPhraseStore(Path.Combine(_tempDir, "phrases-src.json"));
         string starId = source.SavePhrase(new CommonPhrase { Label = "星标", Text = "星标短语 " }, null);
@@ -41,6 +41,19 @@ public sealed class SettingsBackupTests : IDisposable
         Assert.Contains("\"star\"", json);
         Assert.DoesNotContain("\"custom\"", json);
 
+        // Verify macOS-compatible 1-based string ID wire format
+        using (var doc = JsonDocument.Parse(json))
+        {
+            var phrases = doc.RootElement.GetProperty("phrases");
+            var firstEntry = phrases.GetProperty("entries")[0];
+            Assert.Equal(JsonValueKind.String, firstEntry.GetProperty("id").ValueKind);
+            Assert.Equal("1", firstEntry.GetProperty("id").GetString());
+
+            var starBinding = phrases.GetProperty("bindings").GetProperty("star");
+            Assert.Equal(JsonValueKind.String, starBinding.ValueKind);
+            Assert.True(int.TryParse(starBinding.GetString(), out int parsedId) && parsedId >= 1);
+        }
+
         var dest = new CommonPhraseStore(Path.Combine(_tempDir, "phrases-dst.json"));
         string keptId = dest.SavePhrase(new CommonPhrase { Label = "本地独有", Text = "不应被删除的本地常用语" }, null);
         long rev = dest.Revision;
@@ -50,6 +63,7 @@ public sealed class SettingsBackupTests : IDisposable
         Assert.Equal(1, merge.Added);
         Assert.Equal(12, merge.Reused);
         Assert.Contains("star", merge.ChangedKeys);
+        Assert.NotEmpty(merge.BindingChanges);
 
         dest.ApplyMerge(merge, rev);
 
@@ -59,29 +73,31 @@ public sealed class SettingsBackupTests : IDisposable
     }
 
     [Fact]
-    public void PhrasesV1_AcceptsMacOSPlatformAndUnwrapsDiscussionMarkdown()
+    public void PhrasesV1_ImportsRealMacOSWireSampleAndUnwrapsDiscussionMarkdown()
     {
-        var layout = BackupButtonKeys.GetPhraseLayout(RemoteModelType.GoogleGY3LE);
-        var macEnvelope = new SettingsBackupEnvelope
+        // Real macOS SettingsBackup.swift v1 JSON wire format:
+        // entries[].id is 1-based string ("1"), bindings maps button key -> string entry id.
+        const string macOsSampleJson = """
         {
-            Version = 1,
-            Kind = "phrases",
-            Platform = "macOS",
-            Model = "google_streamer_voice_remote",
-            Layout = layout.ToList(),
-            Phrases = new PhraseBackupPayload
-            {
-                Entries =
-                [
-                    new PhraseBackupEntry { Label = "来自 Mac", Text = "跨平台同步短语" }
-                ],
-                Bindings = new Dictionary<string, int> { ["star"] = 0 },
-                Unassigned = layout.Where(k => k != "star").ToList()
-            }
-        };
+          "version": 1,
+          "kind": "phrases",
+          "platform": "macOS",
+          "model": "google_streamer_voice_remote",
+          "layout": ["down", "home", "left", "mute", "netflix", "ok", "power", "right", "star", "up", "volume_down", "volume_up", "youtube"],
+          "phrases": {
+            "entries": [
+              { "id": "1", "label": "来自 Mac", "text": "跨平台同步短语" },
+              { "id": "2", "label": "未绑定词条", "text": "仅存在于库中的常用语" }
+            ],
+            "bindings": {
+              "star": "1"
+            },
+            "unassigned": ["down", "home", "left", "mute", "netflix", "ok", "power", "right", "up", "volume_down", "volume_up", "youtube"]
+          }
+        }
+        """;
 
-        string rawJson = JsonSerializer.Serialize(macEnvelope);
-        string pasted = $"<!-- 请按 Ctrl+V 粘贴 -->\n```json\n{rawJson}\n```\n";
+        string pasted = $"<!-- 请按 Ctrl+V 粘贴 -->\n```json\n{macOsSampleJson}\n```\n";
         byte[] unwrapped = SettingsBackupCodec.PastedData(pasted);
 
         var decoded = SettingsBackupCodec.Decode(unwrapped, BackupKind.Phrases, RemoteModelType.GoogleGY3LE);
@@ -89,9 +105,13 @@ public sealed class SettingsBackupTests : IDisposable
 
         var store = new CommonPhraseStore(Path.Combine(_tempDir, "phrases-mac.json"));
         var merge = SettingsBackupCodec.PlanPhraseMerge(store.Archive, decoded, RemoteModelType.GoogleGY3LE);
+        Assert.Equal(2, merge.Added);
+        Assert.Contains("star", merge.ChangedKeys);
         store.ApplyMerge(merge, store.Revision);
 
         Assert.Equal("跨平台同步短语", store.GetPhrase(RemoteButton.Custom)?.Text);
+        Assert.Contains(store.Archive.Entries, e => e.Label == "未绑定词条" && e.Text == "仅存在于库中的常用语");
+        Assert.Null(store.GetPhrase(RemoteButton.Home));
     }
 
     [Fact]
@@ -119,8 +139,8 @@ public sealed class SettingsBackupTests : IDisposable
             Layout = layout.ToList(),
             Phrases = new PhraseBackupPayload
             {
-                Entries = [new PhraseBackupEntry { Label = "溢出", Text = "Brand New Overflow Entry" }],
-                Bindings = new Dictionary<string, int> { ["ok"] = 0 },
+                Entries = [new PhraseBackupEntry { Id = "1", Label = "溢出", Text = "Brand New Overflow Entry" }],
+                Bindings = new Dictionary<string, string> { ["ok"] = "1" },
                 Unassigned = layout.Where(k => k != "ok").ToList()
             }
         };
@@ -143,7 +163,6 @@ public sealed class SettingsBackupTests : IDisposable
     [Fact]
     public void MappingsV1_ExportAndImportRoundTrip_PreservesActionsAndPortableAppIdentityWithoutLocalPaths()
     {
-        var sourceConfig = new ConfigService(Path.Combine(_tempDir, "cfg-src.json"));
         var customApp = new CustomApplicationProfile
         {
             Id = "app-obsidian",
@@ -222,6 +241,9 @@ public sealed class SettingsBackupTests : IDisposable
         var plan = MappingBackupCodec.PlanImport(destDevice, destConfig.Current.CustomApplications, envelope, installedApps);
         Assert.Equal(2, plan.ScopeCount);
         Assert.Equal(1, plan.AppScopeCount);
+        Assert.Equal(1, plan.ReplacedScopeCount);
+        Assert.Equal(1, plan.CreatedScopeCount);
+        Assert.NotEmpty(plan.DiffItems);
         Assert.Single(plan.NewCustomApplications);
         Assert.Equal(@"D:\Tools\Obsidian\Obsidian.exe", plan.NewCustomApplications[0].ExecutablePath);
 
@@ -258,6 +280,150 @@ public sealed class SettingsBackupTests : IDisposable
     }
 
     [Fact]
+    public void MappingsV1_SelectiveScopeExportAndImport_PreservesUnselectedGlobalAndAppScopes()
+    {
+        var sourceDevice = CreateDevice("dev-sel-src", RemoteModelType.XiaomiRC001);
+        SetMapping(sourceDevice, RemoteButton.Menu, ButtonTrigger.SingleClick, new ConfiguredButtonAction
+        {
+            Action = ButtonAction.Copy
+        });
+        sourceDevice.ApplicationButtonProfiles.Add(new ApplicationButtonProfile
+        {
+            ExecutablePath = @"C:\Apps\Code.exe",
+            Overrides =
+            [
+                new ButtonMapping
+                {
+                    Button = RemoteButton.Back,
+                    SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Paste }
+                }
+            ]
+        });
+        sourceDevice.ApplicationButtonProfiles.Add(new ApplicationButtonProfile
+        {
+            ExecutablePath = @"C:\Apps\Chrome.exe",
+            Overrides =
+            [
+                new ButtonMapping
+                {
+                    Button = RemoteButton.Home,
+                    SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Copy }
+                }
+            ]
+        });
+
+        var exportScopes = MappingBackupCodec.InspectExportScopes(sourceDevice, []);
+        Assert.Equal(3, exportScopes.Count);
+        Assert.Equal("*", exportScopes[0].ScopeId);
+
+        // Empty selection is rejected.
+        var emptyEx = Assert.Throws<BackupErrorException>(() =>
+            MappingBackupCodec.Export(sourceDevice, [], selectedScopeIds: new HashSet<string>()));
+        Assert.Equal(BackupErrorCode.EmptySelection, emptyEx.Code);
+
+        // Export only the VS Code scope (without global "*").
+        var codeScopeId = exportScopes.Single(s => s.DisplayName.Contains("Code", StringComparison.OrdinalIgnoreCase)).ScopeId;
+        var appOnlyExport = MappingBackupCodec.Export(sourceDevice, [], selectedScopeIds: new HashSet<string> { codeScopeId });
+        Assert.Equal(1, appOnlyExport.ScopeCount);
+
+        // Target device has its own global Menu=Paste and existing Chrome profile.
+        var destConfig = new ConfigService(Path.Combine(_tempDir, "cfg-sel-dst.json"));
+        var destDevice = CreateDevice("dev-sel-dst", RemoteModelType.XiaomiRC001);
+        SetMapping(destDevice, RemoteButton.Menu, ButtonTrigger.SingleClick, new ConfiguredButtonAction
+        {
+            Action = ButtonAction.Paste
+        });
+        destDevice.ApplicationButtonProfiles.Add(new ApplicationButtonProfile
+        {
+            ExecutablePath = @"D:\Browser\Chrome.exe",
+            Overrides =
+            [
+                new ButtonMapping
+                {
+                    Button = RemoteButton.Home,
+                    SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Paste }
+                }
+            ]
+        });
+        destConfig.Update(cfg => cfg.Devices.Add(destDevice), save: true);
+
+        var installedApps = new[]
+        {
+            new InstalledAppDescriptor("VS Code", @"D:\Tools\Code.exe"),
+            new InstalledAppDescriptor("Chrome", @"D:\Browser\Chrome.exe")
+        };
+
+        var appOnlyEnv = SettingsBackupCodec.Decode(appOnlyExport.Data, BackupKind.Mappings, destDevice.ModelType);
+        var importScopes = MappingBackupCodec.InspectImportScopes(destDevice, appOnlyEnv);
+        Assert.Single(importScopes);
+        Assert.False(importScopes[0].ExistsOnTarget);
+
+        var plan = MappingBackupCodec.PlanImport(destDevice, [], appOnlyEnv, installedApps);
+        Assert.False(plan.IncludesGlobalScope);
+        Assert.Equal(0, plan.ReplacedScopeCount);
+        Assert.Equal(1, plan.CreatedScopeCount);
+
+        MappingBackupCodec.ApplyImport(destConfig, destDevice, plan);
+
+        var reloadedDevice = Assert.Single(new ConfigService(Path.Combine(_tempDir, "cfg-sel-dst.json")).Current.Devices);
+        // Existing global mapping is untouched.
+        Assert.Equal(
+            ButtonAction.Paste,
+            reloadedDevice.Mappings.Single(m => m.Button == RemoteButton.Menu).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        // Existing Chrome profile is untouched, and Code profile was added.
+        Assert.Equal(2, reloadedDevice.ApplicationButtonProfiles.Count);
+        Assert.Contains(reloadedDevice.ApplicationButtonProfiles, p => p.ExecutablePath.EndsWith("Chrome.exe", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(reloadedDevice.ApplicationButtonProfiles, p => p.ExecutablePath.EndsWith("Code.exe", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void MappingsV1_RejectsPartialGlobalScopeAndDetectsStaleStateOnApply()
+    {
+        var sourceDevice = CreateDevice("dev-stale-src", RemoteModelType.XiaomiRC001);
+        SetMapping(sourceDevice, RemoteButton.Menu, ButtonTrigger.SingleClick, new ConfiguredButtonAction
+        {
+            Action = ButtonAction.Copy
+        });
+
+        byte[] exportedBytes = MappingBackupCodec.Export(sourceDevice, []).Data;
+        var env = SettingsBackupCodec.Decode(exportedBytes, BackupKind.Mappings, RemoteModelType.XiaomiRC001);
+
+        // Remove one global singleClick binding to verify partial global scope is rejected.
+        var brokenGlobal = env.Scopes!.Single();
+        brokenGlobal.Bindings.RemoveAll(b => b.Button == "menu" && b.Trigger == "singleClick");
+        var destDevice = CreateDevice("dev-stale-dst", RemoteModelType.XiaomiRC001);
+        var invalidEx = Assert.Throws<BackupErrorException>(() =>
+            MappingBackupCodec.PlanImport(destDevice, [], env, []));
+        Assert.Equal(BackupErrorCode.InvalidContent, invalidEx.Code);
+
+        // Stale check: mutate device after PlanImport and verify ApplyImport throws Stale.
+        var cleanEnv = SettingsBackupCodec.Decode(exportedBytes, BackupKind.Mappings, RemoteModelType.XiaomiRC001);
+        var config = new ConfigService(Path.Combine(_tempDir, "cfg-stale.json"));
+        config.Update(cfg => cfg.Devices.Add(destDevice), save: true);
+
+        var plan = MappingBackupCodec.PlanImport(destDevice, config.Current.CustomApplications, cleanEnv, []);
+
+        // Concurrent mutation on target device.
+        config.Update(cfg =>
+        {
+            var dev = cfg.Devices.Single();
+            SetMapping(dev, RemoteButton.Home, ButtonTrigger.SingleClick, new ConfiguredButtonAction
+            {
+                Action = ButtonAction.Paste
+            });
+        }, save: true);
+
+        var staleEx = Assert.Throws<BackupErrorException>(() =>
+            MappingBackupCodec.ApplyImport(config, destDevice, plan));
+        Assert.Equal(BackupErrorCode.Stale, staleEx.Code);
+        // Verify menu was not overwritten by the aborted import.
+        Assert.NotEqual(
+            ButtonAction.Copy,
+            config.Current.Devices.Single().Mappings.Single(m => m.Button == RemoteButton.Menu)
+                .GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+    }
+
+    [Fact]
     public void MappingsV1_IncompleteBindingsAreOmittedAndGlobalSingleClickDowngradesToDisabled()
     {
         var device = CreateDevice("dev-omit", RemoteModelType.XiaomiRC001);
@@ -274,6 +440,7 @@ public sealed class SettingsBackupTests : IDisposable
 
         var result = MappingBackupCodec.Export(device, []);
         Assert.Equal(2, result.OmittedBindings.Count);
+        Assert.All(result.OmittedBindings, b => Assert.Contains("/", b.DiagnosticToken));
 
         var env = SettingsBackupCodec.Decode(result.Data, BackupKind.Mappings, RemoteModelType.XiaomiRC001);
         var global = Assert.Single(env.Scopes!);
@@ -414,15 +581,42 @@ public sealed class SettingsBackupTests : IDisposable
     }
 
     [Fact]
-    public void BackupDialogViewModel_ExportImportAndShareFlowsWorkEndToEnd()
+    public void CommonPhrasesViewModel_CanOpenBackupRequiresSelectedKnownRemote()
+    {
+        var store = new CommonPhraseStore(Path.Combine(_tempDir, "vm-can-backup.json"));
+        RemoteDevice? current = null;
+        var vm = new CommonPhrasesViewModel(
+            store,
+            () => current?.ModelType,
+            () => { },
+            () => current);
+
+        Assert.False(vm.CanOpenBackup);
+
+        current = CreateDevice("dev-unknown", RemoteModelType.Unknown);
+        vm.Refresh();
+        Assert.False(vm.CanOpenBackup);
+
+        current = CreateDevice("dev-valid", RemoteModelType.GoogleGY3LE);
+        vm.Refresh();
+        Assert.True(vm.CanOpenBackup);
+    }
+
+    [Fact]
+    public void BackupDialogViewModel_ExportImportScopeToggleAndClipboardErrorWorkEndToEnd()
     {
         var store = new CommonPhraseStore(Path.Combine(_tempDir, "vm-phrases.json"));
         var device = CreateDevice("dev-vm", RemoteModelType.GoogleGY3LE);
 
         var exportVm = BackupDialogViewModel.ForPhrases(store, device, BackupDialogMode.Export);
         Assert.True(exportVm.IsExportMode);
+        Assert.True(exportVm.CanExport);
         Assert.NotEmpty(exportVm.ExportJsonText);
         Assert.False(exportVm.IsTooLargeToShare);
+
+        exportVm.MarkClipboardError();
+        Assert.True(exportVm.HasError);
+        Assert.False(exportVm.HasStatus);
 
         string savedFile = Path.Combine(_tempDir, "exported-phrases.json");
         exportVm.SaveExportToFile(savedFile);
@@ -432,6 +626,7 @@ public sealed class SettingsBackupTests : IDisposable
         var shareVm = BackupDialogViewModel.ForPhrases(store, device, BackupDialogMode.Share);
         shareVm.ShareTopic = "Coding Prompts";
         Assert.True(shareVm.CanShare);
+        Assert.Equal("常用语分享", shareVm.ShareCategoryText);
         Assert.Equal("[Windows] [GY3LE] Coding Prompts", shareVm.ShareTitlePreview);
         Assert.Contains("category=", shareVm.BuildShareUrl());
 
@@ -442,6 +637,21 @@ public sealed class SettingsBackupTests : IDisposable
         Assert.True(importVm.CanConfirmImport);
         Assert.True(importVm.ConfirmImport());
         Assert.True(importVm.ImportSucceeded);
+
+        // Mapping dialog scope toggling
+        var cfg = new ConfigService(Path.Combine(_tempDir, "vm-mappings.json"));
+        cfg.Update(c => c.Devices.Add(device), save: true);
+        var mapExportVm = BackupDialogViewModel.ForMappings(cfg, device, BackupDialogMode.Export, () => []);
+        Assert.True(mapExportVm.ShowExportScopeSelector);
+        Assert.True(mapExportVm.CanExport);
+
+        mapExportVm.SelectNoExportScopes();
+        Assert.False(mapExportVm.CanExport);
+        Assert.True(mapExportVm.HasError);
+
+        mapExportVm.SelectAllExportScopes();
+        Assert.True(mapExportVm.CanExport);
+        Assert.False(mapExportVm.HasError);
     }
 
     private static RemoteDevice CreateDevice(string id, RemoteModelType model) => new()

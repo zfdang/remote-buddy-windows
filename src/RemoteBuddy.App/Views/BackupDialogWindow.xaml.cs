@@ -22,8 +22,14 @@ public partial class BackupDialogWindow : Window
         InitializeComponent();
     }
 
+    private void OnSelectAllExportScopesClick(object sender, RoutedEventArgs e) => _viewModel.SelectAllExportScopes();
+    private void OnSelectNoExportScopesClick(object sender, RoutedEventArgs e) => _viewModel.SelectNoExportScopes();
+    private void OnSelectAllImportScopesClick(object sender, RoutedEventArgs e) => _viewModel.SelectAllImportScopes();
+    private void OnSelectNoImportScopesClick(object sender, RoutedEventArgs e) => _viewModel.SelectNoImportScopes();
+
     private void OnSaveToFileClick(object sender, RoutedEventArgs e)
     {
+        if (!_viewModel.CanExport) return;
         var dialog = new SaveFileDialog
         {
             Title = _viewModel.WindowTitle,
@@ -38,6 +44,7 @@ public partial class BackupDialogWindow : Window
 
     private void OnCopyJsonClick(object sender, RoutedEventArgs e)
     {
+        if (!_viewModel.CanExport) return;
         try
         {
             Clipboard.SetText(_viewModel.ExportJsonText);
@@ -45,7 +52,7 @@ public partial class BackupDialogWindow : Window
         }
         catch
         {
-            // Ignore transient clipboard lock errors.
+            _viewModel.MarkClipboardError();
         }
     }
 
@@ -76,7 +83,7 @@ public partial class BackupDialogWindow : Window
         }
         catch
         {
-            // Ignore transient clipboard lock errors.
+            _viewModel.MarkClipboardError();
         }
     }
 
@@ -103,7 +110,9 @@ public partial class BackupDialogWindow : Window
         }
         catch
         {
-            // Continue opening the discussion page even if clipboard access is momentarily locked.
+            // Clipboard write is a prerequisite for opening Discussions so we never mislead the user.
+            _viewModel.MarkClipboardError();
+            return;
         }
 
         string url = _viewModel.BuildShareUrl();

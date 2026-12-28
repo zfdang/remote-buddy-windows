@@ -16,7 +16,7 @@
                                Visibility="{Binding HasSelectedRemoteDisplayText, Converter={StaticResource BoolToVisibilityConverter}}"/>
                     <Button x:Name="BackupMenuButton"
                             Width="34" Height="30" Padding="0" VerticalAlignment="Center"
-                            IsEnabled="{Binding CanUseArchive}"
+                            IsEnabled="{Binding CanOpenBackup}"
                             Click="OnBackupMenuClick"
                             Background="{DynamicResource Palette_1B3C5E}"
                             BorderBrush="{DynamicResource Palette_3399FF}"

@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.IO;
+using System.Text.Json;
 using System.Text.Json.Serialization;
-using RemoteBuddy.Core.Diagnostics;
+using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 
 namespace RemoteBuddy.Core.Config;
@@ -104,10 +105,32 @@ public sealed class MappingScopeBackup
 }
 
 public sealed record OmittedMappingBinding(
+    string ScopeId,
     string ScopeLabel,
     RemoteButton Button,
     ButtonTrigger Trigger,
-    ButtonAction Action);
+    ButtonAction Action,
+    bool DowngradedToDisabled = false)
+{
+    public string DiagnosticToken => $"{ScopeId}/{Button}/{Trigger}/{Action}";
+}
+
+public sealed record MappingScopeDescriptor(
+    string ScopeId,
+    string DisplayName,
+    bool IsGlobal,
+    int BindingCount,
+    bool ExistsOnTarget);
+
+public sealed record MappingDiffItem(
+    string ScopeLabel,
+    string ButtonLabel,
+    string TriggerLabel,
+    string OldSummary,
+    string NewSummary)
+{
+    public string SummaryLine => $"[{ScopeLabel}] {ButtonLabel} · {TriggerLabel}: {OldSummary} → {NewSummary}";
+}
 
 public sealed class MappingExportResult
 {
@@ -119,12 +142,17 @@ public sealed class MappingExportResult
 
 public sealed class MappingImportPlan
 {
+    public bool ReplaceGlobal { get; init; }
     public List<ButtonMapping> GlobalMappings { get; init; } = [];
-    public List<ApplicationButtonProfile> ApplicationProfiles { get; init; } = [];
+    public List<ApplicationButtonProfile> SelectedApplicationProfiles { get; init; } = [];
     public List<CustomApplicationProfile> NewCustomApplications { get; init; } = [];
     public int ScopeCount { get; init; }
+    public int ReplacedScopeCount { get; init; }
+    public int CreatedScopeCount { get; init; }
     public int AppScopeCount { get; init; }
     public int ChangedBindingCount { get; init; }
+    public IReadOnlyList<MappingDiffItem> DiffItems { get; init; } = [];
+    public string ExpectedStateFingerprint { get; init; } = string.Empty;
 }
 
 public static class MappingBackupCodec
@@ -136,20 +164,551 @@ public static class MappingBackupCodec
         ButtonTrigger.LongPress
     ];
 
-    public static MappingExportResult Export(
+    public static IReadOnlyList<MappingScopeDescriptor> InspectExportScopes(
         RemoteDevice device,
         IReadOnlyList<CustomApplicationProfile>? customApplications)
     {
         ArgumentNullException.ThrowIfNull(device);
+        var (scopes, _) = BuildExportScopes(device, customApplications);
+        string globalLabel = AppLocalization.Get("Mapping_AppScope_All");
+        return scopes.Select(s => new MappingScopeDescriptor(
+            s.Scope,
+            string.Equals(s.Scope, MappingScopeBackup.GlobalScopeId, StringComparison.Ordinal)
+                ? globalLabel
+                : (s.DisplayName ?? s.ExecutableName ?? s.Scope),
+            string.Equals(s.Scope, MappingScopeBackup.GlobalScopeId, StringComparison.Ordinal),
+            s.Bindings.Count,
+            ExistsOnTarget: true)).ToArray();
+    }
+
+    public static IReadOnlyList<MappingScopeDescriptor> InspectImportScopes(
+        RemoteDevice targetDevice,
+        SettingsBackupEnvelope backup)
+    {
+        ArgumentNullException.ThrowIfNull(targetDevice);
+        ArgumentNullException.ThrowIfNull(backup);
+        if (backup.Scopes is not { Count: > 0 } scopes)
+        {
+            throw new BackupErrorException(BackupErrorCode.InvalidContent);
+        }
+
+        string globalLabel = AppLocalization.Get("Mapping_AppScope_All");
+        var list = new List<MappingScopeDescriptor>(scopes.Count);
+        foreach (var scope in scopes)
+        {
+            if (scope == null || string.IsNullOrWhiteSpace(scope.Scope) || scope.Bindings == null)
+            {
+                throw new BackupErrorException(BackupErrorCode.InvalidContent);
+            }
+
+            string id = scope.Scope.Trim();
+            bool isGlobal = string.Equals(id, MappingScopeBackup.GlobalScopeId, StringComparison.Ordinal);
+            bool exists = isGlobal || FindExistingAppProfile(targetDevice.ApplicationButtonProfiles, scope) != null;
+            string name = isGlobal
+                ? globalLabel
+                : (NormalizeOptional(scope.DisplayName) ?? NormalizeOptional(scope.ExecutableName) ?? id);
+            list.Add(new MappingScopeDescriptor(id, name, isGlobal, scope.Bindings.Count, exists));
+        }
+
+        return list;
+    }
+
+    public static MappingExportResult Export(
+        RemoteDevice device,
+        IReadOnlyList<CustomApplicationProfile>? customApplications,
+        IReadOnlySet<string>? selectedScopeIds = null,
+        string? operationId = null)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        var (allScopes, allOmitted) = BuildExportScopes(device, customApplications);
+        var layout = BackupButtonKeys.GetMappingLayout(device.ModelType);
+
+        List<MappingScopeBackup> includedScopes;
+        List<OmittedMappingBinding> includedOmitted;
+
+        if (selectedScopeIds != null)
+        {
+            if (selectedScopeIds.Count == 0)
+            {
+                throw new BackupErrorException(BackupErrorCode.EmptySelection);
+            }
+            var selectedSet = new HashSet<string>(selectedScopeIds, StringComparer.OrdinalIgnoreCase);
+            includedScopes = allScopes.Where(s => selectedSet.Contains(s.Scope)).ToList();
+            if (includedScopes.Count == 0)
+            {
+                throw new BackupErrorException(BackupErrorCode.EmptySelection);
+            }
+            includedOmitted = allOmitted.Where(o => selectedSet.Contains(o.ScopeId)).ToList();
+        }
+        else
+        {
+            includedScopes = allScopes;
+            includedOmitted = allOmitted;
+        }
+
+        int totalBindings = includedScopes.Sum(s => s.Bindings.Count);
+        var envelope = new SettingsBackupEnvelope
+        {
+            Version = SettingsBackupConstants.CurrentVersion,
+            Kind = BackupKind.Mappings.ToWireValue(),
+            Platform = SettingsBackupConstants.PlatformWindows,
+            Model = RemoteBackupModel.ToBackupModelId(device.ModelType),
+            Layout = layout.ToList(),
+            Scopes = includedScopes,
+            Website = SettingsBackupConstants.ExportWebsite,
+            Github = SettingsBackupConstants.ExportGithub
+        };
+
+        byte[] data = SettingsBackupCodec.SerializeEnvelope(envelope);
+        if (data.Length > SettingsBackupConstants.ByteLimit)
+        {
+            throw new BackupErrorException(BackupErrorCode.TooLarge);
+        }
+
+        string opId = operationId ?? BackupDiagnostics.NewOperationId();
+        BackupDiagnostics.Log(
+            opId,
+            BackupKind.Mappings,
+            "export",
+            device.ModelType,
+            "encode",
+            "ok",
+            bytes: data.Length,
+            scopes: includedScopes.Count,
+            omitted: includedOmitted.Count,
+            omittedDetails: includedOmitted.Select(o => o.DiagnosticToken).ToArray());
+
+        return new MappingExportResult
+        {
+            Data = data,
+            OmittedBindings = includedOmitted,
+            ScopeCount = includedScopes.Count,
+            BindingCount = totalBindings
+        };
+    }
+
+    public static string ComputeStateFingerprint(
+        RemoteDevice targetDevice,
+        IReadOnlyList<CustomApplicationProfile>? customApplications)
+    {
+        ArgumentNullException.ThrowIfNull(targetDevice);
+        var snapshot = new
+        {
+            targetDevice.Id,
+            targetDevice.ModelType,
+            Mappings = targetDevice.Mappings ?? [],
+            ApplicationButtonProfiles = targetDevice.ApplicationButtonProfiles ?? [],
+            CustomApplications = customApplications ?? []
+        };
+        return JsonSerializer.Serialize(snapshot, SettingsBackupCodec.SerializerOptions);
+    }
+
+    public static string ComputeStateFingerprint(ConfigService config, RemoteDevice targetDevice)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(targetDevice);
+        var liveDevice = config.Current.Devices.FirstOrDefault(d =>
+            string.Equals(d.Id, targetDevice.Id, StringComparison.OrdinalIgnoreCase));
+        if (liveDevice == null)
+        {
+            return "MISSING:" + targetDevice.Id;
+        }
+        return ComputeStateFingerprint(liveDevice, config.Current.CustomApplications);
+    }
+
+    public static MappingImportPlan PlanImport(
+        RemoteDevice targetDevice,
+        IReadOnlyList<CustomApplicationProfile>? existingCustomApplications,
+        SettingsBackupEnvelope backup,
+        IReadOnlyList<InstalledAppDescriptor>? installedApplications,
+        IReadOnlySet<string>? selectedScopeIds = null)
+    {
+        ArgumentNullException.ThrowIfNull(targetDevice);
+        ArgumentNullException.ThrowIfNull(backup);
+
+        if (backup.Scopes is not { Count: > 0 } scopes)
+        {
+            throw new BackupErrorException(BackupErrorCode.InvalidContent);
+        }
+
+        var layoutSet = new HashSet<string>(BackupButtonKeys.GetMappingLayout(targetDevice.ModelType), StringComparer.Ordinal);
+        var existingApps = existingCustomApplications ?? [];
+        var installed = installedApplications ?? [];
+        var newCustomApps = new List<CustomApplicationProfile>();
+        string fingerprint = ComputeStateFingerprint(targetDevice, existingApps);
+
+        var seenScopes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var validScopes = new List<MappingScopeBackup>();
+        foreach (var scope in scopes)
+        {
+            if (scope == null || string.IsNullOrWhiteSpace(scope.Scope) || scope.Bindings == null)
+            {
+                throw new BackupErrorException(BackupErrorCode.InvalidContent);
+            }
+            string scopeKey = scope.Scope.Trim();
+            if (!seenScopes.Add(scopeKey))
+            {
+                throw new BackupErrorException(BackupErrorCode.InvalidContent);
+            }
+            validScopes.Add(scope);
+        }
+
+        List<MappingScopeBackup> selectedScopes;
+        if (selectedScopeIds != null)
+        {
+            if (selectedScopeIds.Count == 0)
+            {
+                throw new BackupErrorException(BackupErrorCode.EmptySelection);
+            }
+            var selectedSet = new HashSet<string>(selectedScopeIds, StringComparer.OrdinalIgnoreCase);
+            selectedScopes = validScopes.Where(s => selectedSet.Contains(s.Scope.Trim())).ToList();
+            if (selectedScopes.Count == 0 || selectedScopes.Count != selectedSet.Count)
+            {
+                throw new BackupErrorException(BackupErrorCode.EmptySelection);
+            }
+        }
+        else
+        {
+            selectedScopes = validScopes;
+        }
+
+        MappingScopeBackup? globalScope = selectedScopes.FirstOrDefault(s =>
+            string.Equals(s.Scope.Trim(), MappingScopeBackup.GlobalScopeId, StringComparison.Ordinal));
+        var appScopes = selectedScopes.Where(s =>
+            !string.Equals(s.Scope.Trim(), MappingScopeBackup.GlobalScopeId, StringComparison.Ordinal)).ToList();
+
+        var supportedButtons = BackupButtonKeys.GetMappingButtons(targetDevice.ModelType);
+        var currentGlobalByButton = (targetDevice.Mappings ?? []).ToDictionary(m => m.Button);
+        var effectiveGlobalByButton = supportedButtons.ToDictionary(
+            b => b,
+            b => currentGlobalByButton.TryGetValue(b, out var existing)
+                ? existing.Clone()
+                : new ButtonMapping
+                {
+                    Button = b,
+                    SingleClick = ConfiguredButtonAction.Disabled,
+                    DoubleClick = ConfiguredButtonAction.Disabled,
+                    LongPress = ConfiguredButtonAction.Disabled
+                });
+
+        bool replaceGlobal = globalScope != null;
+        int replacedScopes = 0;
+        int createdScopes = 0;
+        var diffItems = new List<MappingDiffItem>();
+        string globalLabel = AppLocalization.Get("Mapping_AppScope_All");
+
+        if (globalScope != null)
+        {
+            replacedScopes++;
+
+            // Global scope must explicitly cover SingleClick for every layout button so
+            // missing buttons are never silently wiped to Disabled.
+            var singleButtons = new HashSet<string>(
+                globalScope.Bindings
+                    .Where(b => b != null && string.Equals(b.Trigger, "singleClick", StringComparison.Ordinal))
+                    .Select(b => b.Button),
+                StringComparer.Ordinal);
+            if (!singleButtons.SetEquals(layoutSet))
+            {
+                throw new BackupErrorException(BackupErrorCode.InvalidContent);
+            }
+
+            var incomingGlobal = supportedButtons.ToDictionary(
+                b => b,
+                b => new ButtonMapping
+                {
+                    Button = b,
+                    SingleClick = ConfiguredButtonAction.Disabled,
+                    DoubleClick = ConfiguredButtonAction.Disabled,
+                    LongPress = ConfiguredButtonAction.Disabled
+                });
+
+            ApplyScopeBindings(
+                globalScope.Bindings,
+                layoutSet,
+                targetDevice.ModelType,
+                existingApps,
+                installed,
+                newCustomApps,
+                (button, trigger, configured) =>
+                {
+                    incomingGlobal[button].SetConfiguredAction(trigger, configured);
+                });
+
+            foreach (var mapping in incomingGlobal.Values)
+            {
+                var single = mapping.GetConfiguredAction(ButtonTrigger.SingleClick);
+                var longPress = mapping.GetConfiguredAction(ButtonTrigger.LongPress);
+                if (longPress.Action == ButtonAction.RepeatSingleClick && !ButtonActionCatalog.CanRepeatOnHold(single))
+                {
+                    throw new BackupErrorException(BackupErrorCode.InvalidContent);
+                }
+            }
+
+            var allAppsForSummary = existingApps.Concat(newCustomApps).ToList();
+            foreach (var button in supportedButtons)
+            {
+                var oldMap = effectiveGlobalByButton[button];
+                var newMap = incomingGlobal[button];
+                foreach (var trigger in AllTriggers)
+                {
+                    var oldAct = oldMap.GetConfiguredAction(trigger);
+                    var newAct = newMap.GetConfiguredAction(trigger);
+                    if (!oldAct.Equals(newAct))
+                    {
+                        diffItems.Add(new MappingDiffItem(
+                            globalLabel,
+                            RemoteButtonMetadata.GetDisplayName(button),
+                            TriggerDisplayName(trigger),
+                            FormatActionSummary(oldAct, allAppsForSummary),
+                            FormatActionSummary(newAct, allAppsForSummary)));
+                    }
+                }
+            }
+
+            effectiveGlobalByButton = incomingGlobal;
+        }
+
+        // Build per-app override profiles for selected app scopes.
+        var resolvedProfiles = new List<ApplicationButtonProfile>();
+        var allAppsSnapshot = existingApps.Concat(newCustomApps).ToList();
+
+        foreach (var appScope in appScopes)
+        {
+            var existingProfile = FindExistingAppProfile(targetDevice.ApplicationButtonProfiles, appScope);
+            if (existingProfile != null) replacedScopes++;
+            else createdScopes++;
+
+            var (execPath, pfn) = ResolveAppScopeIdentity(appScope, targetDevice.ApplicationButtonProfiles, installed);
+            string scopeLabel = NormalizeOptional(appScope.DisplayName) ?? NormalizeOptional(appScope.ExecutableName) ?? appScope.Scope;
+
+            var overridesByButton = new Dictionary<RemoteButton, ButtonMapping>();
+            ApplyScopeBindings(
+                appScope.Bindings,
+                layoutSet,
+                targetDevice.ModelType,
+                existingApps,
+                installed,
+                newCustomApps,
+                (button, trigger, configured) =>
+                {
+                    if (!overridesByButton.TryGetValue(button, out var ov))
+                    {
+                        ov = new ButtonMapping { Button = button };
+                        overridesByButton[button] = ov;
+                    }
+                    switch (trigger)
+                    {
+                        case ButtonTrigger.SingleClick:
+                            ov.SingleClick = configured;
+                            break;
+                        case ButtonTrigger.DoubleClick:
+                            ov.DoubleClick = configured;
+                            break;
+                        case ButtonTrigger.LongPress:
+                            ov.LongPress = configured;
+                            break;
+                    }
+                });
+
+            // Prune overrides that match effective global scope.
+            var pruned = new List<ButtonMapping>();
+            foreach (var ov in overridesByButton.Values)
+            {
+                var inherited = effectiveGlobalByButton[ov.Button];
+                if (ov.SingleClick != null && ov.SingleClick.Equals(inherited.GetConfiguredAction(ButtonTrigger.SingleClick)))
+                    ov.SingleClick = null;
+                if (ov.DoubleClick != null && ov.DoubleClick.Equals(inherited.GetConfiguredAction(ButtonTrigger.DoubleClick)))
+                    ov.DoubleClick = null;
+                if (ov.LongPress != null && ov.LongPress.Equals(inherited.GetConfiguredAction(ButtonTrigger.LongPress)))
+                    ov.LongPress = null;
+
+                var effectiveSingle = ov.SingleClick ?? inherited.GetConfiguredAction(ButtonTrigger.SingleClick);
+                if (ov.LongPress?.Action == ButtonAction.RepeatSingleClick && !ButtonActionCatalog.CanRepeatOnHold(effectiveSingle))
+                {
+                    throw new BackupErrorException(BackupErrorCode.InvalidContent);
+                }
+
+                if (ov.SingleClick != null || ov.DoubleClick != null || ov.LongPress != null)
+                {
+                    pruned.Add(ov);
+                }
+            }
+
+            var newProfile = new ApplicationButtonProfile
+            {
+                ExecutablePath = execPath,
+                PackageFamilyName = pfn,
+                Overrides = pruned
+            };
+            resolvedProfiles.Add(newProfile);
+
+            // Compute per-binding diff against existing profile (if any).
+            allAppsSnapshot = existingApps.Concat(newCustomApps).ToList();
+            string inheritText = AppLocalization.Get("Mapping_Inherited");
+            foreach (var button in supportedButtons)
+            {
+                var oldOv = existingProfile?.Overrides.FirstOrDefault(o => o.Button == button);
+                var newOv = pruned.FirstOrDefault(o => o.Button == button);
+                if (oldOv == null && newOv == null) continue;
+
+                foreach (var trigger in AllTriggers)
+                {
+                    var oldAct = GetNullableTrigger(oldOv, trigger);
+                    var newAct = GetNullableTrigger(newOv, trigger);
+                    if (!Equals(oldAct, newAct))
+                    {
+                        diffItems.Add(new MappingDiffItem(
+                            scopeLabel,
+                            RemoteButtonMetadata.GetDisplayName(button),
+                            TriggerDisplayName(trigger),
+                            oldAct == null ? inheritText : FormatActionSummary(oldAct, allAppsSnapshot),
+                            newAct == null ? inheritText : FormatActionSummary(newAct, allAppsSnapshot)));
+                    }
+                }
+            }
+        }
+
+        var finalGlobalList = replaceGlobal
+            ? supportedButtons.Select(b => effectiveGlobalByButton[b]).ToList()
+            : [];
+
+        return new MappingImportPlan
+        {
+            ReplaceGlobal = replaceGlobal,
+            GlobalMappings = finalGlobalList,
+            SelectedApplicationProfiles = resolvedProfiles,
+            NewCustomApplications = newCustomApps,
+            ScopeCount = (replaceGlobal ? 1 : 0) + resolvedProfiles.Count,
+            ReplacedScopeCount = replacedScopes,
+            CreatedScopeCount = createdScopes,
+            AppScopeCount = resolvedProfiles.Count,
+            ChangedBindingCount = diffItems.Count,
+            DiffItems = diffItems,
+            ExpectedStateFingerprint = fingerprint
+        };
+    }
+
+    public static void ApplyImport(
+        ConfigService config,
+        RemoteDevice targetDevice,
+        MappingImportPlan plan,
+        string? operationId = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(targetDevice);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        string opId = operationId ?? BackupDiagnostics.NewOperationId();
+        if (config.IsReadOnlyDueToFutureVersion || config.IsReadBlocked)
+        {
+            BackupDiagnostics.Log(opId, BackupKind.Mappings, "import", targetDevice.ModelType, "apply", "failed", reason: "save_failed");
+            throw new BackupErrorException(BackupErrorCode.Save);
+        }
+
+        // Verify nothing changed on the target remote or custom apps since preview.
+        if (!string.IsNullOrEmpty(plan.ExpectedStateFingerprint))
+        {
+            string liveFingerprint = ComputeStateFingerprint(config, targetDevice);
+            if (!string.Equals(liveFingerprint, plan.ExpectedStateFingerprint, StringComparison.Ordinal))
+            {
+                BackupDiagnostics.Log(opId, BackupKind.Mappings, "import", targetDevice.ModelType, "apply", "failed", reason: "stale");
+                throw new BackupErrorException(BackupErrorCode.Stale);
+            }
+        }
+
+        var liveDevice = config.Current.Devices.FirstOrDefault(d =>
+            string.Equals(d.Id, targetDevice.Id, StringComparison.OrdinalIgnoreCase)) ?? targetDevice;
+
+        var oldMappings = (liveDevice.Mappings ?? []).Select(m => m.Clone()).ToList();
+        var oldProfiles = (liveDevice.ApplicationButtonProfiles ?? []).Select(p => p.Clone()).ToList();
+        var oldCustomApps = (config.Current.CustomApplications ?? []).Select(a => a.Clone()).ToList();
+
+        config.Update(cfg =>
+        {
+            var device = cfg.Devices.FirstOrDefault(d => string.Equals(d.Id, targetDevice.Id, StringComparison.OrdinalIgnoreCase))
+                ?? targetDevice;
+
+            foreach (var addedApp in plan.NewCustomApplications)
+            {
+                if (!cfg.CustomApplications.Any(a => string.Equals(a.Id, addedApp.Id, StringComparison.Ordinal)))
+                {
+                    cfg.CustomApplications.Add(addedApp.Clone());
+                }
+            }
+
+            if (plan.ReplaceGlobal)
+            {
+                var supportedButtons = plan.GlobalMappings.Select(m => m.Button).ToHashSet();
+                var preservedOtherButtons = (device.Mappings ?? [])
+                    .Where(m => !supportedButtons.Contains(m.Button))
+                    .Select(m => m.Clone());
+
+                device.Mappings = preservedOtherButtons
+                    .Concat(plan.GlobalMappings.Select(m => m.Clone()))
+                    .ToList();
+            }
+
+            if (plan.SelectedApplicationProfiles.Count > 0)
+            {
+                var mergedProfiles = (device.ApplicationButtonProfiles ?? []).Select(p => p.Clone()).ToList();
+                foreach (var incomingProfile in plan.SelectedApplicationProfiles)
+                {
+                    int existingIdx = mergedProfiles.FindIndex(p => ProfilesMatchSameApp(p, incomingProfile));
+                    if (incomingProfile.Overrides.Count == 0)
+                    {
+                        if (existingIdx >= 0) mergedProfiles.RemoveAt(existingIdx);
+                    }
+                    else if (existingIdx >= 0)
+                    {
+                        mergedProfiles[existingIdx] = incomingProfile.Clone();
+                    }
+                    else
+                    {
+                        mergedProfiles.Add(incomingProfile.Clone());
+                    }
+                }
+                device.ApplicationButtonProfiles = mergedProfiles;
+            }
+        }, save: true);
+
+        if (config.HasSaveFailure)
+        {
+            // Roll back in-memory state if disk save failed.
+            config.Update(cfg =>
+            {
+                var device = cfg.Devices.FirstOrDefault(d => string.Equals(d.Id, targetDevice.Id, StringComparison.OrdinalIgnoreCase))
+                    ?? targetDevice;
+                device.Mappings = oldMappings;
+                device.ApplicationButtonProfiles = oldProfiles;
+                cfg.CustomApplications = oldCustomApps;
+            }, save: false);
+
+            BackupDiagnostics.Log(opId, BackupKind.Mappings, "import", targetDevice.ModelType, "apply", "failed", reason: "save_failed");
+            throw new BackupErrorException(BackupErrorCode.Save);
+        }
+
+        BackupDiagnostics.Log(
+            opId,
+            BackupKind.Mappings,
+            "import",
+            targetDevice.ModelType,
+            "apply",
+            "ok",
+            scopes: plan.ScopeCount);
+    }
+
+    private static (List<MappingScopeBackup> Scopes, List<OmittedMappingBinding> Omitted) BuildExportScopes(
+        RemoteDevice device,
+        IReadOnlyList<CustomApplicationProfile>? customApplications)
+    {
         var customApps = customApplications ?? [];
         var customAppById = customApps.ToDictionary(a => a.Id, StringComparer.Ordinal);
         var supportedButtons = BackupButtonKeys.GetMappingButtons(device.ModelType);
-        var layout = BackupButtonKeys.GetMappingLayout(device.ModelType);
         var deviceMappings = (device.Mappings ?? []).ToDictionary(m => m.Button);
 
         var scopes = new List<MappingScopeBackup>();
         var omitted = new List<OmittedMappingBinding>();
-        int totalBindings = 0;
 
         // 1. Global scope ("*")
         var globalBindings = new List<MappingBindingBackup>();
@@ -177,13 +736,19 @@ public static class MappingBackupCodec
                     if (exported != null)
                     {
                         globalBindings.Add(exported);
-                        totalBindings++;
                     }
                 }
                 else
                 {
-                    omitted.Add(new OmittedMappingBinding(MappingScopeBackup.GlobalScopeId, button, trigger, action.Action));
-                    if (trigger == ButtonTrigger.SingleClick)
+                    bool downgraded = trigger == ButtonTrigger.SingleClick;
+                    omitted.Add(new OmittedMappingBinding(
+                        MappingScopeBackup.GlobalScopeId,
+                        AppLocalization.Get("Mapping_AppScope_All"),
+                        button,
+                        trigger,
+                        action.Action,
+                        downgraded));
+                    if (downgraded)
                     {
                         globalBindings.Add(new MappingBindingBackup
                         {
@@ -191,7 +756,6 @@ public static class MappingBackupCodec
                             Trigger = ToTriggerWire(trigger),
                             Action = nameof(ButtonAction.Disabled)
                         });
-                        totalBindings++;
                     }
                 }
             }
@@ -249,12 +813,11 @@ public static class MappingBackupCodec
                         if (exported != null)
                         {
                             appBindings.Add(exported);
-                            totalBindings++;
                         }
                     }
                     else
                     {
-                        omitted.Add(new OmittedMappingBinding(displayName, ov.Button, trigger, overrideAction.Action));
+                        omitted.Add(new OmittedMappingBinding(scopeId, displayName, ov.Button, trigger, overrideAction.Action));
                     }
                 }
             }
@@ -272,259 +835,7 @@ public static class MappingBackupCodec
             });
         }
 
-        var envelope = new SettingsBackupEnvelope
-        {
-            Version = SettingsBackupConstants.CurrentVersion,
-            Kind = BackupKind.Mappings.ToWireValue(),
-            Platform = SettingsBackupConstants.PlatformWindows,
-            Model = RemoteBackupModel.ToBackupModelId(device.ModelType),
-            Layout = layout.ToList(),
-            Scopes = scopes,
-            Website = SettingsBackupConstants.ExportWebsite,
-            Github = SettingsBackupConstants.ExportGithub
-        };
-
-        if (omitted.Count > 0)
-        {
-            AppLogger.Warn(
-                $"BACKUP OMITTED {omitted.Count} incomplete binding(s) during mapping export for model={envelope.Model}",
-                "SettingsBackup");
-        }
-
-        return new MappingExportResult
-        {
-            Data = SettingsBackupCodec.SerializeEnvelope(envelope),
-            OmittedBindings = omitted,
-            ScopeCount = scopes.Count,
-            BindingCount = totalBindings
-        };
-    }
-
-    public static MappingImportPlan PlanImport(
-        RemoteDevice targetDevice,
-        IReadOnlyList<CustomApplicationProfile>? existingCustomApplications,
-        SettingsBackupEnvelope backup,
-        IReadOnlyList<InstalledAppDescriptor>? installedApplications)
-    {
-        ArgumentNullException.ThrowIfNull(targetDevice);
-        ArgumentNullException.ThrowIfNull(backup);
-
-        if (backup.Scopes is not { Count: > 0 } scopes)
-        {
-            throw new BackupErrorException(BackupErrorCode.InvalidContent);
-        }
-
-        var layoutSet = new HashSet<string>(BackupButtonKeys.GetMappingLayout(targetDevice.ModelType), StringComparer.Ordinal);
-        var existingApps = existingCustomApplications ?? [];
-        var installed = installedApplications ?? [];
-        var newCustomApps = new List<CustomApplicationProfile>();
-
-        var seenScopes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        MappingScopeBackup? globalScope = null;
-        var appScopes = new List<MappingScopeBackup>();
-
-        foreach (var scope in scopes)
-        {
-            if (scope == null || string.IsNullOrWhiteSpace(scope.Scope) || scope.Bindings == null)
-            {
-                throw new BackupErrorException(BackupErrorCode.InvalidContent);
-            }
-
-            string scopeKey = scope.Scope.Trim();
-            if (!seenScopes.Add(scopeKey))
-            {
-                throw new BackupErrorException(BackupErrorCode.InvalidContent);
-            }
-
-            if (string.Equals(scopeKey, MappingScopeBackup.GlobalScopeId, StringComparison.Ordinal))
-            {
-                globalScope = scope;
-            }
-            else
-            {
-                appScopes.Add(scope);
-            }
-        }
-
-        if (globalScope == null)
-        {
-            throw new BackupErrorException(BackupErrorCode.InvalidContent);
-        }
-
-        // Build global mappings (start from all buttons Disabled, apply incoming bindings).
-        var supportedButtons = BackupButtonKeys.GetMappingButtons(targetDevice.ModelType);
-        var globalByButton = supportedButtons.ToDictionary(
-            b => b,
-            b => new ButtonMapping
-            {
-                Button = b,
-                SingleClick = ConfiguredButtonAction.Disabled,
-                DoubleClick = ConfiguredButtonAction.Disabled,
-                LongPress = ConfiguredButtonAction.Disabled
-            });
-
-        ApplyScopeBindings(
-            globalScope.Bindings,
-            layoutSet,
-            targetDevice.ModelType,
-            existingApps,
-            installed,
-            newCustomApps,
-            (button, trigger, configured) =>
-            {
-                globalByButton[button].SetConfiguredAction(trigger, configured);
-            });
-
-        // Validate RepeatSingleClick in global scope now that SingleClick is populated.
-        foreach (var mapping in globalByButton.Values)
-        {
-            var single = mapping.GetConfiguredAction(ButtonTrigger.SingleClick);
-            var longPress = mapping.GetConfiguredAction(ButtonTrigger.LongPress);
-            if (longPress.Action == ButtonAction.RepeatSingleClick && !ButtonActionCatalog.CanRepeatOnHold(single))
-            {
-                throw new BackupErrorException(BackupErrorCode.InvalidContent);
-            }
-        }
-
-        // Build per-app override profiles.
-        var resolvedProfiles = new List<ApplicationButtonProfile>();
-        foreach (var appScope in appScopes)
-        {
-            var (execPath, pfn) = ResolveAppScopeIdentity(appScope, targetDevice.ApplicationButtonProfiles, installed);
-
-            var overridesByButton = new Dictionary<RemoteButton, ButtonMapping>();
-            ApplyScopeBindings(
-                appScope.Bindings,
-                layoutSet,
-                targetDevice.ModelType,
-                existingApps,
-                installed,
-                newCustomApps,
-                (button, trigger, configured) =>
-                {
-                    if (!overridesByButton.TryGetValue(button, out var ov))
-                    {
-                        ov = new ButtonMapping { Button = button };
-                        overridesByButton[button] = ov;
-                    }
-                    switch (trigger)
-                    {
-                        case ButtonTrigger.SingleClick:
-                            ov.SingleClick = configured;
-                            break;
-                        case ButtonTrigger.DoubleClick:
-                            ov.DoubleClick = configured;
-                            break;
-                        case ButtonTrigger.LongPress:
-                            ov.LongPress = configured;
-                            break;
-                    }
-                });
-
-            // Prune overrides that match global scope.
-            var pruned = new List<ButtonMapping>();
-            foreach (var ov in overridesByButton.Values)
-            {
-                var inherited = globalByButton[ov.Button];
-                if (ov.SingleClick != null && ov.SingleClick.Equals(inherited.GetConfiguredAction(ButtonTrigger.SingleClick)))
-                    ov.SingleClick = null;
-                if (ov.DoubleClick != null && ov.DoubleClick.Equals(inherited.GetConfiguredAction(ButtonTrigger.DoubleClick)))
-                    ov.DoubleClick = null;
-                if (ov.LongPress != null && ov.LongPress.Equals(inherited.GetConfiguredAction(ButtonTrigger.LongPress)))
-                    ov.LongPress = null;
-
-                var effectiveSingle = ov.SingleClick ?? inherited.GetConfiguredAction(ButtonTrigger.SingleClick);
-                if (ov.LongPress?.Action == ButtonAction.RepeatSingleClick && !ButtonActionCatalog.CanRepeatOnHold(effectiveSingle))
-                {
-                    throw new BackupErrorException(BackupErrorCode.InvalidContent);
-                }
-
-                if (ov.SingleClick != null || ov.DoubleClick != null || ov.LongPress != null)
-                {
-                    pruned.Add(ov);
-                }
-            }
-
-            if (pruned.Count > 0)
-            {
-                resolvedProfiles.Add(new ApplicationButtonProfile
-                {
-                    ExecutablePath = execPath,
-                    PackageFamilyName = pfn,
-                    Overrides = pruned
-                });
-            }
-        }
-
-        var finalGlobalList = supportedButtons.Select(b => globalByButton[b]).ToList();
-        int changedCount = CountChangedBindings(targetDevice, finalGlobalList, resolvedProfiles, supportedButtons);
-
-        return new MappingImportPlan
-        {
-            GlobalMappings = finalGlobalList,
-            ApplicationProfiles = resolvedProfiles,
-            NewCustomApplications = newCustomApps,
-            ScopeCount = 1 + resolvedProfiles.Count,
-            AppScopeCount = resolvedProfiles.Count,
-            ChangedBindingCount = changedCount
-        };
-    }
-
-    public static void ApplyImport(ConfigService config, RemoteDevice targetDevice, MappingImportPlan plan)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-        ArgumentNullException.ThrowIfNull(targetDevice);
-        ArgumentNullException.ThrowIfNull(plan);
-
-        if (config.IsReadOnlyDueToFutureVersion || config.IsReadBlocked)
-        {
-            throw new BackupErrorException(BackupErrorCode.Save);
-        }
-
-        var oldMappings = (targetDevice.Mappings ?? []).Select(m => m.Clone()).ToList();
-        var oldProfiles = (targetDevice.ApplicationButtonProfiles ?? []).Select(p => p.Clone()).ToList();
-        var oldCustomApps = (config.Current.CustomApplications ?? []).Select(a => a.Clone()).ToList();
-
-        config.Update(cfg =>
-        {
-            var device = cfg.Devices.FirstOrDefault(d => string.Equals(d.Id, targetDevice.Id, StringComparison.OrdinalIgnoreCase))
-                ?? targetDevice;
-
-            foreach (var addedApp in plan.NewCustomApplications)
-            {
-                if (!cfg.CustomApplications.Any(a => string.Equals(a.Id, addedApp.Id, StringComparison.Ordinal)))
-                {
-                    cfg.CustomApplications.Add(addedApp.Clone());
-                }
-            }
-
-            var supportedButtons = plan.GlobalMappings.Select(m => m.Button).ToHashSet();
-            var preservedOtherButtons = (device.Mappings ?? [])
-                .Where(m => !supportedButtons.Contains(m.Button))
-                .Select(m => m.Clone());
-
-            device.Mappings = preservedOtherButtons
-                .Concat(plan.GlobalMappings.Select(m => m.Clone()))
-                .ToList();
-            device.ApplicationButtonProfiles = plan.ApplicationProfiles
-                .Select(p => p.Clone())
-                .ToList();
-        }, save: true);
-
-        if (config.HasSaveFailure)
-        {
-            // Roll back in-memory state if disk save failed.
-            config.Update(cfg =>
-            {
-                var device = cfg.Devices.FirstOrDefault(d => string.Equals(d.Id, targetDevice.Id, StringComparison.OrdinalIgnoreCase))
-                    ?? targetDevice;
-                device.Mappings = oldMappings;
-                device.ApplicationButtonProfiles = oldProfiles;
-                cfg.CustomApplications = oldCustomApps;
-            }, save: false);
-
-            throw new BackupErrorException(BackupErrorCode.Save);
-        }
+        return (scopes, omitted);
     }
 
     private static bool TryBuildBindingBackup(
@@ -851,12 +1162,10 @@ public static class MappingBackupCodec
 
         string label = NormalizeOptional(identity.DisplayName) ?? exeName ?? pfn ?? aumid!;
 
-        // 1. Check already-registered custom applications (including ones queued in this import).
         var allKnown = existingApps.Concat(newCustomApps);
         var matchedExisting = FindMatchingCustomApp(allKnown, aumid, pfn, exeName);
         if (matchedExisting != null) return matchedExisting;
 
-        // 2. Resolve against locally installed applications.
         var matchedInstalled = FindMatchingInstalledApp(installedApps, aumid, pfn, exeName);
         if (matchedInstalled != null)
         {
@@ -874,6 +1183,45 @@ public static class MappingBackupCodec
         throw new BackupErrorException(BackupErrorCode.UnresolvedApp, appName: label);
     }
 
+    private static ApplicationButtonProfile? FindExistingAppProfile(
+        IReadOnlyList<ApplicationButtonProfile>? existingProfiles,
+        MappingScopeBackup scope)
+    {
+        if (existingProfiles == null) return null;
+        string? pfn = NormalizeOptional(scope.PackageFamilyName);
+        string? exeName = NormalizeOptional(scope.ExecutableName);
+
+        foreach (var profile in existingProfiles)
+        {
+            if (pfn != null && string.Equals(profile.PackageFamilyName, pfn, StringComparison.OrdinalIgnoreCase))
+            {
+                return profile;
+            }
+            if (exeName != null && string.Equals(ExtractFileName(profile.ExecutablePath), exeName, StringComparison.OrdinalIgnoreCase))
+            {
+                return profile;
+            }
+        }
+        return null;
+    }
+
+    private static bool ProfilesMatchSameApp(ApplicationButtonProfile left, ApplicationButtonProfile right)
+    {
+        string? leftPfn = NormalizeOptional(left.PackageFamilyName);
+        string? rightPfn = NormalizeOptional(right.PackageFamilyName);
+        if (leftPfn != null && rightPfn != null)
+        {
+            return string.Equals(leftPfn, rightPfn, StringComparison.OrdinalIgnoreCase);
+        }
+        string? leftExe = ExtractFileName(left.ExecutablePath);
+        string? rightExe = ExtractFileName(right.ExecutablePath);
+        if (leftExe != null && rightExe != null)
+        {
+            return string.Equals(leftExe, rightExe, StringComparison.OrdinalIgnoreCase);
+        }
+        return string.Equals(left.ExecutablePath, right.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static (string ExecutablePath, string? PackageFamilyName) ResolveAppScopeIdentity(
         MappingScopeBackup scope,
         IReadOnlyList<ApplicationButtonProfile>? existingProfiles,
@@ -888,30 +1236,18 @@ public static class MappingBackupCodec
 
         string label = NormalizeOptional(scope.DisplayName) ?? exeName ?? pfn ?? scope.Scope;
 
-        // 1. Match an existing profile on this remote.
-        if (existingProfiles != null)
+        var existing = FindExistingAppProfile(existingProfiles, scope);
+        if (existing != null)
         {
-            foreach (var profile in existingProfiles)
-            {
-                if (pfn != null && string.Equals(profile.PackageFamilyName, pfn, StringComparison.OrdinalIgnoreCase))
-                {
-                    return (profile.ExecutablePath, pfn);
-                }
-                if (exeName != null && string.Equals(ExtractFileName(profile.ExecutablePath), exeName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return (profile.ExecutablePath, profile.PackageFamilyName ?? pfn);
-                }
-            }
+            return (existing.ExecutablePath, existing.PackageFamilyName ?? pfn);
         }
 
-        // 2. Match against locally installed apps.
         var matchedInstalled = FindMatchingInstalledApp(installedApps, null, pfn, exeName);
         if (matchedInstalled != null)
         {
             return (matchedInstalled.ExecutablePath, matchedInstalled.PackageFamilyName ?? pfn);
         }
 
-        // 3. Packaged apps with a PFN can still match foreground windows reliably by PFN alone.
         if (pfn != null)
         {
             return (exeName ?? string.Empty, pfn);
@@ -981,68 +1317,36 @@ public static class MappingBackupCodec
         return null;
     }
 
-    private static int CountChangedBindings(
-        RemoteDevice currentDevice,
-        IReadOnlyList<ButtonMapping> incomingGlobal,
-        IReadOnlyList<ApplicationButtonProfile> incomingProfiles,
-        IReadOnlyList<RemoteButton> supportedButtons)
+    private static string TriggerDisplayName(ButtonTrigger trigger) => trigger switch
     {
-        int changed = 0;
-        var currentGlobal = (currentDevice.Mappings ?? []).ToDictionary(m => m.Button);
-        var incomingByButton = incomingGlobal.ToDictionary(m => m.Button);
+        ButtonTrigger.SingleClick => AppLocalization.Get("Trigger_Single"),
+        ButtonTrigger.DoubleClick => AppLocalization.Get("Trigger_Double"),
+        ButtonTrigger.LongPress => AppLocalization.Get("Trigger_Long"),
+        _ => trigger.ToString()
+    };
 
-        foreach (var button in supportedButtons)
-        {
-            var oldMap = currentGlobal.TryGetValue(button, out var om) ? om : new ButtonMapping { Button = button };
-            var newMap = incomingByButton.TryGetValue(button, out var nm) ? nm : new ButtonMapping { Button = button };
-            foreach (var trigger in AllTriggers)
-            {
-                if (!oldMap.GetConfiguredAction(trigger).Equals(newMap.GetConfiguredAction(trigger)))
-                {
-                    changed++;
-                }
-            }
-        }
-
-        // Count per-app scope diffs.
-        static string ProfileKey(ApplicationButtonProfile p) =>
-            !string.IsNullOrWhiteSpace(p.PackageFamilyName)
-                ? "pfn:" + p.PackageFamilyName.ToLowerInvariant()
-                : "path:" + (p.ExecutablePath ?? string.Empty).ToLowerInvariant();
-
-        var oldProfilesByKey = (currentDevice.ApplicationButtonProfiles ?? [])
-            .GroupBy(ProfileKey)
-            .ToDictionary(g => g.Key, g => g.First());
-        var newProfilesByKey = incomingProfiles
-            .GroupBy(ProfileKey)
-            .ToDictionary(g => g.Key, g => g.First());
-
-        var allKeys = oldProfilesByKey.Keys.Union(newProfilesByKey.Keys);
-        foreach (string key in allKeys)
-        {
-            oldProfilesByKey.TryGetValue(key, out var oldProfile);
-            newProfilesByKey.TryGetValue(key, out var newProfile);
-
-            foreach (var button in supportedButtons)
-            {
-                var oldOv = oldProfile?.Overrides.FirstOrDefault(o => o.Button == button);
-                var newOv = newProfile?.Overrides.FirstOrDefault(o => o.Button == button);
-                if (oldOv == null && newOv == null) continue;
-
-                foreach (var trigger in AllTriggers)
-                {
-                    var oldAct = GetNullableTrigger(oldOv, trigger);
-                    var newAct = GetNullableTrigger(newOv, trigger);
-                    if (!Equals(oldAct, newAct))
-                    {
-                        changed++;
-                    }
-                }
-            }
-        }
-
-        return changed;
-    }
+    private static string FormatActionSummary(
+        ConfiguredButtonAction action,
+        IReadOnlyList<CustomApplicationProfile> customApps) => action.Action switch
+    {
+        ButtonAction.Disabled => AppLocalization.Get("Action_Disabled"),
+        ButtonAction.CustomShortcut => !string.IsNullOrWhiteSpace(action.Shortcut)
+            ? action.Shortcut
+            : AppLocalization.Get("Action_CustomShortcut"),
+        ButtonAction.CustomShortcutSequence => !string.IsNullOrWhiteSpace(action.Shortcut) && !string.IsNullOrWhiteSpace(action.SecondaryShortcut)
+            ? $"{action.Shortcut} → {action.SecondaryShortcut}"
+            : AppLocalization.Get("Action_CustomShortcutSequence"),
+        ButtonAction.OpenUrl => !string.IsNullOrWhiteSpace(action.Url)
+            ? action.Url
+            : AppLocalization.Get("Action_OpenUrl"),
+        ButtonAction.TextSnippet => !string.IsNullOrWhiteSpace(action.Text)
+            ? (action.Text.Length > 24 ? action.Text[..23] + "…" : action.Text)
+            : AppLocalization.Get("Action_TextSnippet"),
+        ButtonAction.OpenCustomApplication => customApps.FirstOrDefault(a =>
+                string.Equals(a.Id, action.ApplicationProfileId, StringComparison.Ordinal))?.DisplayName
+            ?? AppLocalization.Get("Action_OpenCustomApplication"),
+        _ => ButtonActionCatalog.GetDisplayName(action.Action)
+    };
 
     private static ConfiguredButtonAction? GetNullableTrigger(ButtonMapping? mapping, ButtonTrigger trigger) => trigger switch
     {
