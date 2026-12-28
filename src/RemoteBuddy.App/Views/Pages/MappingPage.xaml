@@ -309,8 +309,21 @@
                                                        VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"
                                                        Visibility="{Binding Locked, Converter={StaticResource BoolToVisibilityConverter}}"/>
                                             <TextBlock Text="{Binding Label}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                                            <TextBlock Text="{Binding Scope}" FontSize="11" Margin="7,0,0,0" VerticalAlignment="Center"
-                                                       TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                            <TextBlock x:Name="ScopeText" Text="{Binding Scope}" FontSize="11" Margin="7,0,0,0" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                                        <Setter Property="FontWeight" Value="Normal"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding AppOverride}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource Palette_AB94FF}"/>
+                                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
                                         </DockPanel>
                                         <TextBlock Text="{Binding Summary}" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
                                                    Foreground="{DynamicResource SecondaryTextBrush}"/>

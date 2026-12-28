@@ -3,6 +3,7 @@
 
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using RemoteBuddy.App.Converters;
 using RemoteBuddy.App.Views.Pages;
 using RemoteBuddy.App.ViewModels;
@@ -298,6 +299,153 @@ public sealed class MappingDetailTests : IDisposable
         Assert.False(_vm.CanRestoreEditingDefault);
         _vm.SwitchEditingTrigger(ButtonTrigger.DoubleClick);
         Assert.False(_vm.ShowRestoreEditingDefault);
+    }
+
+    [Fact]
+    public void ApplicationOverrideTabsUseDistinctAccentAndVoiceCategoryOmitsToggleVoice()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            var previous = AppLocalization.LanguageSetting;
+            try
+            {
+                AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+                _vm.AddApplicationMapping(@"C:\Apps\chrome.exe");
+                _vm.BeginEdit(RemoteButton.Input, ButtonTrigger.LongPress);
+                _vm.SelectAction(ButtonAction.CloseWindow);
+
+                var singleTab = _vm.GestureTabs.Single(t => t.Trigger == ButtonTrigger.SingleClick);
+                var doubleTab = _vm.GestureTabs.Single(t => t.Trigger == ButtonTrigger.DoubleClick);
+                var longTab = _vm.GestureTabs.Single(t => t.Trigger == ButtonTrigger.LongPress);
+                Assert.False(singleTab.AppOverride);
+                Assert.False(doubleTab.AppOverride);
+                Assert.True(longTab.AppOverride);
+
+                var accentBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#AB94FF"));
+                var accentBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#372951"));
+                var selectedBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1B3C5E"));
+                var selectedBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#3399FF"));
+                var secondaryText = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#AAAAAA"));
+                var cardBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2D2D30"));
+                var primaryText = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFFFFF"));
+
+                var resources = new ResourceDictionary
+                {
+                    [typeof(Button)] = new Style(typeof(Button)),
+                    ["HeaderLinkButtonStyle"] = new Style(typeof(Button)),
+                    ["DangerOutlineButtonStyle"] = new Style(typeof(Button)),
+                    ["BoolToVisibilityConverter"] = new BoolToVisibilityConverter(),
+                    ["StringToVisibilityConverter"] = new StringToVisibilityConverter(),
+                    ["Palette_AB94FF"] = accentBorder,
+                    ["Palette_372951"] = accentBg,
+                    ["Palette_1B3C5E"] = selectedBg,
+                    ["Palette_3399FF"] = selectedBorder,
+                    ["SecondaryTextBrush"] = secondaryText,
+                    ["CardBackgroundBrush"] = cardBg,
+                    ["PrimaryTextBrush"] = primaryText
+                };
+
+                var page = new MappingPage(resources) { DataContext = _vm };
+                void Layout()
+                {
+                    var size = new Size(900, 600);
+                    page.Measure(size);
+                    page.Arrange(new Rect(size));
+                    page.UpdateLayout();
+                }
+
+                static T FindNamedChild<T>(DependencyObject root, string name) where T : FrameworkElement
+                {
+                    int count = VisualTreeHelper.GetChildrenCount(root);
+                    for (int i = 0; i < count; i++)
+                    {
+                        var child = VisualTreeHelper.GetChild(root, i);
+                        if (child is T match && match.Name == name)
+                            return match;
+                        if (FindNamedChild<T>(child, name) is { } nested)
+                            return nested;
+                    }
+                    return null!;
+                }
+
+                static Button FindTabButton(ItemsControl selector, ButtonTrigger trigger)
+                {
+                    for (int i = 0; i < selector.Items.Count; i++)
+                    {
+                        var container = (FrameworkElement)selector.ItemContainerGenerator.ContainerFromIndex(i);
+                        if (selector.Items[i] is MappingTab tab && tab.Trigger == trigger)
+                            return FindButton(container);
+                    }
+                    throw new InvalidOperationException($"Tab button not found for {trigger}");
+                }
+
+                static Button FindButton(DependencyObject root)
+                {
+                    if (root is Button btn) return btn;
+                    int count = VisualTreeHelper.GetChildrenCount(root);
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (FindButton(VisualTreeHelper.GetChild(root, i)) is { } found)
+                            return found;
+                    }
+                    return null!;
+                }
+
+                Layout();
+                var singleBtn = FindTabButton(page.GestureSelector, ButtonTrigger.SingleClick);
+                var doubleBtn = FindTabButton(page.GestureSelector, ButtonTrigger.DoubleClick);
+                var longBtn = FindTabButton(page.GestureSelector, ButtonTrigger.LongPress);
+
+                var longScopeText = FindNamedChild<TextBlock>(longBtn, "ScopeText");
+                Assert.Same(accentBorder, longScopeText.Foreground);
+                Assert.Equal(FontWeights.SemiBold, longScopeText.FontWeight);
+
+                var singleScopeText = FindNamedChild<TextBlock>(singleBtn, "ScopeText");
+                Assert.Same(secondaryText, singleScopeText.Foreground);
+                Assert.Equal(FontWeights.Normal, singleScopeText.FontWeight);
+
+                // Switch selection to SingleClick so LongPress becomes an unselected app-override tab.
+                // Only the ScopeText label changes color; the tab cell itself remains identical to inherited tabs.
+                _vm.ViewGesture(ButtonTrigger.SingleClick);
+                Layout();
+
+                singleBtn = FindTabButton(page.GestureSelector, ButtonTrigger.SingleClick);
+                doubleBtn = FindTabButton(page.GestureSelector, ButtonTrigger.DoubleClick);
+                longBtn = FindTabButton(page.GestureSelector, ButtonTrigger.LongPress);
+
+                var longTabBorder = (Border)longBtn.Template.FindName("Tab", longBtn);
+                var doubleTabBorder = (Border)doubleBtn.Template.FindName("Tab", doubleBtn);
+                Assert.Same(cardBg, longTabBorder.Background);
+                Assert.Equal(Brushes.Transparent, longTabBorder.BorderBrush);
+                Assert.Same(cardBg, doubleTabBorder.Background);
+
+                // Voice category and search must omit legacy ToggleVoice.
+                _vm.SelectCategory(ButtonActionCategory.Voice);
+                Assert.Equal(
+                    new[] { ButtonAction.CycleVoiceInputMode },
+                    _vm.VisibleActionOptions.Select(o => o.Action).ToArray());
+
+                _vm.ActionSearch = "语音";
+                Assert.DoesNotContain(_vm.VisibleActionOptions, o => o.Action == ButtonAction.ToggleVoice);
+                _vm.ActionSearch = "ToggleVoice";
+                Assert.DoesNotContain(_vm.VisibleActionOptions, o => o.Action == ButtonAction.ToggleVoice);
+
+                page.DataContext = null;
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                AppLocalization.SetLanguage(previous);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
     }
 
     public void Dispose()

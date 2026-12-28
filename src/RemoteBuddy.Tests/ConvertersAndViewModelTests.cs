@@ -2,9 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using RemoteBuddy.App.Converters;
 using RemoteBuddy.App.ViewModels;
+using RemoteBuddy.App.Views;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Integrations;
@@ -1676,5 +1681,68 @@ public class ConvertersAndViewModelTests
             VirtualAudioAuditor.CableOutputOverride = previousOutputOverride;
             if (File.Exists(path)) File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void ShortcutPickerWindow_VirtualKeyboardClicksBuildShortcutsAndHighlightForeground()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var picker = new ShortcutPickerWindow(initialShortcut: null, showUsbIpOption: false);
+                var buttons = picker.KeyboardRowsPanel.Children
+                    .OfType<Grid>()
+                    .SelectMany(g => g.Children.OfType<Button>())
+                    .ToList();
+
+                Button FindKey(string label) => buttons.Single(b => Equals(b.Content, label));
+                void ClickKey(string label) => FindKey(label).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+                ClickKey("LCtrl");
+                ClickKey("LShift");
+                ClickKey("V");
+
+                Assert.Equal("Ctrl+Shift+V", picker.PreviewText.Text);
+                Assert.True(picker.ConfirmButton.IsEnabled);
+                Assert.Same(Brushes.White, FindKey("LCtrl").Foreground);
+                Assert.Same(Brushes.White, FindKey("LShift").Foreground);
+                Assert.Same(Brushes.White, FindKey("V").Foreground);
+                Assert.NotSame(Brushes.White, FindKey("RAlt").Foreground);
+
+                // Clear and select standalone RAlt via virtual keyboard without physical key capture.
+                typeof(ShortcutPickerWindow)
+                    .GetMethod("OnClearClick", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .Invoke(picker, [picker, new RoutedEventArgs()]);
+                ClickKey("RAlt");
+
+                Assert.Equal("RAlt", picker.PreviewText.Text);
+                Assert.True(picker.ConfirmButton.IsEnabled);
+                Assert.Same(Brushes.White, FindKey("RAlt").Foreground);
+                Assert.NotSame(Brushes.White, FindKey("LCtrl").Foreground);
+
+                // Ensure OnboardingWindow compiles the virtual keyboard picker button and click handler alongside record.
+                Assert.NotNull(typeof(OnboardingWindow).GetField(
+                    "VoiceShortcutPickerButton",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance));
+                Assert.NotNull(typeof(OnboardingWindow).GetField(
+                    "VoiceShortcutRecordButton",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance));
+                Assert.NotNull(typeof(OnboardingWindow).GetMethod(
+                    "OnOpenVoiceShortcutPickerClick",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance));
+
+                picker.Close();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
     }
 }

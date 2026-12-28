@@ -8,7 +8,14 @@ using RemoteBuddy.Core.Models;
 
 namespace RemoteBuddy.App.ViewModels;
 
-public sealed record MappingTab(ButtonTrigger Trigger, string Label, string Summary, string Scope, bool Selected, bool Locked);
+public sealed record MappingTab(
+    ButtonTrigger Trigger,
+    string Label,
+    string Summary,
+    string Scope,
+    bool Selected,
+    bool Locked,
+    bool AppOverride = false);
 public sealed record MappingActionGroup(string Title, ActionOptionViewModel[] Items);
 
 public partial class MappingViewModel
@@ -70,10 +77,11 @@ public partial class MappingViewModel
                         ButtonTrigger.LongPress => "Trigger_Long",
                         _ => "Trigger_Single"
                     });
+                    bool appOverride = !locked && IsApplicationMapping && ActiveApplicationProfile!.OverridesTrigger(key, t);
                     var scope = locked || !IsApplicationMapping ? "" : AppLocalization.Get(
-                        ActiveApplicationProfile!.OverridesTrigger(key, t) ? "Mapping_AppOnly" : "Mapping_Inherited");
+                        appOverride ? "Mapping_AppOnly" : "Mapping_Inherited");
                     var summary = locked ? AppLocalization.Get("Mapping_Locked") : GetActionSummary(key, t, detailed: true);
-                    return new MappingTab(t, label, summary, scope, EditingTrigger == t, locked);
+                    return new MappingTab(t, label, summary, scope, EditingTrigger == t, locked, appOverride);
                 }).ToArray();
         }
     }

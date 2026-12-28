@@ -165,6 +165,27 @@ public partial class OnboardingWindow : Window
         }
     }
 
+    private void OnOpenVoiceShortcutPickerClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not OnboardingViewModel vm)
+            return;
+
+        VoiceShortcutRecordButton.IsChecked = false;
+        _voiceShortcutRecorder.Reset();
+
+        var picker = new ShortcutPickerWindow(
+            initialShortcut: vm.ShortcutText,
+            showUsbIpOption: false)
+        {
+            Owner = this
+        };
+        if (picker.ShowDialog() == true && !string.IsNullOrWhiteSpace(picker.SelectedShortcut))
+        {
+            vm.ShortcutText = picker.SelectedShortcut;
+            vm.ValidationError = string.Empty;
+        }
+    }
+
     private void OnVoiceShortcutRecordChecked(object sender, RoutedEventArgs e)
     {
         _voiceShortcutRecorder.Reset();

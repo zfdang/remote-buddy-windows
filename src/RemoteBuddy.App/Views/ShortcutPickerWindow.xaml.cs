@@ -251,8 +251,7 @@ public partial class ShortcutPickerWindow : Window
                 : string.Equals(_selectedMainKey, def.Token, StringComparison.OrdinalIgnoreCase);
 
             button.Background = selected ? KeySelectedBg : KeyDefaultBg;
-            if (button.Content is TextBlock label)
-                label.Foreground = selected ? Brushes.White : PrimaryText;
+            button.Foreground = selected ? Brushes.White : PrimaryText;
             button.BorderBrush = selected ? KeySelectedBorder : KeyBorder;
         }
 
