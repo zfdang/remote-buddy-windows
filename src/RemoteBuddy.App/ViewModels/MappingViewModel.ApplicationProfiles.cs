@@ -229,6 +229,16 @@ public partial class MappingViewModel
         OnPropertyChanged(nameof(CanRestoreEditingDefault));
     }
 
+    internal void OpenVoiceModeShortcut(VoiceModeShortcut? shortcut)
+    {
+        if (shortcut != null && (shortcut.Device != SelectedDevice ||
+            (shortcut.Profile != null && !shortcut.Device.ApplicationButtonProfiles.Contains(shortcut.Profile))))
+            return;
+        RefreshApplicationScopes(shortcut?.Profile);
+        LoadMappings();
+        if (shortcut != null) BeginEdit(shortcut.Button, shortcut.Trigger);
+    }
+
     private void RefreshApplicationScopes(ApplicationButtonProfile? selected = null)
     {
         _refreshingApplicationScopes = true;

@@ -230,7 +230,7 @@ public class VoiceInputModesTests
     }
 
     [Fact]
-    public void CycleVoiceInputModeBindings_ReflectsSelectedRemoteBaseMappingsOnly()
+    public void VoiceModeShortcuts_GroupByScopeAndOpenExactGesture()
     {
         string dir = Directory.CreateTempSubdirectory("rb-cycle-hint-").FullName;
         string previousLanguage = AppLocalization.LanguageSetting;
@@ -275,19 +275,15 @@ public class VoiceInputModesTests
                 cfg.SelectedDeviceId = device.Id;
             });
 
-            var bindings = config.Current.GetCycleVoiceInputModeBindings();
-            var binding = Assert.Single(bindings);
-            Assert.Equal(new CycleVoiceInputModeBinding(RemoteButton.Home, ButtonTrigger.LongPress), binding);
+            var direct = new ConfiguredButtonAction { Action = ButtonAction.SelectVoiceMode, VoiceModeIndex = 4 };
+            var back = device.Mappings.Single(m => m.Button == RemoteButton.Back);
+            back.SetConfiguredAction(ButtonTrigger.SingleClick, direct);
+            var app = Assert.Single(device.ApplicationButtonProfiles);
+            app.Overrides.Add(new ButtonMapping { Button = RemoteButton.Home, LongPress = direct.Clone() });
 
-            AppLocalization.SetLanguage(AppLocalization.ChineseCode);
-            Assert.Equal(
-                $"{RemoteButtonMetadata.GetDisplayName(RemoteButton.Home)} · {AppLocalization.Get("Trigger_Long")}",
-                binding.DisplayLabel);
-
-            // Without configured voice modes, IntegrationsViewModel keeps the empty hint (no pills).
+            // No mode means only the initial setup hint is visible.
             using var vmEmpty = new IntegrationsViewModel(config, getSelectedDevice: () => device);
-            Assert.False(vmEmpty.HasMappedCycleBindings);
-            Assert.Empty(vmEmpty.VoiceModesHintSegments);
+            Assert.False(vmEmpty.HasShortcuts);
 
             config.Update(cfg => cfg.VoiceInputModes.Save(new VoiceInputMode
             {
@@ -296,20 +292,48 @@ public class VoiceInputModesTests
                 Shortcut = "Ctrl+F5"
             }, 0));
 
-            using var vm = new IntegrationsViewModel(config, getSelectedDevice: () => device);
-            Assert.True(vm.HasMappedCycleBindings);
-            Assert.Equal(3, vm.VoiceModesHintSegments.Count);
-            Assert.Equal(new VoiceModeHintSegment(AppLocalization.Get("VoiceMode_Hint_MappedPrefix"), false), vm.VoiceModesHintSegments[0]);
-            Assert.Equal(new VoiceModeHintSegment(binding.DisplayLabel, true), vm.VoiceModesHintSegments[1]);
-            Assert.Equal(new VoiceModeHintSegment(AppLocalization.Get("VoiceMode_Hint_MappedSuffix"), false), vm.VoiceModesHintSegments[2]);
+            AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+            var mapping = new MappingViewModel(config);
+            string? page = null;
+            using var vm = new IntegrationsViewModel(config, navigate: name => page = name,
+                getSelectedDevice: () => device, openMappingShortcut: mapping.OpenVoiceModeShortcut);
+            Assert.True(vm.HasShortcuts);
+            var global = Assert.IsType<VoiceModeShortcutScope>(vm.GlobalShortcuts);
+            Assert.Equal(2, global.Groups.Count);
+            Assert.Equal(AppLocalization.Get("VoiceMode_Shortcuts_Cycle"), global.Groups[0].Title);
+            var cycle = Assert.Single(global.Groups[0].Shortcuts);
+            Assert.Null(cycle.Profile);
+            Assert.Equal(RemoteButton.Home, cycle.Button);
+            Assert.Equal(ButtonTrigger.LongPress, cycle.Trigger);
+            Assert.Equal(
+                $"{RemoteButtonMetadata.GetDisplayName(RemoteButton.Home)} · {AppLocalization.Get("Trigger_Long")}",
+                cycle.DisplayLabel);
+            Assert.Equal(4, Assert.Single(global.Groups[1].Shortcuts).VoiceModeIndex);
+            Assert.Contains(AppLocalization.Get("VoiceMode_Unavailable"), global.Groups[1].Title);
+
+            var appScope = Assert.Single(vm.ApplicationShortcuts);
+            Assert.Equal(2, appScope.Groups.Count);
+            var appCycle = Assert.Single(appScope.Groups[0].Shortcuts);
+            Assert.Equal(RemoteButton.Back, appCycle.Button);
+            Assert.Single(appScope.Groups[1].Shortcuts); // no duplicate of inherited Back single click
+            vm.OpenMappingCommand.Execute(appCycle);
+            Assert.Equal("Mapping", page);
+            Assert.Same(app, mapping.SelectedApplicationScope?.Profile);
+            Assert.Equal(RemoteButton.Back, mapping.EditingButton);
+            Assert.Equal(ButtonTrigger.DoubleClick, mapping.EditingTrigger);
+
+            mapping.CloseEditor();
+            vm.OpenMappingCommand.Execute(cycle);
+            Assert.Null(mapping.SelectedApplicationScope?.Profile);
+            Assert.Equal(RemoteButton.Home, mapping.EditingButton);
+            Assert.Equal(ButtonTrigger.LongPress, mapping.EditingTrigger);
 
             AppLocalization.SetLanguage(AppLocalization.EnglishCode);
             vm.RefreshLocalization();
+            Assert.Equal(AppLocalization.Get("VoiceMode_Shortcuts_Cycle"), vm.GlobalShortcuts!.Groups[0].Title);
             Assert.Equal(
                 $"{RemoteButtonMetadata.GetDisplayName(RemoteButton.Home)} · {AppLocalization.Get("Trigger_Long")}",
-                Assert.Single(vm.CycleVoiceInputModeBindings).DisplayLabel);
-            Assert.Equal(AppLocalization.Get("VoiceMode_Hint_MappedPrefix"), vm.VoiceModesHintSegments[0].Text);
-            Assert.Equal(AppLocalization.Get("VoiceMode_Hint_MappedSuffix"), vm.VoiceModesHintSegments[2].Text);
+                Assert.Single(vm.GlobalShortcuts.Groups[0].Shortcuts).DisplayLabel);
         }
         finally
         {
