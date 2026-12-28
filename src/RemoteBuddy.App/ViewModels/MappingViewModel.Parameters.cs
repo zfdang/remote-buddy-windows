@@ -87,9 +87,14 @@ public partial class MappingViewModel
     [RelayCommand]
     public void CancelForm()
     {
-        if (_edit is not { } edit) return;
+        if (_edit == null) return;
         _edit = null;
-        BeginEdit(edit.Button, edit.Trigger);
+        // Links opens a form automatically. Avoid immediately recreating the cancelled draft.
+        var saved = EditingConfiguredAction.Action;
+        var category = SelectedCategory;
+        if (category == ButtonActionCategory.Links && saved != ButtonAction.OpenUrl)
+            category = _browsing ? ButtonActionCategory.BasicKeys : ButtonActionCatalog.GetCategory(saved);
+        SelectCategory(category);
     }
 
     [RelayCommand]

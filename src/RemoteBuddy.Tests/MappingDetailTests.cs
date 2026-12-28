@@ -185,6 +185,28 @@ public sealed class MappingDetailTests : IDisposable
         Assert.Null(failure);
     }
 
+    [Theory]
+    [InlineData(ButtonTrigger.DoubleClick, ButtonAction.Disabled)]
+    [InlineData(ButtonTrigger.SingleClick, ButtonAction.DirectPassthrough)]
+    [InlineData(ButtonTrigger.LongPress, ButtonAction.RepeatSingleClick)]
+    public void CancelKeepsBrowsingWithoutChangingTheSavedBehavior(ButtonTrigger trigger, ButtonAction saved)
+    {
+        _vm.BeginEdit(RemoteButton.Up, trigger);
+        _vm.SelectAction(saved);
+        _vm.BrowseActionsCommand.Execute(null);
+        _vm.SelectAction(ButtonAction.CustomShortcut);
+        _vm.CancelForm();
+        Assert.True(_vm.ShowBrowser);
+        Assert.Equal(ButtonActionCategory.Custom, _vm.SelectedCategory);
+        Assert.False(_vm.ShowFormFooter);
+        _vm.SelectCategory(ButtonActionCategory.Links);
+        _vm.CancelForm();
+        Assert.True(_vm.ShowBrowser);
+        Assert.False(_vm.ShowFormFooter);
+        Assert.NotEmpty(_vm.ActionGroups);
+        Assert.Equal(saved, _vm.GetConfiguredAction(RemoteButton.Up, trigger).Action);
+    }
+
     public void Dispose()
     {
         File.Delete(_path);

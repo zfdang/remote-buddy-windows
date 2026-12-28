@@ -1042,12 +1042,13 @@ public partial class MappingViewModel : ObservableObject
             return;
         }
         if (!MayLeaveForm()) return;
-        ResetBrowser();
+        ActionSearch = string.Empty;
         SelectedCategory = ButtonActionCatalog.GetCategory(action);
         if (HasParameters(action))
             StartForm(action);
         else
         {
+            ResetBrowser();
             // A default may still be in memory only. Selecting it explicitly must persist it
             // without resetting a previously chosen passthrough key.
             gesture.SetConfigured(gesture.Action == action
