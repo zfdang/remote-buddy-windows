@@ -785,13 +785,32 @@ public class AppSelfUpdaterTests
         };
         File.WriteAllText(jobPath, System.Text.Json.JsonSerializer.Serialize(job));
 
+        var launched = new List<string>();
         try
         {
-            AppSelfUpdater.ApplyUpdate(jobPath, trustedPublicKeys: differentKeys);
+            // Signature verification fails before replacement, but the worker still
+            // relaunches the existing executable so the user is not left without an app.
+            // Use a controlled probe instead of executing the synthetic EXE bytes.
+            AppSelfUpdater.ApplyUpdate(
+                jobPath,
+                launchReplacement: (exe, _, _) =>
+                {
+                    launched.Add(exe);
+                    var probe = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c exit 0")
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    };
+                    var process = System.Diagnostics.Process.Start(probe);
+                    process?.WaitForExit(5000);
+                    return process;
+                },
+                trustedPublicKeys: differentKeys);
 
             Assert.Contains("\"Success\":false", File.ReadAllText(resultPath));
             Assert.Equal(originalExe, File.ReadAllBytes(targetExe));
             Assert.Equal("old-gadget-dll", File.ReadAllText(targetDll));
+            Assert.Equal([targetExe], launched);
         }
         finally
         {
