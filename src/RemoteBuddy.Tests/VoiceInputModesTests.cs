@@ -78,6 +78,8 @@ public class VoiceInputModesTests
         Assert.Null(changed.VoiceModeIndex);
         Assert.Contains(AppLocalization.Get("VoiceMode_Unavailable"),
             ButtonActionCatalog.VoiceModeSummary(4, new VoiceInputModes()));
+        Assert.Equal(AppLocalization.Get("Action_SelectVoiceMode"),
+            ButtonActionCatalog.VoiceModeSummary(null, new VoiceInputModes()));
     }
 
     [Fact]
