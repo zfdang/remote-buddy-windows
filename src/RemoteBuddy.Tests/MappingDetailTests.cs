@@ -251,6 +251,22 @@ public sealed class MappingDetailTests : IDisposable
             .GetConfiguredAction(ButtonTrigger.SingleClick).ApplicationProfileId);
     }
 
+    [Theory]
+    [InlineData(ButtonTrigger.SingleClick)]
+    [InlineData(ButtonTrigger.LongPress)]
+    public void RestoreOnlyEnabledForModifiedGlobalMappings(ButtonTrigger trigger)
+    {
+        _vm.BeginEdit(RemoteButton.Up, trigger);
+        Assert.True(_vm.ShowRestoreEditingDefault);
+        Assert.False(_vm.CanRestoreEditingDefault);
+        _vm.SelectAction(ButtonAction.Copy);
+        Assert.True(_vm.CanRestoreEditingDefault);
+        _vm.RestoreDefaultAction();
+        Assert.False(_vm.CanRestoreEditingDefault);
+        _vm.SwitchEditingTrigger(ButtonTrigger.DoubleClick);
+        Assert.False(_vm.ShowRestoreEditingDefault);
+    }
+
     public void Dispose()
     {
         File.Delete(_path);

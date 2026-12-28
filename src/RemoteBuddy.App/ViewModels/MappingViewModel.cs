@@ -477,7 +477,11 @@ public partial class MappingViewModel : ObservableObject
     public bool CanSelectLongPress =>
         EditingButton is { } btn && CanEditGesture(btn, ButtonTrigger.LongPress);
     public bool IsNativeKeyboardLocked => false;
-    public bool CanRestoreEditingDefault =>
+    public bool CanRestoreEditingDefault => ShowRestoreEditingDefault &&
+        (IsApplicationMapping || (SelectedDevice is { } device && EditingButton is { } key &&
+         EditingTrigger is { } trigger && !GetConfiguredAction(key, trigger).Equals(FallbackAction(device, key, trigger))));
+
+    public bool ShowRestoreEditingDefault =>
         !IsNativeKeyboardLocked && !IsDirectPassthroughLockActive && EditingButton is { } button && EditingTrigger is { } trigger &&
         (!IsSingleClickOnlyButton(button) || trigger == ButtonTrigger.SingleClick) &&
         (ActiveApplicationProfile is { } profile
@@ -1081,8 +1085,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void RestoreDefaultAction()
     {
-        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || EditingButton is not { } btn || EditingTrigger is not { } trig || SelectedDevice == null) return;
-        if (trig == ButtonTrigger.DoubleClick && !IsApplicationMapping) return;
+        if (!CanRestoreEditingDefault || EditingButton is not { } btn || EditingTrigger is not { } trig || SelectedDevice == null) return;
         if (GetSavedGesture() is not { } gesture || !MayLeaveForm()) return;
 
         ResetBrowser();
@@ -1874,6 +1877,8 @@ public partial class MappingViewModel : ObservableObject
     private void NotifyEditorProperties()
     {
         NotifyDetailProperties();
+        OnPropertyChanged(nameof(ShowRestoreEditingDefault));
+        OnPropertyChanged(nameof(CanRestoreEditingDefault));
         NotifyForm();
         OnPropertyChanged(nameof(EditingTriggerDisplayName));
         OnPropertyChanged(nameof(IsEditingSingleClick));

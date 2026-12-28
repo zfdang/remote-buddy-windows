@@ -272,9 +272,20 @@
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <Button DockPanel.Dock="Right" ToolTip="{Binding RestoreSummary}" Style="{StaticResource HeaderLinkButtonStyle}"
+                    <Button DockPanel.Dock="Right" ToolTip="{Binding RestoreSummary}" ToolTipService.ShowOnDisabled="True"
                             Command="{Binding RestoreDefaultActionCommand}" VerticalAlignment="Center"
-                            Visibility="{Binding CanRestoreEditingDefault, Converter={StaticResource BoolToVisibilityConverter}}">
+                            IsEnabled="{Binding CanRestoreEditingDefault}"
+                            Visibility="{Binding ShowRestoreEditingDefault, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource HeaderLinkButtonStyle}">
+                                <Style.Triggers>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter Property="Opacity" Value="0.5"/>
+                                        <Setter Property="Cursor" Value="Arrow"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
                         <TextBlock Text="{Binding RestoreSummary}" MaxWidth="190" TextTrimming="CharacterEllipsis"/>
                     </Button>
                     <TextBlock Text="{Binding DetailDescription}" Margin="12,0" Foreground="{DynamicResource SecondaryTextBrush}"
