@@ -54,26 +54,44 @@ public partial class MappingPage : UserControl
         if (vm == null || ReferenceEquals(_mappingViewModel, vm)) return;
         _mappingViewModel = vm;
         _mappingViewModel.RequestOpenShortcutPicker += OnRequestOpenShortcutPicker;
-        _mappingViewModel.RequestScrollEditorIntoView += OnRequestScrollEditorIntoView;
+        _mappingViewModel.ConfirmDiscard = () => ConfirmMappingChange(
+            AppLocalization.Get("Mapping_DiscardDetail"), AppLocalization.Get("Mapping_DiscardTitle"));
+        _mappingViewModel.PropertyChanged += OnEditorChanged;
     }
 
     private void DetachViewModel()
     {
         if (_mappingViewModel == null) return;
         _mappingViewModel.RequestOpenShortcutPicker -= OnRequestOpenShortcutPicker;
-        _mappingViewModel.RequestScrollEditorIntoView -= OnRequestScrollEditorIntoView;
+        _mappingViewModel.ConfirmDiscard = null;
+        _mappingViewModel.PropertyChanged -= OnEditorChanged;
         _mappingViewModel = null;
     }
 
-    private void OnRequestScrollEditorIntoView()
+    private void OnEditorChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        if (e.PropertyName is nameof(MappingViewModel.EditingButton) or nameof(MappingViewModel.EditingTrigger)
+            or nameof(MappingViewModel.SelectedCategory) or nameof(MappingViewModel.ActionSearch))
+            ActionScroll.ScrollToTop();
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (_mappingViewModel is not { IsEditorOpen: true } vm ||
+            Keyboard.FocusedElement is ToggleButton { IsChecked: true } or ComboBox { IsDropDownOpen: true }) return;
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && vm.ShowBrowser)
         {
-            if (ActionEditorCard.IsVisible)
-            {
-                ActionEditorCard.BringIntoView();
-            }
-        });
+            ActionSearchBox.Focus();
+            ActionSearchBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            if (vm.ActionSearch.Length > 0) vm.ActionSearch = "";
+            else vm.ReturnToOverviewCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 
     private void OnRequestOpenShortcutPicker(ButtonAction action, string? currentShortcut, bool secondaryStep)

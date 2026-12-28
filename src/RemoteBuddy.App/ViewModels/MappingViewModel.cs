@@ -4,7 +4,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
-using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RemoteBuddy.App.Services;
@@ -22,6 +21,16 @@ public sealed class CategoryFilterItemViewModel
 {
     public ButtonActionCategory Category { get; init; }
     public string Title { get; init; } = string.Empty;
+    public string Glyph => Category switch
+    {
+        ButtonActionCategory.BasicKeys => "\uE765",
+        ButtonActionCategory.Custom => "\uE756",
+        ButtonActionCategory.Voice => "\uE720",
+        ButtonActionCategory.CommonPhrases => "\uE8BD",
+        ButtonActionCategory.Applications => "\uE71D",
+        ButtonActionCategory.Links => "\uE71B",
+        _ => "\uE767"
+    };
     public bool IsSelected { get; init; }
 }
 
@@ -228,6 +237,33 @@ public partial class MappingItemViewModel : ObservableObject
     public ButtonMapping Source { get; }
     public string OwnerDeviceId { get; }
     public RemoteButton Button => Source.Button;
+    internal static string GetButtonGlyph(RemoteButton button) => button switch
+    {
+        RemoteButton.Power => "⏻",
+        RemoteButton.Up => "⌃",
+        RemoteButton.Down => "⌄",
+        RemoteButton.Left => "‹",
+        RemoteButton.Right => "›",
+        RemoteButton.Ok => "◎",
+        RemoteButton.Back => "↩",
+        RemoteButton.Home => "⌂",
+        RemoteButton.Menu => "≡",
+        RemoteButton.VolumeUp => "🔊",
+        RemoteButton.VolumeDown => "🔉",
+        RemoteButton.LiveTv => "📺",
+        RemoteButton.Mute => "🔇",
+        RemoteButton.YouTube => "▶",
+        RemoteButton.Netflix => "N",
+        RemoteButton.Input => "⏏",
+        RemoteButton.Custom => "★",
+        RemoteButton.PlayPause => "⏯",
+        RemoteButton.PageUp => "⇞",
+        RemoteButton.PageDown => "⇟",
+        RemoteButton.Delete => "⌫",
+        _ => "•"
+    };
+
+    public string ButtonGlyph => GetButtonGlyph(Button);
     public string ButtonName => GetButtonDisplayName(Button);
 
     public MappingGestureViewModel SingleClick { get; }
@@ -305,9 +341,6 @@ public partial class MappingViewModel : ObservableObject
     private readonly Func<bool> _isAdministrator;
     private readonly Dictionary<string, List<MappingItemViewModel>> _drafts = new();
     private readonly HashSet<RemoteButton> _activeButtons = new();
-    private readonly DispatcherTimer _textInputSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
-    private bool _suppressImmediateSave;
-    private readonly Dictionary<string, Action> _pendingMappingSaves = new(StringComparer.Ordinal);
     private IReadOnlySet<PresetApplication>? _installedAppsOverride;
     private Func<CustomApplicationProfile, bool>? _isCustomApplicationInstalledOverride;
 
@@ -422,7 +455,6 @@ public partial class MappingViewModel : ObservableObject
     internal event Action<RemoteButton>? HardwareButtonPressed;
     internal event Action? CanvasStateChanged;
     internal event Action<ButtonAction, string?, bool>? RequestOpenShortcutPicker;
-    internal event Action? RequestScrollEditorIntoView;
     internal event Action? UsbKeyboardRequirementChanged;
 
     public bool IsEditorOpen => EditingButton.HasValue && EditingTrigger.HasValue;
@@ -582,8 +614,8 @@ public partial class MappingViewModel : ObservableObject
             }
         }
     }
-    public bool ShowGenericActionGrid => ShowCategoryGrid && SelectedCategory != ButtonActionCategory.CommonPhrases;
-    public bool ShowPhraseActionRow => ShowCategoryGrid && SelectedCategory == ButtonActionCategory.CommonPhrases;
+    public bool ShowGenericActionGrid => ShowCategoryGrid && (Searching || SelectedCategory is not (ButtonActionCategory.CommonPhrases or ButtonActionCategory.Links));
+    public bool ShowPhraseActionRow => ShowCategoryGrid && !Searching && SelectedCategory == ButtonActionCategory.CommonPhrases;
     public bool ShowCustomShortcutEditor =>
         !IsDirectPassthroughLockActive &&
         !IsNativeKeyboardLocked &&
@@ -621,7 +653,7 @@ public partial class MappingViewModel : ObservableObject
         : AppLocalization.Get("Mapping_ShortcutDelivery_UsbIpUnsupported");
     public bool ShowCustomShortcutUsbIpAdminHint =>
         ShowCustomShortcutDeliveryMode && UseUsbIpForCustomShortcut && !_isAdministrator();
-    public bool ShowOpenUrlEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Custom && EditingConfiguredAction.Action == ButtonAction.OpenUrl;
+    public bool ShowOpenUrlEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Links && EditingConfiguredAction.Action == ButtonAction.OpenUrl;
     public bool ShowTextSnippetEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.CommonPhrases && EditingConfiguredAction.Action == ButtonAction.TextSnippet;
     public bool ShowCustomApplicationEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Applications && EditingConfiguredAction.Action == ButtonAction.OpenCustomApplication;
 
@@ -752,7 +784,6 @@ public partial class MappingViewModel : ObservableObject
         _openWizard = openWizard;
         _navigate = navigate;
         _isAdministrator = isAdministrator ?? RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.IsAdministrator;
-        _textInputSaveTimer.Tick += (_, _) => FlushPendingSaves();
         SyncDevicesCollection();
         _selectedDevice = Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
         // Application enumeration is deferred until the mapping page is first
@@ -816,10 +847,17 @@ public partial class MappingViewModel : ObservableObject
 
     partial void OnSelectedDeviceChanged(RemoteDevice? value)
     {
-        FlushPendingSaves();
-        EditingButton = null;
-        EditingTrigger = null;
-        RefreshApplicationScopes();
+        OnPropertyChanged(nameof(DetailDevice));
+        var key = EditingButton;
+        var trigger = EditingTrigger;
+        var previousScope = ActiveApplicationProfile;
+        CloseEditor();
+        var matchingScope = key != null && previousScope != null
+            ? value?.ApplicationButtonProfiles.FirstOrDefault(profile =>
+                string.Equals(profile.ExecutablePath, previousScope.ExecutablePath, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(profile.PackageFamilyName, previousScope.PackageFamilyName, StringComparison.OrdinalIgnoreCase))
+            : null;
+        RefreshApplicationScopes(matchingScope);
         OnPropertyChanged(nameof(DeviceNote));
         OnPropertyChanged(nameof(MappingNotice));
         OnPropertyChanged(nameof(HasMappingNotice));
@@ -831,13 +869,14 @@ public partial class MappingViewModel : ObservableObject
         if (!_isSyncingDevices)
         {
             LoadMappings();
+            if (key is { } button && trigger is { } gesture && CurrentMappings.Any(m => m.Button == button))
+                BeginEdit(button, gesture);
         }
     }
 
     partial void OnCustomShortcutInputChanged(string value)
     {
-        if (_isSyncingSubEditorInputs ||
-            EditingConfiguredAction.Action != ButtonAction.CustomShortcut) return;
+        if (_isSyncingSubEditorInputs || (EditingConfiguredAction.Action != ButtonAction.CustomShortcut)) return;
         string trimmed = value?.Trim() ?? string.Empty;
         if (!string.IsNullOrEmpty(trimmed) && !NativeInputSender.TryParseShortcut(trimmed, out _, out _))
         {
@@ -854,7 +893,7 @@ public partial class MappingViewModel : ObservableObject
             {
                 next.DeliveryMode = ShortcutDeliveryMode.Standard;
             }
-            EditGestureFromTextInput(() => gesture.SetConfigured(next));
+            gesture.SetConfigured(next);
             NotifyEditorProperties();
         }
     }
@@ -867,7 +906,7 @@ public partial class MappingViewModel : ObservableObject
         {
             var next = gesture.Configured.Clone();
             next.Url = CustomActionUrlPolicy.NormalizedInput(value);
-            EditGestureFromTextInput(() => gesture.SetConfigured(next));
+            gesture.SetConfigured(next);
         }
         OnPropertyChanged(nameof(HasUrlInput));
         OnPropertyChanged(nameof(IsUrlValid));
@@ -881,7 +920,7 @@ public partial class MappingViewModel : ObservableObject
         {
             var next = gesture.Configured.Clone();
             next.Text = string.IsNullOrEmpty(value) ? null : value;
-            EditGestureFromTextInput(() => gesture.SetConfigured(next));
+            gesture.SetConfigured(next);
         }
     }
 
@@ -892,60 +931,9 @@ public partial class MappingViewModel : ObservableObject
         {
             var next = gesture.Configured.Clone();
             next.Arguments = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-            EditGestureFromTextInput(() => gesture.SetConfigured(next));
+            gesture.SetConfigured(next);
         }
     }
-
-    private void OnMappingModified(string saveKey, Action save)
-    {
-        if (_suppressImmediateSave)
-        {
-            _pendingMappingSaves[saveKey] = save;
-            return;
-        }
-        save();
-    }
-
-    private void EditGestureFromTextInput(Action edit)
-    {
-        _suppressImmediateSave = true;
-        try
-        {
-            edit();
-        }
-        finally
-        {
-            _suppressImmediateSave = false;
-        }
-        if (_pendingMappingSaves.Count > 0)
-        {
-            _textInputSaveTimer.Stop();
-            _textInputSaveTimer.Start();
-        }
-    }
-
-    /// <summary>
-    /// Commits all pending text-input edits immediately. Called when leaving or
-    /// switching the editor, switching scope/device, reloading mappings and on shutdown.
-    /// </summary>
-    public void FlushPendingSaves()
-    {
-        _textInputSaveTimer.Stop();
-        if (_pendingMappingSaves.Count == 0) return;
-
-        var pending = _pendingMappingSaves.Values.ToArray();
-        _pendingMappingSaves.Clear();
-        foreach (var save in pending)
-        {
-            save();
-        }
-
-        if (_pendingMappingSaves.Count > 0)
-        {
-            _textInputSaveTimer.Start();
-        }
-    }
-
 
     [RelayCommand]
     public void SelectButton(string buttonName)
@@ -966,18 +954,15 @@ public partial class MappingViewModel : ObservableObject
         var match = CurrentMappings.FirstOrDefault(m => m.Button == button);
         if (match != null)
         {
-            if (!ReferenceEquals(SelectedMapping, match)) FlushPendingSaves();
             SelectedMapping = match;
             CanvasStateChanged?.Invoke();
         }
     }
 
-    public void BeginEdit(RemoteButton button, ButtonTrigger trigger) =>
-        BeginEdit(button, trigger, scrollIntoView: true);
-
-    private void BeginEdit(RemoteButton button, ButtonTrigger trigger, bool scrollIntoView)
+    public void BeginEdit(RemoteButton button, ButtonTrigger trigger)
     {
-        FlushPendingSaves();
+        if (!MayLeaveForm()) return;
+        ResetBrowser();
         if (trigger != ButtonTrigger.SingleClick &&
             (IsSingleClickOnlyButton(button) || IsGestureLockedByDirectPassthrough(button, trigger)))
             trigger = ButtonTrigger.SingleClick;
@@ -988,7 +973,7 @@ public partial class MappingViewModel : ObservableObject
         RefreshPassthroughKeyOptions();
 
         var configured = GetConfiguredAction(button, trigger);
-        var visibleFilters = ButtonActionCatalog.GetVisibleCategories(button, trigger);
+        var visibleFilters = ButtonActionCatalog.GetVisibleCategories(button, trigger, SelectedDevice?.ModelType);
         var category = ButtonActionCatalog.GetCategory(configured.Action);
         if (configured.Action is ButtonAction.Disabled or ButtonAction.RepeatSingleClick)
         {
@@ -1003,13 +988,10 @@ public partial class MappingViewModel : ObservableObject
             SelectedCategory = ButtonActionCategory.BasicKeys;
         }
 
+        StartForm(configured.Action);
         SyncSubEditorInputs(configured);
         RefreshEditorCollections();
         NotifyEditorProperties();
-        if (scrollIntoView)
-        {
-            RequestScrollEditorIntoView?.Invoke();
-        }
     }
 
     [RelayCommand]
@@ -1017,13 +999,13 @@ public partial class MappingViewModel : ObservableObject
     {
         if (EditingButton is not { } btn || EditingTrigger == trigger) return;
         if (!CanEditGesture(btn, trigger)) return;
-        BeginEdit(btn, trigger, scrollIntoView: false);
+        BeginEdit(btn, trigger);
     }
 
     [RelayCommand]
     public void CloseEditor()
     {
-        FlushPendingSaves();
+        ResetBrowser();
         EditingButton = null;
         EditingTrigger = null;
         ShortcutValidationError = string.Empty;
@@ -1035,8 +1017,17 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void SelectCategory(ButtonActionCategory category)
     {
-        if (SelectedCategory == category) return;
-        SelectedCategory = category;
+        if (category != SelectedCategory || _edit == null)
+        {
+            if (!MayLeaveForm()) return;
+            _edit = null;
+            SelectedCategory = category;
+            var action = EditingConfiguredAction.Action;
+            if (category == ButtonActionCategory.Links) StartForm(ButtonAction.OpenUrl);
+            else if (ButtonActionCatalog.GetCategory(action) == category) StartForm(action);
+            SyncSubEditorInputs(EditingConfiguredAction);
+        }
+        ActionSearch = string.Empty;
         RefreshEditorCollections();
         NotifyEditorProperties();
     }
@@ -1044,34 +1035,21 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void SelectAction(ButtonAction action)
     {
-        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
-
-        if (action == ButtonAction.CustomShortcutSequence)
+        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetSavedGesture() is not { } gesture) return;
+        if (action == ButtonAction.DirectPassthrough && !CanUsePassthrough) return;
+        if (_edit?.Field.Action == action)
         {
-            var nextSequence = gesture.Configured.Clone();
-            nextSequence.Action = ButtonAction.CustomShortcutSequence;
-            nextSequence.DeliveryMode = ShortcutDeliveryMode.Standard;
-            gesture.SetConfigured(nextSequence);
-            SyncSubEditorInputs(nextSequence, collapseDelayPicker: false);
-            RefreshEditorCollections();
-            NotifyEditorProperties();
+            ActionSearch = string.Empty;
             return;
         }
-
-        if (ButtonActionCatalog.UsesShortcut(action))
-        {
-            if (gesture.Action == action && !string.IsNullOrWhiteSpace(gesture.Configured.Shortcut))
-            {
-                return;
-            }
-            RequestOpenShortcutPicker?.Invoke(action, null, false);
-            return;
-        }
-
-        var updated = gesture.Configured.Clone();
-        updated.Action = action;
-        gesture.SetConfigured(updated);
-        SyncSubEditorInputs(updated);
+        if (!MayLeaveForm()) return;
+        ResetBrowser();
+        SelectedCategory = ButtonActionCatalog.GetCategory(action);
+        if (HasParameters(action))
+            StartForm(action);
+        else if (gesture.Action != action)
+            gesture.SetConfigured(new ConfiguredButtonAction { Action = action });
+        SyncSubEditorInputs(EditingConfiguredAction);
         RefreshEditorCollections();
         NotifyEditorProperties();
     }
@@ -1079,7 +1057,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void SelectHoldRepeat()
     {
-        if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || EditingTrigger != ButtonTrigger.LongPress) return;
+        if (!ShowLongPressHoldRepeatOption) return;
         SelectAction(ButtonAction.RepeatSingleClick);
     }
 
@@ -1088,18 +1066,20 @@ public partial class MappingViewModel : ObservableObject
     {
         if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || EditingButton is not { } btn || EditingTrigger is not { } trig || SelectedDevice == null) return;
         if (trig == ButtonTrigger.DoubleClick && !IsApplicationMapping) return;
-        if (GetEditingGesture() is not { } gesture) return;
+        if (GetSavedGesture() is not { } gesture || !MayLeaveForm()) return;
 
+        ResetBrowser();
         var def = IsApplicationMapping
             ? SelectedDevice.ResolveButtonMapping(btn, null)?.GetConfiguredAction(trig) ?? ConfiguredButtonAction.Disabled
             : RemoteDevice.GetDefaultAction(SelectedDevice.ModelType, btn, trig);
         gesture.SetConfigured(def);
-        var visibleFilters = ButtonActionCatalog.GetVisibleCategories(btn, trig);
+        var visibleFilters = ButtonActionCatalog.GetVisibleCategories(btn, trig, SelectedDevice.ModelType);
         var targetCat = ButtonActionCatalog.GetCategory(def.Action);
         SelectedCategory = def.Action is ButtonAction.Disabled or ButtonAction.RepeatSingleClick
             ? ButtonActionCategory.BasicKeys
             : (visibleFilters.Contains(targetCat) ? targetCat : ButtonActionCategory.BasicKeys);
 
+        StartForm(def.Action);
         SyncSubEditorInputs(def);
         RefreshEditorCollections();
         NotifyEditorProperties();
@@ -1110,9 +1090,9 @@ public partial class MappingViewModel : ObservableObject
     {
         if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive ||
             !EditingTrigger.HasValue ||
-            GetEditingGesture() is not { } gesture) return;
-        if (gesture.Configured.Equals(ConfiguredButtonAction.Disabled)) return;
-        gesture.Clear();
+            GetSavedGesture() is not { } gesture || !MayLeaveForm()) return;
+        ResetBrowser();
+        if (!gesture.Configured.Equals(ConfiguredButtonAction.Disabled)) gesture.Clear();
         SyncSubEditorInputs(ConfiguredButtonAction.Disabled);
         RefreshEditorCollections();
         NotifyEditorProperties();
@@ -1123,8 +1103,8 @@ public partial class MappingViewModel : ObservableObject
     {
         if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive) return;
         var current = EditingConfiguredAction;
-        if (current.Action == ButtonAction.CustomShortcut)
-            RequestOpenShortcutPicker?.Invoke(current.Action, current.Shortcut, false);
+        if (ShowCustomShortcutEditor)
+            RequestOpenShortcutPicker?.Invoke(ButtonAction.CustomShortcut, current.Shortcut, false);
     }
 
     [RelayCommand]
@@ -1156,7 +1136,11 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void ToggleSequenceDelayEditor()
     {
-        SequenceCustomDelayInput = SequenceEffectiveDelayMs.ToString(CultureInfo.InvariantCulture);
+        if (IsSequenceDelayExpanded)
+        {
+            if (!CanApplySequenceCustomDelay) return;
+            ApplySequenceCustomDelay();
+        }
         IsSequenceDelayExpanded = !IsSequenceDelayExpanded;
     }
 
@@ -1195,7 +1179,8 @@ public partial class MappingViewModel : ObservableObject
         bool secondaryStep = false)
     {
         if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
-        var targetAction = action ?? (ButtonActionCatalog.UsesShortcut(gesture.Action) ? gesture.Action : ButtonAction.CustomShortcut);
+        var targetAction = action ?? (ButtonActionCatalog.UsesShortcut(gesture.Action)
+            ? gesture.Action : ButtonAction.CustomShortcut);
         if (!ButtonActionCatalog.UsesShortcut(targetAction)) return;
         string? normalized = string.IsNullOrWhiteSpace(shortcut) ? null : shortcut.Trim();
         if (normalized != null && !NativeInputSender.TryParseShortcut(normalized, out _, out _))
@@ -1222,7 +1207,7 @@ public partial class MappingViewModel : ObservableObject
                 nextSequence.Shortcut = normalized;
             }
             gesture.SetConfigured(nextSequence);
-            SyncSubEditorInputs(nextSequence, collapseDelayPicker: false);
+            if (!IsSequenceDelayExpanded) SyncSubEditorInputs(nextSequence);
             RefreshEditorCollections();
             NotifyEditorProperties();
             return;
@@ -1355,6 +1340,7 @@ public partial class MappingViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(profileId)) return;
         var editingButton = EditingButton;
+        var edit = _edit;
         _config.Update(cfg => cfg.RemoveCustomApplicationProfile(profileId));
         _drafts.Clear();
         LoadMappings();
@@ -1362,6 +1348,12 @@ public partial class MappingViewModel : ObservableObject
         if (editingButton is { } btn)
         {
             SelectButton(btn);
+            if (edit != null)
+            {
+                var proposed = edit.Field.Configured;
+                StartForm(edit.Field.Action);
+                if (proposed.ApplicationProfileId != profileId) _edit?.Field.SetConfigured(proposed);
+            }
         }
         MappingRevision++;
         OnPropertyChanged(nameof(MappingRevision));
@@ -1534,6 +1526,7 @@ public partial class MappingViewModel : ObservableObject
             }
 
             OnPropertyChanged(nameof(HasDevices));
+            OnPropertyChanged(nameof(ShowOverview));
         }
         finally
         {
@@ -1567,7 +1560,6 @@ public partial class MappingViewModel : ObservableObject
 
     public void LoadMappings()
     {
-        FlushPendingSaves();
         SyncDevicesCollection();
         CurrentMappings.Clear();
 
@@ -1624,12 +1616,9 @@ public partial class MappingViewModel : ObservableObject
                     ?? new ButtonMapping { Button = button };
                 if (profile != null) mapping = profile.Resolve(mapping).Clone();
                 mapping.MigrateLegacyIfNeeded();
-                string saveKey = profile == null
-                    ? $"global:{owner.Id}"
-                    : $"app:{owner.Id}:{profile.ExecutablePath}:{profile.PackageFamilyName}:{mapping.Button}";
-                CurrentMappings.Add(new MappingItemViewModel(mapping, () => OnMappingModified(saveKey, profile == null
+                CurrentMappings.Add(new MappingItemViewModel(mapping, profile == null
                     ? () => OnMappingItemModified(owner)
-                    : () => SaveApplicationMapping(owner, profile, mapping)), owner.Id));
+                    : () => SaveApplicationMapping(owner, profile, mapping), owner.Id));
             }
             if (profile == null) _drafts[owner.Id] = CurrentMappings.ToList();
         }
@@ -1694,6 +1683,7 @@ public partial class MappingViewModel : ObservableObject
         {
             MappingRevision++;
             OnPropertyChanged(nameof(MappingRevision));
+            OnPropertyChanged(nameof(GestureTabs));
             CanvasStateChanged?.Invoke();
         }
 
@@ -1732,13 +1722,15 @@ public partial class MappingViewModel : ObservableObject
         }
     }
 
-    private MappingGestureViewModel? GetEditingGesture()
+    private MappingGestureViewModel? GetEditingGesture() => _edit?.Field ?? GetSavedGesture();
+
+    private MappingGestureViewModel? GetSavedGesture()
     {
         if (EditingButton is not { } btn || EditingTrigger is not { } trig) return null;
         return CurrentMappings.FirstOrDefault(m => m.Button == btn)?.GetGesture(trig);
     }
 
-    private void SyncSubEditorInputs(ConfiguredButtonAction configured, bool collapseDelayPicker = true)
+    private void SyncSubEditorInputs(ConfiguredButtonAction configured)
     {
         _isSyncingSubEditorInputs = true;
         try
@@ -1747,10 +1739,7 @@ public partial class MappingViewModel : ObservableObject
             ShortcutValidationError = string.Empty;
 
             SequenceCustomDelayInput = configured.EffectiveSecondaryShortcutDelayMs.ToString(CultureInfo.InvariantCulture);
-            if (collapseDelayPicker)
-            {
-                IsSequenceDelayExpanded = false;
-            }
+            IsSequenceDelayExpanded = false;
             RefreshSequenceDelayPresets(configured.EffectiveSecondaryShortcutDelayMs);
 
             UrlInput = configured.Url ?? string.Empty;
@@ -1787,6 +1776,7 @@ public partial class MappingViewModel : ObservableObject
 
     private void RefreshEditorCollections()
     {
+        _pickerOptions.Clear();
         VisibleCategories.Clear();
         VisibleActionOptions.Clear();
         CustomApplications.Clear();
@@ -1814,7 +1804,8 @@ public partial class MappingViewModel : ObservableObject
         var currentAction = EditingConfiguredAction.Action;
         var pickerActions = ButtonActionCatalog.GetPickerActions(installedApps, currentAction, btn, trig, modelType);
 
-        foreach (var action in pickerActions.Where(a => ButtonActionCatalog.GetCategory(a) == SelectedCategory))
+        OnPropertyChanged(nameof(ActionCategories));
+        foreach (var action in pickerActions.OrderByDescending(a => a == ButtonAction.OpenCustomApplication))
         {
             var preset = ButtonActionCatalog.GetPresetApplication(action);
             bool available = preset == null || installedApps.Contains(preset.Value);
@@ -1822,7 +1813,7 @@ public partial class MappingViewModel : ObservableObject
             string? badge = action == ButtonAction.DirectPassthrough
                 ? ButtonActionCatalog.GetDirectPassthroughBadgeLabel(btn, modelType, EditingSingleClick)
                 : ButtonActionCatalog.GetShortcutBadge(action);
-            VisibleActionOptions.Add(new ActionOptionViewModel
+            _pickerOptions.Add(new ActionOptionViewModel
             {
                 Action = action,
                 DisplayName = title,
@@ -1832,6 +1823,7 @@ public partial class MappingViewModel : ObservableObject
             });
         }
 
+        FilterPickerOptions();
         string? selectedProfileId = EditingConfiguredAction.ApplicationProfileId;
         foreach (var profile in _config.Current.CustomApplications)
         {
@@ -1856,6 +1848,8 @@ public partial class MappingViewModel : ObservableObject
 
     private void NotifyEditorProperties()
     {
+        NotifyDetailProperties();
+        NotifyForm();
         OnPropertyChanged(nameof(EditingTriggerDisplayName));
         OnPropertyChanged(nameof(IsEditingSingleClick));
         OnPropertyChanged(nameof(IsEditingDoubleClick));

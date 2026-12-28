@@ -1,0 +1,118 @@
+// Copyright (C) 2026 Remote Buddy Contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+using RemoteBuddy.App.ViewModels;
+using RemoteBuddy.Core.Config;
+using RemoteBuddy.Core.Models;
+using Xunit;
+
+namespace RemoteBuddy.Tests;
+
+public sealed class MappingDetailTests : IDisposable
+{
+    private readonly string _path = Path.Combine(Path.GetTempPath(), $"rb-detail-{Guid.NewGuid():N}.json");
+    private readonly MappingViewModel _vm;
+
+    public MappingDetailTests()
+    {
+        var config = new ConfigService(_path);
+        foreach (var model in new[] { RemoteModelType.GoogleG9N9N, RemoteModelType.G10SProBT })
+            config.Current.Devices.Add(new RemoteDevice
+            {
+                Id = model.ToString(), ModelType = model, Mappings = RemoteDevice.CreateDefaultMappings(model)
+            });
+        config.Current.SelectedDeviceId = config.Current.Devices[0].Id;
+        _vm = new MappingViewModel(config);
+        _vm.SetInstalledApplicationsForTest(new HashSet<PresetApplication>());
+    }
+
+    [Fact]
+    public void BehaviorSwitchesLeaveOtherGesturesIntact()
+    {
+        _vm.BeginEdit(RemoteButton.Up, ButtonTrigger.DoubleClick);
+        Assert.Equal(new[] { ButtonTrigger.SingleClick, ButtonTrigger.DoubleClick, ButtonTrigger.LongPress },
+            _vm.GestureTabs.Select(tab => tab.Trigger));
+        _vm.ClearEditingAction();
+        Assert.True(_vm.ShowDisabled);
+        Assert.False(_vm.ShowBrowser);
+        _vm.BrowseActionsCommand.Execute(null);
+        Assert.True(_vm.ShowBrowser);
+        Assert.Equal(ButtonAction.Disabled, _vm.GetConfiguredAction(RemoteButton.Up, ButtonTrigger.DoubleClick).Action);
+        _vm.SelectAction(ButtonAction.Copy);
+        Assert.False(_vm.ShowFormFooter);
+        _vm.SwitchEditingTrigger(ButtonTrigger.SingleClick);
+        _vm.SelectAction(ButtonAction.DirectPassthrough);
+        Assert.True(_vm.ShowPassthrough);
+        Assert.False(_vm.ShowBrowser);
+        Assert.All(_vm.GestureTabs.Skip(1), tab => Assert.False(tab.Enabled));
+        _vm.SelectAction(ButtonAction.ArrowUp);
+        Assert.All(_vm.GestureTabs, tab => Assert.True(tab.Enabled));
+        Assert.Equal(ButtonAction.Copy, _vm.GetConfiguredAction(RemoteButton.Up, ButtonTrigger.DoubleClick).Action);
+    }
+
+    [Fact]
+    public void SearchAndCancelledNavigationKeepDraftAndOriginalMappingSeparate()
+    {
+        _vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
+        _vm.SelectCategory(ButtonActionCategory.Links);
+        Assert.True(_vm.ShowOpenUrlEditor);
+        Assert.False(_vm.ShowGenericActionGrid);
+        _vm.UrlInput = "https://example.org/path";
+        _vm.ActionSearch = "Ctrl+C";
+        Assert.Contains(_vm.VisibleActionOptions, option => option.Action == ButtonAction.Copy);
+        Assert.False(_vm.ShowParameters);
+        Assert.True(_vm.ShowFormFooter);
+        _vm.ConfirmDiscard = () => false;
+        _vm.SwitchEditingTrigger(ButtonTrigger.LongPress);
+        _vm.DetailDevice = _vm.Devices[1];
+        _vm.ReturnToOverviewCommand.Execute(null);
+        Assert.Same(_vm.Devices[0], _vm.SelectedDevice);
+        Assert.Equal(ButtonTrigger.SingleClick, _vm.EditingTrigger);
+        _vm.ClearActionSearchCommand.Execute(null);
+        Assert.True(_vm.CanApplyForm);
+        Assert.Equal("https://example.org/path", _vm.UrlInput);
+        Assert.Equal(ButtonAction.Escape, _vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).Action);
+        _vm.CancelForm();
+        Assert.False(_vm.ShowFormFooter);
+        Assert.Equal(ButtonAction.Escape, _vm.EditingConfiguredAction.Action);
+    }
+
+    [Fact]
+    public void DeviceSwitchKeepsSupportedTargetsAndFallsBackForMissingOnes()
+    {
+        _vm.BeginEdit(RemoteButton.Back, ButtonTrigger.LongPress);
+        _vm.DetailDevice = _vm.Devices[1];
+        Assert.Equal(RemoteButton.Back, _vm.EditorKey);
+        Assert.Equal(ButtonTrigger.SingleClick, Assert.Single(_vm.GestureTabs).Trigger);
+        _vm.DetailDevice = _vm.Devices[0];
+        _vm.EditorKey = RemoteButton.YouTube;
+        _vm.DetailDevice = _vm.Devices[1];
+        Assert.True(_vm.ShowOverview);
+    }
+
+    [Fact]
+    public void DeletingAnApplicationReconcilesTheSavedAndProposedSelections()
+    {
+        _vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
+        _vm.SelectAction(ButtonAction.OpenCustomApplication);
+        _vm.AddCustomApplication(@"C:\Apps\First.exe");
+        _vm.ApplyForm();
+        var first = _vm.SelectedCustomApplication!.Id;
+        _vm.AddCustomApplication(@"C:\Apps\Second.exe");
+        _vm.DeleteCustomApplication(_vm.SelectedCustomApplication!.Id);
+        Assert.Equal(first, _vm.SelectedCustomApplication!.Id);
+        Assert.False(_vm.HasFieldChanges);
+        _vm.AddCustomApplication(@"C:\Apps\Third.exe");
+        var third = _vm.SelectedCustomApplication!.Id;
+        _vm.DeleteCustomApplication(first);
+        Assert.True(_vm.CanApplyForm);
+        _vm.ApplyForm();
+        Assert.Equal(third, _vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).ApplicationProfileId);
+    }
+
+    public void Dispose()
+    {
+        File.Delete(_path);
+        File.Delete(_path + ".bak");
+    }
+}

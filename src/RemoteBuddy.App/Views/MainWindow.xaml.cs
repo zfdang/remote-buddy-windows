@@ -57,6 +57,12 @@ public partial class MainWindow : Window
         if (DataContext is not MainViewModel vm) return;
 
         bool isSystemShutdown = (Application.Current as App)?.IsSystemShutdown == true;
+        if (!isSystemShutdown && !vm.MappingVm.MayLeaveForm())
+        {
+            e.Cancel = true;
+            return;
+        }
+        vm.MappingVm.CloseEditor();
         if (!IsExplicitExit && !isSystemShutdown && vm.GeneralVm.MinimizeToTrayOnClose)
         {
             // Close and destroy the WPF window instead of calling Hide() so its visual tree,

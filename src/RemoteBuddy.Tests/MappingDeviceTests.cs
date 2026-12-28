@@ -444,6 +444,7 @@ public class MappingDeviceTests
             vm.SelectAction(ButtonAction.OpenUrl);
             vm.UrlInput = "https://github.com/zfdang";
             Assert.True(vm.IsUrlValid);
+            vm.ApplyForm();
             Assert.Equal("github.com", vm.GetActionSummary(RemoteButton.YouTube, ButtonTrigger.SingleClick));
 
             // Custom Application profile add + delete
@@ -451,6 +452,7 @@ public class MappingDeviceTests
             vm.SelectAction(ButtonAction.OpenCustomApplication);
             vm.AddCustomApplication(@"C:\Tools\MyEditor.exe");
             Assert.Single(vm.CustomApplications);
+            vm.ApplyForm();
             Assert.Equal("MyEditor", vm.GetActionSummary(RemoteButton.YouTube, ButtonTrigger.SingleClick));
             vm.DeleteCustomApplication(vm.CustomApplications[0].Id);
             Assert.Empty(vm.CustomApplications);
@@ -582,8 +584,11 @@ public class MappingDeviceTests
             vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
             Assert.Equal(ButtonAction.Escape, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).Action);
 
-            // Simulate clicking CustomShortcut and then cancelling the picker (ApplyCustomShortcut not called)
+            // Show the inline form first. Cancelling the explicit picker must leave the original binding intact.
             vm.SelectAction(ButtonAction.CustomShortcut);
+            Assert.True(vm.ShowCustomShortcutEditor);
+            Assert.Equal(0, pickerRequests);
+            vm.OpenShortcutPicker();
             Assert.Equal(1, pickerRequests);
             Assert.Equal(ButtonAction.Escape, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).Action);
 
@@ -594,6 +599,8 @@ public class MappingDeviceTests
 
             // Confirming a valid shortcut updates and persists CustomShortcut
             vm.ApplyCustomShortcut("Ctrl+K");
+            Assert.Equal(ButtonAction.Escape, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).Action);
+            vm.ApplyForm();
             var updated = new ConfigService(path).Current.Devices.Single().Mappings
                 .Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.SingleClick);
             Assert.Equal(ButtonAction.CustomShortcut, updated.Action);
@@ -1383,7 +1390,7 @@ public class MappingDeviceTests
 
             // Typing arguments persists trimmed value to config
             vm.CustomApplicationArgumentsInput = "  /id AudioPlaybackDiagnostic  ";
-            vm.FlushPendingSaves();
+            vm.ApplyForm();
             Assert.True(vm.HasCustomApplicationArgumentsInput);
             var reloaded = new ConfigService(path).Current.Devices.Single().Mappings
                 .Single(m => m.Button == RemoteButton.YouTube).GetConfiguredAction(ButtonTrigger.SingleClick);
@@ -1401,6 +1408,7 @@ public class MappingDeviceTests
 
             // Clear button resets arguments
             vm.ClearCustomApplicationArgumentsCommand.Execute(null);
+            vm.ApplyForm();
             Assert.Equal(string.Empty, vm.CustomApplicationArgumentsInput);
             Assert.False(vm.HasCustomApplicationArgumentsInput);
             Assert.Null(vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).Arguments);
@@ -2013,7 +2021,7 @@ public class MappingDeviceTests
     }
 
     [Fact]
-    public void TextInputEdits_CoalesceIntoSingleSaveUntilFlushed()
+    public void TextInputEdits_AreOnlySavedUponApply()
     {
         string path = Path.Combine(Path.GetTempPath(), $"rb-text-coalesce-{Guid.NewGuid():N}.json");
         try
@@ -2033,16 +2041,16 @@ public class MappingDeviceTests
             vm.SelectAction(ButtonAction.TextSnippet);
 
             string beforeEdit = File.ReadAllText(path);
-            string backupBeforeEdit = File.ReadAllText(path + ".bak");
+            bool hadBackup = File.Exists(path + ".bak");
             for (int i = 1; i <= 8; i++)
             {
                 vm.SnippetInput = new string('a', i);
             }
 
             Assert.Equal(beforeEdit, File.ReadAllText(path));
-            Assert.Equal(backupBeforeEdit, File.ReadAllText(path + ".bak"));
+            Assert.Equal(hadBackup, File.Exists(path + ".bak"));
 
-            vm.FlushPendingSaves();
+            vm.ApplyForm();
 
             Assert.Equal(beforeEdit, File.ReadAllText(path + ".bak"));
             var persisted = new ConfigService(path).Current.Devices.Single().Mappings
@@ -2078,11 +2086,12 @@ public class MappingDeviceTests
             vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
             vm.SelectAction(ButtonAction.TextSnippet);
             vm.SnippetInput = "first";
+            vm.ApplyForm();
 
             vm.BeginEdit(RemoteButton.Up, ButtonTrigger.SingleClick);
             vm.SelectAction(ButtonAction.TextSnippet);
             vm.SnippetInput = "second";
-            vm.FlushPendingSaves();
+            vm.ApplyForm();
 
             var profile = Assert.Single(new ConfigService(path).Current.Devices.Single().ApplicationButtonProfiles);
             Assert.Equal("first", Assert.Single(profile.Overrides, o => o.Button == RemoteButton.Ok)
@@ -2157,6 +2166,7 @@ public class MappingDeviceTests
 
             vm.SelectSequenceDelayPreset(50);
             Assert.Equal(50, vm.SequenceEffectiveDelayMs);
+            vm.ApplyForm();
 
             // Reload preserves both steps and delay.
             var reloaded = new ConfigService(path).Current.Devices.Single().Mappings
@@ -2170,15 +2180,21 @@ public class MappingDeviceTests
             vm.AddApplicationMapping(@"C:\Apps\sequence.exe");
             vm.BeginEdit(RemoteButton.Right, ButtonTrigger.SingleClick);
             vm.SetSequenceDelayMs(200);
+            vm.ApplyForm();
             Assert.True(vm.DiffersFromDefaultMapping(RemoteButton.Right, ButtonTrigger.SingleClick));
             vm.SetSequenceDelayMs(50);
+            vm.ApplyForm();
             Assert.False(vm.DiffersFromDefaultMapping(RemoteButton.Right, ButtonTrigger.SingleClick));
             vm.ClearSequenceSecondShortcut();
-            Assert.True(vm.DiffersFromDefaultMapping(RemoteButton.Right, ButtonTrigger.SingleClick));
+            Assert.True(vm.ShowFormFooter);
+            Assert.False(vm.CanApplyForm);
+            Assert.Equal("RAlt", vm.GetConfiguredAction(RemoteButton.Right, ButtonTrigger.SingleClick).SecondaryShortcut);
+            Assert.False(vm.DiffersFromDefaultMapping(RemoteButton.Right, ButtonTrigger.SingleClick));
             Assert.False(vm.HasSequenceSecondShortcut);
             Assert.True(vm.ShowSequenceIncompleteHint);
             Assert.Equal("Ctrl+Shift+D", vm.GetConfiguredAction(RemoteButton.Right, ButtonTrigger.SingleClick).Shortcut);
 
+            vm.CancelForm();
             // Back to global scope: switching action drops stale secondary shortcut & delay.
             vm.SelectedApplicationScope = vm.ApplicationScopes[0];
             vm.BeginEdit(RemoteButton.Right, ButtonTrigger.SingleClick);

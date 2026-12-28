@@ -3091,6 +3091,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void Navigate(string pageName)
     {
+        if (ActivePageName == "Mapping" && pageName != "Mapping")
+        {
+            if (!MappingVm.MayLeaveForm()) return;
+            MappingVm.CloseEditor();
+        }
         ActivePageName = pageName;
     }
 
@@ -3217,7 +3222,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _activeOnboardingVm = null;
         }
         GeneralVm.Dispose();
-        MappingVm.FlushPendingSaves();
         MappingVm.UsbKeyboardRequirementChanged -= OnMappingsChanged;
         DevicesVm.DevicesChanged -= OnDevicesChanged;
         DevicesVm.Dispose();

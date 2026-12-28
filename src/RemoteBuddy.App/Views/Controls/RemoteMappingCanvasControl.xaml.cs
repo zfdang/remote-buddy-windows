@@ -419,13 +419,13 @@ public partial class RemoteMappingCanvasControl : UserControl
             Cursor = Cursors.Hand
         };
         AutomationProperties.SetName(border, MappingItemViewModel.GetButtonDisplayName(button));
-        border.MouseLeftButtonDown += (_, _) => _vm?.SelectButton(button);
+        border.MouseLeftButtonDown += (_, _) => _vm?.BeginEdit(button, ButtonTrigger.SingleClick);
 
         var root = new StackPanel();
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
         header.Children.Add(new TextBlock
         {
-            Text = GetButtonGlyph(button),
+            Text = MappingItemViewModel.GetButtonGlyph(button),
             FontSize = 12,
             Foreground = active ? AnchorActiveBrush : (selected ? ChipSelectedBorder : SecondaryText),
             Width = 18,
@@ -593,30 +593,4 @@ public partial class RemoteMappingCanvasControl : UserControl
         border.Child = root;
         return border;
     }
-
-    private static string GetButtonGlyph(RemoteButton button) => button switch
-    {
-        RemoteButton.Power => "⏻",
-        RemoteButton.Up => "⌃",
-        RemoteButton.Down => "⌄",
-        RemoteButton.Left => "‹",
-        RemoteButton.Right => "›",
-        RemoteButton.Ok => "◎",
-        RemoteButton.Back => "↩",
-        RemoteButton.Home => "⌂",
-        RemoteButton.Menu => "≡",
-        RemoteButton.VolumeUp => "🔊",
-        RemoteButton.VolumeDown => "🔉",
-        RemoteButton.LiveTv => "📺",
-        RemoteButton.Mute => "🔇",
-        RemoteButton.YouTube => "▶",
-        RemoteButton.Netflix => "N",
-        RemoteButton.Input => "⏏",
-        RemoteButton.Custom => "★",
-        RemoteButton.PlayPause => "⏯",
-        RemoteButton.PageUp => "⇞",
-        RemoteButton.PageDown => "⇟",
-        RemoteButton.Delete => "⌫",
-        _ => "•"
-    };
 }
