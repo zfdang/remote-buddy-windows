@@ -231,7 +231,6 @@ public class VoiceInputModesTests
             // Per-app override must not appear in the global mode-switch hint.
             device.ApplicationButtonProfiles.Add(new ApplicationButtonProfile
             {
-                DisplayName = "Example App",
                 ExecutablePath = @"C:\Apps\Example.exe",
                 Overrides =
                 [
