@@ -764,6 +764,20 @@ public partial class MappingViewModel : ObservableObject
     public bool HasMappingNotice => !string.IsNullOrEmpty(MappingNotice);
 
     public string ButtonMappingFaqUrl => AppLinks.ButtonMappingFaqUrl;
+    internal ConfigService Config => _config;
+    public bool CanOpenBackup => SelectedDevice is { ModelType: not RemoteModelType.Unknown };
+
+    public void ReloadAfterBackupImport()
+    {
+        CloseEditor();
+        _drafts.Clear();
+        RefreshApplicationScopes();
+        LoadMappings();
+        MappingRevision++;
+        OnPropertyChanged(nameof(MappingRevision));
+        UsbKeyboardRequirementChanged?.Invoke();
+        CanvasStateChanged?.Invoke();
+    }
 
     internal void RefreshLocalization()
     {
@@ -865,6 +879,7 @@ public partial class MappingViewModel : ObservableObject
     partial void OnSelectedDeviceChanged(RemoteDevice? value)
     {
         OnPropertyChanged(nameof(DetailDevice));
+        OnPropertyChanged(nameof(CanOpenBackup));
         var key = EditingButton;
         var trigger = EditingTrigger;
         var previousScope = ActiveApplicationProfile;

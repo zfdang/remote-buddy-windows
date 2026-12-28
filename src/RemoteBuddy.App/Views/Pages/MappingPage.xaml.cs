@@ -137,6 +137,40 @@ public partial class MappingPage : UserControl
         _mappingViewModel?.OpenShortcutPicker();
     }
 
+    private void OnBackupMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { ContextMenu: { } menu } button)
+        {
+            menu.PlacementTarget = button;
+            menu.IsOpen = true;
+        }
+    }
+
+    private void OnBackupExportClick(object sender, RoutedEventArgs e) => OpenBackupDialog(BackupDialogMode.Export);
+    private void OnBackupImportClick(object sender, RoutedEventArgs e) => OpenBackupDialog(BackupDialogMode.Import);
+    private void OnBackupShareClick(object sender, RoutedEventArgs e) => OpenBackupDialog(BackupDialogMode.Share);
+
+    private void OpenBackupDialog(BackupDialogMode mode)
+    {
+        if (_mappingViewModel is not { CanOpenBackup: true, SelectedDevice: { } device } vm) return;
+        var owner = Window.GetWindow(this);
+        var mainVm = owner?.DataContext as MainViewModel;
+        if (mainVm != null) mainVm.IsModalConfirmationOpen = true;
+        try
+        {
+            var dialogVm = BackupDialogViewModel.ForMappings(vm.Config, device, mode);
+            var dialog = new BackupDialogWindow(dialogVm) { Owner = owner };
+            if (dialog.ShowDialog() == true && dialog.ImportSucceeded)
+            {
+                vm.ReloadAfterBackupImport();
+            }
+        }
+        finally
+        {
+            if (mainVm != null) mainVm.IsModalConfirmationOpen = false;
+        }
+    }
+
     private static void FlushFocusedTextBoxBinding()
     {
         if (Keyboard.FocusedElement is TextBox tb)

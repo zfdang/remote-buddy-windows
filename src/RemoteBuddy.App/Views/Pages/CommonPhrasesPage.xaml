@@ -4,16 +4,43 @@
              xmlns:resources="clr-namespace:RemoteBuddy.App.Resources">
     <DockPanel Margin="0,0,18,0">
         <!-- Top Header -->
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16" LastChildFill="True">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Content="{resources:Loc CommonPhrases_Import}" Padding="11,6" Margin="0,0,8,0" Click="OnImportClick" IsEnabled="{Binding CanUseArchive}"/>
-                <Button Content="{resources:Loc CommonPhrases_Export}" Padding="11,6" Click="OnExportClick" IsEnabled="{Binding CanUseArchive}"/>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Content="{resources:Loc CommonPhrases_Back}" Padding="12,7" Margin="0,0,14,0" Command="{Binding ReturnCommand}"/>
-                <TextBlock Text="{resources:Loc CommonPhrases_Title}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
-            </StackPanel>
-        </DockPanel>
+        <Border DockPanel.Dock="Top" Padding="0,0,0,14" Margin="0,0,0,14"
+                BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="0,0,0,1">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding SelectedRemoteDisplayText}"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource SecondaryTextBrush}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"
+                               Visibility="{Binding HasSelectedRemoteDisplayText, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                    <Button x:Name="BackupMenuButton"
+                            Width="34" Height="30" Padding="0" VerticalAlignment="Center"
+                            IsEnabled="{Binding CanOpenBackup}"
+                            Click="OnBackupMenuClick"
+                            Background="{DynamicResource Palette_1B3C5E}"
+                            BorderBrush="{DynamicResource Palette_3399FF}"
+                            Foreground="{DynamicResource Palette_4DA6FF}"
+                            ToolTip="{resources:Loc Backup_MenuTitle}"
+                            AutomationProperties.Name="{resources:Loc Backup_MenuTitle}">
+                        <TextBlock Text="&#xE700;" FontFamily="Segoe MDL2 Assets" FontSize="13.5"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Button.ContextMenu>
+                            <ContextMenu Placement="Bottom">
+                                <MenuItem Header="{resources:Loc Backup_Export}" Click="OnBackupExportClick"/>
+                                <MenuItem Header="{resources:Loc Backup_Import}" Click="OnBackupImportClick"/>
+                                <Separator/>
+                                <MenuItem Header="{resources:Loc Backup_Share}" Click="OnBackupShareClick"/>
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="{resources:Loc CommonPhrases_Back}" Padding="12,7" Margin="0,0,14,0" Command="{Binding ReturnCommand}"/>
+                    <TextBlock Text="{resources:Loc CommonPhrases_Title}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
 
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12"
                    Visibility="{Binding HasArchiveNotice, Converter={StaticResource BoolToVisibilityConverter}}">
