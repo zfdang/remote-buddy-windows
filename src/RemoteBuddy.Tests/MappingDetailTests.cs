@@ -7,6 +7,7 @@ using RemoteBuddy.App.Converters;
 using RemoteBuddy.App.Views.Pages;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Config;
+using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 using Xunit;
 
@@ -123,14 +124,18 @@ public sealed class MappingDetailTests : IDisposable
         Assert.Equal(third, _vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).ApplicationProfileId);
     }
 
-    [Fact]
-    public void NarrowDetailKeepsBehaviorBarAndApplyButtonInPlace()
+    [Theory]
+    [InlineData(AppLocalization.EnglishCode, 172)]
+    [InlineData(AppLocalization.ChineseCode, 146)]
+    public void NarrowDetailKeepsBehaviorBarAndApplyButtonInPlace(string language, double categoryWidth)
     {
         Exception? failure = null;
         var thread = new Thread(() =>
         {
+            var previous = AppLocalization.LanguageSetting;
             try
             {
+                AppLocalization.SetLanguage(language);
                 var resources = new ResourceDictionary
                 {
                     [typeof(Button)] = new Style(typeof(Button)),
@@ -153,6 +158,7 @@ public sealed class MappingDetailTests : IDisposable
                 var bar = Bounds(page.BehaviorBar);
                 Assert.True(bar.Width > 500 && bar.Height >= 38);
                 Assert.Equal(3, page.GestureSelector.Items.Count);
+                Assert.Equal(categoryWidth, page.CategoryColumn.ActualWidth);
                 _vm.SelectAction(ButtonAction.DirectPassthrough);
                 Assert.Equal(bar, Bounds(page.BehaviorBar));
                 _vm.ViewGesture(ButtonTrigger.DoubleClick);
@@ -177,6 +183,10 @@ public sealed class MappingDetailTests : IDisposable
             catch (Exception ex)
             {
                 failure = ex;
+            }
+            finally
+            {
+                AppLocalization.SetLanguage(previous);
             }
         });
         thread.SetApartmentState(ApartmentState.STA);

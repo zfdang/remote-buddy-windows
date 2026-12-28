@@ -769,6 +769,7 @@ public partial class MappingViewModel : ObservableObject
     {
         RefreshApplicationScopes(SelectedApplicationScope?.Profile);
         RefreshAvailableApplicationPlaceholder();
+        OnPropertyChanged(nameof(CategoryColumnWidth));
         foreach (var item in CurrentMappings)
             item.RefreshLocalization();
         RefreshEditorCollections();

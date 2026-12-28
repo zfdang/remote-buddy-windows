@@ -392,7 +392,7 @@
                         </Grid>
                         <TextBlock Text="{resources:Loc Mapping_ChooseAction}" Foreground="{DynamicResource PrimaryTextBrush}" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="14"/>
                     </DockPanel>
-                    <Border DockPanel.Dock="Left" Width="146" Margin="0,0,12,0" Padding="0,0,8,0"
+                    <Border x:Name="CategoryColumn" DockPanel.Dock="Left" Width="{Binding CategoryColumnWidth}" Margin="0,0,12,0" Padding="0,0,8,0"
                             BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="0,0,1,0">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <ItemsControl ItemsSource="{Binding ActionCategories}">

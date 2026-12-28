@@ -20,6 +20,7 @@ public partial class MappingViewModel
     [ObservableProperty]
     private string _actionSearch = string.Empty;
 
+    public double CategoryColumnWidth => AppLocalization.IsChinese ? 146 : 172;
     public bool Searching => !string.IsNullOrWhiteSpace(ActionSearch);
     public bool ShowOverview => HasDevices && !IsEditorOpen;
     public string DetailDescription => AppLocalization.Get(IsEditingSingleClickOnly
