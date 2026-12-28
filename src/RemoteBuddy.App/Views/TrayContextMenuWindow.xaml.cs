@@ -3,11 +3,45 @@
 
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using RemoteBuddy.Core.Localization;
+using RemoteBuddy.Core.Models;
 
 namespace RemoteBuddy.App.Views;
+
+internal sealed record TrayVoiceModeMenuItem(int Index, string DisplayName, bool IsActive, bool IsEnabled);
+
+internal sealed record TrayVoiceModeMenuState(
+    IReadOnlyList<TrayVoiceModeMenuItem> Items,
+    string EmptyLabel)
+{
+    public bool IsEmpty => Items.Count == 0;
+}
+
+internal static class TrayVoiceModeMenuBuilder
+{
+    public static TrayVoiceModeMenuState Build(VoiceInputModes? modes, bool isEnabled)
+    {
+        string emptyLabel = AppLocalization.Get("Tray_Menu_VoiceInputMode_None");
+        if (modes == null || modes.Entries.Count == 0)
+        {
+            return new TrayVoiceModeMenuState([], emptyLabel);
+        }
+
+        var items = new List<TrayVoiceModeMenuItem>(modes.Entries.Count);
+        for (int i = 0; i < modes.Entries.Count; i++)
+        {
+            items.Add(new TrayVoiceModeMenuItem(
+                i,
+                modes.Entries[i].DisplayName,
+                IsActive: i == modes.ActiveIndex,
+                IsEnabled: isEnabled));
+        }
+        return new TrayVoiceModeMenuState(items, emptyLabel);
+    }
+}
 
 /// <summary>
 /// Non-modal WPF popup menu for the system tray icon. Replaces Win32 TrackPopupMenuEx
@@ -19,20 +53,101 @@ public partial class TrayContextMenuWindow : Window
     internal const int CommandShow = 1;
     internal const int CommandResetVoice = 2;
     internal const int CommandExit = 3;
+    internal const int CommandSelectVoiceModeBase = 100;
 
     private readonly Action<int> _onCommandSelected;
+    private readonly List<Button> _voiceModeSubmenuButtons = [];
     private bool _commandDispatched;
     private bool _isClosing;
 
     internal int SelectedCommand { get; private set; }
+    internal IReadOnlyList<Button> VoiceModeSubmenuButtonsForTest => _voiceModeSubmenuButtons;
+    internal bool IsVoiceModeSubmenuOpenForTest => VoiceModeSubmenuPopup.IsOpen;
+
+    internal static bool TryGetVoiceModeIndex(int command, out int index)
+    {
+        if (command >= CommandSelectVoiceModeBase)
+        {
+            index = command - CommandSelectVoiceModeBase;
+            return true;
+        }
+        index = -1;
+        return false;
+    }
 
     public TrayContextMenuWindow(Action<int> onCommandSelected)
+        : this(onCommandSelected, null)
+    {
+    }
+
+    internal TrayContextMenuWindow(Action<int> onCommandSelected, TrayVoiceModeMenuState? voiceModeMenu)
     {
         _onCommandSelected = onCommandSelected ?? throw new ArgumentNullException(nameof(onCommandSelected));
         InitializeComponent();
         ShowMenuButton.Content = AppLocalization.Get("Tray_Menu_Show");
+        VoiceModeMenuLabel.Text = AppLocalization.Get("Tray_Menu_VoiceInputMode");
         ResetVoiceMenuButton.Content = AppLocalization.Get("Tray_Menu_ResetVoiceState");
         ExitMenuButton.Content = AppLocalization.Get("Tray_Menu_Exit");
+        PopulateVoiceModeSubmenu(voiceModeMenu ?? TrayVoiceModeMenuBuilder.Build(null, isEnabled: false));
+    }
+
+    private void PopulateVoiceModeSubmenu(TrayVoiceModeMenuState state)
+    {
+        VoiceModeSubmenuPanel.Children.Clear();
+        _voiceModeSubmenuButtons.Clear();
+
+        var itemStyle = (Style)Resources["TrayMenuItemButtonStyle"];
+        if (state.IsEmpty)
+        {
+            var emptyButton = new Button
+            {
+                Style = itemStyle,
+                Content = state.EmptyLabel,
+                IsEnabled = false
+            };
+            VoiceModeSubmenuPanel.Children.Add(emptyButton);
+            _voiceModeSubmenuButtons.Add(emptyButton);
+            return;
+        }
+
+        foreach (var item in state.Items)
+        {
+            var contentGrid = new Grid();
+            contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+            contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var checkMark = new TextBlock
+            {
+                Text = item.IsActive ? "✓" : string.Empty,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(checkMark, 0);
+            contentGrid.Children.Add(checkMark);
+
+            var label = new TextBlock
+            {
+                Text = item.DisplayName,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 240,
+                ToolTip = item.DisplayName,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(label, 1);
+            contentGrid.Children.Add(label);
+
+            var button = new Button
+            {
+                Style = itemStyle,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Content = contentGrid,
+                IsEnabled = item.IsEnabled,
+                Tag = item.Index
+            };
+            button.Click += OnVoiceModeItemClicked;
+            VoiceModeSubmenuPanel.Children.Add(button);
+            _voiceModeSubmenuButtons.Add(button);
+        }
     }
 
     public void ShowAtCursor(int cursorX, int cursorY)
@@ -83,14 +198,28 @@ public partial class TrayContextMenuWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _isClosing = true;
+        VoiceModeSubmenuPopup.IsOpen = false;
         base.OnClosed(e);
     }
 
+    internal void OpenVoiceModeSubmenuForTest() => VoiceModeSubmenuPopup.IsOpen = true;
+    internal void SelectVoiceModeForTest(int index) => SelectCommand(CommandSelectVoiceModeBase + index);
     internal void SelectCommandForTest(int command) => SelectCommand(command);
 
     private void OnShowClicked(object sender, RoutedEventArgs e) => SelectCommand(CommandShow);
+    private void OnVoiceModeMenuClicked(object sender, RoutedEventArgs e) => VoiceModeSubmenuPopup.IsOpen = true;
+    private void OnVoiceModeMenuMouseEnter(object sender, MouseEventArgs e) => VoiceModeSubmenuPopup.IsOpen = true;
+    private void OnNonSubmenuItemMouseEnter(object sender, MouseEventArgs e) => VoiceModeSubmenuPopup.IsOpen = false;
     private void OnResetVoiceClicked(object sender, RoutedEventArgs e) => SelectCommand(CommandResetVoice);
     private void OnExitClicked(object sender, RoutedEventArgs e) => SelectCommand(CommandExit);
+
+    private void OnVoiceModeItemClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: int index })
+        {
+            SelectCommand(CommandSelectVoiceModeBase + index);
+        }
+    }
 
     private void SelectCommand(int command)
     {
@@ -105,6 +234,7 @@ public partial class TrayContextMenuWindow : Window
     {
         if (_isClosing) return;
         _isClosing = true;
+        VoiceModeSubmenuPopup.IsOpen = false;
         try { Close(); } catch { }
     }
 

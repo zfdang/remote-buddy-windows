@@ -326,6 +326,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         ResetGestures();
         UpdateUsbKeyboardRequirement();
+        IntegrationsVm.RefreshCycleBindings();
     }
 
     private void UpdateUsbKeyboardRequirement()
@@ -453,7 +454,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             openIntegrationWizard: index => RequestOpenWizardWithMode?.Invoke(WizardMode.Integration, index),
             activateVoiceMode: index => SwitchVoiceInputMode(index),
             deleteVoiceMode: index => DeleteVoiceInputMode(index),
-            isVoiceBusy: () => IsVoiceConfigurationBusy);
+            isVoiceBusy: () => IsVoiceConfigurationBusy,
+            getSelectedDevice: () => MappingVm.SelectedDevice);
         EnvironmentVm = new EnvironmentViewModel(() => IsAdministratorForTest())
         {
             UsbKeyboardDriver = _usbKeyboardDriver,
@@ -588,6 +590,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         _bluetoothManager.SetAutoReconnectTargets(_configService.Current.Devices.Select(d => d.BluetoothAddress));
         MappingVm.SyncWithDevices();
+        IntegrationsVm.RefreshCycleBindings();
         UpdateUsbKeyboardRequirement();
         RefreshInputSources();
         RefreshConnectedDeviceName();
@@ -3097,6 +3100,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             MappingVm.CloseEditor();
         }
         ActivePageName = pageName;
+        if (string.Equals(pageName, "Integrations", StringComparison.Ordinal))
+        {
+            IntegrationsVm.RefreshCycleBindings();
+        }
     }
 
     private static int GetSidebarStatePriority(RemoteConnectionDisplayState state) => state switch

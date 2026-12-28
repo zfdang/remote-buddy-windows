@@ -615,6 +615,14 @@ internal sealed class TrayMessageHost : IDisposable
                 _viewModel.ResetVoiceState();
             });
         }
+        else if (TrayContextMenuWindow.TryGetVoiceModeIndex(cmd, out int modeIndex))
+        {
+            _dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed || _dispatcher.HasShutdownStarted) return;
+                _viewModel.SwitchVoiceInputMode(modeIndex);
+            });
+        }
         else if (cmd == TrayContextMenuWindow.CommandExit)
         {
             _dispatcher.BeginInvoke(() =>
@@ -644,7 +652,9 @@ internal sealed class TrayMessageHost : IDisposable
             CloseTrayContextMenu();
             _ensureUiThemeApplied();
 
-            var menu = new TrayContextMenuWindow(DispatchTrayMenuCommand);
+            var (modes, canSwitch) = _viewModel.GetTrayVoiceModeMenuSnapshot();
+            var voiceModeMenu = TrayVoiceModeMenuBuilder.Build(modes, canSwitch);
+            var menu = new TrayContextMenuWindow(DispatchTrayMenuCommand, voiceModeMenu);
             menu.Closed += (_, _) =>
             {
                 if (ReferenceEquals(_trayContextMenuWindow, menu))

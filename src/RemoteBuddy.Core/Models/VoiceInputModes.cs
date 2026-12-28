@@ -4,6 +4,7 @@
 using System.Text.Json.Serialization;
 using RemoteBuddy.Core.InputTools;
 using RemoteBuddy.Core.Localization;
+using RemoteBuddy.Core.Remotes;
 
 namespace RemoteBuddy.Core.Models;
 
@@ -53,6 +54,20 @@ public sealed class VoiceInputMode : IEquatable<VoiceInputMode>
     public override bool Equals(object? obj) => Equals(obj as VoiceInputMode);
 
     public override int GetHashCode() => HashCode.Combine(Tool, TriggerMode, Shortcut, Name);
+}
+
+public sealed record CycleVoiceInputModeBinding(RemoteButton Button, ButtonTrigger Trigger)
+{
+    public string DisplayLabel =>
+        $"{RemoteButtonMetadata.GetDisplayName(Button)} · {GetTriggerDisplayName(Trigger)}";
+
+    private static string GetTriggerDisplayName(ButtonTrigger trigger) => trigger switch
+    {
+        ButtonTrigger.SingleClick => AppLocalization.Get("Trigger_Single"),
+        ButtonTrigger.DoubleClick => AppLocalization.Get("Trigger_Double"),
+        ButtonTrigger.LongPress => AppLocalization.Get("Trigger_Long"),
+        _ => trigger.ToString()
+    };
 }
 
 /// <summary>

@@ -380,7 +380,9 @@ public class VoiceInputToolCatalogTests
                 openIntegrationWizard: idx => requestedIndex = idx);
 
             Assert.Equal(2, vm.VoiceModes.Count);
-            Assert.Equal("2 / 3", vm.VoiceModesCountText);
+            Assert.False(vm.VoiceModes[0].ShowTopDivider);
+            Assert.True(vm.VoiceModes[1].ShowTopDivider);
+            Assert.False(vm.HasMappedCycleBindings);
             Assert.True(vm.CanAddMode);
             Assert.True(vm.VoiceModes[0].IsActive);
             Assert.False(vm.VoiceModes[1].IsActive);
