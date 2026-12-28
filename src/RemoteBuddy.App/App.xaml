@@ -227,7 +227,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-                            <TextBlock x:Name="LinkText"
+                            <TextBlock x:Name="LinkText" TextTrimming="CharacterEllipsis"
                                        Text="{TemplateBinding Content}"
                                        Foreground="{TemplateBinding Foreground}"/>
                         </Border>

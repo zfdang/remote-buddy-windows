@@ -259,7 +259,12 @@
                                   AutomationProperties.Name="{resources:Loc Mapping_AppScopeName}"/>
                     </Grid>
                 </Border>
-                <DockPanel Grid.Row="1" Margin="0,12">
+                <Grid Grid.Row="1" Margin="0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
                     <ComboBox ItemsSource="{Binding CurrentMappings}" SelectedValuePath="Button" SelectedValue="{Binding EditorKey, Mode=TwoWay}"
                               MinWidth="122" MaxWidth="210" Height="40" FontSize="18" FontWeight="SemiBold"
                               AutomationProperties.Name="{resources:Loc Mapping_Key}" VerticalContentAlignment="Center">
@@ -272,7 +277,8 @@
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <Button DockPanel.Dock="Right" ToolTip="{Binding RestoreSummary}" ToolTipService.ShowOnDisabled="True"
+                    <Button x:Name="RestoreButton" Grid.Column="2" HorizontalAlignment="Right"
+                            Content="{Binding RestoreSummary}" ToolTip="{Binding RestoreSummary}" ToolTipService.ShowOnDisabled="True"
                             Command="{Binding RestoreDefaultActionCommand}" VerticalAlignment="Center"
                             IsEnabled="{Binding CanRestoreEditingDefault}"
                             Visibility="{Binding ShowRestoreEditingDefault, Converter={StaticResource BoolToVisibilityConverter}}">
@@ -286,11 +292,10 @@
                                 </Style.Triggers>
                             </Style>
                         </Button.Style>
-                        <TextBlock Text="{Binding RestoreSummary}" MaxWidth="190" TextTrimming="CharacterEllipsis"/>
                     </Button>
-                    <TextBlock Text="{Binding DetailDescription}" Margin="12,0" Foreground="{DynamicResource SecondaryTextBrush}"
+                    <TextBlock Grid.Column="1" Text="{Binding DetailDescription}" Margin="12,0" Foreground="{DynamicResource SecondaryTextBrush}"
                                FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                </DockPanel>
+                </Grid>
                 <StackPanel Grid.Row="2">
                     <ItemsControl x:Name="GestureSelector" ItemsSource="{Binding GestureTabs}" Height="64" Margin="-3,0">
                         <ItemsControl.ItemsPanel>

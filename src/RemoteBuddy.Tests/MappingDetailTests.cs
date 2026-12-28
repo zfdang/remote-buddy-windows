@@ -187,6 +187,14 @@ public sealed class MappingDetailTests : IDisposable
                 _vm.DetailDevice = _vm.Devices[1];
                 _vm.EditorKey = RemoteButton.Back;
                 Assert.Equal(new CornerRadius(0, 0, 8, 8), page.BehaviorPanel.CornerRadius);
+                Assert.Equal(_vm.RestoreSummary, page.RestoreButton.Content);
+                page.RestoreButton.Content = new string('W', 60);
+                var narrow = Bounds(page.RestoreButton);
+                Assert.True(narrow.Right <= size.Width);
+                size = new Size(1050, 500);
+                var wide = Bounds(page.RestoreButton);
+                Assert.True(wide.Width > 260 && wide.Width > narrow.Width);
+                Assert.True(wide.Right <= size.Width);
                 page.DataContext = null;
             }
             catch (Exception ex)
