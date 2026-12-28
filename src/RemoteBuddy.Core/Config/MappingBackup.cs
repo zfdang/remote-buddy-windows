@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Remotes;
 
 namespace RemoteBuddy.Core.Config;
 
@@ -220,6 +221,12 @@ public static class MappingBackupCodec
         string? operationId = null)
     {
         ArgumentNullException.ThrowIfNull(device);
+        string opId = operationId ?? BackupDiagnostics.NewOperationId();
+        if (device.ModelType == RemoteModelType.Unknown)
+        {
+            BackupDiagnostics.Log(opId, BackupKind.Mappings, "export", device.ModelType, "encode", "failed", reason: BackupErrorCode.LayoutMismatch.ToLogReason());
+            throw new BackupErrorException(BackupErrorCode.LayoutMismatch);
+        }
         var (allScopes, allOmitted) = BuildExportScopes(device, customApplications);
         var layout = BackupButtonKeys.GetMappingLayout(device.ModelType);
 
@@ -262,10 +269,10 @@ public static class MappingBackupCodec
         byte[] data = SettingsBackupCodec.SerializeEnvelope(envelope);
         if (data.Length > SettingsBackupConstants.ByteLimit)
         {
+            BackupDiagnostics.Log(opId, BackupKind.Mappings, "export", device.ModelType, "encode", "failed", bytes: data.Length, reason: BackupErrorCode.TooLarge.ToLogReason());
             throw new BackupErrorException(BackupErrorCode.TooLarge);
         }
 
-        string opId = operationId ?? BackupDiagnostics.NewOperationId();
         BackupDiagnostics.Log(
             opId,
             BackupKind.Mappings,
@@ -362,9 +369,9 @@ public static class MappingBackupCodec
             }
             var selectedSet = new HashSet<string>(selectedScopeIds, StringComparer.OrdinalIgnoreCase);
             selectedScopes = validScopes.Where(s => selectedSet.Contains(s.Scope.Trim())).ToList();
-            if (selectedScopes.Count == 0 || selectedScopes.Count != selectedSet.Count)
+            if (selectedScopes.Count != selectedSet.Count)
             {
-                throw new BackupErrorException(BackupErrorCode.EmptySelection);
+                throw new BackupErrorException(BackupErrorCode.InvalidContent);
             }
         }
         else

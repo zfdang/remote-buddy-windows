@@ -359,9 +359,20 @@ public sealed class SettingsBackupTests : IDisposable
         Assert.False(importScopes[0].ExistsOnTarget);
 
         var plan = MappingBackupCodec.PlanImport(destDevice, [], appOnlyEnv, installedApps);
-        Assert.False(plan.IncludesGlobalScope);
+        Assert.False(plan.ReplaceGlobal);
         Assert.Equal(0, plan.ReplacedScopeCount);
         Assert.Equal(1, plan.CreatedScopeCount);
+
+        // Unknown scope ID in selectedScopeIds is rejected as InvalidContent.
+        var unknownScopeEx = Assert.Throws<BackupErrorException>(() =>
+            MappingBackupCodec.PlanImport(destDevice, [], appOnlyEnv, installedApps, new HashSet<string> { "nonexistent.exe" }));
+        Assert.Equal(BackupErrorCode.InvalidContent, unknownScopeEx.Code);
+
+        // Export rejects Unknown remote model.
+        var unknownDevice = CreateDevice("dev-unknown-exp", RemoteModelType.Unknown);
+        var unknownModelEx = Assert.Throws<BackupErrorException>(() =>
+            MappingBackupCodec.Export(unknownDevice, []));
+        Assert.Equal(BackupErrorCode.LayoutMismatch, unknownModelEx.Code);
 
         MappingBackupCodec.ApplyImport(destConfig, destDevice, plan);
 

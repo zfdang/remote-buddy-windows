@@ -1291,6 +1291,8 @@
   "Backup_Import_PhrasesMergeNote": "现有常用语会全部保留，仅新增缺失内容并更新备份中指定的按键分配。",
   "Backup_Preview_Mappings": "共 {0} 个作用域（含 {1} 个应用专属配置），将变更 {2} 项按键绑定。",
   "Backup_Import_MappingsReplaceNote": "确认导入后，仅会覆盖已勾选的作用域，未勾选的作用域将保持不变。",
+  "Backup_Import_MappingsReplaceGlobalOnlyNote": "仅替换当前遥控器的全局按键映射，所有应用专属配置将保持不变。",
+  "Backup_Import_MappingsReplaceAppOnlyNote": "仅更新已勾选的应用专属配置，当前全局按键映射与其他应用配置将保持不变。",
   "Backup_Preview_Mappings_Impact": "将替换 {0} 个作用域、新建 {1} 个作用域，共变更 {2} 项按键绑定。",
   "Backup_ScopeSelectorTitle": "选择作用域",
   "Backup_SelectAll": "全选",

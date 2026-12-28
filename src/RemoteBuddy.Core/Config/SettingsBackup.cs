@@ -501,8 +501,10 @@ public static class SettingsBackupCodec
     public static byte[] EncodePhrases(CommonPhraseArchive archive, RemoteModelType? model, string? operationId = null)
     {
         ArgumentNullException.ThrowIfNull(archive);
+        string opId = operationId ?? BackupDiagnostics.NewOperationId();
         if (model is null or RemoteModelType.Unknown)
         {
+            BackupDiagnostics.Log(opId, BackupKind.Phrases, "export", model, "encode", "failed", reason: BackupErrorCode.LayoutMismatch.ToLogReason());
             throw new BackupErrorException(BackupErrorCode.LayoutMismatch);
         }
 
@@ -562,13 +564,11 @@ public static class SettingsBackupCodec
         byte[] data = SerializeEnvelope(envelope);
         if (data.Length > SettingsBackupConstants.ByteLimit)
         {
+            BackupDiagnostics.Log(opId, BackupKind.Phrases, "export", model, "encode", "failed", bytes: data.Length, reason: BackupErrorCode.TooLarge.ToLogReason());
             throw new BackupErrorException(BackupErrorCode.TooLarge);
         }
 
-        if (!string.IsNullOrEmpty(operationId))
-        {
-            BackupDiagnostics.Log(operationId, BackupKind.Phrases, "export", model, "encode", "ok", bytes: data.Length);
-        }
+        BackupDiagnostics.Log(opId, BackupKind.Phrases, "export", model, "encode", "ok", bytes: data.Length);
 
         return data;
     }

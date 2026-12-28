@@ -765,7 +765,7 @@ public partial class MappingViewModel : ObservableObject
 
     public string ButtonMappingFaqUrl => AppLinks.ButtonMappingFaqUrl;
     internal ConfigService Config => _config;
-    public bool CanOpenBackup => SelectedDevice != null;
+    public bool CanOpenBackup => SelectedDevice is { ModelType: not RemoteModelType.Unknown };
 
     public void ReloadAfterBackupImport()
     {

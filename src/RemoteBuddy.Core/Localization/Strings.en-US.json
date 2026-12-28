@@ -1291,6 +1291,8 @@
   "Backup_Import_PhrasesMergeNote": "All existing phrases are kept; only missing phrases are added and specified button assignments are updated.",
   "Backup_Preview_Mappings": "{0} scope(s) ({1} per-app override(s)); {2} binding(s) will change.",
   "Backup_Import_MappingsReplaceNote": "Confirming only updates the selected scopes; unselected scopes remain unchanged.",
+  "Backup_Import_MappingsReplaceGlobalOnlyNote": "Only replaces the current remote's global button mappings; all per-app profiles remain unchanged.",
+  "Backup_Import_MappingsReplaceAppOnlyNote": "Only updates the selected per-app profiles; global button mappings and unselected app profiles remain unchanged.",
   "Backup_Preview_Mappings_Impact": "Will replace {0} scope(s) and create {1} scope(s), changing {2} binding(s).",
   "Backup_ScopeSelectorTitle": "Select Scopes",
   "Backup_SelectAll": "Select All",

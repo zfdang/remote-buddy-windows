@@ -37,7 +37,16 @@ public sealed partial class BackupScopeOptionViewModel : ObservableObject
 
     public bool IsCreateTag => ShowActionTag && !ExistsOnTarget;
 
-    public string DetailText => AppLocalization.Format("Backup_Scope_BindingCount", BindingCount);
+    public string DetailText
+    {
+        get
+        {
+            string countText = AppLocalization.Format("Backup_Scope_BindingCount", BindingCount);
+            return !IsGlobal && !string.IsNullOrWhiteSpace(ScopeId) && !string.Equals(ScopeId, DisplayName, StringComparison.OrdinalIgnoreCase)
+                ? $"{ScopeId} · {countText}"
+                : countText;
+        }
+    }
 
     [ObservableProperty]
     private bool _isSelected = true;
@@ -549,7 +558,12 @@ public sealed partial class BackupDialogViewModel : ObservableObject
                 plan.ReplacedScopeCount,
                 plan.CreatedScopeCount,
                 plan.ChangedBindingCount);
-            PreviewDetail = AppLocalization.Get("Backup_Import_MappingsReplaceNote");
+            PreviewDetail = (plan.ReplaceGlobal, plan.AppScopeCount > 0) switch
+            {
+                (true, true) => AppLocalization.Get("Backup_Import_MappingsReplaceNote"),
+                (true, false) => AppLocalization.Get("Backup_Import_MappingsReplaceGlobalOnlyNote"),
+                (false, _) => AppLocalization.Get("Backup_Import_MappingsReplaceAppOnlyNote")
+            };
             foreach (var diff in plan.DiffItems)
             {
                 DiffLines.Add(diff.SummaryLine);

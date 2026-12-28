@@ -152,7 +152,7 @@ public partial class MappingPage : UserControl
 
     private void OpenBackupDialog(BackupDialogMode mode)
     {
-        if (_mappingViewModel is not { SelectedDevice: { } device } vm) return;
+        if (_mappingViewModel is not { CanOpenBackup: true, SelectedDevice: { } device } vm) return;
         var owner = Window.GetWindow(this);
         var mainVm = owner?.DataContext as MainViewModel;
         if (mainVm != null) mainVm.IsModalConfirmationOpen = true;
