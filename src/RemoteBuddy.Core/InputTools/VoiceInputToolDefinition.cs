@@ -49,6 +49,7 @@ public abstract class VoiceInputToolDefinition
     public virtual VoiceTriggerBehavior TriggerBehavior => VoiceTriggerBehavior.StandardHoldOrToggle;
 
     public virtual bool AllowExternalTranscriptionConfirmation => false;
+    public virtual string ExternalTranscriptionConfirmationLabelKey => "Onboarding_Step7_ExternalConfirm";
     public virtual bool AlwaysShowShortcutEditor => false;
     public virtual bool UsesCustomTranscriptionInstructions => false;
 
