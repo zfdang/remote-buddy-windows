@@ -83,7 +83,7 @@ public sealed class SettingsBackupTests : IDisposable
           "kind": "phrases",
           "platform": "macOS",
           "model": "google_streamer_voice_remote",
-          "layout": ["down", "home", "left", "mute", "netflix", "ok", "power", "right", "star", "up", "volume_down", "volume_up", "youtube"],
+          "layout": ["down", "home", "left", "mute", "netflix", "ok", "power", "right", "star", "up", "youtube"],
           "phrases": {
             "entries": [
               { "id": "1", "label": "来自 Mac", "text": "跨平台同步短语" },
@@ -92,7 +92,7 @@ public sealed class SettingsBackupTests : IDisposable
             "bindings": {
               "star": "1"
             },
-            "unassigned": ["down", "home", "left", "mute", "netflix", "ok", "power", "right", "up", "volume_down", "volume_up", "youtube"]
+            "unassigned": ["down", "home", "left", "mute", "netflix", "ok", "power", "right", "up", "youtube"]
           }
         }
         """;
@@ -501,9 +501,11 @@ public sealed class SettingsBackupTests : IDisposable
         Assert.Equal(99, wrongVersion.Version);
 
         // Layout mismatch
-        string badLayoutJson = Encoding.UTF8.GetString(rc001Bytes).Replace("\"power\",", "");
+        var badLayoutEnv = SettingsBackupCodec.Decode(rc001Bytes, BackupKind.Mappings, RemoteModelType.XiaomiRC001);
+        Assert.True(badLayoutEnv.Layout.Remove("power"));
+        byte[] badLayoutBytes = JsonSerializer.SerializeToUtf8Bytes(badLayoutEnv);
         var layoutMismatch = Assert.Throws<BackupErrorException>(() =>
-            SettingsBackupCodec.Decode(Encoding.UTF8.GetBytes(badLayoutJson), BackupKind.Mappings, RemoteModelType.XiaomiRC001));
+            SettingsBackupCodec.Decode(badLayoutBytes, BackupKind.Mappings, RemoteModelType.XiaomiRC001));
         Assert.Equal(BackupErrorCode.LayoutMismatch, layoutMismatch.Code);
     }
 
