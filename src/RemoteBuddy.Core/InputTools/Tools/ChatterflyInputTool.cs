@@ -16,9 +16,6 @@ public sealed class ChatterflyInputTool : VoiceInputToolDefinition
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.HoldToTalk;
     // Chatterfly filters injected SendInput keystrokes, so it requires the USB/IP virtual keyboard.
     public override VoiceShortcutTransport Transport => VoiceShortcutTransport.UsbIpKeyboard;
-    // Command and translation modes act without inserting text into the focused window.
-    public override bool AllowExternalTranscriptionConfirmation => true;
-    public override string ExternalTranscriptionConfirmationLabelKey => "Onboarding_Step7_ExternalConfirm_Chatterfly";
 
     public override VoiceInputToolSetupSteps BuildSetupSteps(VoiceTriggerMode triggerMode) => new(
         AppLocalization.Get(triggerMode == VoiceTriggerMode.HoldToTalk

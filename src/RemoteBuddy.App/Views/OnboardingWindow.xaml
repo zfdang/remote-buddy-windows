@@ -474,7 +474,7 @@
                                  Height="76" Background="{DynamicResource Palette_111}" Foreground="{DynamicResource Palette_FFF}"
                                  FontSize="14" Padding="10" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,12"/>
 
-                        <CheckBox Content="{Binding ExternalConfirmLabel}" IsChecked="{Binding ConfirmExternalTranscription}"
+                        <CheckBox Content="{resources:Loc Onboarding_Step7_ExternalConfirm}" IsChecked="{Binding ConfirmExternalTranscription}"
                                   Visibility="{Binding CanConfirmExternalTranscription, Converter={StaticResource BoolToVisibilityConverter}}"
                                   Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,8"/>
                         <CheckBox Content="{resources:Loc Onboarding_Step7_VerifyConfirm}" IsChecked="{Binding IsTranscriptionVerified}"

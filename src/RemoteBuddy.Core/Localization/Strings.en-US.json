@@ -913,7 +913,6 @@
   "Onboarding_Step7_PressCue_SmartToggle": "Press once to start speaking and press again to stop (or hold and release).",
   "Onboarding_Step7_PressCue_TapToggle": "Press the remote voice button once to start speaking, then press it again to stop.",
   "Onboarding_Step7_ExternalConfirm": "The third-party tool displays results in its own window",
-  "Onboarding_Step7_ExternalConfirm_Chatterfly": "Chatterfly shows the result in its own window or runs a command without inserting text",
   "Onboarding_Step7_VerifyConfirm": "I have verified the transcription result from this voice test",
   "Onboarding_Step7_RecheckAudio": "Recheck Audio",
   "Onboarding_Step7_Help": "Voice Input Help",
