@@ -37,6 +37,11 @@
     <AssemblyMetadata Include="UpdateSigningKeyId" Value="$(UpdateSigningKeyId)" Condition="'$(UpdateSigningKeyId)' != ''" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(UpdateSigningPublicKeyPrevious)' != '' and '$(UpdateSigningKeyIdPrevious)' != ''">
+    <AssemblyMetadata Include="UpdateSigningPublicKeyPrevious" Value="$(UpdateSigningPublicKeyPrevious)" />
+    <AssemblyMetadata Include="UpdateSigningKeyIdPrevious" Value="$(UpdateSigningKeyIdPrevious)" />
+  </ItemGroup>
+
   <Target Name="PublishWindowsRuntimeNotices" AfterTargets="Publish"
           Condition="'$(SelfContained)' == 'true' And $(RuntimeIdentifier.StartsWith('win-'))">
     <ItemGroup>
