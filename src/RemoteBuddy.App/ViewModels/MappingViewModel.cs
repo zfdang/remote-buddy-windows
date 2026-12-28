@@ -1074,7 +1074,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void SelectHoldRepeat()
     {
-        if (!ShowLongPressHoldRepeatOption) return;
+        if (!CanUseRepeat) return;
         SelectAction(ButtonAction.RepeatSingleClick);
     }
 

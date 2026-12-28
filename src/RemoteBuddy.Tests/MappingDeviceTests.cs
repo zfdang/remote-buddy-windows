@@ -1407,10 +1407,12 @@ public class MappingDeviceTests
                 .Single(m => m.Button == RemoteButton.YouTube).GetConfiguredAction(ButtonTrigger.SingleClick);
             Assert.Equal("/id AudioPlaybackDiagnostic", reloaded.Arguments);
 
-            // Long-press hold-repeat warns when SingleClick custom app has arguments
+            // A non-repeatable single click must not replace the existing long press.
             vm.BeginEdit(RemoteButton.YouTube, ButtonTrigger.LongPress);
-            vm.SelectHoldRepeat();
-            Assert.True(vm.ShowRepeatNeedsClickWarning);
+            vm.SelectAction(ButtonAction.Copy);
+            Assert.False(vm.CanUseRepeat);
+            vm.SelectHoldRepeatCommand.Execute(null);
+            Assert.Equal(ButtonAction.Copy, vm.EditingConfiguredAction.Action);
 
             // Reopening SingleClick auto-expands arguments section when non-empty
             vm.BeginEdit(RemoteButton.YouTube, ButtonTrigger.SingleClick);
