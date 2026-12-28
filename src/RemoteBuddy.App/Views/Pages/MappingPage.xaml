@@ -259,11 +259,11 @@
                                   AutomationProperties.Name="{resources:Loc Mapping_AppScopeName}"/>
                     </Grid>
                 </Border>
-                <Grid Grid.Row="1" Margin="0,12">
+                <controls:DetailHeaderGrid Grid.Row="1" Margin="0,12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <ComboBox ItemsSource="{Binding CurrentMappings}" SelectedValuePath="Button" SelectedValue="{Binding EditorKey, Mode=TwoWay}"
                               MinWidth="122" MaxWidth="210" Height="40" FontSize="18" FontWeight="SemiBold"
@@ -293,9 +293,9 @@
                             </Style>
                         </Button.Style>
                     </Button>
-                    <TextBlock Grid.Column="1" Text="{Binding DetailDescription}" Margin="12,0" Foreground="{DynamicResource SecondaryTextBrush}"
+                    <TextBlock x:Name="DetailDescriptionText" Grid.Column="1" Text="{Binding DetailDescription}" Margin="12,0" Foreground="{DynamicResource SecondaryTextBrush}"
                                FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                </Grid>
+                </controls:DetailHeaderGrid>
                 <StackPanel Grid.Row="2">
                     <ItemsControl x:Name="GestureSelector" ItemsSource="{Binding GestureTabs}" Height="64" Margin="-3,0">
                         <ItemsControl.ItemsPanel>

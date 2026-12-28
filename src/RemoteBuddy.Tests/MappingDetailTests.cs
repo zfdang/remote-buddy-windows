@@ -162,6 +162,7 @@ public sealed class MappingDetailTests : IDisposable
                 Assert.Equal(new CornerRadius(0, 8, 8, 8), page.BehaviorPanel.CornerRadius);
                 _vm.ViewGesture(ButtonTrigger.DoubleClick);
                 Assert.Equal(new CornerRadius(8), page.BehaviorPanel.CornerRadius);
+                Assert.True(Bounds(page.DetailDescriptionText).Right > size.Width - 40);
                 _vm.ViewGesture(ButtonTrigger.LongPress);
                 Assert.Equal(new CornerRadius(8, 0, 8, 8), page.BehaviorPanel.CornerRadius);
                 _vm.ViewGesture(ButtonTrigger.SingleClick);
@@ -188,8 +189,12 @@ public sealed class MappingDetailTests : IDisposable
                 _vm.EditorKey = RemoteButton.Back;
                 Assert.Equal(new CornerRadius(0, 0, 8, 8), page.BehaviorPanel.CornerRadius);
                 Assert.Equal(_vm.RestoreSummary, page.RestoreButton.Content);
+                page.RestoreButton.Content = "Reset";
+                var shortDescription = Bounds(page.DetailDescriptionText);
                 page.RestoreButton.Content = new string('W', 60);
                 var narrow = Bounds(page.RestoreButton);
+                var cappedDescription = Bounds(page.DetailDescriptionText);
+                Assert.True(shortDescription.Width > cappedDescription.Width);
                 Assert.True(narrow.Right <= size.Width);
                 size = new Size(1050, 500);
                 var wide = Bounds(page.RestoreButton);
