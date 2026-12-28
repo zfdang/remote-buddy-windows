@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using RemoteBuddy.App.ViewModels;
+using RemoteBuddy.App.Views.Controls;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
@@ -232,7 +233,7 @@ public class VoiceInputModesTests
     }
 
     [Fact]
-    public void VoiceModeShortcuts_GroupByScopeAndOpenExactGesture()
+    public void VoiceModeShortcuts_ListDirectAndCycleMappingsAcrossScopes()
     {
         string dir = Directory.CreateTempSubdirectory("rb-cycle-hint-").FullName;
         string previousLanguage = AppLocalization.LanguageSetting;
@@ -252,13 +253,20 @@ public class VoiceInputModesTests
             var home = device.Mappings.Single(m => m.Button == RemoteButton.Home);
             home.SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction { Action = ButtonAction.CycleVoiceInputMode });
 
-            // Locked long press under DirectPassthrough must be ignored.
+            // Locked double click and long press under DirectPassthrough must be ignored.
+            var existingMode = new ConfiguredButtonAction { Action = ButtonAction.SelectVoiceMode, VoiceModeIndex = 0 };
+            var missingMode = new ConfiguredButtonAction { Action = ButtonAction.SelectVoiceMode, VoiceModeIndex = 4 };
+            var ok = device.Mappings.Single(m => m.Button == RemoteButton.Ok);
+            ok.SetConfiguredAction(ButtonTrigger.LongPress, existingMode);
+            var back = device.Mappings.Single(m => m.Button == RemoteButton.Back);
+            back.SetConfiguredAction(ButtonTrigger.SingleClick, missingMode);
             var up = device.Mappings.Single(m => m.Button == RemoteButton.Up);
             up.SetConfiguredAction(ButtonTrigger.SingleClick, ConfiguredButtonAction.DirectPassthrough);
+            up.SetConfiguredAction(ButtonTrigger.DoubleClick, missingMode.Clone());
             up.SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction { Action = ButtonAction.CycleVoiceInputMode });
 
-            // Per-app override must not appear in the global mode-switch hint.
-            device.ApplicationButtonProfiles.Add(new ApplicationButtonProfile
+            // Per-app overrides should appear under their app scope without duplicating inherited global gestures.
+            var app = new ApplicationButtonProfile
             {
                 ExecutablePath = @"C:\Apps\Example.exe",
                 Overrides =
@@ -267,9 +275,15 @@ public class VoiceInputModesTests
                     {
                         Button = RemoteButton.Back,
                         DoubleClick = new ConfiguredButtonAction { Action = ButtonAction.CycleVoiceInputMode }
+                    },
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Home,
+                        LongPress = missingMode.Clone()
                     }
                 ]
-            });
+            };
+            device.ApplicationButtonProfiles.Add(app);
 
             config.Update(cfg =>
             {
@@ -277,15 +291,11 @@ public class VoiceInputModesTests
                 cfg.SelectedDeviceId = device.Id;
             });
 
-            var direct = new ConfiguredButtonAction { Action = ButtonAction.SelectVoiceMode, VoiceModeIndex = 4 };
-            var back = device.Mappings.Single(m => m.Button == RemoteButton.Back);
-            back.SetConfiguredAction(ButtonTrigger.SingleClick, direct);
-            var app = Assert.Single(device.ApplicationButtonProfiles);
-            app.Overrides.Add(new ButtonMapping { Button = RemoteButton.Home, LongPress = direct.Clone() });
-
             // No mode means only the initial setup hint is visible.
             using var vmEmpty = new IntegrationsViewModel(config, getSelectedDevice: () => device);
             Assert.False(vmEmpty.HasShortcuts);
+            Assert.Empty(vmEmpty.VoiceModeShortcuts);
+            Assert.Empty(vmEmpty.VoiceModeShortcutItems);
 
             config.Update(cfg => cfg.VoiceInputModes.Save(new VoiceInputMode
             {
@@ -294,53 +304,120 @@ public class VoiceInputModesTests
                 Shortcut = "Ctrl+F5"
             }, 0));
 
-            AppLocalization.SetLanguage(AppLocalization.ChineseCode);
-            var mapping = new MappingViewModel(config);
-            string? page = null;
-            using var vm = new IntegrationsViewModel(config, navigate: name => page = name,
-                getSelectedDevice: () => device, openMappingShortcut: mapping.OpenVoiceModeShortcut);
+            using var vm = new IntegrationsViewModel(config, getSelectedDevice: () => device);
+            var expected = new[]
+            {
+                new VoiceModeShortcut(null, RemoteButton.Home, ButtonTrigger.LongPress, ButtonAction.CycleVoiceInputMode, null),
+                new VoiceModeShortcut(null, RemoteButton.Ok, ButtonTrigger.LongPress, ButtonAction.SelectVoiceMode, 0),
+                new VoiceModeShortcut(null, RemoteButton.Back, ButtonTrigger.SingleClick, ButtonAction.SelectVoiceMode, 4),
+                new VoiceModeShortcut(app, RemoteButton.Back, ButtonTrigger.DoubleClick, ButtonAction.CycleVoiceInputMode, null),
+                new VoiceModeShortcut(app, RemoteButton.Home, ButtonTrigger.LongPress, ButtonAction.SelectVoiceMode, 4)
+            };
             Assert.True(vm.HasShortcuts);
-            var global = Assert.IsType<VoiceModeShortcutScope>(vm.GlobalShortcuts);
-            Assert.Equal(2, global.Groups.Count);
-            Assert.Equal(AppLocalization.Get("VoiceMode_Shortcuts_Cycle"), global.Groups[0].Title);
-            var cycle = Assert.Single(global.Groups[0].Shortcuts);
-            Assert.Null(cycle.Profile);
-            Assert.Equal(RemoteButton.Home, cycle.Button);
-            Assert.Equal(ButtonTrigger.LongPress, cycle.Trigger);
-            Assert.Equal(
-                $"{RemoteButtonMetadata.GetDisplayName(RemoteButton.Home)} · {AppLocalization.Get("Trigger_Long")}",
-                cycle.DisplayLabel);
-            Assert.Equal(4, Assert.Single(global.Groups[1].Shortcuts).VoiceModeIndex);
-            Assert.Contains(AppLocalization.Get("VoiceMode_Unavailable"), global.Groups[1].Title);
+            Assert.Equal(expected, vm.VoiceModeShortcuts);
+            Assert.Equal(6, vm.VoiceModeShortcutItems.Count);
 
-            var appScope = Assert.Single(vm.ApplicationShortcuts);
-            Assert.Equal(2, appScope.Groups.Count);
-            var appCycle = Assert.Single(appScope.Groups[0].Shortcuts);
-            Assert.Equal(RemoteButton.Back, appCycle.Button);
-            Assert.Single(appScope.Groups[1].Shortcuts); // no duplicate of inherited Back single click
-            vm.OpenMappingCommand.Execute(appCycle);
-            Assert.Equal("Mapping", page);
-            Assert.Same(app, mapping.SelectedApplicationScope?.Profile);
-            Assert.Equal(RemoteButton.Back, mapping.EditingButton);
-            Assert.Equal(ButtonTrigger.DoubleClick, mapping.EditingTrigger);
+            var modes = config.Current.VoiceInputModes;
+            var globalCycle = vm.VoiceModeShortcuts[0];
+            var globalExisting = vm.VoiceModeShortcuts[1];
+            var globalMissing = vm.VoiceModeShortcuts[2];
+            var appCycle = vm.VoiceModeShortcuts[3];
 
-            mapping.CloseEditor();
-            vm.OpenMappingCommand.Execute(cycle);
-            Assert.Null(mapping.SelectedApplicationScope?.Profile);
-            Assert.Equal(RemoteButton.Home, mapping.EditingButton);
-            Assert.Equal(ButtonTrigger.LongPress, mapping.EditingTrigger);
+            foreach (string language in new[] { AppLocalization.ChineseCode, AppLocalization.EnglishCode })
+            {
+                AppLocalization.SetLanguage(language);
+                vm.RefreshLocalization();
 
-            AppLocalization.SetLanguage(AppLocalization.EnglishCode);
-            vm.RefreshLocalization();
-            Assert.Equal(AppLocalization.Get("VoiceMode_Shortcuts_Cycle"), vm.GlobalShortcuts!.Groups[0].Title);
-            Assert.Equal(
-                $"{RemoteButtonMetadata.GetDisplayName(RemoteButton.Home)} · {AppLocalization.Get("Trigger_Long")}",
-                Assert.Single(vm.GlobalShortcuts.Groups[0].Shortcuts).DisplayLabel);
+                Assert.Equal(AppLocalization.Get("Mapping_AppScope_All"), globalCycle.ScopeTitle);
+                Assert.Equal("Example", appCycle.ScopeTitle);
+                Assert.Equal(
+                    $"{RemoteButtonMetadata.GetDisplayName(RemoteButton.Home)} · {AppLocalization.Get("Trigger_Long")}",
+                    globalCycle.DisplayLabel);
+                Assert.Equal(AppLocalization.Get("VoiceMode_Shortcuts_Cycle"), globalCycle.GetTargetTitle(modes));
+                Assert.Equal(modes.Entries[0].DisplayName, globalExisting.GetTargetTitle(modes));
+                Assert.Contains(AppLocalization.Get("VoiceMode_Unavailable"), globalMissing.GetTargetTitle(modes));
+
+                string actionName = AppLocalization.Get("Action_SelectVoiceMode");
+                Assert.Equal(actionName,
+                    new VoiceModeShortcut(null, RemoteButton.Home, ButtonTrigger.LongPress, ButtonAction.SelectVoiceMode, null)
+                        .GetTargetTitle(modes));
+                Assert.Equal(actionName,
+                    new VoiceModeShortcut(null, RemoteButton.Home, ButtonTrigger.LongPress, ButtonAction.SelectVoiceMode, VoiceInputModes.Limit + 1)
+                        .GetTargetTitle(modes));
+
+                Assert.Equal(AppLocalization.Get("VoiceMode_Shortcuts"), vm.VoiceModeShortcutsPrefix);
+                var prefixItem = vm.VoiceModeShortcutItems[0];
+                Assert.False(prefixItem.IsPill);
+                Assert.Equal(AppLocalization.Get("VoiceMode_Shortcuts"), prefixItem.PrefixText);
+
+                var pillItem = vm.VoiceModeShortcutItems[1];
+                Assert.True(pillItem.IsPill);
+                Assert.Equal(globalCycle.ScopeTitle, pillItem.ScopeTitle);
+                Assert.Equal(globalCycle.DisplayLabel, pillItem.GestureLabel);
+                Assert.Equal(globalCycle.GetTargetTitle(modes), pillItem.TargetTitle);
+                Assert.Equal(globalCycle, pillItem.Shortcut);
+            }
+
+            // When multiple remotes are configured, the prefix includes the active remote name.
+            config.Update(cfg => cfg.Devices.Add(new RemoteDevice
+            {
+                Id = "second-remote",
+                Name = "Living Room Remote",
+                ModelType = RemoteModelType.GoogleG9N9N
+            }));
+            foreach (string language in new[] { AppLocalization.ChineseCode, AppLocalization.EnglishCode })
+            {
+                AppLocalization.SetLanguage(language);
+                vm.RefreshVoiceModeShortcuts();
+                string expectedPrefix = AppLocalization.Format("VoiceMode_Shortcuts_Remote", device.DisplayName);
+                Assert.Equal(expectedPrefix, vm.VoiceModeShortcutsPrefix);
+                Assert.Equal(expectedPrefix, vm.VoiceModeShortcutItems[0].PrefixText);
+            }
         }
         finally
         {
             AppLocalization.SetLanguage(previousLanguage);
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void ClampedWrapPanel_ClampsWideChildrenAndWrapsRows()
+    {
+        Exception? threadEx = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var panel = new ClampedWrapPanel { HorizontalSpacing = 6, VerticalSpacing = 8 };
+                var wide = new System.Windows.Controls.Border { Width = 260, Height = 20 };
+                var second = new System.Windows.Controls.Border { Width = 90, Height = 24 };
+                var third = new System.Windows.Controls.Border { Width = 90, Height = 20 };
+                panel.Children.Add(wide);
+                panel.Children.Add(second);
+                panel.Children.Add(third);
+
+                panel.Measure(new System.Windows.Size(200, double.PositiveInfinity));
+                Assert.Equal(200, panel.DesiredSize.Width);
+                Assert.Equal(20 + 8 + 24, panel.DesiredSize.Height);
+
+                panel.Arrange(new System.Windows.Rect(0, 0, 200, panel.DesiredSize.Height));
+                Assert.Equal(new System.Windows.Rect(0, 0, 200, 20),
+                    System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(wide));
+                Assert.Equal(new System.Windows.Rect(0, 28, 90, 24),
+                    System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(second));
+                Assert.Equal(new System.Windows.Rect(96, 30, 90, 20),
+                    System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(third));
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (threadEx != null) throw threadEx;
     }
 }

@@ -661,9 +661,21 @@ public partial class RemoteDevice : ObservableObject
 
     public List<ApplicationButtonProfile> ApplicationButtonProfiles { get; set; } = [];
 
-    public IEnumerable<VoiceModeShortcut> GetVoiceModeShortcuts(ApplicationButtonProfile? profile = null)
+    public IReadOnlyList<VoiceModeShortcut> GetVoiceModeShortcuts()
+    {
+        var result = new List<VoiceModeShortcut>();
+        AppendVoiceModeShortcuts(result, null);
+        foreach (var profile in ApplicationButtonProfiles)
+        {
+            AppendVoiceModeShortcuts(result, profile);
+        }
+        return result;
+    }
+
+    private void AppendVoiceModeShortcuts(List<VoiceModeShortcut> result, ApplicationButtonProfile? profile)
     {
         ButtonTrigger[] triggers = [ButtonTrigger.SingleClick, ButtonTrigger.DoubleClick, ButtonTrigger.LongPress];
+        var matches = new List<VoiceModeShortcut>();
         foreach (var placement in Definition.MappingCanvas.ButtonPlacements)
         {
             var button = placement.Button;
@@ -678,9 +690,11 @@ public partial class RemoteDevice : ObservableObject
                 var action = mapping.GetEffectiveAction(trigger);
                 if (action.Action is not (ButtonAction.CycleVoiceInputMode or ButtonAction.SelectVoiceMode)) continue;
                 if (profile != null && action.Equals(inherited.GetConfiguredAction(trigger))) continue;
-                yield return new VoiceModeShortcut(this, profile, button, trigger, action.Action, action.VoiceModeIndex);
+                matches.Add(new VoiceModeShortcut(profile, button, trigger, action.Action, action.VoiceModeIndex));
             }
         }
+        result.AddRange(matches.OrderBy(item =>
+            item.Action == ButtonAction.CycleVoiceInputMode ? -1 : item.VoiceModeIndex ?? int.MaxValue));
     }
 
     public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath) =>

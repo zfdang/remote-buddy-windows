@@ -778,8 +778,18 @@ public sealed class IntegrationToolCardViewModel
     public override string ToString() => Title;
 }
 
-public sealed record VoiceModeShortcutGroup(string Title, IReadOnlyList<VoiceModeShortcut> Shortcuts);
-public sealed record VoiceModeShortcutScope(string Title, IReadOnlyList<VoiceModeShortcutGroup> Groups);
+public sealed record VoiceModeShortcutSummaryItem(
+    bool IsPill,
+    string PrefixText = "",
+    string ScopeTitle = "",
+    string GestureLabel = "",
+    string TargetTitle = "",
+    VoiceModeShortcut? Shortcut = null)
+{
+    public string AccessibilityText => IsPill
+        ? $"{ScopeTitle} · {GestureLabel} → {TargetTitle}"
+        : PrefixText;
+}
 
 public sealed class VoiceInputModeCardViewModel
 {
@@ -825,11 +835,10 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
     public ObservableCollection<VoiceInputModeCardViewModel> VoiceModes { get; } = [];
     public ObservableCollection<IntegrationToolCardViewModel> StandardToolCards { get; } = [];
     public ObservableCollection<IntegrationToolCardViewModel> FullWidthToolCards { get; } = [];
-    public VoiceModeShortcutScope? GlobalShortcuts { get; private set; }
-    public IReadOnlyList<VoiceModeShortcutScope> ApplicationShortcuts { get; private set; } = [];
-    public string ShortcutDeviceName { get; private set; } = string.Empty;
-    public bool HasApplicationShortcuts => ApplicationShortcuts.Count > 0;
-    public bool HasShortcuts => GlobalShortcuts != null || HasApplicationShortcuts;
+    public IReadOnlyList<VoiceModeShortcut> VoiceModeShortcuts { get; private set; } = [];
+    public string VoiceModeShortcutsPrefix { get; private set; } = string.Empty;
+    public IReadOnlyList<VoiceModeShortcutSummaryItem> VoiceModeShortcutItems { get; private set; } = [];
+    public bool HasShortcuts => VoiceModeShortcuts.Count > 0;
 
     public bool HasVoiceModes => VoiceModes.Count > 0;
     public bool IsVoiceConfigurationBusy => _isVoiceBusy?.Invoke() == true;
@@ -887,7 +896,6 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
 
     private readonly Action<WizardMode>? _openWizard;
     private readonly Action<int?>? _openIntegrationWizard;
-    private readonly Action<VoiceModeShortcut?>? _openMappingShortcut;
     private readonly Action<int>? _activateVoiceMode;
     private readonly Action<int>? _deleteVoiceMode;
     private readonly Func<bool>? _isVoiceBusy;
@@ -907,13 +915,11 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         Action<int>? activateVoiceMode = null,
         Action<int>? deleteVoiceMode = null,
         Func<bool>? isVoiceBusy = null,
-        Func<RemoteDevice?>? getSelectedDevice = null,
-        Action<VoiceModeShortcut?>? openMappingShortcut = null)
+        Func<RemoteDevice?>? getSelectedDevice = null)
     {
         _config = config;
         _openWizard = openWizard;
         _openIntegrationWizard = openIntegrationWizard;
-        _openMappingShortcut = openMappingShortcut;
         _activateVoiceMode = activateVoiceMode;
         _deleteVoiceMode = deleteVoiceMode;
         _isVoiceBusy = isVoiceBusy;
@@ -1123,47 +1129,41 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
     public void RefreshVoiceModeShortcuts()
     {
         var device = _getSelectedDevice?.Invoke() ?? _config.Current.ResolveSelectedDevice();
-        ShortcutDeviceName = device?.DisplayName ?? string.Empty;
-        GlobalShortcuts = null;
-        var apps = new List<VoiceModeShortcutScope>();
-        if (HasVoiceModes && device != null)
+        VoiceModeShortcutsPrefix = _config.Current.Devices.Count > 1 && device != null
+            ? AppLocalization.Format("VoiceMode_Shortcuts_Remote", device.DisplayName)
+            : AppLocalization.Get("VoiceMode_Shortcuts");
+        VoiceModeShortcuts = HasVoiceModes && device != null
+            ? device.GetVoiceModeShortcuts()
+            : [];
+
+        if (VoiceModeShortcuts.Count == 0)
         {
-            GlobalShortcuts = BuildShortcutScope(device, null, AppLocalization.Get("Mapping_AppScope_All"));
-            foreach (var profile in device.ApplicationButtonProfiles)
-            {
-                var name = System.IO.Path.GetFileNameWithoutExtension(profile.ExecutablePath);
-                if (BuildShortcutScope(device, profile, name) is { } scope)
-                    apps.Add(scope);
-            }
+            VoiceModeShortcutItems = [];
         }
-        ApplicationShortcuts = apps;
-        OnPropertyChanged(nameof(ShortcutDeviceName));
-        OnPropertyChanged(nameof(GlobalShortcuts));
-        OnPropertyChanged(nameof(ApplicationShortcuts));
-        OnPropertyChanged(nameof(HasApplicationShortcuts));
+        else
+        {
+            var items = new List<VoiceModeShortcutSummaryItem>(VoiceModeShortcuts.Count + 1)
+            {
+                new(IsPill: false, PrefixText: VoiceModeShortcutsPrefix)
+            };
+            var modes = _config.Current.VoiceInputModes;
+            foreach (var shortcut in VoiceModeShortcuts)
+            {
+                items.Add(new VoiceModeShortcutSummaryItem(
+                    IsPill: true,
+                    ScopeTitle: shortcut.ScopeTitle,
+                    GestureLabel: shortcut.DisplayLabel,
+                    TargetTitle: shortcut.GetTargetTitle(modes),
+                    Shortcut: shortcut));
+            }
+            VoiceModeShortcutItems = items;
+        }
+
+        OnPropertyChanged(nameof(VoiceModeShortcuts));
+        OnPropertyChanged(nameof(VoiceModeShortcutsPrefix));
+        OnPropertyChanged(nameof(VoiceModeShortcutItems));
         OnPropertyChanged(nameof(HasShortcuts));
         OnPropertyChanged(nameof(VoiceModesHintText));
-    }
-
-    private VoiceModeShortcutScope? BuildShortcutScope(RemoteDevice device, ApplicationButtonProfile? profile, string name)
-    {
-        var groups = device.GetVoiceModeShortcuts(profile)
-            .GroupBy(item => (item.Action, item.VoiceModeIndex))
-            .OrderBy(group => group.Key.Action == ButtonAction.CycleVoiceInputMode ? -1 : group.Key.VoiceModeIndex ?? int.MaxValue)
-            .Select(group => new VoiceModeShortcutGroup(
-                group.Key.Action == ButtonAction.CycleVoiceInputMode
-                    ? AppLocalization.Get("VoiceMode_Shortcuts_Cycle")
-                    : ButtonActionCatalog.VoiceModeSummary(group.Key.VoiceModeIndex, _config.Current.VoiceInputModes),
-                group.ToList()))
-            .ToList();
-        return groups.Count == 0 ? null : new VoiceModeShortcutScope(name, groups);
-    }
-
-    [RelayCommand]
-    private void OpenMapping(VoiceModeShortcut? shortcut)
-    {
-        _navigate?.Invoke("Mapping");
-        _openMappingShortcut?.Invoke(shortcut);
     }
 
     internal void RefreshLocalization() => Reload();
