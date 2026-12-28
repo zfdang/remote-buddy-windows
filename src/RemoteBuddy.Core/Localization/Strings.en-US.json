@@ -92,6 +92,7 @@
   "VoiceMode_Unavailable": "Unavailable",
   "Action_SelectVoiceMode": "Switch to a Specific Voice Mode",
   "VoiceMode_Target": "Target mode",
+  "VoiceMode_Choose": "Choose a mode",
   "VoiceMode_TargetSummary": "Switch to Mode {0} · {1}",
   "VoiceMode_Hint_MappedPrefix": "Switch shortcut:",
   "VoiceMode_Hint_MappedSuffix": "The selected mode stays active.",

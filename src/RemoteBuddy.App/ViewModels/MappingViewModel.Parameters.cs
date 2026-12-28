@@ -24,11 +24,17 @@ public partial class MappingViewModel
         or ButtonAction.CustomShortcutSequence or ButtonAction.OpenCustomApplication
         or ButtonAction.TextSnippet or ButtonAction.OpenUrl or ButtonAction.SelectVoiceMode;
 
-    public bool ShowVoiceModeEditor => SelectedCategory == ButtonActionCategory.Voice &&
+    public bool ShowVoiceModeEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked &&
+        SelectedCategory == ButtonActionCategory.Voice &&
         _edit?.Field.Action == ButtonAction.SelectVoiceMode;
 
     public string[] VoiceModeChoices => _config.Current.VoiceInputModes.Entries
         .Select((mode, index) => $"{index + 1} · {mode.DisplayName}").ToArray();
+
+    public bool HasVoiceModeChoices => _config.Current.VoiceInputModes.Entries.Count > 0;
+    public bool ShowVoiceModePlaceholder => TargetVoiceModeIndex < 0;
+    public string VoiceModePlaceholder => AppLocalization.Get(
+        _edit?.Field.Configured.VoiceModeIndex == null ? "VoiceMode_Choose" : "VoiceMode_Unavailable");
 
     public int TargetVoiceModeIndex
     {
@@ -42,6 +48,8 @@ public partial class MappingViewModel
             next.VoiceModeIndex = value;
             edit.Field.SetConfigured(next);
             OnPropertyChanged();
+            OnPropertyChanged(nameof(ShowVoiceModePlaceholder));
+            OnPropertyChanged(nameof(VoiceModePlaceholder));
         }
     }
 

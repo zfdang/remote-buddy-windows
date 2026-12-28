@@ -92,6 +92,7 @@
   "VoiceMode_Unavailable": "不可用",
   "Action_SelectVoiceMode": "切换到指定语音集成模式",
   "VoiceMode_Target": "目标模式",
+  "VoiceMode_Choose": "请选择模式",
   "VoiceMode_TargetSummary": "切换到模式 {0} · {1}",
   "VoiceMode_Hint_MappedPrefix": "当前切换按键：",
   "VoiceMode_Hint_MappedSuffix": "切换后持续生效。",

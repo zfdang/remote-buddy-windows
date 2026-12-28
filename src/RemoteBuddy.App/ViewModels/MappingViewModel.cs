@@ -1927,6 +1927,9 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowVoiceModeEditor));
         OnPropertyChanged(nameof(VoiceModeChoices));
         OnPropertyChanged(nameof(TargetVoiceModeIndex));
+        OnPropertyChanged(nameof(HasVoiceModeChoices));
+        OnPropertyChanged(nameof(ShowVoiceModePlaceholder));
+        OnPropertyChanged(nameof(VoiceModePlaceholder));
         OnPropertyChanged(nameof(ShowOpenUrlEditor));
         OnPropertyChanged(nameof(ShowTextSnippetEditor));
         OnPropertyChanged(nameof(ShowCustomApplicationEditor));

@@ -61,11 +61,15 @@ public sealed class MappingDetailTests : IDisposable
         var original = vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).Clone();
         vm.SelectAction(option.Action);
         Assert.True(vm.ShowVoiceModeEditor);
+        Assert.True(vm.HasVoiceModeChoices);
+        Assert.True(vm.ShowVoiceModePlaceholder);
+        Assert.Equal(AppLocalization.Get("VoiceMode_Choose"), vm.VoiceModePlaceholder);
         Assert.Equal(new[] { "1 · 豆包翻译", "2 · 豆包整理" }, vm.VoiceModeChoices);
         Assert.False(vm.CanApplyForm);
         vm.TargetVoiceModeIndex = 4;
         Assert.False(vm.CanApplyForm);
         vm.TargetVoiceModeIndex = 0;
+        Assert.False(vm.ShowVoiceModePlaceholder);
         Assert.True(vm.CanApplyForm);
         vm.CancelForm();
         Assert.Equal(original, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick));
@@ -81,6 +85,22 @@ public sealed class MappingDetailTests : IDisposable
         Assert.Equal(1, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.LongPress).VoiceModeIndex);
         vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
         Assert.Equal(0, vm.TargetVoiceModeIndex);
+        Assert.False(vm.ShowVoiceModePlaceholder);
+
+        // A saved direct mode whose slot no longer exists displays the Unavailable placeholder.
+        config.Current.Devices[0].Mappings
+            .Single(m => m.Button == RemoteButton.Back)
+            .SetConfiguredAction(ButtonTrigger.DoubleClick, new ConfiguredButtonAction
+            {
+                Action = ButtonAction.SelectVoiceMode,
+                VoiceModeIndex = 4
+            });
+        vm.LoadMappings();
+        vm.BeginEdit(RemoteButton.Back, ButtonTrigger.DoubleClick);
+        Assert.True(vm.ShowVoiceModeEditor);
+        Assert.Equal(-1, vm.TargetVoiceModeIndex);
+        Assert.True(vm.ShowVoiceModePlaceholder);
+        Assert.Equal(AppLocalization.Get("VoiceMode_Unavailable"), vm.VoiceModePlaceholder);
     }
 
     [Fact]
