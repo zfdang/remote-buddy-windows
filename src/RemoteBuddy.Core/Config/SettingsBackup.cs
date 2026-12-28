@@ -882,12 +882,20 @@ public static class SettingsBackupCodec
                 CommonPhrase? newEntry = draftEntriesById.TryGetValue(targetId, out var ne) ? ne : null;
                 if (!string.Equals(oldEntry?.Text, newEntry?.Text, StringComparison.Ordinal))
                 {
+                    string oldDisplay = oldEntry?.Label ?? unassignedText;
+                    string newDisplay = newEntry?.Label ?? unassignedText;
+                    if (oldEntry != null && newEntry != null &&
+                        string.Equals(oldEntry.Label, newEntry.Label, StringComparison.Ordinal))
+                    {
+                        oldDisplay = FormatPhraseTextPreview(oldEntry.Text);
+                        newDisplay = FormatPhraseTextPreview(newEntry.Text);
+                    }
                     changedKeys.Add(v1Key);
                     bindingChanges.Add(new PhraseBindingChange(
                         v1Key,
                         BackupButtonKeys.DisplayNameForV1Key(v1Key),
-                        oldEntry?.Label ?? unassignedText,
-                        newEntry?.Label ?? unassignedText));
+                        oldDisplay,
+                        newDisplay));
                 }
             }
             else if (unassignedSet.Contains(v1Key))
@@ -977,5 +985,11 @@ public static class SettingsBackupCodec
             return false;
         }
         return false;
+    }
+
+    private static string FormatPhraseTextPreview(string text)
+    {
+        string singleLine = text.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
+        return singleLine.Length > 24 ? singleLine[..23] + "…" : singleLine;
     }
 }

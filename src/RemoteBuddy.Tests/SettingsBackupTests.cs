@@ -31,7 +31,7 @@ public sealed class SettingsBackupTests : IDisposable
         var source = new CommonPhraseStore(Path.Combine(_tempDir, "phrases-src.json"));
         string starId = source.SavePhrase(new CommonPhrase { Label = "星标", Text = "星标短语 " }, null);
         source.Assign(RemoteButton.Custom, starId);
-        source.Assign(RemoteButton.Home, null);
+        source.Unassign(RemoteButton.Home);
 
         byte[] exported = SettingsBackupCodec.EncodePhrases(source.Archive, RemoteModelType.GoogleGY3LE);
         string json = Encoding.UTF8.GetString(exported);
