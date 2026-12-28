@@ -1420,7 +1420,8 @@ public partial class MappingViewModel : ObservableObject
             single,
             ResolveCustomApplicationName,
             detailed,
-            SelectedDevice?.ModelType);
+            SelectedDevice?.ModelType,
+            _config.Current.VoiceInputModes);
     }
 
     private string? ResolveCustomApplicationName(string? profileId)
@@ -1830,14 +1831,16 @@ public partial class MappingViewModel : ObservableObject
 
         var installedApps = _installedAppsOverride ?? WindowsApplicationLauncher.DetectInstalledPresetApplications();
         var currentAction = EditingConfiguredAction.Action;
-        var pickerActions = ButtonActionCatalog.GetPickerActions(installedApps, currentAction, btn, trig, modelType);
+        var modes = _config.Current.VoiceInputModes;
+        var pickerActions = ButtonActionCatalog.GetPickerActions(
+            installedApps, currentAction, btn, trig, modelType, modes.Entries.Count);
 
         OnPropertyChanged(nameof(ActionCategories));
         foreach (var action in pickerActions.OrderByDescending(a => a == ButtonAction.OpenCustomApplication))
         {
             var preset = ButtonActionCatalog.GetPresetApplication(action);
             bool available = preset == null || installedApps.Contains(preset.Value);
-            string title = ButtonActionCatalog.GetDisplayName(action) + (available ? string.Empty : AppLocalization.Get("Mapping_NotInstalledSuffix"));
+            string title = ButtonActionCatalog.GetDisplayName(action, modes) + (available ? string.Empty : AppLocalization.Get("Mapping_NotInstalledSuffix"));
             string? badge = action == ButtonAction.DirectPassthrough
                 ? ButtonActionCatalog.GetDirectPassthroughBadgeLabel(btn, modelType, EditingSingleClick)
                 : ButtonActionCatalog.GetShortcutBadge(action);

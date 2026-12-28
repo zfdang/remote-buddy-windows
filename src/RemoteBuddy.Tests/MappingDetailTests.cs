@@ -33,6 +33,33 @@ public sealed class MappingDetailTests : IDisposable
     }
 
     [Fact]
+    public void VoiceModeChoiceIsSearchableAndSavesTheNumberedAction()
+    {
+        var config = new ConfigService(_path);
+        config.Current.Devices.Add(new RemoteDevice
+        {
+            Id = "voice", ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+        });
+        config.Current.SelectedDeviceId = "voice";
+        Assert.True(config.Current.VoiceInputModes.Save(new VoiceInputMode
+        {
+            Tool = TargetInputTool.DoubaoInput, Shortcut = "Ctrl+F8", Name = "豆包翻译"
+        }, 0));
+        var vm = new MappingViewModel(config);
+        vm.SetInstalledApplicationsForTest(new HashSet<PresetApplication>());
+        vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
+        vm.SelectCategory(ButtonActionCategory.Voice);
+        Assert.Equal(new[] { ButtonAction.CycleVoiceInputMode, ButtonAction.SelectVoiceMode1 },
+            vm.VisibleActionOptions.Select(item => item.Action));
+        vm.ActionSearch = "豆包翻译";
+        var option = Assert.Single(vm.VisibleActionOptions);
+        vm.SelectAction(option.Action);
+        Assert.Contains("豆包翻译", vm.GetActionSummary(RemoteButton.Back, ButtonTrigger.SingleClick));
+        Assert.Equal(ButtonAction.SelectVoiceMode1, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).Action);
+    }
+
+    [Fact]
     public void BehaviorSwitchesLeaveOtherGesturesIntact()
     {
         _vm.BeginEdit(RemoteButton.Up, ButtonTrigger.DoubleClick);

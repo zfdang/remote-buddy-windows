@@ -75,7 +75,7 @@ public sealed record CycleVoiceInputModeBinding(RemoteButton Button, ButtonTrigg
 /// </summary>
 public sealed class VoiceInputModes : IEquatable<VoiceInputModes>
 {
-    public const int Limit = 3;
+    public const int Limit = 5;
 
     public List<VoiceInputMode> Entries { get; set; } = [];
     public int ActiveIndex { get; set; }

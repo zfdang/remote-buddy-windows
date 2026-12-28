@@ -106,7 +106,8 @@ public partial class MappingViewModel
         EditingButton is { } key && EditingTrigger is { } trigger
         ? AppLocalization.Get("Mapping_Retained") + " · " + ButtonActionCatalog.FormatActionSummary(
             key, trigger, GetConfiguredAction(key, trigger), ConfiguredButtonAction.Disabled,
-            ResolveCustomApplicationName, detailed: true, modelType: SelectedDevice?.ModelType)
+            ResolveCustomApplicationName, detailed: true, modelType: SelectedDevice?.ModelType,
+            voiceModes: _config.Current.VoiceInputModes)
         : "";
 
     public string RestoreSummary
@@ -116,7 +117,8 @@ public partial class MappingViewModel
             if (EditingButton is not { } key || EditingTrigger is not { } trigger || SelectedDevice == null) return "";
             var fallback = FallbackAction(SelectedDevice, key, trigger);
             return RestoreEditingActionLabel + " · " + ButtonActionCatalog.FormatActionSummary(
-                key, trigger, fallback, ConfiguredButtonAction.Disabled, ResolveCustomApplicationName);
+                key, trigger, fallback, ConfiguredButtonAction.Disabled, ResolveCustomApplicationName,
+                voiceModes: _config.Current.VoiceInputModes);
         }
     }
 

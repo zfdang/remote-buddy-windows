@@ -113,7 +113,12 @@ public enum ButtonAction
     OpenUrl = 141,
     [JsonStringEnumMemberName("TemporaryVoiceShortcut")]
     CycleVoiceInputMode = 142,
-    CustomShortcutSequence = 143
+    CustomShortcutSequence = 143,
+    SelectVoiceMode1 = 144,
+    SelectVoiceMode2 = 145,
+    SelectVoiceMode3 = 146,
+    SelectVoiceMode4 = 147,
+    SelectVoiceMode5 = 148
 }
 
 public static class ShortcutSequenceDelayPolicy
@@ -375,10 +380,17 @@ public static class CustomActionUrlPolicy
 
 public static class ButtonActionCatalog
 {
+    // Mappings follow the numbered positions, independent of mode names and shortcuts.
+    public static int? VoiceModeIndex(ButtonAction action) =>
+        action is >= ButtonAction.SelectVoiceMode1 and <= ButtonAction.SelectVoiceMode5
+            ? (int)action - (int)ButtonAction.SelectVoiceMode1
+            : null;
+
     public static bool UsesShortcut(ButtonAction action) =>
         action is ButtonAction.CustomShortcut or ButtonAction.CustomShortcutSequence;
 
     public static bool CanRepeatOnHold(ButtonAction action) =>
+        VoiceModeIndex(action) == null &&
         action is not (ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough or
             ButtonAction.SystemPower or ButtonAction.ToggleVoice or ButtonAction.CycleVoiceInputMode or
             ButtonAction.CustomShortcutSequence);
@@ -389,7 +401,7 @@ public static class ButtonActionCatalog
         !(configured.Action == ButtonAction.OpenCustomApplication &&
           !string.IsNullOrWhiteSpace(configured.Arguments));
 
-    public static bool ShowsSuccessFeedback(ButtonAction action) => action is not (
+    public static bool ShowsSuccessFeedback(ButtonAction action) => VoiceModeIndex(action) == null && action is not (
         ButtonAction.Disabled or
         ButtonAction.DirectPassthrough or
         ButtonAction.RepeatSingleClick or
@@ -564,6 +576,7 @@ public static class ButtonActionCatalog
                 ButtonAction.SystemPower => ButtonActionCategory.SystemAndMedia,
             ButtonAction.OpenCommonPhrases or ButtonAction.TextSnippet => ButtonActionCategory.CommonPhrases,
             ButtonAction.CycleVoiceInputMode => ButtonActionCategory.Voice,
+            _ when VoiceModeIndex(action) != null => ButtonActionCategory.Voice,
             ButtonAction.OpenUrl => ButtonActionCategory.Links,
             ButtonAction.CustomShortcut or ButtonAction.CustomShortcutSequence or ButtonAction.RepeatSingleClick => ButtonActionCategory.Custom,
             _ => ButtonActionCategory.BasicKeys
@@ -582,6 +595,16 @@ public static class ButtonActionCatalog
         ButtonActionCategory.Links => AppLocalization.Get("Category_Links"),
         _ => category.ToString()
     };
+
+    public static string GetDisplayName(ButtonAction action, VoiceInputModes modes)
+    {
+        string title = GetDisplayName(action);
+        if (VoiceModeIndex(action) is not int index) return title;
+        string name = index < modes.Entries.Count
+            ? modes.Entries[index].DisplayName
+            : AppLocalization.Get("VoiceMode_Unavailable");
+        return $"{title} · {name}";
+    }
 
     public static string GetDisplayName(ButtonAction action) => action switch
     {
@@ -660,6 +683,7 @@ public static class ButtonActionCatalog
         ButtonAction.CustomShortcut => AppLocalization.Get("Action_CustomShortcut"),
         ButtonAction.CustomShortcutSequence => AppLocalization.Get("Action_CustomShortcutSequence"),
         ButtonAction.CycleVoiceInputMode => AppLocalization.Get("Action_CycleVoiceInputMode"),
+        _ when VoiceModeIndex(action) is int index => AppLocalization.Format("Action_SelectVoiceMode", index + 1),
         ButtonAction.OpenUrl => AppLocalization.Get("Action_OpenUrl"),
         _ => action.ToString()
     };
@@ -773,7 +797,8 @@ public static class ButtonActionCatalog
         ButtonAction currentAction,
         RemoteButton? button = null,
         ButtonTrigger? trigger = null,
-        RemoteModelType? modelType = null)
+        RemoteModelType? modelType = null,
+        int voiceModeCount = 0)
     {
         var result = new List<ButtonAction>();
         bool allowPassthrough = button is { } btn &&
@@ -782,6 +807,7 @@ public static class ButtonActionCatalog
 
         foreach (var action in Enum.GetValues<ButtonAction>())
         {
+            if (VoiceModeIndex(action) is int index && index >= voiceModeCount) continue;
             if (action is ButtonAction.Disabled or ButtonAction.RepeatSingleClick or ButtonAction.OpenCustomApplication or
                 ButtonAction.CustomShortcutSequence or ButtonAction.ToggleVoice)
             {
@@ -824,7 +850,8 @@ public static class ButtonActionCatalog
         ConfiguredButtonAction singleClick,
         Func<string?, string?>? resolveCustomAppName = null,
         bool detailed = false,
-        RemoteModelType? modelType = null)
+        RemoteModelType? modelType = null,
+        VoiceInputModes? voiceModes = null)
     {
         if (modelType is { } singleOnlyModel && trigger != ButtonTrigger.SingleClick &&
             RemoteDevice.IsSingleClickOnlyButton(singleOnlyModel, button))
@@ -835,6 +862,11 @@ public static class ButtonActionCatalog
         if (trigger != ButtonTrigger.SingleClick && singleClick.Action == ButtonAction.DirectPassthrough)
         {
             return detailed ? AppLocalization.Get("Passthrough_LockedDetailed") : "—";
+        }
+
+        if (voiceModes != null && VoiceModeIndex(configured.Action) != null)
+        {
+            return GetDisplayName(configured.Action, voiceModes);
         }
 
         if (configured.Action == ButtonAction.Disabled)
