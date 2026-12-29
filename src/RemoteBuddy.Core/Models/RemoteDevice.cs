@@ -388,10 +388,27 @@ public partial class RemoteDevice : ObservableObject
     [ObservableProperty]
     [property: JsonIgnore]
     [NotifyPropertyChangedFor(nameof(DisplayHardwareInformation))]
+    [NotifyPropertyChangedFor(nameof(SpecificationSummary))]
     private RemoteDeviceInformation? _hardwareInformation;
 
     [JsonIgnore]
     public RemoteDeviceInformation DisplayHardwareInformation => HardwareInformation ?? EmptyHardwareInformation;
+
+    [JsonIgnore]
+    public string SpecificationSummary
+    {
+        get
+        {
+            var info = DisplayHardwareInformation;
+            static string Field(string key, string? value) =>
+                $"{AppLocalization.Get(key)} {(string.IsNullOrWhiteSpace(value) ? "—" : value)}";
+            return string.Join(" · ",
+                Field("Devices_Details_Manufacturer", info.ManufacturerName),
+                Field("Devices_Details_Model", info.ModelNumber),
+                Field("Devices_Details_Firmware", info.FirmwareRevision),
+                Field("Devices_Details_Hardware", info.HardwareRevision));
+        }
+    }
 
     public const float DefaultMicrophoneGain = 3.1622777f; // +10 dB (20 * log10(3.1622777) = 10.0 dB)
 
@@ -509,6 +526,31 @@ public partial class RemoteDevice : ObservableObject
     public bool SupportsVoiceButtonMode => Definition.Capabilities.SupportsSmartToggleVoiceMode;
 
     [JsonIgnore]
+    public string FixedVoiceTrigger => SupportsVoiceButtonMode ? string.Empty : AppLocalization.Get(ModelType switch
+    {
+        RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003 => "Devices_VoiceMode_HoldToTalk",
+        RemoteModelType.G10SProBT or RemoteModelType.T1Remote => "Devices_VoiceToggle",
+        _ => "Devices_VoiceUnknown"
+    });
+
+    [JsonIgnore]
+    public bool HasDeviceIllustration => ModelType != RemoteModelType.Unknown && !string.IsNullOrWhiteSpace(IllustrationSource);
+
+    [JsonIgnore]
+    public bool HasUsageGuide => ModelType != RemoteModelType.Unknown && UsageGuideSteps.Count > 0;
+
+    [JsonIgnore]
+    public string GuideTopics => ModelType switch
+    {
+        RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003 => AppLocalization.Get("Devices_Topics_Xiaomi"),
+        RemoteModelType.GoogleGY3LE => AppLocalization.Get("Devices_Topics_Streamer"),
+        RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleZTKAIR57 => AppLocalization.Get("Devices_Topics_Google"),
+        RemoteModelType.T1Remote => AppLocalization.Get("Devices_Topics_T1"),
+        RemoteModelType.G10SProBT => AppLocalization.Get("Devices_Topics_G10S"),
+        _ => string.Empty
+    };
+
+    [JsonIgnore]
     public string UsageGuideTitle => Definition.GetUsageGuide().Title;
 
     [JsonIgnore]
@@ -591,6 +633,8 @@ public partial class RemoteDevice : ObservableObject
         OnPropertyChanged(nameof(CardSubtitle));
         OnPropertyChanged(nameof(CardSubtitleToolTip));
         OnPropertyChanged(nameof(EditAliasAccessibilityName));
+        OnPropertyChanged(nameof(GuideTopics));
+        OnPropertyChanged(nameof(FixedVoiceTrigger));
         OnPropertyChanged(nameof(UsageGuideTitle));
         OnPropertyChanged(nameof(UsageGuideSteps));
         OnPropertyChanged(nameof(VoiceModeHelp));
@@ -602,6 +646,7 @@ public partial class RemoteDevice : ObservableObject
         OnPropertyChanged(nameof(BatteryLevel));
         OnPropertyChanged(nameof(HardwareInformation));
         OnPropertyChanged(nameof(DisplayHardwareInformation));
+        OnPropertyChanged(nameof(SpecificationSummary));
     }
 
     [JsonIgnore]
@@ -645,6 +690,8 @@ public partial class RemoteDevice : ObservableObject
     {
         OnPropertyChanged(nameof(Definition));
         OnPropertyChanged(nameof(SupportsVoiceButtonMode));
+        OnPropertyChanged(nameof(GuideTopics));
+        OnPropertyChanged(nameof(FixedVoiceTrigger));
         OnPropertyChanged(nameof(UsageGuideTitle));
         OnPropertyChanged(nameof(UsageGuideSteps));
         OnPropertyChanged(nameof(IsG9N9N));
@@ -654,6 +701,8 @@ public partial class RemoteDevice : ObservableObject
         OnPropertyChanged(nameof(IsG10SProBT));
         OnPropertyChanged(nameof(IsXiaomi));
         OnPropertyChanged(nameof(IllustrationSource));
+        OnPropertyChanged(nameof(HasDeviceIllustration));
+        OnPropertyChanged(nameof(HasUsageGuide));
     }
 
     [ObservableProperty]
