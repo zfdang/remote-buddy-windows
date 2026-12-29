@@ -17,7 +17,8 @@ public enum HidVoiceSearchSource
 {
     Unknown = 0,
     RawInput,
-    HidReader
+    HidReader,
+    WudfTap
 }
 
 public interface IBluetoothManager : IDisposable

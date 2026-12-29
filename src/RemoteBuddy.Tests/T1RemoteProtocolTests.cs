@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Protocols;
 using RemoteBuddy.Core.Remotes;
@@ -189,5 +190,95 @@ public class T1RemoteProtocolTests
         byte[] vendorReport = [0x5A, 0x01, 0x02, 0x03];
         var vendorResult = T1RemoteProtocol.DecodeReport(vendorReport);
         Assert.Equal(T1RemoteProtocol.DecodeStatus.Ignore, vendorResult.Status);
+    }
+
+    [Fact]
+    public void Definition_SupportsSecondPressVoiceStopAndHogpVoiceSearchReport()
+    {
+        var definition = RemoteCatalog.Get(RemoteModelType.T1Remote);
+        Assert.True(definition.Capabilities.StopsOnSecondPressAudioStart);
+        Assert.True(definition.Capabilities.SupportsHidVoiceSearchFallback);
+        Assert.True(definition.IsSpecialVoiceSearchHidReport([0x02, 0x21, 0x02]));
+        Assert.True(definition.IsSpecialVoiceSearchHidReport([0x21, 0x02]));
+        Assert.False(definition.IsSpecialVoiceSearchHidReport([0x00, 0x00]));
+        Assert.False(definition.IsSpecialVoiceSearchHidReport([0x02, 0x24, 0x02]));
+    }
+
+    [Fact]
+    public async Task SecondPressStartSearch_WhileStreamingOnT1_StopsVoiceSession()
+    {
+        using var manager = new WinRtBluetoothManager
+        {
+            ConnectedDeviceNameOverride = "T1-Remote",
+            StartAudioHandlerForTest = () => true
+        };
+        manager.SetReadyForTest();
+        manager.SetSessionStateForTest(BluetoothSessionState.Streaming, sessionId: 7);
+
+        var closeTcs = new TaskCompletionSource<byte>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.SendClosePacketHandlerForTest = sessionId =>
+        {
+            closeTcs.TrySetResult(sessionId);
+            return Task.CompletedTask;
+        };
+
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeStartSearch]);
+
+        Assert.Equal((byte)7, await closeTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+    }
+
+    [Fact]
+    public async Task SecondPressAudioStart_WhileStreamingOnT1_StopsVoiceSession()
+    {
+        using var manager = new WinRtBluetoothManager
+        {
+            ConnectedDeviceNameOverride = "T1-Remote",
+            StartAudioHandlerForTest = () => true
+        };
+        manager.SetReadyForTest();
+        manager.SetSessionStateForTest(BluetoothSessionState.Streaming, sessionId: 7);
+
+        var closedSessions = new List<byte>();
+        var closeTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.SendClosePacketHandlerForTest = sessionId =>
+        {
+            lock (closedSessions)
+            {
+                closedSessions.Add(sessionId);
+                if (closedSessions.Count >= 2)
+                    closeTcs.TrySetResult(true);
+            }
+            return Task.CompletedTask;
+        };
+
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, 0x00, 0x02, 8]);
+
+        await closeTcs.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Contains((byte)8, closedSessions);
+        Assert.Contains((byte)7, closedSessions);
+    }
+
+    [Fact]
+    public async Task HidVoiceSearchFallback_WhileStreamingOnT1WithoutAtvv_StopsVoiceSession()
+    {
+        using var manager = new WinRtBluetoothManager
+        {
+            ConnectedDeviceNameOverride = "T1-Remote",
+            StartAudioHandlerForTest = () => true,
+            HidVoiceSearchFallbackDelayMsForTest = 20
+        };
+        manager.SetReadyForTest();
+        manager.SetSessionStateForTest(BluetoothSessionState.Streaming, sessionId: 5);
+
+        var closeTcs = new TaskCompletionSource<byte>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.SendClosePacketHandlerForTest = sessionId =>
+        {
+            closeTcs.TrySetResult(sessionId);
+            return Task.CompletedTask;
+        };
+
+        manager.NotifyHidVoiceSearchFallback(0, isDown: true, HidVoiceSearchSource.WudfTap);
+
+        Assert.Equal((byte)5, await closeTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
     }
 }

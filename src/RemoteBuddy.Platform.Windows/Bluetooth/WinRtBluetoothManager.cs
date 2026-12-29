@@ -3418,6 +3418,14 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                         }
                         if (!_smartToggle.IsActive) _smartToggle.BeginPhysicalPress(CurrentTickMs);
                     }
+                    else if (_sessionState == BluetoothSessionState.Streaming &&
+                             _cachedConnectedDefinition.Capabilities.StopsOnSecondPressAudioStart)
+                    {
+                        AppLogger.Info($"Second-press StartSearch (0x08) received while streaming on {_cachedConnectedDefinition.ModelType}; stopping voice session", "BluetoothManager");
+                        int closingSession = _sessionGeneration;
+                        _voiceNotifications.Enqueue(() => _ = StopVoiceSessionAsync(capturedConnGen, closingSession));
+                        return;
+                    }
 
                     if (_sessionState == BluetoothSessionState.Idle) _ = StartVoiceSessionAsync();
                 }

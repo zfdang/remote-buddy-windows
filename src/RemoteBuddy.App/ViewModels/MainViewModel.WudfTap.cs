@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Remotes;
@@ -16,6 +17,7 @@ public partial class MainViewModel
     private readonly Dictionary<int, WudfHidTapReceiver> _wudfTapReceivers = [];
     private readonly Dictionary<int, Action<WudfTapStatus, string>> _wudfStatusHandlers = [];
     private readonly Dictionary<(ulong Address, byte ReportGroup), HashSet<RemoteButton>> _wudfHogpHeldButtons = [];
+    private readonly HashSet<ulong> _wudfHogpVoiceSearchHeld = [];
     private readonly Dictionary<ulong, int> _wudfReceiverHostPids = [];
     private readonly HashSet<int> _wudfArmedHostPids = [];
     private readonly HashSet<ulong> _wudfUnavailableLogged = [];
@@ -548,10 +550,24 @@ public partial class MainViewModel
             if (device == null) return;
 
             var (_, definition) = ResolveEffectiveRemote(device);
+            if (definition.IsSpecialVoiceSearchHidReport(report))
+            {
+                if (_wudfHogpVoiceSearchHeld.Add(address))
+                {
+                    _bluetoothManager.NotifyHidVoiceSearchFallback(address, isDown: true, HidVoiceSearchSource.WudfTap);
+                }
+                return;
+            }
+
             var decoded = definition.DecodeHidReport(report);
             if (!decoded.Recognized) return;
 
             byte reportGroup = ResolveHogpReportGroup(definition.ModelType, report);
+            if (reportGroup == 2 && _wudfHogpVoiceSearchHeld.Remove(address))
+            {
+                _bluetoothManager.NotifyHidVoiceSearchFallback(address, isDown: false, HidVoiceSearchSource.WudfTap);
+            }
+
             var groupKey = (address, reportGroup);
             if (!_wudfHogpHeldButtons.TryGetValue(groupKey, out var held))
             {
@@ -586,6 +602,11 @@ public partial class MainViewModel
 
     private void ReleaseWudfHogpHeldButtons(ulong address)
     {
+        if (_wudfHogpVoiceSearchHeld.Remove(address))
+        {
+            _bluetoothManager.NotifyHidVoiceSearchFallback(address, isDown: false, HidVoiceSearchSource.WudfTap);
+        }
+
         var keys = _wudfHogpHeldButtons.Keys.Where(k => k.Address == address).ToArray();
         if (keys.Length == 0)
             return;
@@ -665,7 +686,7 @@ public partial class MainViewModel
         {
             DisposeWudfTapHost(pid);
         }
-        foreach (ulong address in _wudfHogpHeldButtons.Keys.Select(k => k.Address).Distinct().ToArray())
+        foreach (ulong address in _wudfHogpHeldButtons.Keys.Select(k => k.Address).Concat(_wudfHogpVoiceSearchHeld).Distinct().ToArray())
             ReleaseWudfHogpHeldButtons(address);
         _wudfReceiverHostPids.Clear();
     }
