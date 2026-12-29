@@ -3911,8 +3911,10 @@ public class MainViewModelTests
         }
     }
 
-    [Fact]
-    public async Task UsbIpCustomShortcut_SkipsWhileUsbIpHoldToTalkVoiceSessionIsActive()
+    [Theory]
+    [InlineData("Ctrl+Alt+O", false)]
+    [InlineData("Ctrl+RAlt+O", true)]
+    public async Task UsbIpCustomShortcut_PreservesExactHeldVoiceModifier(string shortcut, bool compatible)
     {
         string path = Path.Combine(Path.GetTempPath(), $"rb-usbip-voice-busy-{Guid.NewGuid():N}.json");
         try
@@ -3928,33 +3930,42 @@ public class MainViewModelTests
             var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 0x112233445566 };
             bt.ReadyAddresses.Add(bt.ConnectedDeviceAddress);
 
-            var fakeUsb = new FakeUsbKeyboardSender();
+            var reports = new List<(byte Modifiers, byte[] Keys)>();
+            using var keyboard = new UsbIpKeyboard((mods, keys) => reports.Add((mods, keys.ToArray())));
             using var vm = new MainViewModel(config, bt, executeMapping: null,
-                loadUsbKeyboard: () => fakeUsb,
-                isAdministrator: () => true)
-            {
-                UsbKeyboardForTest = fakeUsb
-            };
+                loadUsbKeyboard: () => keyboard, isAdministrator: () => true);
+            await vm.EnvironmentVm.UsbKeyboardDriver!.PendingOperation;
 
             var usbShortcut = new ConfiguredButtonAction
             {
                 Action = ButtonAction.CustomShortcut,
-                Shortcut = "Ctrl+Alt+O"
+                Shortcut = shortcut
             };
 
             bt.RaiseVoiceSessionStarted(bt.ConnectedDeviceAddress);
-            Assert.Equal(["RAlt"], fakeUsb.DownCalls);
-            Assert.Empty(fakeUsb.UpCalls);
-
-            // Multi-key USB/IP tracking allows custom shortcuts concurrently during HoldToTalk without releasing RAlt.
+            await vm.PendingVoiceShortcutTaskForTest;
+            Assert.Equal((byte)0x40, Assert.Single(reports).Modifiers);
             vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.YouTube, usbShortcut);
             await vm.PendingUsbIpShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.Equal(["Ctrl+Alt+O"], fakeUsb.ClickCalls);
-            Assert.Empty(fakeUsb.UpCalls);
-
-            // Ending voice releases only RAlt via SendUp.
+            Assert.False(vm.HasWarningBanner);
+            if (compatible)
+            {
+                Assert.Equal(3, reports.Count);
+                Assert.Equal((byte)0x41, reports[1].Modifiers);
+                Assert.Equal(new byte[] { 0x12 }, reports[1].Keys);
+            }
+            else
+            {
+                Assert.Single(reports);
+                Assert.Equal(AppLocalization.Get("Feedback_Shortcut_Conflict"),
+                    vm.ActionFeedbackCenter.CurrentPresentation?.Message);
+            }
+            Assert.Equal((byte)0x40, reports[^1].Modifiers);
+            Assert.Empty(reports[^1].Keys);
             bt.RaiseVoiceSessionEnded(bt.ConnectedDeviceAddress);
-            Assert.Equal(["RAlt"], fakeUsb.UpCalls);
+            await vm.PendingVoiceEndTaskForTest;
+            Assert.Equal((byte)0, reports[^1].Modifiers);
+            Assert.Empty(reports[^1].Keys);
         }
         finally
         {
