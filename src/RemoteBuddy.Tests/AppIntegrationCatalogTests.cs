@@ -138,4 +138,82 @@ public class AppIntegrationCatalogTests
 
         Assert.Equal(new AppNativeVoicePreset("Ctrl+D", AppNativeVoiceGestureMode.Toggle), workbuddy.DefaultNativeVoice);
     }
+
+    [Fact]
+    public void WeChat_ConfiguresCoordinateFallbackWithDpiAndBottomInsetCap()
+    {
+        Assert.True(AppIntegrationCatalog.TryGetById("wechat", out var wechat));
+        var fallback = Assert.IsType<ComposerCoordinateFallback>(wechat.Focus.CoordinateFallback);
+        Assert.Equal(0.68, fallback.HorizontalRatio);
+        Assert.Equal(0.85, fallback.VerticalRatio);
+        Assert.Equal(320, fallback.MinimumWindowWidth);
+        Assert.Equal(400, fallback.MinimumWindowHeight);
+        Assert.Equal(100, fallback.MaximumBottomInset);
+
+        // Normal window (1000x700 at 100% DPI): min(700 * 0.15 = 105, 100) = 100.
+        Assert.True(fallback.TryComputeFocusPoint(100, 50, 1100, 750, dpiScale: 1.0, out int x, out int y));
+        Assert.Equal(780, x);
+        Assert.Equal(650, y);
+
+        // Narrow eligible window (320x400 at 100% DPI): min(400 * 0.15 = 60, 100) = 60.
+        Assert.True(fallback.TryComputeFocusPoint(0, 0, 320, 400, dpiScale: 1.0, out x, out y));
+        Assert.Equal(218, x);
+        Assert.Equal(340, y);
+
+        // Too-small windows rejected.
+        Assert.False(fallback.TryComputeFocusPoint(0, 0, 300, 400, dpiScale: 1.0, out _, out _));
+        Assert.False(fallback.TryComputeFocusPoint(0, 0, 320, 350, dpiScale: 1.0, out _, out _));
+
+        // Fullscreen (2560x1440 at 100% DPI): bottom inset capped at 100px (not 216px).
+        Assert.True(fallback.TryComputeFocusPoint(0, 0, 2560, 1440, dpiScale: 1.0, out x, out y));
+        Assert.Equal(1741, x);
+        Assert.Equal(1340, y);
+
+        // HiDPI 1.5x: minimum size 480x600, max bottom inset 150px.
+        Assert.False(fallback.TryComputeFocusPoint(0, 0, 400, 600, dpiScale: 1.5, out _, out _));
+        Assert.True(fallback.TryComputeFocusPoint(0, 0, 1500, 1200, dpiScale: 1.5, out x, out y));
+        Assert.Equal(1020, x);
+        Assert.Equal(1050, y);
+
+        // HiDPI 2.0x: minimum size 640x800, max bottom inset 200px.
+        Assert.False(fallback.TryComputeFocusPoint(0, 0, 639, 800, dpiScale: 2.0, out _, out _));
+        Assert.True(fallback.TryComputeFocusPoint(0, 0, 2560, 1440, dpiScale: 2.0, out x, out y));
+        Assert.Equal(1741, x);
+        Assert.Equal(1240, y);
+    }
+
+    [Fact]
+    public void DeepSeek_ScansDocumentAndCustomAndScoresLabelsAndHelpText()
+    {
+        Assert.True(AppIntegrationCatalog.TryGetById("deepseek", out var deepseek));
+        Assert.Contains(ComposerControlKind.Edit, deepseek.Focus.ScanControlKinds);
+        Assert.Contains(ComposerControlKind.Document, deepseek.Focus.ScanControlKinds);
+        Assert.Contains(ComposerControlKind.Custom, deepseek.Focus.ScanControlKinds);
+        Assert.Contains(ComposerControlKind.Edit, deepseek.Focus.FallbackControlKinds);
+        Assert.Contains(ComposerControlKind.Document, deepseek.Focus.FallbackControlKinds);
+        Assert.Contains(ComposerControlKind.Custom, deepseek.Focus.FallbackControlKinds);
+
+        Assert.True(AppIntegrationCatalog.ScoreComposer("deepseek", "", "Message or run a task...") > 0);
+        Assert.True(AppIntegrationCatalog.ScoreComposer("deepseek", "", "给 DeepSeek 发送消息") > 0);
+        Assert.True(AppIntegrationCatalog.ScoreComposer("deepseek", "", "向 DeepSeek 发送消息") > 0);
+        Assert.True(AppIntegrationCatalog.ScoreComposer("deepseek", "", "发送消息或运行任务") > 0);
+        Assert.True(AppIntegrationCatalog.ScoreComposer(deepseek.Focus, "", "", "Message or run a task...") > 0);
+        Assert.True(AppIntegrationCatalog.ScoreComposer(deepseek.Focus, "", "", "给 DeepSeek 发送消息") > 0);
+        Assert.Equal(0, AppIntegrationCatalog.ScoreComposer(deepseek.Focus, "", "Search messages", "Message or run a task..."));
+        Assert.Equal(0, AppIntegrationCatalog.ScoreComposer(deepseek.Focus, "", "Search messages", null));
+
+        // HelpText with search wording must not exclude a composer matched by AutomationId or Name.
+        Assert.True(AppIntegrationCatalog.TryGetById("chatgpt", out var chatgpt));
+        Assert.Equal(2, AppIntegrationCatalog.ScoreComposer(chatgpt.Focus, "prompt-textarea", "", "Search or ask anything"));
+        Assert.Equal(1, AppIntegrationCatalog.ScoreComposer(deepseek.Focus, "", "Message DeepSeek", "搜索或输入消息"));
+        Assert.Equal(1, AppIntegrationCatalog.ScoreComposer(chatgpt.Focus, "", "Ask anything", "Search or ask anything"));
+        // HelpText alone with excluded wording must not match.
+        Assert.Equal(0, AppIntegrationCatalog.ScoreComposer(chatgpt.Focus, "", "", "Search chats"));
+        // Sensitive HelpText still blocks matching even when Name matches.
+        Assert.Equal(0, AppIntegrationCatalog.ScoreComposer(deepseek.Focus, "", "Message DeepSeek", "Enter your password"));
+        Assert.Equal(0, AppIntegrationCatalog.ScoreComposer(deepseek.Focus, "", "Message DeepSeek", "请输入验证码"));
+
+        Assert.True(deepseek.MatchesAdjacentButtons(["Submit"]));
+        Assert.True(deepseek.MatchesAdjacentButtons(["提交"]));
+    }
 }

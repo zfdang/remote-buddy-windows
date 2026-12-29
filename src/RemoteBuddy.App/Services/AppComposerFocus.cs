@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Integrations;
 using RemoteBuddy.Platform.Windows.Input;
@@ -80,6 +81,7 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
     private int _findingComposer;
     private readonly object _cacheLock = new();
     private readonly Dictionary<(nint Window, uint ProcessId), (IUIAutomationElement Element, string IntegrationId)> _composerCache = new();
+    private readonly Dictionary<(nint Window, uint ProcessId), string> _coordinateFallbackCache = new();
     private readonly Lazy<IUIAutomation> _uia = new(
         () => NativeUiAutomation.Create(connectionTimeoutMs: UiaConnectionTimeoutMs, transactionTimeoutMs: UiaTransactionTimeoutMs),
         LazyThreadSafetyMode.ExecutionAndPublication);
@@ -233,16 +235,34 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         if (TryFocusCachedComposer(uia, candidateCacheRequest, target, CheckTarget, elapsed) is { } cachedResult)
             return cachedResult;
 
-        var controlWalker = uia.ControlViewWalker;
-        var buttonNameCacheRequest = CreateButtonNameCacheRequest(uia);
         var profile = AppIntegrationCatalog.TryGetById(target.IntegrationId, out var integration)
             ? integration.Focus
             : ComposerFocusProfile.Generic;
+        if (profile.CoordinateFallback is { } cachedFallback && TryHasCachedCoordinateFallback(target))
+        {
+            var cachedCoordResult = FocusBuiltInCoordinateFallback(
+                uia,
+                candidateCacheRequest,
+                target,
+                cachedFallback,
+                CheckTarget,
+                elapsed,
+                skipExistingInputCheck);
+            if (cachedCoordResult == AppFocusResult.ComposerUnavailable)
+            {
+                EvictCachedCoordinateFallback(target);
+            }
+            return cachedCoordResult;
+        }
+
+        var controlWalker = uia.ControlViewWalker;
+        var buttonNameCacheRequest = CreateButtonNameCacheRequest(uia);
         var root = uia.ElementFromHandle(target.Window);
         var fullCondition = BuildEnabledOnscreenInputCondition(uia, profile.ScanControlKinds);
         var candidates = root.FindAllBuildCache(UiaIds.TreeScopeDescendants, fullCondition, candidateCacheRequest);
         int scanRetries = 0;
-        while (candidates.Length == 0 &&
+        while (profile.CoordinateFallback == null &&
+               candidates.Length == 0 &&
                scanRetries < MaxColdStartRetries &&
                elapsed.ElapsedMilliseconds + ColdStartRetryDelayMs + ColdStartMinimumRemainingMs <= FocusTimeout.TotalMilliseconds)
         {
@@ -252,7 +272,24 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
             candidates = root.FindAllBuildCache(UiaIds.TreeScopeDescendants, fullCondition, candidateCacheRequest);
             scanRetries++;
         }
-        AppLogger.Info($"Application integration input controls: app={target.IntegrationId}, candidates={candidates.Length}, retries={scanRetries}, elapsedMs={elapsed.ElapsedMilliseconds}", "AppComposerFocus");
+        if (candidates.Length == 0)
+        {
+            int winW = 0;
+            int winH = 0;
+            if (GetWindowRect(target.Window, out var diagRect))
+            {
+                winW = diagRect.Right - diagRect.Left;
+                winH = diagRect.Bottom - diagRect.Top;
+            }
+            var focusedInfo = ReadFocusedElementInfo(uia);
+            AppLogger.Info(
+                $"Application integration input controls: app={target.IntegrationId}, candidates=0, retries={scanRetries}, winW={winW}, winH={winH}, focusedType={focusedInfo.ControlType?.ToString() ?? "none"}, elapsedMs={elapsed.ElapsedMilliseconds}",
+                "AppComposerFocus");
+        }
+        else
+        {
+            AppLogger.Info($"Application integration input controls: app={target.IntegrationId}, candidates={candidates.Length}, retries={scanRetries}, elapsedMs={elapsed.ElapsedMilliseconds}", "AppComposerFocus");
+        }
 
         double maxContainerHeight = GetMaxComposerContainerHeight(target.Window);
         var composer = SelectComposerFromCollection(
@@ -282,6 +319,23 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
             return afterScan;
         }
 
+        if (composer == null && !ambiguous && profile.CoordinateFallback is { } coordinateFallback)
+        {
+            var coordResult = FocusBuiltInCoordinateFallback(
+                uia,
+                candidateCacheRequest,
+                target,
+                coordinateFallback,
+                CheckTarget,
+                elapsed,
+                skipExistingInputCheck);
+            if (coordResult == AppFocusResult.ComposerFocused)
+            {
+                StoreCachedCoordinateFallback(target);
+            }
+            return coordResult;
+        }
+
         if (composer == null)
         {
             AppLogger.Info($"Application integration search: app={target.IntegrationId}, candidates={candidates.Length}, matching={matchingControls}, ambiguous={ambiguous}", "AppComposerFocus");
@@ -305,6 +359,8 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         cache.AddProperty(UiaIds.PropertyHasKeyboardFocus);
         cache.AddProperty(UiaIds.PropertyAutomationId);
         cache.AddProperty(UiaIds.PropertyName);
+        cache.AddProperty(UiaIds.PropertyHelpText);
+        cache.AddProperty(UiaIds.PropertyAriaRole);
         cache.AddProperty(UiaIds.PropertyBoundingRectangle);
         cache.AddProperty(UiaIds.PropertyIsValuePatternAvailable);
         cache.AddProperty(UiaIds.PropertyValueIsReadOnly);
@@ -364,7 +420,23 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
                 ? valuePatternKinds[0]
                 : uia.CreateOrConditionFromArray([.. valuePatternKinds]);
             var valueAvailable = uia.CreatePropertyCondition(UiaIds.PropertyIsValuePatternAvailable, true);
-            conditions.Add(uia.CreateAndCondition(kindCondition, valueAvailable));
+            var focusable = uia.CreatePropertyCondition(UiaIds.PropertyIsKeyboardFocusable, true);
+            var textboxRole = uia.CreatePropertyConditionEx(
+                UiaIds.PropertyAriaRole,
+                "textbox",
+                UiaIds.PropertyConditionFlagsIgnoreCase);
+            var searchboxRole = uia.CreatePropertyConditionEx(
+                UiaIds.PropertyAriaRole,
+                "searchbox",
+                UiaIds.PropertyConditionFlagsIgnoreCase);
+            var comboboxRole = uia.CreatePropertyConditionEx(
+                UiaIds.PropertyAriaRole,
+                "combobox",
+                UiaIds.PropertyConditionFlagsIgnoreCase);
+            var editableRoles = uia.CreateOrConditionFromArray([textboxRole, searchboxRole, comboboxRole]);
+            var ariaEditable = uia.CreateAndCondition(focusable, editableRoles);
+            var writableOrAriaEditable = uia.CreateOrCondition(valueAvailable, ariaEditable);
+            conditions.Add(uia.CreateAndCondition(kindCondition, writableOrAriaEditable));
         }
 
         if (conditions.Count == 0)
@@ -417,6 +489,7 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         if (profile.PreferStructuralEditRanking)
         {
             var validEdits = new List<(IUIAutomationElement Element, int ExplicitScore, int Width, double Bottom)>();
+            var diagCandidates = logCandidates ? new List<(int Type, string AriaRole, bool Focusable, bool Editable, bool Excluded, int Width, double Bottom)>(4) : null;
             for (int index = 0; index < total && index < maxCount; index++)
             {
                 if (!checkForeground()) break;
@@ -424,28 +497,42 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
                 if (element.CachedIsEnabled == 0 || element.CachedIsOffscreen != 0 || element.CachedIsPassword != 0)
                     continue;
                 int type = element.CachedControlType;
-                if (type != UiaIds.ControlTypeEdit || !IsEditableCached(element, type))
-                    continue;
-
+                string ariaRole = element.CachedAriaRole ?? string.Empty;
+                bool editable = IsEditableCached(element, type);
                 string automationId = element.CachedAutomationId ?? string.Empty;
                 string name = element.CachedName ?? string.Empty;
-                if (IsExcluded(Normalize(automationId)) || IsExcluded(Normalize(name)))
-                    continue;
-
-                int explicitScore = AppIntegrationCatalog.ScoreComposer(profile, automationId, name);
+                string helpText = element.CachedHelpText ?? string.Empty;
+                bool excluded = IsExcluded(Normalize(automationId)) || IsExcluded(Normalize(name)) ||
+                    CustomIntegrationUiaMatcher.ContainsSensitiveTerms(helpText);
                 var bounds = element.CachedBoundingRectangle;
                 double bottom = bounds.IsEmpty ? double.NaN : bounds.Bottom;
+
+                if (diagCandidates != null && diagCandidates.Count < 4)
+                {
+                    diagCandidates.Add((type, ariaRole, element.CachedIsKeyboardFocusable != 0, editable, excluded, bounds.Width, bottom));
+                }
+
+                bool isEditOrTextbox = type == UiaIds.ControlTypeEdit ||
+                    (type is UiaIds.ControlTypeDocument or UiaIds.ControlTypeCustom && IsEditableAriaRole(ariaRole));
+                if (!isEditOrTextbox || !editable || excluded)
+                    continue;
+
+                int explicitScore = AppIntegrationCatalog.ScoreComposer(profile, automationId, name, helpText);
                 validEdits.Add((element, explicitScore, bounds.Width, bottom));
                 matchingControls++;
                 if (logCandidates && matchingControls <= 4)
                 {
                     AppLogger.Info(
-                        $"Application integration candidate: app={target.IntegrationId}, type=ControlType.Edit, focusable={element.CachedIsKeyboardFocusable != 0}, explicit={explicitScore > 0}, width={bounds.Width}, bottom={bottom}",
+                        $"Application integration candidate: app={target.IntegrationId}, type={ControlTypeLogName(type)}, ariaRole={(string.IsNullOrWhiteSpace(ariaRole) ? "none" : ariaRole.Trim())}, focusable={element.CachedIsKeyboardFocusable != 0}, explicit={explicitScore > 0}, width={bounds.Width}, bottom={bottom}",
                         "AppComposerFocus");
                 }
             }
 
-            if (validEdits.Count == 0) return null;
+            if (validEdits.Count == 0)
+            {
+                LogUnmatchedCandidates(target.IntegrationId, diagCandidates);
+                return null;
+            }
             TryGetWindowVerticalBounds(target.Window, out int wbTop, out int wbHeight);
             if (validEdits.Count == 1)
             {
@@ -458,6 +545,7 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
                 {
                     return single.Element;
                 }
+                LogUnmatchedCandidates(target.IntegrationId, diagCandidates);
                 return null;
             }
 
@@ -473,13 +561,18 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
             }
 
             int winnerIndex = SelectWorkBuddyCandidateIndex(scored, wbTop, wbHeight);
-            return winnerIndex >= 0 ? validEdits[winnerIndex].Element : null;
+            if (winnerIndex >= 0)
+                return validEdits[winnerIndex].Element;
+
+            LogUnmatchedCandidates(target.IntegrationId, diagCandidates);
+            return null;
         }
 
         IUIAutomationElement? composer = null;
         int bestScore = 0;
         List<(IUIAutomationElement Element, ChatGptEditCandidate Candidate)>? fallbackCandidates =
             profile.AllowLowerHalfWideFallback ? [] : null;
+        var unmatchedDiagCandidates = logCandidates ? new List<(int Type, string AriaRole, bool Focusable, bool Editable, bool Excluded, int Width, double Bottom)>(4) : null;
         for (int index = 0; index < total && index < maxCount; index++)
         {
             if (!checkForeground()) break;
@@ -487,17 +580,29 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
             if (element.CachedIsEnabled == 0 || element.CachedIsOffscreen != 0 || element.CachedIsPassword != 0)
                 continue;
             int type = element.CachedControlType;
-            if (type != UiaIds.ControlTypeEdit && type != UiaIds.ControlTypeComboBox && !IsEditableCached(element, type))
-                continue;
-
+            string ariaRole = element.CachedAriaRole ?? string.Empty;
+            bool editable = IsEditableCached(element, type);
             string automationId = element.CachedAutomationId ?? string.Empty;
             string name = element.CachedName ?? string.Empty;
-            bool excluded = IsExcluded(Normalize(automationId)) || IsExcluded(Normalize(name));
-            int score = AppIntegrationCatalog.ScoreComposer(profile, automationId, name);
+            string helpText = element.CachedHelpText ?? string.Empty;
+            bool excluded = IsExcluded(Normalize(automationId)) || IsExcluded(Normalize(name)) ||
+                CustomIntegrationUiaMatcher.ContainsSensitiveTerms(helpText);
+            var bounds = element.CachedBoundingRectangle;
+            double bottom = bounds.IsEmpty ? double.NaN : bounds.Bottom;
+
+            if (unmatchedDiagCandidates != null && unmatchedDiagCandidates.Count < 4)
+            {
+                unmatchedDiagCandidates.Add((type, ariaRole, element.CachedIsKeyboardFocusable != 0, editable, excluded, bounds.Width, bottom));
+            }
+
+            if (type != UiaIds.ControlTypeEdit && type != UiaIds.ControlTypeComboBox && !editable)
+                continue;
+
+            int score = AppIntegrationCatalog.ScoreComposer(profile, automationId, name, helpText);
             bool hasAdjacentButtons = false;
             if (score == 0 &&
                 profile.AdjacentButtonMode != ComposerAdjacentButtonMode.None &&
-                type == UiaIds.ControlTypeEdit &&
+                (type == UiaIds.ControlTypeEdit || IsEditableAriaRole(ariaRole)) &&
                 !excluded)
             {
                 hasAdjacentButtons = HasComposerControls(
@@ -507,10 +612,9 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
             }
             if (fallbackCandidates != null &&
                 !excluded &&
-                IsEditableCached(element, type) &&
+                editable &&
                 MatchesControlKind(type, profile.FallbackControlKinds))
             {
-                var bounds = element.CachedBoundingRectangle;
                 fallbackCandidates.Add((element, new ChatGptEditCandidate(fallbackCandidates.Count, hasAdjacentButtons, bounds.Width, bounds.Bottom)));
             }
             if (score == 0) continue;
@@ -518,9 +622,9 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
             matchingControls++;
             if (logCandidates && matchingControls <= 4)
             {
-                AppLogger.Info($"Application integration candidate: app={target.IntegrationId}, type={ControlTypeLogName(type)}, focusable={element.CachedIsKeyboardFocusable != 0}, score={score}", "AppComposerFocus");
+                AppLogger.Info($"Application integration candidate: app={target.IntegrationId}, type={ControlTypeLogName(type)}, ariaRole={(string.IsNullOrWhiteSpace(ariaRole) ? "none" : ariaRole.Trim())}, focusable={element.CachedIsKeyboardFocusable != 0}, score={score}", "AppComposerFocus");
             }
-            if (!IsEditableCached(element, type)) continue;
+            if (!editable) continue;
             if (score > bestScore)
             {
                 bestScore = score;
@@ -547,7 +651,12 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
             }
         }
 
-        return ambiguous ? null : composer;
+        var selected = ambiguous ? null : composer;
+        if (selected == null)
+        {
+            LogUnmatchedCandidates(target.IntegrationId, unmatchedDiagCandidates);
+        }
+        return selected;
     }
 
     private static bool MatchesControlKind(int uiaControlType, IReadOnlyList<ComposerControlKind> kinds)
@@ -758,9 +867,11 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         }
 
         int? controlType = null;
+        string? cachedAriaRole = null;
         try
         {
             controlType = composer.CachedControlType;
+            try { cachedAriaRole = composer.CachedAriaRole; } catch (COMException) { }
             composer.SetFocus();
             for (int attempt = 0; attempt < 3; attempt++)
             {
@@ -784,6 +895,7 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
 
         if (checkTarget() is { } beforeClick) return beforeClick;
         bool canClickFallback = controlType == UiaIds.ControlTypeEdit ||
+            (controlType is UiaIds.ControlTypeDocument or UiaIds.ControlTypeCustom && IsEditableAriaRole(cachedAriaRole)) ||
             (allowClickFallbackForAnyEditable && controlType.HasValue && CustomIntegrationUiaMatcher.IsEditableControlType(controlType.Value));
         if (!canClickFallback)
             return AppFocusResult.ComposerUnavailable;
@@ -967,6 +1079,36 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         lock (_cacheLock)
         {
             _composerCache.Remove((target.Window, target.ProcessId));
+            _coordinateFallbackCache.Remove((target.Window, target.ProcessId));
+        }
+    }
+
+    private bool TryHasCachedCoordinateFallback(AppFocusTarget target)
+    {
+        lock (_cacheLock)
+        {
+            return _coordinateFallbackCache.TryGetValue((target.Window, target.ProcessId), out string? integrationId) &&
+                string.Equals(integrationId, target.IntegrationId, StringComparison.Ordinal);
+        }
+    }
+
+    private void StoreCachedCoordinateFallback(AppFocusTarget target)
+    {
+        lock (_cacheLock)
+        {
+            if (_coordinateFallbackCache.Count >= MaxCachedWindows)
+            {
+                _coordinateFallbackCache.Clear();
+            }
+            _coordinateFallbackCache[(target.Window, target.ProcessId)] = target.IntegrationId;
+        }
+    }
+
+    private void EvictCachedCoordinateFallback(AppFocusTarget target)
+    {
+        lock (_cacheLock)
+        {
+            _coordinateFallbackCache.Remove((target.Window, target.ProcessId));
         }
     }
 
@@ -1027,6 +1169,270 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         controlType == UiaIds.ControlTypeCustom ||
         controlType == UiaIds.ControlTypeComboBox;
 
+    internal static bool IsEditableAriaRole(string? ariaRole)
+    {
+        string? trimmed = ariaRole?.Trim();
+        return !string.IsNullOrEmpty(trimmed) &&
+               (string.Equals(trimmed, "textbox", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "searchbox", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "combobox", StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static bool IsUnreadableContainerControlType(int? controlType) =>
+        controlType is null or 0 or UiaIds.ControlTypeWindow or UiaIds.ControlTypePane or
+            UiaIds.ControlTypeGroup or UiaIds.ControlTypeCustom;
+
+    private static void LogUnmatchedCandidates(
+        string integrationId,
+        List<(int Type, string AriaRole, bool Focusable, bool Editable, bool Excluded, int Width, double Bottom)>? candidates)
+    {
+        if (candidates == null || candidates.Count == 0)
+            return;
+
+        foreach (var candidate in candidates)
+        {
+            string role = string.IsNullOrWhiteSpace(candidate.AriaRole) ? "none" : candidate.AriaRole.Trim();
+            AppLogger.Info(
+                $"Application integration unmatched candidate: app={integrationId}, type={ControlTypeLogName(candidate.Type)}, ariaRole={role}, focusable={candidate.Focusable}, editable={candidate.Editable}, excluded={candidate.Excluded}, width={candidate.Width}, bottom={candidate.Bottom}",
+                "AppComposerFocus");
+        }
+    }
+
+    private AppFocusResult FocusBuiltInCoordinateFallback(
+        IUIAutomation uia,
+        IUIAutomationCacheRequest candidateCacheRequest,
+        AppFocusTarget target,
+        ComposerCoordinateFallback fallback,
+        Func<AppFocusResult?> checkTarget,
+        Stopwatch elapsed,
+        bool skipExistingInputCheck)
+    {
+        return FocusBuiltInCoordinateFallbackCore(
+            target.IntegrationId,
+            fallback,
+            checkTarget,
+            elapsed,
+            skipExistingInputCheck,
+            isEligibleWindow: () => IsEligibleBuiltInCoordinateWindow(target.Window),
+            tryGetWindowRect: () =>
+            {
+                if (!GetWindowRect(target.Window, out var r))
+                    return null;
+                return (r.Left, r.Top, r.Right, r.Bottom);
+            },
+            getDpiScale: () => GetWindowDpiScale(target.Window),
+            isPointInTargetWindow: (x, y) => IsPointInTargetWindow(x, y, target.Window),
+            isClickPointPermitted: (x, y) => IsBuiltInCoordinateClickPointPermitted(uia, target.IntegrationId, x, y),
+            hasEditableFocus: () =>
+                (HasEditableFocus(uia, candidateCacheRequest, out var focused) && !IsFocusedElementExcluded(focused)) ||
+                HasCustomAriaEditableFocus(uia),
+            sendClick: SendSyntheticLeftClickPreservingCursor,
+            readFocusedElementInfo: () => ReadFocusedElementInfo(uia),
+            isTargetForeground: () => IsForeground(target),
+            sleepMs: Thread.Sleep);
+    }
+
+    internal static AppFocusResult FocusBuiltInCoordinateFallbackCore(
+        string integrationId,
+        ComposerCoordinateFallback fallback,
+        Func<AppFocusResult?> checkTarget,
+        Stopwatch elapsed,
+        bool skipExistingInputCheck,
+        Func<bool> isEligibleWindow,
+        Func<(int Left, int Top, int Right, int Bottom)?> tryGetWindowRect,
+        Func<double> getDpiScale,
+        Func<int, int, bool> isPointInTargetWindow,
+        Func<int, int, (bool Permitted, int? HitType)> isClickPointPermitted,
+        Func<bool> hasEditableFocus,
+        Func<int, int, bool> sendClick,
+        Func<(int? ControlType, bool IsExcludedOrSensitive)> readFocusedElementInfo,
+        Func<bool> isTargetForeground,
+        Action<int> sleepMs)
+    {
+        if (checkTarget() is { } before)
+            return before;
+
+        if (!isEligibleWindow())
+        {
+            AppLogger.Info(
+                $"Application integration coordinate fallback skipped: app={integrationId}, reason=ineligible_window, elapsedMs={elapsed.ElapsedMilliseconds}",
+                "AppComposerFocus");
+            return AppFocusResult.ComposerUnavailable;
+        }
+
+        if (tryGetWindowRect() is not { } rect)
+            return AppFocusResult.ComposerUnavailable;
+
+        if (!fallback.TryComputeFocusPoint(rect.Left, rect.Top, rect.Right, rect.Bottom, getDpiScale(), out int clickX, out int clickY))
+        {
+            AppLogger.Info(
+                $"Application integration coordinate fallback skipped: app={integrationId}, reason=window_too_small, winW={rect.Right - rect.Left}, winH={rect.Bottom - rect.Top}, elapsedMs={elapsed.ElapsedMilliseconds}",
+                "AppComposerFocus");
+            return AppFocusResult.ComposerUnavailable;
+        }
+
+        if (!isPointInTargetWindow(clickX, clickY))
+        {
+            AppLogger.Info(
+                $"Application integration coordinate fallback skipped: app={integrationId}, reason=occluded_or_outside, pt=({clickX},{clickY}), elapsedMs={elapsed.ElapsedMilliseconds}",
+                "AppComposerFocus");
+            return AppFocusResult.ComposerUnavailable;
+        }
+
+        var (permitted, hitType) = isClickPointPermitted(clickX, clickY);
+        if (!permitted)
+            return AppFocusResult.ComposerUnavailable;
+
+        if (checkTarget() is { } beforeClick)
+            return beforeClick;
+
+        if (!skipExistingInputCheck && hasEditableFocus())
+            return AppFocusResult.ExistingInput;
+
+        if (!sendClick(clickX, clickY))
+            return AppFocusResult.ComposerUnavailable;
+
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            if (checkTarget() is { } afterClick)
+                return afterClick;
+
+            if (hasEditableFocus())
+            {
+                AppLogger.Info(
+                    $"Application integration focused: app={integrationId}, method=coordinateFallback, confirm=editable_focus, pt=({clickX},{clickY}), elapsedMs={elapsed.ElapsedMilliseconds}",
+                    "AppComposerFocus");
+                return AppFocusResult.ComposerFocused;
+            }
+
+            if (attempt < 3)
+                sleepMs(15);
+        }
+
+        var info = readFocusedElementInfo();
+        if (isTargetForeground() && !info.IsExcludedOrSensitive && IsUnreadableContainerControlType(info.ControlType))
+        {
+            AppLogger.Info(
+                $"Application integration focused: app={integrationId}, method=coordinateFallback, confirm=skipped_uia_unreadable, hitType={hitType?.ToString() ?? "none"}, focusedType={info.ControlType?.ToString() ?? "none"}, pt=({clickX},{clickY}), elapsedMs={elapsed.ElapsedMilliseconds}",
+                "AppComposerFocus");
+            return AppFocusResult.ComposerFocused;
+        }
+
+        AppLogger.Info(
+            $"Application integration coordinate fallback unconfirmed: app={integrationId}, hitType={hitType?.ToString() ?? "none"}, focusedType={info.ControlType?.ToString() ?? "none"}, excluded={info.IsExcludedOrSensitive}, pt=({clickX},{clickY}), elapsedMs={elapsed.ElapsedMilliseconds}",
+            "AppComposerFocus");
+        return AppFocusResult.ComposerUnavailable;
+    }
+
+    private static bool IsEligibleBuiltInCoordinateWindow(nint hwnd)
+    {
+        var className = new StringBuilder(64);
+        if (GetClassName(hwnd, className, className.Capacity) > 0 &&
+            string.Equals(className.ToString(), "#32770", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        int exStyle = GetWindowLong(hwnd, GwlExStyle);
+        return (exStyle & (WsExToolWindow | WsExDlgModalFrame)) == 0;
+    }
+
+    private static double GetWindowDpiScale(nint hwnd)
+    {
+        try
+        {
+            uint dpi = GetDpiForWindow(hwnd);
+            return dpi > 0 ? dpi / 96.0 : 1.0;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return 1.0;
+        }
+    }
+
+    private static (bool Permitted, int? HitType) IsBuiltInCoordinateClickPointPermitted(IUIAutomation uia, string integrationId, int x, int y)
+    {
+        int? hitType = null;
+        try
+        {
+            var hit = uia.ElementFromPoint(new NativePoint { X = x, Y = y });
+            if (hit != null)
+            {
+                bool isPassword = hit.CurrentIsPassword != 0;
+                hitType = hit.CurrentControlType;
+                string autoId = hit.CurrentAutomationId ?? string.Empty;
+                string name = hit.CurrentName ?? string.Empty;
+                string helpText = hit.CurrentHelpText ?? string.Empty;
+                string ariaRole = hit.CurrentAriaRole ?? string.Empty;
+                if (!CustomIntegrationUiaMatcher.PermitsCoordinateFallbackClick(
+                        hitType, isPassword, autoId, name, helpText, ariaRole) ||
+                    IsExcluded(Normalize(autoId)) ||
+                    IsExcluded(Normalize(name)))
+                {
+                    AppLogger.Info(
+                        $"Application integration coordinate fallback blocked by hit test: app={integrationId}, hitType={hitType}, isPassword={isPassword}",
+                        "AppComposerFocus");
+                    return (false, hitType);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException)
+        {
+            // Non-UIA or unresponsive provider is expected for self-drawn surfaces; proceed with click.
+        }
+        return (true, hitType);
+    }
+
+    private static (int? ControlType, bool IsExcludedOrSensitive) ReadFocusedElementInfo(IUIAutomation uia)
+    {
+        try
+        {
+            var focused = uia.GetFocusedElement();
+            if (focused == null)
+                return (null, false);
+
+            int controlType = focused.CurrentControlType;
+            bool isPassword = focused.CurrentIsPassword != 0;
+            string autoId = focused.CurrentAutomationId ?? string.Empty;
+            string name = focused.CurrentName ?? string.Empty;
+            string helpText = focused.CurrentHelpText ?? string.Empty;
+            string ariaRole = focused.CurrentAriaRole ?? string.Empty;
+            bool excludedOrSensitive = isPassword ||
+                IsExcluded(Normalize(autoId)) ||
+                IsExcluded(Normalize(name)) ||
+                CustomIntegrationUiaMatcher.ContainsSensitiveTerms(autoId, name, helpText, ariaRole);
+            return (controlType, excludedOrSensitive);
+        }
+        catch (COMException)
+        {
+            return (null, false);
+        }
+    }
+
+    private static bool IsFocusedElementExcluded(IUIAutomationElement? focused)
+    {
+        if (focused == null)
+            return false;
+
+        try
+        {
+            if (focused.CachedIsPassword != 0)
+                return true;
+
+            string autoId = focused.CachedAutomationId ?? string.Empty;
+            string name = focused.CachedName ?? string.Empty;
+            string helpText = focused.CachedHelpText ?? string.Empty;
+            string ariaRole = focused.CachedAriaRole ?? string.Empty;
+            return IsExcluded(Normalize(autoId)) ||
+                IsExcluded(Normalize(name)) ||
+                CustomIntegrationUiaMatcher.ContainsSensitiveTerms(autoId, name, helpText, ariaRole);
+        }
+        catch (COMException)
+        {
+            return false;
+        }
+    }
+
     private static bool IsEditableCached(IUIAutomationElement element, int controlType)
     {
         try
@@ -1036,10 +1442,25 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
         }
         catch (COMException)
         {
-            // Provider does not implement ValuePattern; fall back to Edit check below.
+            // Provider does not implement ValuePattern; fall back to Edit / ARIA editable role checks below.
         }
 
-        return controlType == UiaIds.ControlTypeEdit;
+        if (controlType == UiaIds.ControlTypeEdit)
+            return true;
+
+        if (controlType is UiaIds.ControlTypeCustom or UiaIds.ControlTypeDocument)
+        {
+            try
+            {
+                return element.CachedIsKeyboardFocusable != 0 && IsEditableAriaRole(element.CachedAriaRole);
+            }
+            catch (COMException)
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     private static double GetMaxComposerContainerHeight(nint window) =>
@@ -1147,6 +1568,9 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
     private const uint GaRoot = 2;
     private const uint MouseEventFLeftDown = 0x0002;
     private const uint MouseEventFLeftUp = 0x0004;
+    private const int GwlExStyle = -20;
+    private const int WsExDlgModalFrame = 0x00000001;
+    private const int WsExToolWindow = 0x00000080;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT
@@ -1187,4 +1611,13 @@ internal sealed partial class AppComposerFocus : IAppComposerFocus
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(nint hWnd, StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(nint hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint hWnd);
 }

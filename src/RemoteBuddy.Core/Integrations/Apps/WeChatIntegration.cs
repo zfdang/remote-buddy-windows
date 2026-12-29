@@ -25,6 +25,12 @@ public sealed class WeChatIntegration : AppIntegrationDefinition
 
     public override ComposerFocusProfile Focus { get; } = new()
     {
-        ExactLabels = ["编辑消息"]
+        ExactLabels = ["编辑消息"],
+        CoordinateFallback = new ComposerCoordinateFallback(
+            HorizontalRatio: 0.68,
+            VerticalRatio: 0.85,
+            MinimumWindowWidth: 320,
+            MinimumWindowHeight: 400,
+            MaximumBottomInset: 100)
     };
 }
