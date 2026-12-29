@@ -72,11 +72,11 @@ public class VoiceInputToolCatalogTests
 
         Assert.True(InputToolConfig.UsesUsbIp(TargetInputTool.DoubaoInput));
         Assert.True(InputToolConfig.UsesUsbIp(TargetInputTool.Chatterfly));
-        Assert.False(InputToolConfig.UsesUsbIp(TargetInputTool.WeChatInput));
-        Assert.False(InputToolConfig.UsesUsbIp(TargetInputTool.Typeless));
-        Assert.False(InputToolConfig.UsesUsbIp(TargetInputTool.WisprFlow));
-        Assert.False(InputToolConfig.UsesUsbIp(TargetInputTool.WindowsDictation));
-        Assert.False(InputToolConfig.UsesUsbIp(TargetInputTool.Custom));
+        Assert.True(InputToolConfig.UsesUsbIp(TargetInputTool.WeChatInput));
+        Assert.True(InputToolConfig.UsesUsbIp(TargetInputTool.Typeless));
+        Assert.True(InputToolConfig.UsesUsbIp(TargetInputTool.WisprFlow));
+        Assert.True(InputToolConfig.UsesUsbIp(TargetInputTool.WindowsDictation));
+        Assert.True(InputToolConfig.UsesUsbIp(TargetInputTool.Custom));
 
         Assert.Equal(VoiceTriggerMode.ClickToToggle, VoiceInputToolCatalog.Get(TargetInputTool.Typeless).DefaultTriggerMode);
         Assert.Equal(VoiceTriggerMode.ClickToToggle, VoiceInputToolCatalog.Get(TargetInputTool.WindowsDictation).DefaultTriggerMode);
@@ -262,7 +262,7 @@ public class VoiceInputToolCatalogTests
 
             Assert.True(vm.HasModeCompatibilityWarning);
             Assert.Contains("点按快捷键切换", vm.ModeCompatibilityWarningText);
-            Assert.False(vm.UsesUsbKeyboard);
+            Assert.True(vm.UsesUsbKeyboard);
             Assert.False(string.IsNullOrWhiteSpace(vm.TransportSummaryText));
 
             var doubaoCard = vm.StandardToolCards.Single(c => c.Tool == TargetInputTool.DoubaoInput);
@@ -273,7 +273,7 @@ public class VoiceInputToolCatalogTests
 
             var typelessCard = vm.StandardToolCards.Single(c => c.Tool == TargetInputTool.Typeless);
             Assert.True(typelessCard.IsSelected);
-            Assert.False(typelessCard.RequiresUsbKeyboard);
+            Assert.True(typelessCard.RequiresUsbKeyboard);
 
             vm.RunWizardCommand.Execute(null);
             Assert.Equal(WizardMode.Integration, openedMode);
@@ -416,8 +416,10 @@ public class VoiceInputToolCatalogTests
         public bool IsReady { get; private set; }
         public bool Activate() => IsReady = true;
         public bool SendDown(string shortcut) => throw new NotSupportedException();
+        public bool SendUp(string shortcut) => throw new NotSupportedException();
         public bool Release() => throw new NotSupportedException();
         public bool SendClick(string shortcut) => throw new NotSupportedException();
+        public bool SendKey(ushort virtualKey, bool isKeyUp) => throw new NotSupportedException();
         public void Dispose() => IsReady = false;
     }
 

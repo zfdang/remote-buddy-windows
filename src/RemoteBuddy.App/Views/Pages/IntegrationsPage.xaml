@@ -23,12 +23,8 @@
                         <Border Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,2,6,2">
                             <TextBlock Text="{Binding DefaultShortcutBadge}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource PrimaryTextBrush}"/>
                         </Border>
-                        <Border Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,2,6,2">
+                        <Border Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,2,0,2">
                             <TextBlock Text="{Binding ModeBadge}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
-                        </Border>
-                        <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_8A5A1A}" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,2,0,2"
-                                Visibility="{Binding RequiresUsbKeyboard, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <TextBlock Text="{Binding UsbKeyboardBadge}" FontSize="11" Foreground="{DynamicResource Palette_FFB347}"/>
                         </Border>
                     </WrapPanel>
 
@@ -228,15 +224,6 @@
                                                     <TextBlock Text="{Binding TriggerModeLabel}"
                                                                FontSize="12.5"
                                                                Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                                    <Border Background="{DynamicResource Palette_2B1D00}"
-                                                            BorderBrush="{DynamicResource Palette_8A5A1A}"
-                                                            BorderThickness="1"
-                                                            CornerRadius="4"
-                                                            Padding="6,1"
-                                                            Margin="8,0,0,0"
-                                                            Visibility="{Binding UsesUsbKeyboard, Converter={StaticResource BoolToVisibilityConverter}}">
-                                                        <TextBlock Text="{Binding UsbKeyboardBadge}" FontSize="11" Foreground="{DynamicResource Palette_FFB347}"/>
-                                                    </Border>
                                                 </WrapPanel>
                                             </StackPanel>
                                         </DockPanel>

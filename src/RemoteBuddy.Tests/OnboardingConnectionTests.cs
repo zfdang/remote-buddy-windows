@@ -153,6 +153,7 @@ public class OnboardingConnectionTests
     [Theory]
     [InlineData("DoubaoInput")]
     [InlineData("Chatterfly")]
+    [InlineData("WeChatInput")]
     public void IntegrationChecksNewToolPermissionsBeforeTranscription(string preset)
     {
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-tool-permissions-{Guid.NewGuid():N}.json"));
@@ -167,14 +168,11 @@ public class OnboardingConnectionTests
             if (args.PropertyName == nameof(OnboardingViewModel.SelectedTool)) driver.IsRequired = wizard.UsesUsbKeyboard;
         };
 
+        driver.IsRequired = wizard.UsesUsbKeyboard;
         wizard.ApplyPreset(preset);
         wizard.NextStep();
         Assert.Equal(WizardStep.ImeConfig, wizard.CurrentWizardStep);
         Assert.Contains("权限与驱动", wizard.ValidationError);
-
-        wizard.ApplyPreset("WeChatInput");
-        wizard.NextStep();
-        Assert.Equal(WizardStep.TranscriptionVerify, wizard.CurrentWizardStep);
     }
 
     [Fact]

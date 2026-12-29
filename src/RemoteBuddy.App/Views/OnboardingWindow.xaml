@@ -258,12 +258,8 @@
                                             </DockPanel>
                                             <TextBlock Text="{Binding Summary}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="16" Margin="0,0,0,8"/>
                                             <WrapPanel>
-                                                <Border Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,5,3">
+                                                <Border Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,0,3">
                                                     <TextBlock Text="{Binding ModeBadge}" FontSize="10.5" Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                                </Border>
-                                                <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_8A5A1A}" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,0,3"
-                                                        Visibility="{Binding RequiresUsbKeyboard, Converter={StaticResource BoolToVisibilityConverter}}">
-                                                    <TextBlock Text="{Binding UsbKeyboardBadge}" FontSize="10.5" Foreground="{DynamicResource Palette_FFB347}"/>
                                                 </Border>
                                             </WrapPanel>
                                         </StackPanel>

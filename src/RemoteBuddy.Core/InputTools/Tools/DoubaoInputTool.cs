@@ -17,8 +17,6 @@ public sealed class DoubaoInputTool : VoiceInputToolDefinition
     public override string GetDefaultShortcut(VoiceTriggerMode triggerMode) =>
         triggerMode == VoiceTriggerMode.ClickToToggle ? "RAlt+Space" : DefaultShortcut;
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.HoldToTalk;
-    // Doubao filters injected SendInput keystrokes, so it requires the USB/IP virtual keyboard.
-    public override VoiceShortcutTransport Transport => VoiceShortcutTransport.UsbIpKeyboard;
 
     public override VoiceInputToolSetupSteps BuildSetupSteps(VoiceTriggerMode triggerMode) => new(
         AppLocalization.Get(triggerMode == VoiceTriggerMode.HoldToTalk

@@ -763,31 +763,6 @@ public partial class RemoteDevice : ObservableObject
 
     public static List<ButtonMapping> CreateDefaultMappings(RemoteModelType type) =>
         RemoteCatalog.Get(type).CreateDefaultMappings();
-
-    public bool UsesUsbIpCustomShortcut()
-    {
-        foreach (var mapping in Mappings ?? [])
-        {
-            if (mapping.GetEffectiveAction(ButtonTrigger.SingleClick).UsesUsbIpKeyboard ||
-                mapping.GetEffectiveAction(ButtonTrigger.DoubleClick).UsesUsbIpKeyboard ||
-                mapping.GetEffectiveAction(ButtonTrigger.LongPress).UsesUsbIpKeyboard)
-                return true;
-        }
-        foreach (var profile in ApplicationButtonProfiles ?? [])
-        {
-            foreach (var ov in profile.Overrides ?? [])
-            {
-                var inherited = Mappings?.FirstOrDefault(m => m.Button == ov.Button)
-                    ?? new ButtonMapping { Button = ov.Button };
-                var resolved = profile.Resolve(inherited);
-                if (resolved.GetEffectiveAction(ButtonTrigger.SingleClick).UsesUsbIpKeyboard ||
-                    resolved.GetEffectiveAction(ButtonTrigger.DoubleClick).UsesUsbIpKeyboard ||
-                    resolved.GetEffectiveAction(ButtonTrigger.LongPress).UsesUsbIpKeyboard)
-                    return true;
-            }
-        }
-        return false;
-    }
 }
 
 public enum ColorMode
@@ -879,9 +854,6 @@ public class AppConfig
         }
         return Devices[0];
     }
-
-    public bool UsesUsbIpCustomShortcut() =>
-        (Devices ?? []).Any(device => device.UsesUsbIpCustomShortcut());
 
     /// <summary>
     /// Counts active button mappings referencing <paramref name="profileId"/> across all remotes,

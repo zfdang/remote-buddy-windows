@@ -49,7 +49,6 @@ public partial class AppIntegrationPage : UserControl
     {
         var picker = new ShortcutPickerWindow(
             initialShortcut: initialShortcut,
-            showUsbIpOption: false,
             titleOverride: AppLocalization.Format("AppInt_VoiceMode_SheetTitle", item.DisplayName),
             subtitleOverride: AppLocalization.Get("AppInt_VoiceMode_SheetSubtitle"));
         if (Window.GetWindow(this) is { } owner)

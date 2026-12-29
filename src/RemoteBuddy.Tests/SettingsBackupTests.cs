@@ -259,7 +259,7 @@ public sealed class SettingsBackupTests : IDisposable
         var starSingle = starMap.GetConfiguredAction(ButtonTrigger.SingleClick);
         Assert.Equal(ButtonAction.CustomShortcut, starSingle.Action);
         Assert.Equal("Ctrl+Shift+P", starSingle.Shortcut);
-        Assert.Equal(ShortcutDeliveryMode.UsbIpKeyboard, starSingle.DeliveryMode);
+        Assert.Equal(ShortcutDeliveryMode.Standard, starSingle.DeliveryMode);
 
         var starDouble = starMap.GetConfiguredAction(ButtonTrigger.DoubleClick);
         Assert.Equal(ButtonAction.CustomShortcutSequence, starDouble.Action);

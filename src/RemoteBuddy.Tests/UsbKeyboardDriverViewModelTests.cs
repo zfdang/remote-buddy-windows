@@ -185,8 +185,10 @@ public class UsbKeyboardDriverViewModelTests
         public bool IsReady { get; private set; }
         public bool Activate() => IsReady = true;
         public bool SendDown(string shortcut) => throw new NotSupportedException();
+        public bool SendUp(string shortcut) => throw new NotSupportedException();
         public bool Release() => throw new NotSupportedException();
         public bool SendClick(string shortcut) => throw new NotSupportedException();
+        public bool SendKey(ushort virtualKey, bool isKeyUp) => throw new NotSupportedException();
         public void Dispose()
         {
             Disposed = true;

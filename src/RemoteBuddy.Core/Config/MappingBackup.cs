@@ -929,10 +929,7 @@ public static class MappingBackupCodec
                 Button = v1ButtonKey,
                 Trigger = ToTriggerWire(trigger),
                 Action = nameof(ButtonAction.CustomShortcut),
-                Shortcut = shortcut,
-                DeliveryMode = action.DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard
-                    ? nameof(ShortcutDeliveryMode.UsbIpKeyboard)
-                    : null
+                Shortcut = shortcut
             };
             return true;
         }
@@ -1108,20 +1105,17 @@ public static class MappingBackupCodec
                 string? shortcut = NormalizeOptional(binding.Shortcut);
                 if (shortcut == null || !ShortcutKeyParser.IsValid(shortcut))
                     throw new BackupErrorException(BackupErrorCode.InvalidContent);
-                var deliveryMode = ShortcutDeliveryMode.Standard;
-                if (!string.IsNullOrWhiteSpace(binding.DeliveryMode))
+                if (!string.IsNullOrWhiteSpace(binding.DeliveryMode) &&
+                    (!Enum.TryParse<ShortcutDeliveryMode>(binding.DeliveryMode, ignoreCase: false, out var parsedMode) ||
+                     !Enum.IsDefined(parsedMode)))
                 {
-                    if (!Enum.TryParse(binding.DeliveryMode, ignoreCase: false, out deliveryMode) ||
-                        !Enum.IsDefined(deliveryMode))
-                    {
-                        throw new BackupErrorException(BackupErrorCode.InvalidContent);
-                    }
+                    throw new BackupErrorException(BackupErrorCode.InvalidContent);
                 }
                 return new ConfiguredButtonAction
                 {
                     Action = ButtonAction.CustomShortcut,
                     Shortcut = shortcut,
-                    DeliveryMode = deliveryMode
+                    DeliveryMode = ShortcutDeliveryMode.Standard
                 };
 
             case ButtonAction.CustomShortcutSequence:

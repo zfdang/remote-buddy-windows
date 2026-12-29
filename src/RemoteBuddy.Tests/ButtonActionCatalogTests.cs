@@ -283,7 +283,6 @@ public sealed class ButtonActionCatalogTests
         Assert.Equal(ShortcutSequenceDelayPolicy.MaximumDelayMs, sequence.SecondaryShortcutDelayMs);
         Assert.Equal(ShortcutSequenceDelayPolicy.MaximumDelayMs, sequence.EffectiveSecondaryShortcutDelayMs);
         Assert.Equal(ShortcutDeliveryMode.Standard, sequence.DeliveryMode);
-        Assert.False(sequence.UsesUsbIpKeyboard);
 
         var cloned = sequence.Clone();
         Assert.Equal(sequence, cloned);

@@ -77,6 +77,11 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
     internal IUsbKeyboardSender? ReadyKeyboard =>
         Volatile.Read(ref _activeKeyboard) is { IsReady: true } keyboard ? keyboard : null;
 
+    internal bool CanAttemptActivation =>
+        IsRequired &&
+        !NeedsElevation &&
+        (ReadyKeyboard != null || _state is DriverState.Loading or DriverState.Loaded or DriverState.Activating);
+
     public bool NeedsElevation => IsRequired && !_isAdministrator();
 
     public bool NeedsAttention => IsRequired && _state is

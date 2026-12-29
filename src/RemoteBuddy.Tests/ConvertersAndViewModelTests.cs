@@ -1691,7 +1691,7 @@ public class ConvertersAndViewModelTests
         {
             try
             {
-                var picker = new ShortcutPickerWindow(initialShortcut: null, showUsbIpOption: false);
+                var picker = new ShortcutPickerWindow(initialShortcut: null);
                 var buttons = picker.KeyboardRowsPanel.Children
                     .OfType<Grid>()
                     .SelectMany(g => g.Children.OfType<Button>())

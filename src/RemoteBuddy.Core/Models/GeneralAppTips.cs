@@ -69,11 +69,6 @@ public static class GeneralAppTips
             "General_Tip_ChatterflyMultiMode_Summary",
             "chatterfly-multi-mode"),
         new GeneralAppTip(
-            "usbip_custom_shortcut",
-            "General_Tip_UsbipCustomShortcut_Title",
-            "General_Tip_UsbipCustomShortcut_Summary",
-            "windows-admin"),
-        new GeneralAppTip(
             "run_as_admin",
             "General_Tip_RunAsAdmin_Title",
             "General_Tip_RunAsAdmin_Summary",

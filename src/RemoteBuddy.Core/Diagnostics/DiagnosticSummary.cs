@@ -40,12 +40,11 @@ public sealed record WindowsDiagnosticSnapshot(
     string SelectedRemoteId = "none",
     string UsbKeyboardStatus = "unknown",
     int? ActiveVoiceModeNumber = null,
-    bool VoiceUsesUsbIp = false,
+    bool VoiceUsesUsbIp = true,
     int VoiceAutoStopMinutes = 5,
     IReadOnlyList<string>? EnabledAppIntegrations = null,
     int ApplicationButtonProfileCount = 0,
-    bool SettingsSaveFailed = false,
-    bool CustomShortcutUsesUsbIp = false)
+    bool SettingsSaveFailed = false)
 {
     public DateTimeOffset EffectiveGeneratedAt => GeneratedAt ?? DateTimeOffset.UtcNow;
 
@@ -83,11 +82,11 @@ public sealed record WindowsDiagnosticSnapshot(
             $"- 已配置遥控器 / Saved Remotes: {SavedRemoteCount} (selected={SelectedRemoteId})",
             $"- 虚拟麦克风驱动 / Virtual Mic Driver: {VirtualMicrophoneStatus} (CABLE Output: {CableOutputStatus})",
             $"- 驱动宿主拦截 / WUDFHost Driver-Host Tap: {WudfTapStatus}",
-            $"- USB/IP 虚拟键盘 / USB/IP Virtual Keyboard: {UsbKeyboardStatus} (voice={VoiceUsesUsbIp}, customShortcut={CustomShortcutUsesUsbIp})",
+            $"- USB/IP 虚拟键盘 / USB/IP Virtual Keyboard: {UsbKeyboardStatus}",
             string.Empty,
             "#### 配置与集成 / Configuration",
             $"- 语音工具 / Voice Tool: {VoiceTool} ({VoiceTriggerMode})",
-            $"- 语音快捷键 / Voice Shortcut: {VoiceShortcutName} (mode={ActiveVoiceModeNumber?.ToString(CultureInfo.InvariantCulture) ?? "none"}, usbIp={VoiceUsesUsbIp})",
+            $"- 语音快捷键 / Voice Shortcut: {VoiceShortcutName} (mode={ActiveVoiceModeNumber?.ToString(CultureInfo.InvariantCulture) ?? "none"})",
             $"- 自动停麦上限 / Voice Auto-Stop: {VoiceAutoStopMinutes} min",
             $"- 首选录音设备 / Preferred Audio Input: {PreferredAudioInput}",
             $"- 已启用应用集成 / App Integrations: {integrations}",
@@ -132,7 +131,7 @@ public sealed record WindowsDiagnosticSnapshot(
         $"remote_count={ConnectedRemoteCount} remote_model={RemoteModel} " +
         $"driver={VirtualMicrophoneStatus} wudf_tap='{WudfTapStatus}' " +
         $"voice_tool={VoiceTool} voice_key={VoiceShortcutName} " +
-        $"usb_keyboard='{UsbKeyboardStatus}' custom_shortcut_usbip={CustomShortcutUsesUsbIp} save_failed={SettingsSaveFailed}";
+        $"usb_keyboard='{UsbKeyboardStatus}' save_failed={SettingsSaveFailed}";
 
     internal static string FormatByteSize(long? bytes)
     {
