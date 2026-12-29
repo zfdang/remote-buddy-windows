@@ -2969,7 +2969,7 @@ public class MainViewModelTests
     [Theory]
     [InlineData(false, false, "需要管理员权限")]
     [InlineData(true, false, "未能自动激活")]
-    [InlineData(true, true, "未能发送语音快捷键")]
+    [InlineData(true, true, "冲突")]
     public async Task VirtualKeyboardFailureReportsTheSpecificReason(bool administrator, bool keyboardReady, string expected)
     {
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-keyboard-reason-{Guid.NewGuid():N}.json"));
@@ -2983,15 +2983,16 @@ public class MainViewModelTests
         var driver = Assert.IsType<UsbKeyboardDriverViewModel>(vm.EnvironmentVm.UsbKeyboardDriver);
         if (keyboardReady) driver.SetKeyboardForTest(keyboard);
 
-        var failure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failure = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         vm.ActionFeedbackCenter.PresentationChanged += presentation =>
         {
-            if (presentation?.Kind == ActionFeedbackKind.Failure) failure.TrySetResult();
+            if (presentation?.Kind == ActionFeedbackKind.Failure) failure.TrySetResult(presentation.Message);
         };
 
         bluetooth.RaiseVoiceSessionStarted(1);
-        await failure.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Contains(expected, vm.WarningBannerMessage);
+        var message = await failure.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(!keyboardReady, vm.HasWarningBanner);
+        Assert.Contains(expected, keyboardReady ? message : vm.WarningBannerMessage);
         bluetooth.RaiseVoiceSessionEnded(1);
     }
 
@@ -3676,7 +3677,7 @@ public class MainViewModelTests
         public string? BlockShortcut { get; set; }
         public bool NextClickResult { get; set; } = true;
         public Func<string, Exception?>? ThrowOnClick { get; set; }
-        public bool IsReady => true;
+        public bool IsReady { get; set; } = true;
 
         public bool SendDown(string shortcut)
         {
@@ -4054,8 +4055,10 @@ public class MainViewModelTests
         }
     }
 
-    [Fact]
-    public async Task UsbIpCustomShortcut_FailedReport_ShowsWarningWithoutReplaying()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UsbIpCustomShortcut_FailedReport_OnlyWarnsForBrokenKeyboard(bool readyAfterFailure)
     {
         string path = Path.Combine(Path.GetTempPath(), $"rb-usbip-stale-banner-{Guid.NewGuid():N}.json");
         try
@@ -4102,13 +4105,21 @@ public class MainViewModelTests
                 dev.Mappings[0].GetConfiguredAction(ButtonTrigger.SingleClick));
             await blockingUsb.ClickEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
+            ActionFeedbackPresentation? feedback = null;
+            vm.ActionFeedbackCenter.PresentationChanged += item => feedback = item;
+            blockingUsb.IsReady = readyAfterFailure;
             blockingUsb.AllowClickFinish.Set();
             await vm.PendingUsbIpShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
             await driver.PendingOperation;
 
             // The down report may already have succeeded. Never replay the shortcut.
             Assert.Empty(fallbackCalls);
-            Assert.True(vm.HasWarningBanner);
+            Assert.Equal(!readyAfterFailure, vm.HasWarningBanner);
+            if (readyAfterFailure)
+            {
+                Assert.Equal(AppLocalization.Get("Feedback_Shortcut_Conflict"), feedback?.Message);
+                Assert.Null(feedback?.RecoveryAction);
+            }
         }
         finally
         {

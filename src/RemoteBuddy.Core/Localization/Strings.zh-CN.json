@@ -63,6 +63,7 @@
   "Feedback_Voice_AudioInactivityTimeout": "未收到遥控器语音流，输入已超时停止，若白灯常亮请等待约 15 秒自动重启后再试。",
   "Feedback_Shortcut_Unconfigured": "未设置快捷键，请在按键映射中重新配置。",
   "Feedback_ShortcutSequence_Unconfigured": "请分别设置第一步和第二步快捷键后再使用。",
+  "Feedback_Shortcut_Conflict": "快捷键与正在按住的按键冲突，请松开后重试。",
   "Feedback_Shortcut_UsbSendFailed": "USB/IP 虚拟键盘未能发送该快捷键，请检查虚拟键盘状态后重试。",
   "Feedback_Snippet_Empty": "未设置短语内容，请在按键映射中重新配置。",
   "Feedback_Action_AdminRejected": "Windows 未接受此操作。请确认目标应用仍处于前台，或查看应用日志。",

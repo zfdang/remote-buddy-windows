@@ -63,6 +63,7 @@
   "Feedback_Voice_AudioInactivityTimeout": "No voice audio received from the remote. Input timed out and stopped. If the white LED stays on, wait ~15 seconds for it to restart and try again.",
   "Feedback_Shortcut_Unconfigured": "No shortcut configured. Set one in Button Mapping.",
   "Feedback_ShortcutSequence_Unconfigured": "Set both Step 1 and Step 2 shortcuts in Button Mapping first.",
+  "Feedback_Shortcut_Conflict": "This shortcut conflicts with keys already held. Release them and try again.",
   "Feedback_Shortcut_UsbSendFailed": "USB/IP virtual keyboard failed to send this shortcut. Check virtual keyboard status and try again.",
   "Feedback_Snippet_Empty": "No phrase configured. Set one in Button Mapping.",
   "Feedback_Action_AdminRejected": "Windows rejected this action. Make sure the target app is in the foreground or check the app log.",

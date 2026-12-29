@@ -123,7 +123,8 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
         lock (_sync)
         {
             if (_disposed || !HasControllerLocked()) return false;
-            if (!HasRoomForKey(key) || (HeldModifiers() & ~modifiers) != 0) return false;
+            if (!HasRoomForKey(key)) return RejectConflict("six-key limit");
+            if ((HeldModifiers() & ~modifiers) != 0) return RejectConflict("conflicting modifier");
             try
             {
                 for (int bit = 0; bit < 8; bit++)
@@ -265,11 +266,18 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
         {
             if (!TryEncodeShortcut(shortcut, out byte modifiers, out byte key)) return false;
             // A held key cannot generate a fresh down edge.
-            if (key == 0 ? (HeldModifiers() & modifiers) == modifiers : IsHeld(key)) return false;
+            if (key == 0 ? (HeldModifiers() & modifiers) == modifiers : IsHeld(key))
+                return RejectConflict("key already held");
             if (!SendDown(shortcut)) return false;
             if (_clickHoldMs > 0) Thread.Sleep(_clickHoldMs);
             return SendUp(shortcut);
         }
+    }
+
+    private static bool RejectConflict(string reason)
+    {
+        AppLogger.Warn($"USB/IP shortcut rejected: {reason}", nameof(UsbIpKeyboard));
+        return false;
     }
 
     private bool IsHeld(byte key) => _shortcutKeyCounts.ContainsKey(key) || _directKeyOrder.Contains(key);

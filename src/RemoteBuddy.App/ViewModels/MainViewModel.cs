@@ -1927,6 +1927,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return (true, null);
         }
 
+        if (usbKeyboard is { IsReady: true })
+        {
+            string conflict = AppLocalization.Get("Feedback_Shortcut_Conflict");
+            ActionFeedbackCenter.RecordFailure("voice_shortcut", AppLocalization.Get("Feedback_VoiceInput"), conflict);
+            return (false, conflict);
+        }
+
         string messageKey = session.UsesUsbIp
             ? !administrator
                 ? "Feedback_Voice_UsbNeedAdmin"
@@ -2863,6 +2870,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
 
             bool sent;
+            bool rejected = false;
             string backend;
             await _usbIpKeyboardIoGate.WaitAsync().ConfigureAwait(false);
             try
@@ -2874,7 +2882,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 {
                     backend = "USB/IP";
                     sent = await Task.Run(() => keyboard.SendClick(shortcut)).ConfigureAwait(false);
-                    if (!sent) _usbKeyboardDriver.RefreshReadiness();
+                    rejected = !sent && keyboard.IsReady;
                 }
                 else
                 {
@@ -2902,9 +2910,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
                         ActionFeedbackCenter.RecordSuccess(feedbackActionId, feedbackActionName);
                     }
                 }
+                else if (rejected)
+                {
+                    ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName,
+                        AppLocalization.Get("Feedback_Shortcut_Conflict"));
+                }
                 else if (backend == "USB/IP")
                 {
-                    ReportUsbIpCustomShortcutFailure(feedbackActionId, feedbackActionName, "Feedback_Shortcut_UsbSendFailed", "Warning_Action_OpenPermissions", refreshReadiness: true);
+                    ReportUsbIpCustomShortcutFailure(feedbackActionId, feedbackActionName, "Feedback_Shortcut_UsbSendFailed", "Warning_Action_OpenPermissions");
                 }
                 else
                 {
@@ -2919,7 +2932,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 if (!_disposed)
                 {
-                    ReportUsbIpCustomShortcutFailure(feedbackActionId, feedbackActionName, "Feedback_Shortcut_UsbSendFailed", "Warning_Action_OpenPermissions", refreshReadiness: true);
+                    ReportUsbIpCustomShortcutFailure(feedbackActionId, feedbackActionName, "Feedback_Shortcut_UsbSendFailed", "Warning_Action_OpenPermissions");
                 }
             });
         }
@@ -2933,10 +2946,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         string feedbackActionId,
         string feedbackActionName,
         string messageKey,
-        string recoveryKey,
-        bool refreshReadiness)
+        string recoveryKey)
     {
-        if (refreshReadiness) _usbKeyboardDriver.RefreshReadiness();
+        _usbKeyboardDriver.RefreshReadiness();
         _activeWarningKind = WarningKind.UsbKeyboard;
         _activeWarningUsbMessageKey = messageKey;
         _activeWarningUsbRecoveryKey = recoveryKey;
