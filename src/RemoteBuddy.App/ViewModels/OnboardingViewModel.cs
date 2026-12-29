@@ -451,8 +451,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(CanConfirmExternalTranscription))]
     [NotifyPropertyChangedFor(nameof(ExternalConfirmLabel))]
     [NotifyPropertyChangedFor(nameof(UsesUsbKeyboard))]
-    [NotifyPropertyChangedFor(nameof(ShowUsbKeyboardWarning))]
-    [NotifyPropertyChangedFor(nameof(UsbKeyboardWarningText))]
     [NotifyPropertyChangedFor(nameof(SelectedToolDisplayName))]
     [NotifyPropertyChangedFor(nameof(CanChangeTriggerMode))]
     [NotifyPropertyChangedFor(nameof(IsTriggerModeIncompatible))]
@@ -689,31 +687,11 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         AppLocalization.Get(VoiceInputToolCatalog.Get(SelectedTool).ExternalTranscriptionConfirmationLabelKey);
     public bool CanSkipSetup => Mode == WizardMode.Full && !_config.Current.HasCompletedOnboarding;
     public bool UsesUsbKeyboard => InputToolConfig.UsesUsbIp(SelectedTool);
-    public bool ShowUsbKeyboardWarning => UsesUsbKeyboard && UsbKeyboardDriver?.NeedsAttention == true;
-    public string UsbKeyboardWarningText => UsbKeyboardDriver is { } drv
-        ? AppLocalization.Format("Integrations_UsbWarningFmt", drv.StatusMessage)
-        : string.Empty;
     public string VoiceVerificationReadiness => CableOutputStatus != CableOutputReadiness.Active ||
         DriverStatus != DriverReadinessStatus.Ready ? DriverStatusMessage : string.Empty;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowUsbKeyboardWarning))]
-    [NotifyPropertyChangedFor(nameof(UsbKeyboardWarningText))]
     private UsbKeyboardDriverViewModel? _usbKeyboardDriver;
-
-    partial void OnUsbKeyboardDriverChanged(UsbKeyboardDriverViewModel? oldValue, UsbKeyboardDriverViewModel? newValue)
-    {
-        if (oldValue != null)
-            oldValue.PropertyChanged -= OnUsbKeyboardDriverPropertyChanged;
-        if (newValue != null)
-            newValue.PropertyChanged += OnUsbKeyboardDriverPropertyChanged;
-    }
-
-    private void OnUsbKeyboardDriverPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        OnPropertyChanged(nameof(ShowUsbKeyboardWarning));
-        OnPropertyChanged(nameof(UsbKeyboardWarningText));
-    }
 
     [ObservableProperty]
     private bool _confirmExternalTranscription;
@@ -1202,7 +1180,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SetupStepItems));
         OnPropertyChanged(nameof(VerificationConfigSummary));
         OnPropertyChanged(nameof(VerificationVoicePressHint));
-        OnPropertyChanged(nameof(UsbKeyboardWarningText));
         OnPropertyChanged(nameof(ExternalConfirmLabel));
         RefreshInputToolPresets();
         SyncShortcutOptionFromText(ShortcutText);
@@ -1296,10 +1273,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         _bt.AudioLevelChanged -= _onAudioLevelChanged;
         _bt.VoiceSessionEnded -= _onVoiceSessionEnded;
         _bt.VoiceSessionStarted -= _onVoiceSessionStarted;
-        if (UsbKeyboardDriver != null)
-        {
-            UsbKeyboardDriver.PropertyChanged -= OnUsbKeyboardDriverPropertyChanged;
-        }
         AppLocalization.LanguageChanged -= OnAppLanguageChanged;
 
         if (!IsCompleted && Mode is WizardMode.Full or WizardMode.DeviceOnly)
@@ -1519,9 +1492,14 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             ValidationError = TriggerModeConflictMessage;
             return false;
         }
-        if (UsesUsbKeyboard && UsbKeyboardDriver?.NeedsElevation == true)
+        if (UsbKeyboardDriver?.NeedsElevation == true)
         {
             ValidationError = AppLocalization.Get("Onboarding_Err_UsbNeedAdmin");
+            return false;
+        }
+        if (UsbKeyboardDriver is { IsReady: false } keyboard)
+        {
+            ValidationError = keyboard.StatusMessage;
             return false;
         }
         if (!NativeInputSender.TryParseShortcut(ShortcutText, out _, out _))
@@ -1566,6 +1544,11 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     ValidationError = AppLocalization.Get(DriverStatus == DriverReadinessStatus.Disabled
                         ? "Onboarding_Err_DriverDisabled"
                         : "Onboarding_Err_DriverNotReady");
+                    return;
+                }
+                if (UsbKeyboardDriver is { IsReady: false } keyboard)
+                {
+                    ValidationError = keyboard.StatusMessage;
                     return;
                 }
                 break;

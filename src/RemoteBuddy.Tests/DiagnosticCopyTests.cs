@@ -493,7 +493,7 @@ public class DiagnosticCopyTests : IDisposable
             Assert.Contains("WUDFHost Driver-Host Tap:", summary);
             Assert.Contains("USB/IP Virtual Keyboard:", summary);
             Assert.Null(snapshot.ActiveVoiceModeNumber);
-            Assert.Contains("RAlt (mode=none, usbIp=True)", summary);
+            Assert.Contains("RAlt (mode=none)", summary);
             Assert.Contains("Voice Auto-Stop: 10 min", summary);
             Assert.Contains("App Integrations: antigravity, workbuddy(voice=toggle:Ctrl+D)", summary);
             Assert.Contains("Per-App Mapping Profiles: 1", summary);
@@ -809,42 +809,22 @@ public class DiagnosticAudioSnapshotTests
     }
 
     [Fact]
-    public void BuildDiagnosticSnapshot_ReportsCustomShortcutUsesUsbIpIndependentlyOfVoiceTool()
+    public void BuildDiagnosticSnapshot_ReportsUnifiedUsbIpKeyboardStatus()
     {
         string configPath = Path.Combine(Path.GetTempPath(), $"diag-usbip-custom-{Guid.NewGuid():N}.json");
         try
         {
             var config = new ConfigService(configPath);
             config.Current.InputTool.Tool = TargetInputTool.WeChatInput;
-            config.Current.Devices.Add(new RemoteDevice
-            {
-                Id = "g9",
-                Name = "Chromecast Remote",
-                ModelType = RemoteModelType.GoogleG9N9N,
-                Mappings =
-                [
-                    new ButtonMapping
-                    {
-                        Button = RemoteButton.YouTube,
-                        SingleClick = new ConfiguredButtonAction
-                        {
-                            Action = ButtonAction.CustomShortcut,
-                            Shortcut = "Ctrl+Alt+O",
-                            DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
-                        }
-                    }
-                ]
-            });
 
             using var mvm = new MainViewModel(config, new MinimalBluetoothManager());
             var snapshot = mvm.BuildDiagnosticSnapshot();
             string summary = snapshot.BuildSummary();
             string audit = snapshot.BuildAuditLog();
 
-            Assert.False(snapshot.VoiceUsesUsbIp);
-            Assert.True(snapshot.CustomShortcutUsesUsbIp);
-            Assert.Contains("voice=False, customShortcut=True", summary);
-            Assert.Contains("custom_shortcut_usbip=True", audit);
+            Assert.True(snapshot.VoiceUsesUsbIp);
+            Assert.Contains("USB/IP Virtual Keyboard:", summary);
+            Assert.Contains("usb_keyboard=", audit);
         }
         finally
         {

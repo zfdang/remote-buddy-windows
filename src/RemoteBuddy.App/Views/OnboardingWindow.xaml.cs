@@ -174,8 +174,7 @@ public partial class OnboardingWindow : Window
         _voiceShortcutRecorder.Reset();
 
         var picker = new ShortcutPickerWindow(
-            initialShortcut: vm.ShortcutText,
-            showUsbIpOption: false)
+            initialShortcut: vm.ShortcutText)
         {
             Owner = this
         };

@@ -42,7 +42,7 @@ Remote Buddy（遥控搭子）Windows 版把蓝牙电视遥控器变成 Windows 
 
 - **零额外硬件，内置蓝牙直连**：直接通过 Windows 10/11 原生 WinRT 低功耗蓝牙（BLE GATT）连接小米遥控器、Google Chromecast 遥控器等设备，无需购买或插拔 2.4G 接收器。
 - **低延迟音频管线与防吞字保护**：完整实现 ATVV 语音协议状态机（含 `AUDIO_SYNC` 校准与动态 `SessionID` 管理），纯 C# 内存级解码 16 kHz / 16-bit 单声道 IMA ADPCM 音频，配合 WASAPI Pre-roll（首音预存）与 Drain（尾音排空）保护，避免输入法吞掉首字或截断尾句。
-- **适配主流中文与系统输入工具**：支持微信输入法、豆包输入法 / 客户端、腾讯 Chatterfly、Typeless、Windows 自带语音听写（`Win + H`）及其他自定义全局快捷键语音工具。豆包与 Chatterfly 会忽略 `SendInput` 模拟按键，改用签名 USB/IP 虚拟键盘；其余工具使用 Windows SendInput。
+- **适配主流中文与系统输入工具**：支持微信输入法、豆包输入法 / 客户端、腾讯 Chatterfly、Typeless、Windows 自带语音听写（`Win + H`）及其他自定义全局快捷键语音工具。语音快捷键统一通过 USB/IP 虚拟键盘发送。
 - **多遥控器共存与按键自定义**：支持多只遥控器同时连接并按物理实体隔离配置（各自维护单击、双击、长按映射，可发送快捷键、媒体键或常用文本；语音通道按先行占用原则使用）。每只遥控器还可按前台应用覆盖按键行为，从已安装应用列表中选择目标程序（含 Microsoft Store 应用），为它单独设置动作。
 - **日间 / 夜间 / 跟随系统颜色模式**：在「通用 → 外观」切换，界面立即生效，无需重启。
 - **双语界面与即切即生效**：支持「跟随系统」「简体中文」与「English」，可在设置向导第 1 步或「通用 → 语言」随时切换，界面实时更新，无需重启。
@@ -61,7 +61,7 @@ Remote Buddy（遥控搭子）Windows 版把蓝牙电视遥控器变成 Windows 
    >
    > 以管理员身份运行是 Remote Buddy 完整工作的前提，主要涉及以下能力：
    > - 应用会自动将 Frida Gadget 加载到 Windows 驱动宿主进程 `WUDFHost.exe`，按遥控器设备精确读取普通按键与消费类按键，**对所有报告一律就地清零并只上报 App**，由 App 统一执行映射或五键直通（Hook 不向系统发送任何按键，不影响 PC 物理键盘）；
-   > - 使用豆包或 Chatterfly 时自动准备 USB/IP 驱动，并在首次语音输入时激活虚拟键盘；
+   > - 启动时自动检查 USB/IP 驱动，按需安装并连接虚拟键盘。可在「权限与驱动」查看状态并重试。
    > - 跨越 Windows **UIPI** 权限隔离，向管理员终端或提权应用窗口正常注入快捷键；
    > - 支持在向导内安装驱动或重启异常的蓝牙适配器。
 3. **安装 VB-CABLE 虚拟麦克风并重启 Windows**：在向导第 2 步或主界面「权限与驱动」中点击**「安装 VB-CABLE」**（应用会优先从官网镜像下载固定校验的 `VBCABLE_Driver_Pack46.zip` 并支持 VB-Audio 官网回退），在安装器中选择 `Install Driver` 后**重启电脑**。
@@ -90,7 +90,7 @@ Windows 11 已实机验证 RC003、G9N9N、G10S Pro BT 同宿主共存：三只�
 
 ## 支持的输入法与语音工具
 
-> 如果输入工具支持自动选择麦克风，可先用该模式测试遥控器语音，也方便平时继续用电脑麦克风。自动模式无法收到遥控器语音时，可手动选 **`CABLE Output (VB-Audio Virtual Cable)`**。如果工具的自动模式跟随 Windows 默认输入设备，遥控器听写时需要让它读到 `CABLE Output`。请始终以管理员身份运行 Remote Buddy 以确保所有功能正常工作（包括按键捕获、跨提权窗口快捷键注入，以及豆包 / Chatterfly 所需的 USB/IP 虚拟键盘驱动）。
+> 如果输入工具支持自动选择麦克风，可先用该模式测试遥控器语音，也方便平时继续用电脑麦克风。自动模式无法收到遥控器语音时，可手动选 **`CABLE Output (VB-Audio Virtual Cable)`**。如果工具的自动模式跟随 Windows 默认输入设备，遥控器听写时需要让它读到 `CABLE Output`。请始终以管理员身份运行 Remote Buddy 以确保所有功能正常工作（包括按键捕获、跨提权窗口快捷键注入，以及USB/IP 虚拟键盘驱动）。
 
 | 工具 | 推荐的快捷键激活方式 | 集成说明 |
 | :--- | :--- | :--- |
@@ -117,8 +117,8 @@ Windows 版已移除按键映射总开关。连接遥控器后，当前映射始
 ```text
 普通键 → `WUDFHost.exe` 单 Gadget Hook（按 MAC 归属，一律清零并上报原始报告）
        → App 按型号解码并按蓝牙地址路由
-       → 五键直通按配置键码发 KeyDown/KeyUp，其余执行单击 / 长按 / 双击映射（SendInput）
-语音键 → BLE GATT 的 ATVV 控制通知 → 取得语音占用 → SendInput 或豆包 / Chatterfly USB/IP 虚拟键盘
+       → 五键直通按配置键码发 KeyDown/KeyUp，其余执行单击 / 长按 / 双击映射（快捷键优先使用 USB/IP）
+语音键 → BLE GATT 的 ATVV 控制通知 → 取得语音占用 → USB/IP 虚拟键盘
 麦克风 → ATVV 音频通知 → IMA ADPCM 解码 → WASAPI → VB-CABLE 虚拟麦克风 → 输入法
 ```
 
@@ -129,7 +129,7 @@ Windows 版已移除按键映射总开关。连接遥控器后，当前映射始
 | **蓝牙通信** | Windows 10/11 原生 WinRT BLE API (`Windows.Devices.Bluetooth`) |
 | **音频解码与推流** | 纯 C# IMA ADPCM 解码器（含 `AUDIO_SYNC` 校准）+ [NAudio](https://github.com/naudio/NAudio) WASAPI Render 推流 |
 | **虚拟麦克风** | [VB-CABLE](https://vb-audio.com/Cable/)（WHQL 认证虚拟声卡；应用内支持下载校验与引导安装） |
-| **按键拦截与注入** | `WUDFHost.exe` + Frida Gadget 单宿主多设备按 MAC 清零并上报原始报告、Win32 `SendInput`（40 字节 x64 对齐；用于映射与五键直通键码，以及非 USB/IP 语音快捷键），以及用于豆包 / Chatterfly 语音快捷键的 `HIDMaestro` / `usbip-win2` USB/IP 虚拟键盘 |
+| **按键拦截与注入** | `WUDFHost.exe` + Frida Gadget 单宿主多设备按 MAC 清零并上报原始报告、`HIDMaestro` / `usbip-win2` USB/IP 虚拟键盘发送语音和映射快捷键，部分非语音操作可使用 Win32 `SendInput` |
 
 ---
 

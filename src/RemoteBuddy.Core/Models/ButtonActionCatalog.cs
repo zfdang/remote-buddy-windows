@@ -187,12 +187,6 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
         ShortcutSequenceDelayPolicy.Clamped(
             Action == ButtonAction.CustomShortcutSequence ? SecondaryShortcutDelayMs : null);
 
-    [JsonIgnore]
-    public bool UsesUsbIpKeyboard =>
-        Action == ButtonAction.CustomShortcut &&
-        DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard &&
-        !string.IsNullOrWhiteSpace(Shortcut);
-
     public static ConfiguredButtonAction Disabled => new() { Action = ButtonAction.Disabled };
     public static ConfiguredButtonAction DirectPassthrough => new() { Action = ButtonAction.DirectPassthrough };
 
@@ -203,12 +197,9 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
             Action = ButtonAction.Disabled;
         }
 
-        if (Action != ButtonAction.CustomShortcut ||
-            !Enum.IsDefined(DeliveryMode) ||
-            string.IsNullOrWhiteSpace(Shortcut))
-        {
-            DeliveryMode = ShortcutDeliveryMode.Standard;
-        }
+        // DeliveryMode is retained only for backward-compatible JSON deserialization;
+        // all keyboard shortcuts now use the unified USB/IP virtual keyboard backend.
+        DeliveryMode = ShortcutDeliveryMode.Standard;
 
         if (!ButtonActionCatalog.UsesShortcut(Action))
         {
@@ -258,11 +249,7 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
             ? SecondaryShortcut.Trim()
             : null,
         SecondaryShortcutDelayMs = ShortcutSequenceDelayPolicy.StoredValue(SecondaryShortcutDelayMs, Action),
-        DeliveryMode = Action == ButtonAction.CustomShortcut &&
-                       Enum.IsDefined(DeliveryMode) &&
-                       !string.IsNullOrWhiteSpace(Shortcut)
-            ? DeliveryMode
-            : ShortcutDeliveryMode.Standard,
+        DeliveryMode = ShortcutDeliveryMode.Standard,
         Text = Text,
         Url = Url,
         ApplicationProfileId = ApplicationProfileId,
@@ -897,10 +884,7 @@ public static class ButtonActionCatalog
         {
             if (string.IsNullOrWhiteSpace(configured.Shortcut))
                 return AppLocalization.Get("Action_Shortcut_Unset");
-            string trimmedShortcut = configured.Shortcut.Trim();
-            return configured.DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard
-                ? $"{trimmedShortcut} · {AppLocalization.Get("Mapping_ShortcutDelivery_UsbIpBadge")}"
-                : trimmedShortcut;
+            return configured.Shortcut.Trim();
         }
 
         if (configured.Action == ButtonAction.OpenCustomApplication)

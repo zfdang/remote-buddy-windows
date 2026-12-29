@@ -105,26 +105,49 @@ public class AppNativeVoiceTests
 
     private sealed class StubUsbKeyboardSender : IUsbKeyboardSender
     {
+        public List<string> Events { get; } = [];
         public List<string> DownCalls { get; } = [];
+        public List<string> UpCalls { get; } = [];
         public List<string> ClickCalls { get; } = [];
+        public List<(ushort Vk, bool IsKeyUp)> KeyCalls { get; } = [];
         public int ReleaseCalls { get; private set; }
         public bool IsReady { get; set; } = true;
+
+        public UsbShortcutResult SendShortcut(string shortcut, bool hold) =>
+            (hold ? SendDown(shortcut) : SendClick(shortcut)) ? UsbShortcutResult.Sent :
+                IsReady ? UsbShortcutResult.Conflict : UsbShortcutResult.DeviceFailure;
 
         public bool SendDown(string shortcut)
         {
             DownCalls.Add(shortcut);
+            Events.Add($"down:{shortcut}");
+            return true;
+        }
+
+        public bool SendUp(string shortcut)
+        {
+            UpCalls.Add(shortcut);
+            Events.Add($"up:{shortcut}");
             return true;
         }
 
         public bool Release()
         {
             ReleaseCalls++;
+            Events.Add("release");
             return true;
         }
 
         public bool SendClick(string shortcut)
         {
             ClickCalls.Add(shortcut);
+            Events.Add($"click:{shortcut}");
+            return true;
+        }
+
+        public bool SendKey(ushort virtualKey, bool isKeyUp)
+        {
+            KeyCalls.Add((virtualKey, isKeyUp));
             return true;
         }
 
@@ -385,13 +408,12 @@ public class AppNativeVoiceTests
 
             var focus = new StubFocus();
             var bt = new StubBluetooth();
-            var events = new List<string>();
+            using var usb = new StubUsbKeyboardSender();
             using var vm = new MainViewModel(config, bt)
             {
                 AppComposerFocusForTest = focus,
-                SendVoiceShortcutClickForTest = s => { events.Add($"click:{s}"); return true; },
-                SendVoiceShortcutDownForTest = s => { events.Add($"down:{s}"); return true; },
-                SendVoiceShortcutUpForTest = s => { events.Add($"up:{s}"); return true; }
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = usb
             };
 
             // 1. App-native Toggle with FocusMode.Off skips focus and sends click start + click stop.
@@ -400,23 +422,23 @@ public class AppNativeVoiceTests
             await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(2));
             Assert.Equal(0, focus.FocusCalls);
             bt.RaiseVoiceSessionEnded(1);
-            Assert.Equal(["click:Ctrl+M", "click:Ctrl+M"], events);
+            Assert.Equal(["click:Ctrl+M", "click:Ctrl+M"], usb.Events);
 
             // 2. App-native Hold sends down + up.
-            events.Clear();
+            usb.Events.Clear();
             focus.ForegroundApp = new CapturedForegroundApp(200, 20, "HoldApp", null, null);
             bt.RaiseVoiceSessionStarted(1);
             await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(2));
             bt.RaiseVoiceSessionEnded(1);
-            Assert.Equal(["down:Alt+H", "up:Alt+H"], events);
+            Assert.Equal(["down:Alt+H", "up:Alt+H"], usb.Events);
 
             // 3. Unconfigured app falls back to global Hold shortcut.
-            events.Clear();
+            usb.Events.Clear();
             focus.ForegroundApp = new CapturedForegroundApp(300, 30, "Notepad", null, null);
             bt.RaiseVoiceSessionStarted(1);
             await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(2));
             bt.RaiseVoiceSessionEnded(1);
-            Assert.Equal(["down:Ctrl+F5", "up:Ctrl+F5"], events);
+            Assert.Equal(["down:Ctrl+F5", "up:Ctrl+F5"], usb.Events);
         }
         finally
         {
@@ -451,13 +473,12 @@ public class AppNativeVoiceTests
 
             var focus = new StubFocus();
             var bt = new StubBluetooth();
-            var events = new List<string>();
+            using var usb = new StubUsbKeyboardSender();
             using var vm = new MainViewModel(config, bt)
             {
                 AppComposerFocusForTest = focus,
-                SendVoiceShortcutClickForTest = s => { events.Add($"click:{s}"); return true; },
-                SendVoiceShortcutDownForTest = s => { events.Add($"down:{s}"); return true; },
-                SendVoiceShortcutUpForTest = s => { events.Add($"up:{s}"); return true; }
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = usb
             };
 
             // Toggle mode: switching foreground mid-speech skips stop tap.
@@ -467,17 +488,17 @@ public class AppNativeVoiceTests
             await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(2));
             focus.IsForegroundResult = false;
             bt.RaiseVoiceSessionEnded(1);
-            Assert.Equal(["click:Ctrl+M"], events);
+            Assert.Equal(["click:Ctrl+M"], usb.Events);
 
             // Hold mode: switching foreground mid-speech STILL releases the held shortcut.
-            events.Clear();
+            usb.Events.Clear();
             focus.ForegroundApp = new CapturedForegroundApp(200, 20, "WorkBuddy-app", null, null);
             focus.IsForegroundResult = true;
             bt.RaiseVoiceSessionStarted(1);
             await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(2));
             focus.IsForegroundResult = false;
             bt.RaiseVoiceSessionEnded(1);
-            Assert.Equal(["down:Ctrl+D", "up:Ctrl+D"], events);
+            Assert.Equal(["down:Ctrl+D", "up:Ctrl+D"], usb.Events);
         }
         finally
         {
@@ -509,16 +530,17 @@ public class AppNativeVoiceTests
                 IsForegroundResult = false
             };
             var bt = new StubBluetooth();
-            var events = new List<string>();
+            using var usb = new StubUsbKeyboardSender();
             using var vm = new MainViewModel(config, bt)
             {
                 AppComposerFocusForTest = focus,
-                SendVoiceShortcutClickForTest = s => { events.Add($"click:{s}"); return true; }
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = usb
             };
 
             bt.RaiseVoiceSessionStarted(1);
             await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(2));
-            Assert.Empty(events);
+            Assert.Empty(usb.Events);
             Assert.Equal(1, bt.StopVoiceSessionCount);
         }
         finally
@@ -753,12 +775,12 @@ public class AppNativeVoiceTests
                 IsForegroundResult = true
             };
             var bt = new StubBluetooth();
-            var sentDowns = new List<string>();
+            using var usb = new StubUsbKeyboardSender();
             using var vm = new MainViewModel(config, bt)
             {
                 AppComposerFocusForTest = focus,
-                SendVoiceShortcutDownForTest = s => { sentDowns.Add(s); return true; },
-                SendVoiceShortcutUpForTest = _ => true
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = usb
             };
 
             var pendingEnd = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -770,7 +792,7 @@ public class AppNativeVoiceTests
             pendingEnd.SetResult();
             await vm.PendingVoiceShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(2));
 
-            Assert.Empty(sentDowns);
+            Assert.Empty(usb.DownCalls);
             Assert.Equal(0, bt.AudioReleaseCount);
             Assert.Equal(1, bt.StopVoiceSessionCount);
         }

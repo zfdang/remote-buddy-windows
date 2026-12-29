@@ -215,4 +215,81 @@ public class NativeInputSenderTests
         Assert.Equal((ushort)'好', release.u.ki.wScan);
         Assert.Equal(NativeInputSender.KEYEVENTF_UNICODE | NativeInputSender.KEYEVENTF_KEYUP, release.u.ki.dwFlags);
     }
+
+    [Fact]
+    public void UsbIpKeyboard_ConcurrentSendClick_PreservesHeldShortcutUntilSendUp()
+    {
+        var reports = new List<(byte Modifiers, byte[] Keys)>();
+        using var keyboard = new UsbIpKeyboard((mods, keys) => reports.Add((mods, keys.ToArray())), clickHoldMs: 0);
+
+        Assert.True(keyboard.SendDown("Ctrl"));
+        Assert.True(keyboard.SendClick("Ctrl+C"));
+        Assert.True(keyboard.SendUp("Ctrl"));
+
+        Assert.Equal(4, reports.Count);
+        // 1. Ctrl down -> LeftCtrl (0x01) = 0x01
+        Assert.Equal((byte)0x01, reports[0].Modifiers);
+        Assert.Empty(reports[0].Keys);
+        // 2. Ctrl+C down -> Ctrl still held, plus 'C' (0x06)
+        Assert.Equal((byte)0x01, reports[1].Modifiers);
+        Assert.Equal(new byte[] { 0x06 }, reports[1].Keys);
+        // 3. Ctrl+C up -> 'C' released, Ctrl (0x01) still held
+        Assert.Equal((byte)0x01, reports[2].Modifiers);
+        Assert.Empty(reports[2].Keys);
+        // 4. Ctrl up -> all released
+        Assert.Equal((byte)0x00, reports[3].Modifiers);
+        Assert.Empty(reports[3].Keys);
+    }
+
+    [Fact]
+    public void UsbIpKeyboard_RejectsConflictingShortcutWithoutChangingHeldKeys()
+    {
+        int reports = 0;
+        using var keyboard = new UsbIpKeyboard((_, _) => reports++, clickHoldMs: 0);
+        Assert.True(keyboard.SendDown("Ctrl+Win"));
+        Assert.Equal(UsbShortcutResult.Conflict, keyboard.SendShortcut("Ctrl+C", hold: false));
+        Assert.False(keyboard.SendClick("Ctrl+Win"));
+        Assert.Equal(1, reports);
+        Assert.True(keyboard.SendUp("Ctrl+Win"));
+    }
+
+    [Fact]
+    public void UsbIpKeyboard_SendKey_IsIdempotentOnRepeatDownAndReleasesOnSingleUp()
+    {
+        var reports = new List<(byte Modifiers, byte[] Keys)>();
+        using var keyboard = new UsbIpKeyboard((mods, keys) => reports.Add((mods, keys.ToArray())), clickHoldMs: 0);
+
+        // VK_DOWN (0x28) -> HID Usage 0x51
+        Assert.True(keyboard.SendKey(0x28, isKeyUp: false));
+        Assert.True(keyboard.SendKey(0x28, isKeyUp: false));
+        Assert.True(keyboard.SendKey(0x28, isKeyUp: true));
+
+        Assert.Equal(3, reports.Count);
+        Assert.Equal(new byte[] { 0x51 }, reports[0].Keys);
+        Assert.Equal(new byte[] { 0x51 }, reports[1].Keys);
+        Assert.Empty(reports[2].Keys);
+    }
+
+    [Fact]
+    public void UsbIpKeyboard_Respects6KroLimitAndReleaseClearsAllHeldState()
+    {
+        var reports = new List<(byte Modifiers, byte[] Keys)>();
+        using var keyboard = new UsbIpKeyboard((mods, keys) => reports.Add((mods, keys.ToArray())), clickHoldMs: 0);
+
+        for (ushort vk = 'A'; vk <= 'F'; vk++)
+            Assert.True(keyboard.SendKey(vk, isKeyUp: false));
+
+        Assert.Equal(new byte[] { 0x04, 0x05, 0x06, 0x07, 0x08, 0x09 }, reports[^1].Keys);
+
+        Assert.False(keyboard.SendKey('G', isKeyUp: false));
+        Assert.Equal(UsbShortcutResult.KeyLimit, keyboard.SendShortcut("Ctrl+G", hold: false));
+        Assert.Equal(6, reports.Count);
+        Assert.True(keyboard.SendKey('A', isKeyUp: true));
+        Assert.Equal(new byte[] { 0x05, 0x06, 0x07, 0x08, 0x09 }, reports[^1].Keys);
+
+        // Release() clears all held keys and modifiers.
+        Assert.True(keyboard.Release());
+        Assert.Equal((byte)0x00, reports[^1].Modifiers);
+        Assert.Empty(reports[^1].Keys);
+    }
 }

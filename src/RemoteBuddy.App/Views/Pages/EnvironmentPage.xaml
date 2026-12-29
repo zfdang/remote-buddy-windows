@@ -171,6 +171,32 @@
                 </StackPanel>
             </Border>
 
+            <!-- USB/IP Virtual Keyboard -->
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,18,0,0"
+                    DataContext="{Binding UsbKeyboardDriver}">
+                <StackPanel>
+                    <DockPanel LastChildFill="False" Margin="0,0,0,12">
+                        <TextBlock Text="{resources:Loc UsbKeyboard_Title}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" DockPanel.Dock="Left"/>
+                        <Border Background="{Binding StatusBadgeBgColor, Converter={StaticResource ThemeBrushConverter}}"
+                                BorderBrush="{Binding StatusBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}"
+                                BorderThickness="1" CornerRadius="10" Padding="10,3" DockPanel.Dock="Right">
+                            <TextBlock Text="{Binding StatusBadgeText}"
+                                       Foreground="{Binding StatusBadgeColor, Converter={StaticResource ThemeBrushConverter}}"
+                                       FontSize="12" FontWeight="Medium"/>
+                        </Border>
+                    </DockPanel>
+
+                    <TextBlock Text="{Binding StatusDescription}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0"/>
+
+                    <StackPanel Visibility="{Binding NeedsAttention, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,16,0,16"/>
+
+                        <Button Content="{Binding RetryLabel}" Padding="14,8" HorizontalAlignment="Left"
+                                Command="{Binding RetryCommand}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
         </StackPanel>
     </ScrollViewer>
 </UserControl>

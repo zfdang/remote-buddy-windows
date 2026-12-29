@@ -62,9 +62,14 @@ public sealed class WindowsCommonPhraseInserter : ICommonPhraseInserter
     private ClipboardPasteLease? _pendingRestore;
 
     public WindowsCommonPhraseInserter()
+        : this(() => NativeInputSender.SendShortcutClick("Ctrl+V"))
+    {
+    }
+
+    public WindowsCommonPhraseInserter(Func<bool> sendPasteShortcut)
         : this(
             new Win32ClipboardAccess(),
-            () => NativeInputSender.SendShortcutClick("Ctrl+V"),
+            sendPasteShortcut ?? throw new ArgumentNullException(nameof(sendPasteShortcut)),
             CaptureTargetImpl,
             IsTargetActiveImpl,
             ScheduleRestoreDefault,

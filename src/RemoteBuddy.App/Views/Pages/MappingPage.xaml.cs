@@ -104,9 +104,6 @@ public partial class MappingPage : UserControl
         if (mainVm != null) mainVm.IsModalConfirmationOpen = true;
         try
         {
-            var initialMode = action == ButtonAction.CustomShortcut
-                ? _mappingViewModel.EditingConfiguredAction.DeliveryMode
-                : ShortcutDeliveryMode.Standard;
             string? titleOverride = action == ButtonAction.CustomShortcutSequence
                 ? AppLocalization.Get(secondaryStep
                     ? "Mapping_ShortcutSequence_EditorSecondTitle"
@@ -114,16 +111,13 @@ public partial class MappingPage : UserControl
                 : null;
             var dialog = new ShortcutPickerWindow(
                 currentShortcut,
-                showUsbIpOption: action == ButtonAction.CustomShortcut,
-                initialDeliveryMode: initialMode,
-                isAdministrator: mainVm != null ? () => mainVm.IsAdministratorForTest() : null,
                 titleOverride: titleOverride)
             {
                 Owner = owner
             };
             if (dialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(dialog.SelectedShortcut))
             {
-                _mappingViewModel.ApplyCustomShortcut(dialog.SelectedShortcut, action, dialog.SelectedDeliveryMode, secondaryStep);
+                _mappingViewModel.ApplyCustomShortcut(dialog.SelectedShortcut, action, secondaryStep);
             }
         }
         finally

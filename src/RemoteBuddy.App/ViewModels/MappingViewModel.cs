@@ -461,7 +461,7 @@ public partial class MappingViewModel : ObservableObject
     internal event Action<RemoteButton>? HardwareButtonPressed;
     internal event Action? CanvasStateChanged;
     internal event Action<ButtonAction, string?, bool>? RequestOpenShortcutPicker;
-    internal event Action? UsbKeyboardRequirementChanged;
+    internal event Action? MappingsChanged;
 
     public bool IsEditorOpen => EditingButton.HasValue && EditingTrigger.HasValue;
     public bool HasShortcutError => !string.IsNullOrEmpty(ShortcutValidationError);
@@ -636,33 +636,6 @@ public partial class MappingViewModel : ObservableObject
         !IsNativeKeyboardLocked &&
         SelectedCategory == ButtonActionCategory.Custom &&
         EditingConfiguredAction.Action == ButtonAction.CustomShortcutSequence;
-    public bool ShowCustomShortcutDeliveryMode => ShowCustomShortcutEditor && EditingConfiguredAction.Action == ButtonAction.CustomShortcut;
-    public bool IsCustomShortcutUsbIpSupported =>
-        !string.IsNullOrWhiteSpace(EditingConfiguredAction.Shortcut) &&
-        UsbIpKeyboard.TryEncodeShortcut(EditingConfiguredAction.Shortcut, out _, out _);
-    public bool UseUsbIpForCustomShortcut
-    {
-        get => EditingConfiguredAction.Action == ButtonAction.CustomShortcut &&
-               EditingConfiguredAction.DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard;
-        set
-        {
-            if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { Action: ButtonAction.CustomShortcut } gesture) return;
-            if (value && (string.IsNullOrWhiteSpace(gesture.Configured.Shortcut) ||
-                !UsbIpKeyboard.TryEncodeShortcut(gesture.Configured.Shortcut, out _, out _)))
-                return;
-            var desired = value ? ShortcutDeliveryMode.UsbIpKeyboard : ShortcutDeliveryMode.Standard;
-            if (gesture.Configured.DeliveryMode == desired) return;
-            var next = gesture.Configured.Clone();
-            next.DeliveryMode = desired;
-            gesture.SetConfigured(next);
-            NotifyEditorProperties();
-        }
-    }
-    public string CustomShortcutUsbIpHelpText => !HasCustomShortcutValue || IsCustomShortcutUsbIpSupported
-        ? AppLocalization.Get("Mapping_ShortcutDelivery_UsbIpHelp")
-        : AppLocalization.Get("Mapping_ShortcutDelivery_UsbIpUnsupported");
-    public bool ShowCustomShortcutUsbIpAdminHint =>
-        ShowCustomShortcutDeliveryMode && UseUsbIpForCustomShortcut && !_isAdministrator();
     public bool ShowOpenUrlEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Links && EditingConfiguredAction.Action == ButtonAction.OpenUrl;
     public bool ShowTextSnippetEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.CommonPhrases && EditingConfiguredAction.Action == ButtonAction.TextSnippet;
     public bool ShowCustomApplicationEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Applications && EditingConfiguredAction.Action == ButtonAction.OpenCustomApplication;
@@ -780,7 +753,7 @@ public partial class MappingViewModel : ObservableObject
         LoadMappings();
         MappingRevision++;
         OnPropertyChanged(nameof(MappingRevision));
-        UsbKeyboardRequirementChanged?.Invoke();
+        MappingsChanged?.Invoke();
         CanvasStateChanged?.Invoke();
     }
 
@@ -925,11 +898,6 @@ public partial class MappingViewModel : ObservableObject
         {
             var next = gesture.Configured.Clone();
             next.Shortcut = string.IsNullOrEmpty(trimmed) ? null : trimmed;
-            if (next.DeliveryMode == ShortcutDeliveryMode.UsbIpKeyboard &&
-                (string.IsNullOrEmpty(trimmed) || !UsbIpKeyboard.TryEncodeShortcut(trimmed, out _, out _)))
-            {
-                next.DeliveryMode = ShortcutDeliveryMode.Standard;
-            }
             gesture.SetConfigured(next);
             NotifyEditorProperties();
         }
@@ -1203,7 +1171,6 @@ public partial class MappingViewModel : ObservableObject
             ? gesture.Configured.Clone()
             : new ConfiguredButtonAction { Action = ButtonAction.CustomShortcutSequence };
         next.Action = ButtonAction.CustomShortcutSequence;
-        next.DeliveryMode = ShortcutDeliveryMode.Standard;
         next.SecondaryShortcutDelayMs = ShortcutSequenceDelayPolicy.StoredValue(clamped, ButtonAction.CustomShortcutSequence);
         gesture.SetConfigured(next);
         SequenceCustomDelayInput = clamped.ToString(CultureInfo.InvariantCulture);
@@ -1214,7 +1181,6 @@ public partial class MappingViewModel : ObservableObject
     public void ApplyCustomShortcut(
         string? shortcut,
         ButtonAction? action = null,
-        ShortcutDeliveryMode? deliveryMode = null,
         bool secondaryStep = false)
     {
         if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetEditingGesture() is not { } gesture) return;
@@ -1236,7 +1202,6 @@ public partial class MappingViewModel : ObservableObject
                 ? gesture.Configured.Clone()
                 : new ConfiguredButtonAction { Action = ButtonAction.CustomShortcutSequence };
             nextSequence.Action = ButtonAction.CustomShortcutSequence;
-            nextSequence.DeliveryMode = ShortcutDeliveryMode.Standard;
             if (secondaryStep)
             {
                 nextSequence.SecondaryShortcut = normalized;
@@ -1252,20 +1217,10 @@ public partial class MappingViewModel : ObservableObject
             return;
         }
 
-        var candidateMode = deliveryMode ?? (gesture.Action == ButtonAction.CustomShortcut
-            ? gesture.Configured.DeliveryMode
-            : ShortcutDeliveryMode.Standard);
-        var resolvedMode = targetAction == ButtonAction.CustomShortcut &&
-                           candidateMode == ShortcutDeliveryMode.UsbIpKeyboard &&
-                           normalized != null &&
-                           UsbIpKeyboard.TryEncodeShortcut(normalized, out _, out _)
-            ? ShortcutDeliveryMode.UsbIpKeyboard
-            : ShortcutDeliveryMode.Standard;
         var next = new ConfiguredButtonAction
         {
             Action = targetAction,
-            Shortcut = normalized,
-            DeliveryMode = resolvedMode
+            Shortcut = normalized
         };
         gesture.SetConfigured(next);
         SyncSubEditorInputs(next);
@@ -1280,7 +1235,6 @@ public partial class MappingViewModel : ObservableObject
         ShortcutValidationError = string.Empty;
         var next = gesture.Configured.Clone();
         next.Shortcut = null;
-        next.DeliveryMode = ShortcutDeliveryMode.Standard;
         gesture.SetConfigured(next);
         SyncSubEditorInputs(next);
         NotifyEditorProperties();
@@ -1388,7 +1342,7 @@ public partial class MappingViewModel : ObservableObject
         _config.Update(cfg => cfg.RemoveCustomApplicationProfile(profileId));
         _drafts.Clear();
         LoadMappings();
-        UsbKeyboardRequirementChanged?.Invoke();
+        MappingsChanged?.Invoke();
         if (editingButton is { } btn)
         {
             SelectButton(btn);
@@ -1496,7 +1450,7 @@ public partial class MappingViewModel : ObservableObject
                     selectedDev.Mappings = defaults;
                 }
             });
-            UsbKeyboardRequirementChanged?.Invoke();
+            MappingsChanged?.Invoke();
             EditingButton = null;
             EditingTrigger = null;
             LoadMappings();
@@ -1746,7 +1700,7 @@ public partial class MappingViewModel : ObservableObject
                 ownerDevice.Mappings = merged;
             }
         });
-        UsbKeyboardRequirementChanged?.Invoke();
+        MappingsChanged?.Invoke();
     }
 
     [RelayCommand]
@@ -1767,7 +1721,7 @@ public partial class MappingViewModel : ObservableObject
                     selectedDev.Mappings = merged;
                 }
             });
-            UsbKeyboardRequirementChanged?.Invoke();
+            MappingsChanged?.Invoke();
         }
     }
 
@@ -1938,11 +1892,6 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(HasPhraseSnippetOption));
         OnPropertyChanged(nameof(ShowCustomShortcutEditor));
         OnPropertyChanged(nameof(ShowCustomShortcutSequenceEditor));
-        OnPropertyChanged(nameof(ShowCustomShortcutDeliveryMode));
-        OnPropertyChanged(nameof(IsCustomShortcutUsbIpSupported));
-        OnPropertyChanged(nameof(UseUsbIpForCustomShortcut));
-        OnPropertyChanged(nameof(CustomShortcutUsbIpHelpText));
-        OnPropertyChanged(nameof(ShowCustomShortcutUsbIpAdminHint));
         OnPropertyChanged(nameof(ShowVoiceModeEditor));
         OnPropertyChanged(nameof(VoiceModeChoices));
         OnPropertyChanged(nameof(TargetVoiceModeIndex));

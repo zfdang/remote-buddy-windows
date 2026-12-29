@@ -1115,7 +1115,7 @@ public class MappingDeviceTests
     }
 
     [Fact]
-    public void CustomShortcutDeliveryMode_TogglesPersistsDisplaysBadgeAndResetsWhenUnsupported()
+    public void CustomShortcut_PersistsDisplaysPlainSummaryAndClearsWhenActionChanges()
     {
         string path = Path.Combine(Path.GetTempPath(), $"rb-usbip-mapping-{Guid.NewGuid():N}.json");
         try
@@ -1131,37 +1131,20 @@ public class MappingDeviceTests
             config.Current.Devices.Add(dev);
             config.Current.SelectedDeviceId = dev.Id;
 
-            int requirementChanges = 0;
             var vm = new MappingViewModel(config, openWizard: null, isAdministrator: () => false);
-            vm.UsbKeyboardRequirementChanged += () => requirementChanges++;
 
             vm.BeginEdit(RemoteButton.YouTube, ButtonTrigger.SingleClick);
-            vm.ApplyCustomShortcut("Ctrl+Alt+O", ButtonAction.CustomShortcut, ShortcutDeliveryMode.UsbIpKeyboard);
+            vm.ApplyCustomShortcut("Ctrl+Alt+O", ButtonAction.CustomShortcut);
 
-            Assert.True(vm.ShowCustomShortcutDeliveryMode);
-            Assert.True(vm.IsCustomShortcutUsbIpSupported);
-            Assert.True(vm.UseUsbIpForCustomShortcut);
-            Assert.True(vm.ShowCustomShortcutUsbIpAdminHint);
-            Assert.Contains("USB/IP", vm.GetActionSummary(RemoteButton.YouTube, ButtonTrigger.SingleClick));
-            Assert.True(requirementChanges >= 1);
+            Assert.Equal("Ctrl+Alt+O", vm.GetActionSummary(RemoteButton.YouTube, ButtonTrigger.SingleClick));
 
             var reloaded = new ConfigService(path).Current.Devices.Single().Mappings
                 .Single(m => m.Button == RemoteButton.YouTube).GetConfiguredAction(ButtonTrigger.SingleClick);
             Assert.Equal(ButtonAction.CustomShortcut, reloaded.Action);
             Assert.Equal("Ctrl+Alt+O", reloaded.Shortcut);
-            Assert.Equal(ShortcutDeliveryMode.UsbIpKeyboard, reloaded.DeliveryMode);
+            Assert.Equal(ShortcutDeliveryMode.Standard, reloaded.DeliveryMode);
 
-            int changesBeforeToggle = requirementChanges;
-            vm.UseUsbIpForCustomShortcut = false;
-            Assert.False(vm.ShowCustomShortcutUsbIpAdminHint);
-            Assert.DoesNotContain("USB/IP", vm.GetActionSummary(RemoteButton.YouTube, ButtonTrigger.SingleClick));
-            Assert.True(requirementChanges > changesBeforeToggle);
-
-            // Re-enable USB/IP, then switch to CycleVoiceInputMode: shortcut and delivery mode must not leak.
-            vm.UseUsbIpForCustomShortcut = true;
             vm.SelectAction(ButtonAction.CycleVoiceInputMode);
-            Assert.False(vm.ShowCustomShortcutDeliveryMode);
-            Assert.False(vm.UseUsbIpForCustomShortcut);
             Assert.Null(vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).Shortcut);
             Assert.Equal(ShortcutDeliveryMode.Standard,
                 vm.GetConfiguredAction(RemoteButton.YouTube, ButtonTrigger.SingleClick).DeliveryMode);
@@ -1831,86 +1814,6 @@ public class MappingDeviceTests
         }
     }
 
-    [Fact]
-    public void UsesUsbIpCustomShortcut_ResolvesPerAppOverridesWithDirectPassthrough()
-    {
-        string pathA = Path.Combine(Path.GetTempPath(), $"rb-usbip-perapp-a-{Guid.NewGuid():N}.json");
-        string pathB = Path.Combine(Path.GetTempPath(), $"rb-usbip-perapp-b-{Guid.NewGuid():N}.json");
-        const string appExe = @"C:\Apps\editor.exe";
-        try
-        {
-            // Scenario A: Global SingleClick switches to DirectPassthrough (preserving USB/IP LongPress),
-            // then per-app override sets SingleClick back to ArrowUp -> inherited USB/IP LongPress becomes active.
-            var configA = new ConfigService(pathA);
-            var devA = new RemoteDevice
-            {
-                Id = "g10s-a",
-                Name = "G10S A",
-                ModelType = RemoteModelType.G10SProBT,
-                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.G10SProBT)
-            };
-            var globalUpA = devA.Mappings.Single(m => m.Button == RemoteButton.Up);
-            globalUpA.SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction { Action = ButtonAction.ArrowUp });
-            globalUpA.SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction
-            {
-                Action = ButtonAction.CustomShortcut,
-                Shortcut = "Ctrl+K",
-                DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
-            });
-            globalUpA.SetConfiguredAction(ButtonTrigger.SingleClick, ConfiguredButtonAction.DirectPassthrough);
-
-            var profileA = new ApplicationButtonProfile { ExecutablePath = appExe };
-            var appUpA = profileA.Resolve(globalUpA).Clone();
-            appUpA.SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction { Action = ButtonAction.ArrowUp });
-            profileA.SaveButton(globalUpA, appUpA);
-            devA.ApplicationButtonProfiles.Add(profileA);
-            configA.Current.Devices.Add(devA);
-            configA.Save();
-
-            var reloadedA = new ConfigService(pathA).Current.Devices.Single();
-            Assert.True(reloadedA.ResolveButtonMapping(RemoteButton.Up, appExe)!.GetEffectiveAction(ButtonTrigger.LongPress).UsesUsbIpKeyboard);
-            Assert.True(reloadedA.UsesUsbIpCustomShortcut());
-
-            // Scenario B: Per-app override sets USB/IP LongPress, then sets SingleClick to DirectPassthrough ->
-            // effective LongPress is blocked, so UsesUsbIpCustomShortcut() must be false.
-            var configB = new ConfigService(pathB);
-            var devB = new RemoteDevice
-            {
-                Id = "g10s-b",
-                Name = "G10S B",
-                ModelType = RemoteModelType.G10SProBT,
-                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.G10SProBT)
-            };
-            var globalUpB = devB.Mappings.Single(m => m.Button == RemoteButton.Up);
-            globalUpB.SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction { Action = ButtonAction.ArrowUp });
-            globalUpB.SetConfiguredAction(ButtonTrigger.LongPress, ConfiguredButtonAction.Disabled);
-
-            var profileB = new ApplicationButtonProfile { ExecutablePath = appExe };
-            var appUpB = profileB.Resolve(globalUpB).Clone();
-            appUpB.SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction
-            {
-                Action = ButtonAction.CustomShortcut,
-                Shortcut = "Ctrl+K",
-                DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
-            });
-            appUpB.SetConfiguredAction(ButtonTrigger.SingleClick, ConfiguredButtonAction.DirectPassthrough);
-            profileB.SaveButton(globalUpB, appUpB);
-            devB.ApplicationButtonProfiles.Add(profileB);
-            configB.Current.Devices.Add(devB);
-            configB.Save();
-
-            var reloadedB = new ConfigService(pathB).Current.Devices.Single();
-            Assert.False(reloadedB.ResolveButtonMapping(RemoteButton.Up, appExe)!.GetEffectiveAction(ButtonTrigger.LongPress).UsesUsbIpKeyboard);
-            Assert.False(reloadedB.UsesUsbIpCustomShortcut());
-        }
-        finally
-        {
-            foreach (string p in new[] { pathA, pathA + ".bak", pathB, pathB + ".bak" })
-            {
-                if (File.Exists(p)) File.Delete(p);
-            }
-        }
-    }
 
     [Fact]
     public void ClearEditingAction_AvailableForAnyNonDisabledTrigger()
@@ -2152,7 +2055,7 @@ public class MappingDeviceTests
             Assert.True(vm.ShowSequenceIncompleteHint);
 
             // Setting both steps and toggling delay picker works cleanly.
-            vm.ApplyCustomShortcut("Ctrl+Shift+D", ButtonAction.CustomShortcutSequence, ShortcutDeliveryMode.UsbIpKeyboard, secondaryStep: false);
+            vm.ApplyCustomShortcut("Ctrl+Shift+D", ButtonAction.CustomShortcutSequence, secondaryStep: false);
             vm.ApplyCustomShortcut("RAlt", ButtonAction.CustomShortcutSequence, secondaryStep: true);
             Assert.True(vm.HasSequenceFirstShortcut);
             Assert.True(vm.HasSequenceSecondShortcut);

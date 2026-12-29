@@ -120,7 +120,6 @@ public partial class MainViewModel
 
         if (_configService.TrySelectVoiceInputMode(targetIndex, out var activeMode) && activeMode != null)
         {
-            UpdateUsbKeyboardRequirement();
             IntegrationsVm.Reload();
             GeneralVm.RefreshState();
             ActionFeedbackCenter.RecordStatus(
@@ -143,15 +142,11 @@ public partial class MainViewModel
     {
         if (IsVoiceConfigurationBusy) return false;
         CancelPendingVoiceModeChange();
-        if (!_configService.TryRemoveVoiceInputMode(index, out bool removedActive, out _))
+        if (!_configService.TryRemoveVoiceInputMode(index, out _, out _))
         {
             return false;
         }
 
-        if (removedActive)
-        {
-            UpdateUsbKeyboardRequirement();
-        }
         IntegrationsVm.Reload();
         GeneralVm.RefreshState();
         return true;

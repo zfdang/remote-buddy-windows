@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:RemoteBuddy.App.ViewModels"
+        xmlns:keyboard="clr-namespace:RemoteBuddy.App.Views"
         xmlns:resources="clr-namespace:RemoteBuddy.App.Resources"
         mc:Ignorable="d"
         Title="{Binding WindowTitle}" Height="760" Width="960"
@@ -44,9 +45,11 @@
                 <TextBlock Text="{resources:Loc Onboarding_Welcome_LangHelp}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,24"/>
             </StackPanel>
 
-            <!-- Step 2: Virtual Audio Driver Check -->
-            <StackPanel x:Name="Step2Panel" Visibility="Collapsed">
+            <!-- Step 2: Keyboard and audio drivers -->
+            <ScrollViewer x:Name="Step2Panel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+              <StackPanel>
                 <TextBlock Text="{resources:Loc Onboarding_Step2_Heading}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+                <keyboard:UsbKeyboardStatus DataContext="{Binding UsbKeyboardDriver}"/>
                 <TextBlock Text="{resources:Loc Onboarding_Step2_Desc}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,16"/>
                 
                 <Border Background="{DynamicResource CardBackgroundBrush}" Padding="16" CornerRadius="6" Margin="0,0,0,16">
@@ -67,7 +70,8 @@
                                    Visibility="{Binding CableLoopbackMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
                     </StackPanel>
                 </Border>
-            </StackPanel>
+              </StackPanel>
+            </ScrollViewer>
 
             <!-- Step 3: Remote Pairing & Connection -->
             <Grid x:Name="Step3Panel" Visibility="Collapsed">
@@ -258,12 +262,8 @@
                                             </DockPanel>
                                             <TextBlock Text="{Binding Summary}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="16" Margin="0,0,0,8"/>
                                             <WrapPanel>
-                                                <Border Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,5,3">
+                                                <Border Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,0,3">
                                                     <TextBlock Text="{Binding ModeBadge}" FontSize="10.5" Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                                </Border>
-                                                <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_8A5A1A}" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,0,3"
-                                                        Visibility="{Binding RequiresUsbKeyboard, Converter={StaticResource BoolToVisibilityConverter}}">
-                                                    <TextBlock Text="{Binding UsbKeyboardBadge}" FontSize="10.5" Foreground="{DynamicResource Palette_FFB347}"/>
                                                 </Border>
                                             </WrapPanel>
                                         </StackPanel>
@@ -297,15 +297,6 @@
                                         Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
                                         Foreground="White" FontWeight="SemiBold"/>
                             </StackPanel>
-                        </Border>
-
-                        <!-- 2. USB/IP Virtual Keyboard Prerequisite (only shown when attention is needed) -->
-                        <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="12" Margin="0,0,0,10"
-                                Visibility="{Binding ShowUsbKeyboardWarning, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <DockPanel LastChildFill="True">
-                                <Button DockPanel.Dock="Right" Content="{resources:Loc Warning_Action_OpenPermissions}" Margin="10,0,0,0" Padding="10,5" VerticalAlignment="Center" Click="OnOpenPermissionsClick"/>
-                                <TextBlock Text="{Binding UsbKeyboardWarningText}" FontSize="12" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                            </DockPanel>
                         </Border>
 
                         <!-- 3. Remote Buddy Settings Card (Shortcut First, Mode Second) -->
@@ -468,13 +459,6 @@
                         </Border>
 
                         <!-- USB Keyboard Notice (only shown when attention is needed) -->
-                        <Border Background="{DynamicResource Palette_2B1D00}" BorderBrush="{DynamicResource Palette_B87A28}" BorderThickness="1.2" CornerRadius="8" Padding="10" Margin="0,0,0,12"
-                                Visibility="{Binding ShowUsbKeyboardWarning, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <DockPanel LastChildFill="True">
-                                <Button DockPanel.Dock="Right" Content="{resources:Loc Warning_Action_OpenPermissions}" Margin="10,0,0,0" Padding="10,4" VerticalAlignment="Center" Click="OnOpenPermissionsClick"/>
-                                <TextBlock Text="{Binding UsbKeyboardWarningText}" FontSize="11.5" Foreground="{DynamicResource Palette_FFB347}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                            </DockPanel>
-                        </Border>
 
                         <TextBlock Text="{Binding TranscriptionInstructions}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="18" Margin="0,0,0,10"/>
                         <TextBox Text="{Binding TranscriptionTestText, UpdateSourceTrigger=PropertyChanged}" IsKeyboardFocusWithinChanged="OnTranscriptionFocusChanged"

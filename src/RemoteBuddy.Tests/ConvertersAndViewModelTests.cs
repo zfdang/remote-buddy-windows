@@ -500,10 +500,8 @@ public class ConvertersAndViewModelTests
         general.DriverStatus = DriverReadinessStatus.Ready;
         general.CableOutputStatus = CableOutputReadiness.Active;
 
-        Assert.True(general.PermissionsReady);
-        keyboard.IsRequired = true;
         Assert.False(general.PermissionsReady);
-        Assert.Contains("当前输入工具需要管理员权限", general.PermissionsSummary);
+        Assert.Contains("需要管理员权限", general.PermissionsSummary);
 
         using var nonAdminGeneral = new GeneralViewModel(config, bluetooth, () => { }, _ => { });
         using var nonAdminKeyboard = new UsbKeyboardDriverViewModel(() => false, () => { });
@@ -514,6 +512,47 @@ public class ConvertersAndViewModelTests
 
         Assert.False(nonAdminGeneral.PermissionsReady);
         Assert.Contains("需要管理员权限", nonAdminGeneral.PermissionsSummary);
+    }
+
+    [Fact]
+    public async Task PermissionsCard_ReflectsUsbKeyboardFailureAndRecovery()
+    {
+        bool shouldLoad = false;
+        using var bluetooth = new DummyBluetoothManager();
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-permissions-kb-{Guid.NewGuid():N}.json"));
+        using var general = new GeneralViewModel(config, bluetooth, () => { }, _ => { });
+        using var keyboard = new UsbKeyboardDriverViewModel(
+            () => true,
+            () => { },
+            () => shouldLoad ? new ReadyTestKeyboard() : null,
+            sender => sender is ReadyTestKeyboard);
+        var environment = new EnvironmentViewModel(() => true) { UsbKeyboardDriver = keyboard };
+        general.ObservePermissionDetails(environment);
+        general.DriverStatus = DriverReadinessStatus.Ready;
+        general.CableOutputStatus = CableOutputReadiness.Active;
+
+        await keyboard.PendingOperation;
+        Assert.False(general.PermissionsReady);
+        Assert.Equal("虚拟键盘异常", general.PermissionsStatusText);
+        Assert.Contains("USB/IP 虚拟键盘", general.PermissionsSummary);
+
+        shouldLoad = true;
+        await keyboard.CheckAsync();
+        Assert.True(general.PermissionsReady);
+        Assert.Equal("已就绪", general.PermissionsStatusText);
+        Assert.Contains("USB/IP 虚拟键盘", general.PermissionsSummary);
+    }
+
+    private sealed class ReadyTestKeyboard : IUsbKeyboardSender
+    {
+        public bool IsReady => true;
+        public UsbShortcutResult SendShortcut(string shortcut, bool hold) => UsbShortcutResult.Sent;
+        public bool SendDown(string shortcut) => true;
+        public bool SendUp(string shortcut) => true;
+        public bool Release() => true;
+        public bool SendClick(string shortcut) => true;
+        public bool SendKey(ushort virtualKey, bool isKeyUp) => true;
+        public void Dispose() { }
     }
 
     [Fact]
@@ -1691,7 +1730,7 @@ public class ConvertersAndViewModelTests
         {
             try
             {
-                var picker = new ShortcutPickerWindow(initialShortcut: null, showUsbIpOption: false);
+                var picker = new ShortcutPickerWindow(initialShortcut: null);
                 var buttons = picker.KeyboardRowsPanel.Children
                     .OfType<Grid>()
                     .SelectMany(g => g.Children.OfType<Button>())

@@ -9,14 +9,14 @@
 ## Remote Buddy 的发送方式
 
 - 豆包与 Chatterfly 使用 Microsoft 签名的 `usbip-win2` 主机控制器和 HIDMaestro 的公开 USB/IP 接口。虚拟键盘按原组合发送左右修饰键，会话结束时释放按住的键。单击切换模式也使用虚拟键盘。
-- 微信、Typeless、Wispr Flow、Windows 听写、自定义工具和普通按键映射使用 `SendInput`。VB-CABLE 通过 WASAPI 接收遥控器音频。
+- 其他语音工具和应用原生语音也使用虚拟键盘。普通按键映射优先使用虚拟键盘，设备不可用或无法编码按键时可使用 `SendInput`。已尝试发送的快捷键不会自动重发，以免重复执行。VB-CABLE 通过 WASAPI 接收遥控器音频。
 - Remote Buddy 依靠输入法的全局热键，保持当前输入法。USB/IP 路径使用 Windows 已信任的驱动签名。
 
 ## 设置与验收
 
 1. 豆包：在「语音输入」设置中把「全局唤起语音」设为「持续模式」。Chatterfly：在「设置 → 语音设置」中把「语音输入」设为左 Ctrl + 左 Shift + V，并开启「快捷键全局可用」。两者都可以先用「自动检测」麦克风，收不到遥控器语音时再手动选 `CABLE Output (VB-Audio Virtual Cable)`。
 2. 让输入工具的快捷键与 Remote Buddy 一致，包括左右修饰键。Buddy 显示的 `Ctrl+Shift+D` 对应左 Ctrl + 左 Shift + D。
-3. 以管理员身份运行 Remote Buddy，选中豆包或 Chatterfly，并选择「按住说话」。应用会在后台准备 USB/IP 驱动，并在第一次用遥控器触发语音时激活虚拟键盘。输入法向导会检查管理员权限。需要授权时，请打开「权限与驱动」并以管理员身份重启。切换到其他工具或退出应用会释放虚拟键盘，系统可保留已安装的驱动。
+3. 以管理员身份运行 Remote Buddy，选中豆包或 Chatterfly，并选择「按住说话」。应用启动时会在后台检查 USB/IP 驱动，缺失时自动安装，然后连接虚拟键盘并等待 Windows 识别设备。可在「权限与驱动」查看状态并重试。切换输入工具会保留虚拟键盘，退出应用时释放设备。
 
 Windows 11 独立测试通过了右 Alt 和左 Ctrl + 左 Shift + D。两组键的低级钩子日志都没有 `LLKHF_INJECTED`，豆包语音条都在按下时出现并在松开后结束。Chatterfly 的 `Ctrl+Shift+V` 用 `SendInput` 发不出去（前台无录音条），因此固定走 USB/IP 虚拟键盘。测试比较了本机和当前用户的受信任根和发布者证书列表，安装前后无差异。
 

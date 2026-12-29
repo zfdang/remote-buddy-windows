@@ -45,7 +45,7 @@ public abstract class VoiceInputToolDefinition
     public bool SupportsBothTriggerModes => SupportedTriggerModes.Count > 1;
     public bool SupportsTriggerMode(VoiceTriggerMode mode) => SupportedTriggerModes.Contains(mode);
 
-    public virtual VoiceShortcutTransport Transport => VoiceShortcutTransport.SendInput;
+    public virtual VoiceShortcutTransport Transport => VoiceShortcutTransport.UsbIpKeyboard;
     public virtual VoiceTriggerBehavior TriggerBehavior => VoiceTriggerBehavior.StandardHoldOrToggle;
 
     public virtual bool AllowExternalTranscriptionConfirmation => false;

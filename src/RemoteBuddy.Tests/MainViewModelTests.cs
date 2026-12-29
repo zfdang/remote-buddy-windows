@@ -20,14 +20,28 @@ public class MainViewModelTests
     private sealed class FakeUsbKeyboardSender : IUsbKeyboardSender
     {
         public List<string> DownCalls { get; } = [];
+        public List<string> UpCalls { get; } = [];
         public List<string> ClickCalls { get; } = [];
+        public List<(ushort Vk, bool IsKeyUp)> KeyCalls { get; } = [];
         public int ReleaseCalls { get; private set; }
         public bool IsReady { get; set; } = true;
         public bool NextResult { get; set; } = true;
+        public Action<string>? OnDown { get; set; }
+
+        public UsbShortcutResult SendShortcut(string shortcut, bool hold) =>
+            (hold ? SendDown(shortcut) : SendClick(shortcut)) ? UsbShortcutResult.Sent :
+                IsReady ? UsbShortcutResult.Conflict : UsbShortcutResult.DeviceFailure;
 
         public bool SendDown(string shortcut)
         {
             DownCalls.Add(shortcut);
+            OnDown?.Invoke(shortcut);
+            return NextResult;
+        }
+
+        public bool SendUp(string shortcut)
+        {
+            UpCalls.Add(shortcut);
             return NextResult;
         }
 
@@ -40,6 +54,12 @@ public class MainViewModelTests
         public bool SendClick(string shortcut)
         {
             ClickCalls.Add(shortcut);
+            return NextResult;
+        }
+
+        public bool SendKey(ushort virtualKey, bool isKeyUp)
+        {
+            KeyCalls.Add((virtualKey, isKeyUp));
             return NextResult;
         }
 
@@ -210,11 +230,12 @@ public class MainViewModelTests
         var bluetooth = new TestBluetoothManager();
         var focus = new FakeAppComposerFocus();
         var sent = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fakeUsb = new FakeUsbKeyboardSender { OnDown = shortcut => sent.TrySetResult(shortcut) };
         using var vm = new MainViewModel(config, bluetooth)
         {
             AppComposerFocusForTest = focus,
-            SendVoiceShortcutDownForTest = shortcut => sent.TrySetResult(shortcut),
-            SendVoiceShortcutUpForTest = _ => true
+            IsAdministratorForTest = () => true,
+            UsbKeyboardForTest = fakeUsb
         };
 
         bluetooth.RaiseVoiceSessionStarted(1);
@@ -233,18 +254,19 @@ public class MainViewModelTests
         var bluetooth = new TestBluetoothManager();
         var focus = new FakeAppComposerFocus { Foreground = false };
         focus.Completion.SetResult(AppFocusResult.ComposerFocused);
-        var sent = new List<string>();
+        var fakeUsb = new FakeUsbKeyboardSender();
         using var vm = new MainViewModel(config, bluetooth)
         {
             AppComposerFocusForTest = focus,
-            SendVoiceShortcutDownForTest = shortcut => { sent.Add(shortcut); return true; },
-            SendVoiceShortcutUpForTest = shortcut => { sent.Add(shortcut); return true; }
+            IsAdministratorForTest = () => true,
+            UsbKeyboardForTest = fakeUsb
         };
 
         bluetooth.RaiseVoiceSessionStarted(1);
         Assert.Equal(1, bluetooth.StopVoiceSessionCount);
         bluetooth.RaiseVoiceSessionEnded(1);
-        Assert.Empty(sent);
+        Assert.Empty(fakeUsb.DownCalls);
+        Assert.Empty(fakeUsb.UpCalls);
     }
 
     [Fact]
@@ -254,19 +276,20 @@ public class MainViewModelTests
         AppIntegrationPolicy.SetFocusMode(config.Current, AppIntegrationEntry.CatalogId("chatgpt"), AppFocusMode.BuiltIn);
         var bluetooth = new TestBluetoothManager();
         var focus = new FakeAppComposerFocus();
-        var sent = new List<string>();
+        var fakeUsb = new FakeUsbKeyboardSender();
         using var vm = new MainViewModel(config, bluetooth)
         {
             AppComposerFocusForTest = focus,
-            SendVoiceShortcutDownForTest = shortcut => { sent.Add(shortcut); return true; },
-            SendVoiceShortcutUpForTest = shortcut => { sent.Add(shortcut); return true; }
+            IsAdministratorForTest = () => true,
+            UsbKeyboardForTest = fakeUsb
         };
 
         bluetooth.RaiseVoiceSessionStarted(1);
         bluetooth.RaiseVoiceSessionEnded(1);
         Assert.True(focus.Token.IsCancellationRequested);
         focus.Completion.SetResult(AppFocusResult.ComposerFocused);
-        Assert.Empty(sent);
+        Assert.Empty(fakeUsb.DownCalls);
+        Assert.Empty(fakeUsb.UpCalls);
         Assert.Equal(0, bluetooth.StopVoiceSessionCount);
     }
 
@@ -1006,6 +1029,9 @@ public class MainViewModelTests
             };
 
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, true);
+            // A keyboard that comes online during the hold must not take over the release.
+            vm.IsAdministratorForTest = () => true;
+            vm.UsbKeyboardForTest = new FakeUsbKeyboardSender();
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, false);
             // Back is not one of the five passthrough buttons: its DirectPassthrough config has no effect.
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Back, true);
@@ -1123,8 +1149,8 @@ public class MainViewModelTests
 
             using var vm = new MainViewModel(config, bt)
             {
-                SendVoiceShortcutDownForTest = _ => true,
-                SendVoiceShortcutUpForTest = _ => true
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = new FakeUsbKeyboardSender()
             };
 
             bt.RaiseVoiceSessionStarted(remoteB);
@@ -1167,8 +1193,8 @@ public class MainViewModelTests
 
             using var vm = new MainViewModel(config, bt)
             {
-                SendVoiceShortcutDownForTest = _ => true,
-                SendVoiceShortcutUpForTest = _ => true
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = new FakeUsbKeyboardSender()
             };
             bt.RaiseVoiceSessionStarted(remoteB);
             Assert.True(vm.IsVoiceActive);
@@ -1448,8 +1474,8 @@ public class MainViewModelTests
             bt.ReadyAddresses.Add(bt.ConnectedDeviceAddress);
             using var vm = new MainViewModel(config, bt)
             {
-                SendVoiceShortcutDownForTest = _ => true,
-                SendVoiceShortcutUpForTest = _ => true
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = new FakeUsbKeyboardSender()
             };
 
             Assert.False(vm.HasWarningBanner);
@@ -1480,8 +1506,8 @@ public class MainViewModelTests
             bt.ReadyAddresses.Add(bt.ConnectedDeviceAddress);
             using var vm = new MainViewModel(config, bt)
             {
-                SendVoiceShortcutDownForTest = _ => true,
-                SendVoiceShortcutUpForTest = _ => true
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = new FakeUsbKeyboardSender()
             };
 
             bt.RaiseVoiceAudioInactivityTimedOut(bt.ConnectedDeviceAddress);
@@ -2204,7 +2230,7 @@ public class MainViewModelTests
     [InlineData(TargetInputTool.WisprFlow, VoiceTriggerMode.HoldToTalk, "Ctrl+Win")]
     [InlineData(TargetInputTool.WindowsDictation, VoiceTriggerMode.ClickToToggle, "Win+H")]
     [InlineData(TargetInputTool.Custom, VoiceTriggerMode.HoldToTalk, "Ctrl+Alt+F9")]
-    public void VoiceSession_UsesUsbIpForHardwareBackedToolsAndReleasesThroughTheSameSender(
+    public void VoiceSession_PinsHeldKeysAndUsesCurrentKeyboardForStopClicks(
         TargetInputTool tool,
         VoiceTriggerMode triggerMode,
         string shortcut)
@@ -2228,12 +2254,11 @@ public class MainViewModelTests
             };
             bt.ReadyAddresses.Add(bt.ConnectedDeviceAddress);
 
-            bool usbIp = tool is TargetInputTool.DoubaoInput or TargetInputTool.Chatterfly;
             var fakeUsb = new FakeUsbKeyboardSender();
             var nativeEvents = new List<(string Edge, string Shortcut)>();
             using var vm = new MainViewModel(config, bt, executeMapping: null, loadUsbKeyboard: () => null)
             {
-                IsAdministratorForTest = () => usbIp,
+                IsAdministratorForTest = () => true,
                 UsbKeyboardForTest = fakeUsb,
                 SendVoiceShortcutDownForTest = key => { nativeEvents.Add(("down", key)); return true; },
                 SendVoiceShortcutUpForTest = key => { nativeEvents.Add(("up", key)); return true; },
@@ -2241,25 +2266,18 @@ public class MainViewModelTests
             };
 
             bt.RaiseVoiceSessionStarted(bt.ConnectedDeviceAddress);
-            config.Current.InputTool.Tool = usbIp ? TargetInputTool.WeChatInput : TargetInputTool.DoubaoInput;
+            config.Current.InputTool.Tool = tool == TargetInputTool.DoubaoInput ? TargetInputTool.WeChatInput : TargetInputTool.DoubaoInput;
+            var replacement = new FakeUsbKeyboardSender();
+            vm.UsbKeyboardForTest = replacement;
             bt.RaiseVoiceSessionEnded(bt.ConnectedDeviceAddress);
 
             bool hold = triggerMode == VoiceTriggerMode.HoldToTalk;
-            if (usbIp)
-            {
-                Assert.Equal(hold ? [shortcut] : [], fakeUsb.DownCalls);
-                Assert.Equal(hold ? 1 : 0, fakeUsb.ReleaseCalls);
-                Assert.Equal(hold ? [] : [shortcut, shortcut], fakeUsb.ClickCalls);
-                Assert.Empty(nativeEvents);
-            }
-            else
-            {
-                Assert.Empty(fakeUsb.DownCalls);
-                Assert.Equal(0, fakeUsb.ReleaseCalls);
-                Assert.Empty(fakeUsb.ClickCalls);
-                Assert.Equal(hold ? [("down", shortcut), ("up", shortcut)] :
-                    [("click", shortcut), ("click", shortcut)], nativeEvents);
-            }
+            Assert.Equal(hold ? [shortcut] : [], fakeUsb.DownCalls);
+            Assert.Equal(hold ? [shortcut] : [], fakeUsb.UpCalls);
+            Assert.Equal(hold ? [] : [shortcut], fakeUsb.ClickCalls);
+            Assert.Equal(hold ? [] : [shortcut], replacement.ClickCalls);
+            Assert.Empty(replacement.UpCalls);
+            Assert.Empty(nativeEvents);
             Assert.False(vm.HasWarningBanner);
         }
         finally
@@ -2269,14 +2287,52 @@ public class MainViewModelTests
     }
 
     [Theory]
-    [InlineData(TargetInputTool.DoubaoInput, false, true, true)]
-    [InlineData(TargetInputTool.DoubaoInput, true, false, false)]
-    [InlineData(TargetInputTool.WeChatInput, false, true, false)]
-    [InlineData(TargetInputTool.WeChatInput, true, false, false)]
-    [InlineData(TargetInputTool.Chatterfly, false, true, true)]
-    [InlineData(TargetInputTool.Chatterfly, true, false, false)]
+    [InlineData(VoiceTriggerMode.ClickToToggle, true)]
+    [InlineData(VoiceTriggerMode.ClickToToggle, false)]
+    [InlineData(VoiceTriggerMode.HoldToTalk, true)]
+    public async Task DisconnectDuringVoice_EndsOnceAfterRepair(VoiceTriggerMode mode, bool repaired)
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-reconnect-{Guid.NewGuid():N}.json"));
+        config.Current.InputTool.Tool = TargetInputTool.DoubaoInput;
+        config.Current.InputTool.TriggerMode = mode;
+        config.Current.InputTool.Shortcut = "RAlt";
+        var bluetooth = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 1 };
+        var first = new FakeUsbKeyboardSender();
+        var next = new FakeUsbKeyboardSender();
+        int loads = 0;
+        using var vm = new MainViewModel(config, bluetooth, executeMapping: null,
+            loadUsbKeyboard: () => ++loads == 1 ? first : repaired ? next : null,
+            isAdministrator: () => true, activateUsbKeyboard: _ => true);
+        var driver = vm.EnvironmentVm.UsbKeyboardDriver!;
+        await driver.PendingOperation;
+        bluetooth.RaiseVoiceSessionStarted(1);
+        await vm.PendingVoiceShortcutTaskForTest;
+        ActionFeedbackPresentation? failure = null;
+        vm.ActionFeedbackCenter.PresentationChanged += item =>
+        {
+            if (item?.Kind == ActionFeedbackKind.Failure) failure = item;
+        };
+        first.IsReady = false;
+        await driver.CheckAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await vm.PendingVoiceEndTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
+        bluetooth.RaiseVoiceSessionEnded(1);
+        Assert.Equal(1, bluetooth.StopVoiceSessionCount);
+        Assert.Equal(mode == VoiceTriggerMode.ClickToToggle ? ["RAlt"] : [], first.ClickCalls);
+        Assert.Equal(mode == VoiceTriggerMode.ClickToToggle && repaired ? ["RAlt"] : [], next.ClickCalls);
+        Assert.Empty(next.UpCalls);
+        if (repaired) Assert.Null(failure);
+        else Assert.Equal(AppLocalization.Get("Feedback_Voice_StopToggleFailed"), failure?.Message);
+    }
+
+    [Theory]
+    [InlineData(TargetInputTool.DoubaoInput, false, true)]
+    [InlineData(TargetInputTool.DoubaoInput, true, false)]
+    [InlineData(TargetInputTool.WeChatInput, false, true)]
+    [InlineData(TargetInputTool.WeChatInput, true, false)]
+    [InlineData(TargetInputTool.Chatterfly, false, true)]
+    [InlineData(TargetInputTool.Chatterfly, true, false)]
     public void Startup_ShowsPermissionNoticeAtStandardPrivilege(
-        TargetInputTool tool, bool administrator, bool expectNotice, bool expectUsbIpNotice)
+        TargetInputTool tool, bool administrator, bool expectNotice)
     {
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-voice-startup-{Guid.NewGuid():N}.json"));
         config.Current.InputTool.Tool = tool;
@@ -2296,14 +2352,7 @@ public class MainViewModelTests
         Assert.False(restarted);
         if (expectNotice)
         {
-            if (expectUsbIpNotice)
-            {
-                Assert.Contains("普通用户权限", vm.WarningBannerMessage);
-            }
-            else
-            {
-                Assert.Equal(AppLocalization.Get("Warning_AdminRequired"), vm.WarningBannerMessage);
-            }
+            Assert.Contains("普通用户权限", vm.WarningBannerMessage);
             Assert.Equal(AppLocalization.Get("Warning_Action_RestartAdmin"), vm.WarningBannerActionText);
             vm.ExecuteWarningBannerActionCommand.Execute(null);
             Assert.True(restarted);
@@ -2342,11 +2391,11 @@ public class MainViewModelTests
         Assert.True(SpinWait.SpinUntil(() => bluetooth.StopVoiceSessionCount == 1, TimeSpan.FromSeconds(2)));
         bluetooth.RaiseVoiceSessionEnded(1);
 
-        Assert.Equal(2, loadCalls);
+        Assert.Equal(1, loadCalls);
         Assert.Empty(nativeEvents);
         Assert.Null(vm.UsbKeyboardForTest);
         Assert.Contains("未能自动激活", vm.WarningBannerMessage);
-        Assert.True(driver.IsRequired);
+        Assert.Same(driver, vm.EnvironmentVm.UsbKeyboardDriver);
     }
 
     [Fact]
@@ -2354,24 +2403,24 @@ public class MainViewModelTests
     {
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-voice-failure-{Guid.NewGuid():N}.json"));
         var bluetooth = new TestBluetoothManager();
-        int releases = 0;
+        var fakeUsb = new FakeUsbKeyboardSender { NextResult = false };
         using var vm = new MainViewModel(config, bluetooth)
         {
-            SendVoiceShortcutDownForTest = _ => false,
-            SendVoiceShortcutUpForTest = _ => { releases++; return true; }
+            IsAdministratorForTest = () => true,
+            UsbKeyboardForTest = fakeUsb
         };
 
         bluetooth.RaiseVoiceSessionStarted(1);
         Assert.Equal(1, bluetooth.StopVoiceSessionCount);
         Assert.False(bluetooth.IsStreaming);
         bluetooth.RaiseVoiceSessionEnded(1);
-        Assert.Equal(0, releases);
+        Assert.Empty(fakeUsb.UpCalls);
 
-        vm.SendVoiceShortcutDownForTest = _ => true;
+        fakeUsb.NextResult = true;
         bluetooth.RaiseVoiceSessionStarted(2);
         Assert.Equal(1, bluetooth.StopVoiceSessionCount);
         bluetooth.RaiseVoiceSessionEnded(2);
-        Assert.Equal(1, releases);
+        Assert.Single(fakeUsb.UpCalls);
     }
 
     [Fact]
@@ -2502,19 +2551,18 @@ public class MainViewModelTests
                 });
             });
             var bluetooth = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = address };
-            var down = new List<string>();
-            var up = new List<string>();
+            var fakeUsb = new FakeUsbKeyboardSender();
             using var vm = new MainViewModel(config, bluetooth)
             {
-                SendVoiceShortcutDownForTest = key => { down.Add(key); return true; },
-                SendVoiceShortcutUpForTest = key => { up.Add(key); return true; }
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = fakeUsb
             };
 
             // With fewer than 2 saved modes, cycling reports a failure HUD and never sends keys.
             PressCycleButton();
             Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
             Assert.Equal(AppLocalization.Get("VoiceMode_NeedMore"), vm.ActionFeedbackCenter.CurrentPresentation?.Message);
-            Assert.Empty(down);
+            Assert.Empty(fakeUsb.DownCalls);
 
             // Add mode 2 (Doubao/RAlt) and mode 3 (WindowsDictation/Win+H).
             config.Update(cfg =>
@@ -2668,14 +2716,14 @@ public class MainViewModelTests
             var bluetooth = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = address };
             using var vm = new MainViewModel(config, bluetooth)
             {
-                SendVoiceShortcutDownForTest = _ => true,
-                SendVoiceShortcutUpForTest = _ => true
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = new FakeUsbKeyboardSender()
             };
 
-            Assert.False(vm.EnvironmentVm.UsbKeyboardDriver!.IsRequired);
+            Assert.True(vm.EnvironmentVm.UsbKeyboardDriver!.IsReady);
             Assert.True(vm.SwitchVoiceInputMode(1));
             Assert.Equal(1, config.Current.VoiceInputModes.ActiveIndex);
-            Assert.True(vm.EnvironmentVm.UsbKeyboardDriver.IsRequired);
+            Assert.True(vm.EnvironmentVm.UsbKeyboardDriver.IsReady);
 
             // Queue a switch back to mode 0 during streaming, then enter/dismiss voice onboarding.
             bluetooth.RaiseVoiceSessionStarted(address);
@@ -2687,7 +2735,7 @@ public class MainViewModelTests
                 vm.ActiveOnboardingVm = null;
             }
             Assert.Equal(1, config.Current.VoiceInputModes.ActiveIndex);
-            Assert.True(vm.EnvironmentVm.UsbKeyboardDriver.IsRequired);
+            Assert.True(vm.EnvironmentVm.UsbKeyboardDriver.IsReady);
         }
         finally
         {
@@ -2965,7 +3013,7 @@ public class MainViewModelTests
     [Theory]
     [InlineData(false, false, "需要管理员权限")]
     [InlineData(true, false, "未能自动激活")]
-    [InlineData(true, true, "未能发送语音快捷键")]
+    [InlineData(true, true, "冲突")]
     public async Task VirtualKeyboardFailureReportsTheSpecificReason(bool administrator, bool keyboardReady, string expected)
     {
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-keyboard-reason-{Guid.NewGuid():N}.json"));
@@ -2979,15 +3027,16 @@ public class MainViewModelTests
         var driver = Assert.IsType<UsbKeyboardDriverViewModel>(vm.EnvironmentVm.UsbKeyboardDriver);
         if (keyboardReady) driver.SetKeyboardForTest(keyboard);
 
-        var failure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failure = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         vm.ActionFeedbackCenter.PresentationChanged += presentation =>
         {
-            if (presentation?.Kind == ActionFeedbackKind.Failure) failure.TrySetResult();
+            if (presentation?.Kind == ActionFeedbackKind.Failure) failure.TrySetResult(presentation.Message);
         };
 
         bluetooth.RaiseVoiceSessionStarted(1);
-        await failure.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Contains(expected, vm.WarningBannerMessage);
+        var message = await failure.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(!keyboardReady, vm.HasWarningBanner);
+        Assert.Contains(expected, keyboardReady ? message : vm.WarningBannerMessage);
         bluetooth.RaiseVoiceSessionEnded(1);
     }
 
@@ -3007,16 +3056,17 @@ public class MainViewModelTests
             var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 0x112233445566 };
             bt.ReadyAddresses.Add(bt.ConnectedDeviceAddress);
 
-            var clickCalls = new List<string>();
+            var fakeUsb = new FakeUsbKeyboardSender();
             using var vm = new MainViewModel(config, bt)
             {
-                SendVoiceShortcutClickForTest = key => { clickCalls.Add(key); return true; }
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = fakeUsb
             };
 
             bt.RaiseVoiceSessionStarted(bt.ConnectedDeviceAddress);
             Assert.True(vm.IsVoiceActive);
             Assert.True(vm.MappingVm.IsVoiceActive);
-            Assert.Equal(["Win+H"], clickCalls);
+            Assert.Equal(["Win+H"], fakeUsb.ClickCalls);
 
             // Pure reset must NOT emit a second ClickToToggle tap.
             vm.ResetVoiceState();
@@ -3024,7 +3074,7 @@ public class MainViewModelTests
             Assert.False(vm.MappingVm.IsVoiceActive);
             Assert.Equal(0f, vm.CurrentAudioLevel);
             Assert.Equal(1, bt.ResetVoiceStateCount);
-            Assert.Equal(["Win+H"], clickCalls);
+            Assert.Equal(["Win+H"], fakeUsb.ClickCalls);
         }
         finally
         {
@@ -3048,25 +3098,24 @@ public class MainViewModelTests
             var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 0x112233445566 };
             bt.ReadyAddresses.Add(bt.ConnectedDeviceAddress);
 
-            var downCalls = new List<string>();
-            var upCalls = new List<string>();
+            var fakeUsb = new FakeUsbKeyboardSender();
             using var vm = new MainViewModel(config, bt)
             {
-                SendVoiceShortcutDownForTest = key => { downCalls.Add(key); return true; },
-                SendVoiceShortcutUpForTest = key => { upCalls.Add(key); return true; }
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = fakeUsb
             };
 
             bt.RaiseVoiceSessionStarted(bt.ConnectedDeviceAddress);
             Assert.True(vm.IsVoiceActive);
-            Assert.Equal(["Ctrl+F5"], downCalls);
-            Assert.Empty(upCalls);
+            Assert.Equal(["Ctrl+F5"], fakeUsb.DownCalls);
+            Assert.Empty(fakeUsb.UpCalls);
 
             // Resetting during HoldToTalk must still release the held shortcut.
             vm.ResetVoiceState();
             Assert.False(vm.IsVoiceActive);
             Assert.False(vm.MappingVm.IsVoiceActive);
             Assert.Equal(1, bt.ResetVoiceStateCount);
-            Assert.Equal(["Ctrl+F5"], upCalls);
+            Assert.Equal(["Ctrl+F5"], fakeUsb.UpCalls);
         }
         finally
         {
@@ -3642,26 +3691,20 @@ public class MainViewModelTests
             var bt = new TestBluetoothManager();
             using var vm = new MainViewModel(config, bt, executeMapping: null, loadUsbKeyboard: () => null, isAdministrator: () => true);
             var driver = Assert.IsType<UsbKeyboardDriverViewModel>(vm.EnvironmentVm.UsbKeyboardDriver);
-            Assert.False(driver.IsRequired);
+            // Unified USB/IP virtual keyboard is always required regardless of mappings or devices.
+            Assert.Same(driver, vm.EnvironmentVm.UsbKeyboardDriver);
 
-            // Base mapping enables USB/IP custom shortcut -> driver becomes required.
             vm.MappingVm.BeginEdit(RemoteButton.YouTube, ButtonTrigger.SingleClick);
-            vm.MappingVm.ApplyCustomShortcut("Ctrl+Alt+O", ButtonAction.CustomShortcut, ShortcutDeliveryMode.UsbIpKeyboard);
-            Assert.True(driver.IsRequired);
+            vm.MappingVm.ApplyCustomShortcut("Ctrl+Alt+O", ButtonAction.CustomShortcut);
+            Assert.Same(driver, vm.EnvironmentVm.UsbKeyboardDriver);
 
-            // Switching back to Standard -> driver no longer required.
-            vm.MappingVm.UseUsbIpForCustomShortcut = false;
-            Assert.False(driver.IsRequired);
-
-            // Per-app override with USB/IP custom shortcut -> driver becomes required.
             vm.MappingVm.AddApplicationMapping(@"C:\Apps\doubao.exe");
             vm.MappingVm.BeginEdit(RemoteButton.Netflix, ButtonTrigger.SingleClick);
-            vm.MappingVm.ApplyCustomShortcut("Ctrl+Shift+O", ButtonAction.CustomShortcut, ShortcutDeliveryMode.UsbIpKeyboard);
-            Assert.True(driver.IsRequired);
+            vm.MappingVm.ApplyCustomShortcut("Ctrl+Shift+O", ButtonAction.CustomShortcut);
+            Assert.Same(driver, vm.EnvironmentVm.UsbKeyboardDriver);
 
-            // Removing the device drops the USB/IP requirement.
             vm.DevicesVm.RemoveDevice(dev);
-            Assert.False(driver.IsRequired);
+            Assert.Same(driver, vm.EnvironmentVm.UsbKeyboardDriver);
         }
         finally
         {
@@ -3678,7 +3721,11 @@ public class MainViewModelTests
         public string? BlockShortcut { get; set; }
         public bool NextClickResult { get; set; } = true;
         public Func<string, Exception?>? ThrowOnClick { get; set; }
-        public bool IsReady => true;
+        public bool IsReady { get; set; } = true;
+
+        public UsbShortcutResult SendShortcut(string shortcut, bool hold) =>
+            (hold ? SendDown(shortcut) : SendClick(shortcut)) ? UsbShortcutResult.Sent :
+                IsReady ? UsbShortcutResult.Conflict : UsbShortcutResult.DeviceFailure;
 
         public bool SendDown(string shortcut)
         {
@@ -3686,9 +3733,21 @@ public class MainViewModelTests
             return true;
         }
 
+        public bool SendUp(string shortcut)
+        {
+            lock (_sync) _events.Add($"up:{shortcut}");
+            return true;
+        }
+
         public bool Release()
         {
             lock (_sync) _events.Add("release");
+            return true;
+        }
+
+        public bool SendKey(ushort virtualKey, bool isKeyUp)
+        {
+            lock (_sync) _events.Add($"key:{virtualKey}:{(isKeyUp ? "up" : "down")}");
             return true;
         }
 
@@ -3718,7 +3777,7 @@ public class MainViewModelTests
     }
 
     [Fact]
-    public async Task UsbIpCustomShortcut_ActivatesAndDispatchesViaUsbIpKeyboardWithoutSendInput()
+    public async Task UsbIpCustomShortcut_UsesStartupKeyboardAndDispatchesViaUsbIpKeyboardWithoutSendInput()
     {
         string path = Path.Combine(Path.GetTempPath(), $"rb-usbip-dispatch-{Guid.NewGuid():N}.json");
         try
@@ -3742,8 +3801,7 @@ public class MainViewModelTests
                             SingleClick = new ConfiguredButtonAction
                             {
                                 Action = ButtonAction.CustomShortcut,
-                                Shortcut = "Ctrl+Alt+O",
-                                DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+                                Shortcut = "Ctrl+Alt+O"
                             }
                         }
                     ]
@@ -3765,11 +3823,11 @@ public class MainViewModelTests
             };
 
             var driver = Assert.IsType<UsbKeyboardDriverViewModel>(vm.EnvironmentVm.UsbKeyboardDriver);
-            Assert.True(driver.IsRequired);
+            Assert.Same(driver, vm.EnvironmentVm.UsbKeyboardDriver);
             await driver.PendingOperation;
             Assert.Equal(1, loadCalls);
-            Assert.Equal(0, activateCalls);
-            Assert.Null(driver.ReadyKeyboard);
+            Assert.Equal(1, activateCalls);
+            Assert.Same(fakeUsb, driver.ReadyKeyboard);
 
             var usbShortcut = config.Current.Devices[0].Mappings[0].GetConfiguredAction(ButtonTrigger.SingleClick);
             vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.YouTube, usbShortcut);
@@ -3783,11 +3841,14 @@ public class MainViewModelTests
             Assert.False(vm.HasWarningBanner);
             Assert.Equal(ActionFeedbackKind.Success, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
 
-            // Subsequent presses reuse the already-activated keyboard without re-activating.
+            // Subsequent presses (including preset shortcuts) reuse the already-activated keyboard without re-activating.
             vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.YouTube, usbShortcut);
             await vm.PendingUsbIpShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Netflix, new ConfiguredButtonAction { Action = ButtonAction.Copy });
+            await vm.PendingUsbIpShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(1, activateCalls);
-            Assert.Equal(["Ctrl+Alt+O", "Ctrl+Alt+O"], fakeUsb.ClickCalls);
+            Assert.Equal(["Ctrl+Alt+O", "Ctrl+Alt+O", "Ctrl+C"], fakeUsb.ClickCalls);
+            Assert.Empty(sendInputCalls);
         }
         finally
         {
@@ -3817,8 +3878,7 @@ public class MainViewModelTests
                         SingleClick = new ConfiguredButtonAction
                         {
                             Action = ButtonAction.CustomShortcut,
-                            Shortcut = "Ctrl+Alt+O",
-                            DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+                            Shortcut = "Ctrl+Alt+O"
                         }
                     }
                 ]
@@ -3838,22 +3898,20 @@ public class MainViewModelTests
                 SendShortcutClickForTest = shortcut => { sendInputCalls.Add(shortcut); return true; }
             };
 
-            // Startup notice detects USB/IP custom shortcut even when voice tool is WeChatInput.
+            // Startup notice warns about administrator privilege for the unified virtual keyboard.
             vm.ShowVoiceShortcutStartupNotice();
             Assert.True(vm.HasWarningBanner);
-            Assert.Equal(AppLocalization.Get("Warning_UsbKeyboardAdmin_CustomShortcut"), vm.WarningBannerMessage);
+            Assert.Equal(AppLocalization.Get("Warning_UsbKeyboardAdmin"), vm.WarningBannerMessage);
             Assert.Contains("普通用户权限", vm.WarningBannerMessage);
             Assert.Equal("以管理员身份重启", vm.WarningBannerActionText);
 
+            // Non-voice shortcuts gracefully fall back to SendInput when running without administrator privilege.
             vm.DismissWarningBanner();
             vm.ExecuteButtonAction(dev.BluetoothAddress, RemoteButton.YouTube, dev.Mappings[0].GetConfiguredAction(ButtonTrigger.SingleClick));
 
             Assert.Empty(fakeUsb.ClickCalls);
-            Assert.Empty(sendInputCalls);
-            Assert.True(vm.HasWarningBanner);
-            Assert.Contains("管理员身份", vm.WarningBannerMessage);
-            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
-            Assert.Contains("管理员身份", vm.ActionFeedbackCenter.CurrentPresentation?.Message);
+            Assert.Equal(["Ctrl+Alt+O"], sendInputCalls);
+            Assert.False(vm.HasWarningBanner);
         }
         finally
         {
@@ -3862,7 +3920,34 @@ public class MainViewModelTests
     }
 
     [Fact]
-    public async Task UsbIpCustomShortcut_SkipsWhileUsbIpHoldToTalkVoiceSessionIsActive()
+    public async Task UsbIpCustomShortcut_KeyLimitShowsTransientFeedbackWithoutChangingHeldKeys()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-key-limit-{Guid.NewGuid():N}.json"));
+        var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 1 };
+        int reports = 0;
+        using var keyboard = new UsbIpKeyboard((_, _) => reports++);
+        using var vm = new MainViewModel(config, bt, executeMapping: null,
+            loadUsbKeyboard: () => keyboard, isAdministrator: () => true);
+        await vm.EnvironmentVm.UsbKeyboardDriver!.PendingOperation;
+        for (ushort vk = 'A'; vk <= 'F'; vk++) Assert.True(keyboard.SendKey(vk, false));
+
+        vm.ExecuteButtonAction(1, RemoteButton.YouTube, new ConfiguredButtonAction
+        {
+            Action = ButtonAction.CustomShortcut,
+            Shortcut = "Ctrl+G"
+        });
+        await vm.PendingUsbIpShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(6, reports);
+        Assert.False(vm.HasWarningBanner);
+        Assert.Equal(AppLocalization.Get("Feedback_Shortcut_KeyLimit"),
+            vm.ActionFeedbackCenter.CurrentPresentation?.Message);
+    }
+
+    [Theory]
+    [InlineData("Ctrl+Alt+O", false)]
+    [InlineData("Ctrl+RAlt+O", true)]
+    public async Task UsbIpCustomShortcut_PreservesExactHeldVoiceModifier(string shortcut, bool compatible)
     {
         string path = Path.Combine(Path.GetTempPath(), $"rb-usbip-voice-busy-{Guid.NewGuid():N}.json");
         try
@@ -3878,39 +3963,42 @@ public class MainViewModelTests
             var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 0x112233445566 };
             bt.ReadyAddresses.Add(bt.ConnectedDeviceAddress);
 
-            var fakeUsb = new FakeUsbKeyboardSender();
+            var reports = new List<(byte Modifiers, byte[] Keys)>();
+            using var keyboard = new UsbIpKeyboard((mods, keys) => reports.Add((mods, keys.ToArray())));
             using var vm = new MainViewModel(config, bt, executeMapping: null,
-                loadUsbKeyboard: () => fakeUsb,
-                isAdministrator: () => true)
-            {
-                UsbKeyboardForTest = fakeUsb
-            };
+                loadUsbKeyboard: () => keyboard, isAdministrator: () => true);
+            await vm.EnvironmentVm.UsbKeyboardDriver!.PendingOperation;
 
             var usbShortcut = new ConfiguredButtonAction
             {
                 Action = ButtonAction.CustomShortcut,
-                Shortcut = "Ctrl+Alt+O",
-                DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+                Shortcut = shortcut
             };
 
             bt.RaiseVoiceSessionStarted(bt.ConnectedDeviceAddress);
-            Assert.Equal(["RAlt"], fakeUsb.DownCalls);
-            Assert.Equal(0, fakeUsb.ReleaseCalls);
-
-            // While USB/IP HoldToTalk voice is active, USB/IP custom shortcut must be skipped so it does not release RAlt.
-            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.YouTube, usbShortcut);
-            Assert.Empty(fakeUsb.ClickCalls);
-            Assert.Equal(0, fakeUsb.ReleaseCalls);
-            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
-            Assert.Contains("按住语音键", vm.ActionFeedbackCenter.CurrentPresentation?.Message);
-
-            // After voice session ends, the USB/IP custom shortcut dispatches normally.
-            bt.RaiseVoiceSessionEnded(bt.ConnectedDeviceAddress);
-            Assert.Equal(1, fakeUsb.ReleaseCalls);
-
+            await vm.PendingVoiceShortcutTaskForTest;
+            Assert.Equal((byte)0x40, Assert.Single(reports).Modifiers);
             vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.YouTube, usbShortcut);
             await vm.PendingUsbIpShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.Equal(["Ctrl+Alt+O"], fakeUsb.ClickCalls);
+            Assert.False(vm.HasWarningBanner);
+            if (compatible)
+            {
+                Assert.Equal(3, reports.Count);
+                Assert.Equal((byte)0x41, reports[1].Modifiers);
+                Assert.Equal(new byte[] { 0x12 }, reports[1].Keys);
+            }
+            else
+            {
+                Assert.Single(reports);
+                Assert.Equal(AppLocalization.Get("Feedback_Shortcut_Conflict"),
+                    vm.ActionFeedbackCenter.CurrentPresentation?.Message);
+            }
+            Assert.Equal((byte)0x40, reports[^1].Modifiers);
+            Assert.Empty(reports[^1].Keys);
+            bt.RaiseVoiceSessionEnded(bt.ConnectedDeviceAddress);
+            await vm.PendingVoiceEndTaskForTest;
+            Assert.Equal((byte)0, reports[^1].Modifiers);
+            Assert.Empty(reports[^1].Keys);
         }
         finally
         {
@@ -3941,13 +4029,12 @@ public class MainViewModelTests
                 isAdministrator: () => true,
                 activateUsbKeyboard: _ => true);
             var driver = Assert.IsType<UsbKeyboardDriverViewModel>(vm.EnvironmentVm.UsbKeyboardDriver);
-            await driver.ActivateForVoiceAsync();
+            await driver.PendingOperation;
 
             var usbShortcut = new ConfiguredButtonAction
             {
                 Action = ButtonAction.CustomShortcut,
-                Shortcut = "Ctrl+Alt+O",
-                DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+                Shortcut = "Ctrl+Alt+O"
             };
 
             vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.YouTube, usbShortcut);
@@ -3963,13 +4050,14 @@ public class MainViewModelTests
 
             Assert.Equal(["click-start:Ctrl+Alt+O", "click-end:Ctrl+Alt+O", "down:RAlt"], blockingUsb.SnapshotEvents());
 
-            // Once voice holds RAlt, another USB/IP custom shortcut is skipped until voice ends.
+            // Once voice holds RAlt, another USB/IP custom shortcut still dispatches cleanly without releasing RAlt.
             vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.YouTube, usbShortcut);
-            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
-            Assert.Contains("按住语音键", vm.ActionFeedbackCenter.CurrentPresentation?.Message);
+            await vm.PendingUsbIpShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
 
             bt.RaiseVoiceSessionEnded(bt.ConnectedDeviceAddress);
-            Assert.Equal(["click-start:Ctrl+Alt+O", "click-end:Ctrl+Alt+O", "down:RAlt", "release"], blockingUsb.SnapshotEvents());
+            Assert.Equal(
+                ["click-start:Ctrl+Alt+O", "click-end:Ctrl+Alt+O", "down:RAlt", "click-start:Ctrl+Alt+O", "click-end:Ctrl+Alt+O", "up:RAlt"],
+                blockingUsb.SnapshotEvents());
         }
         finally
         {
@@ -4010,13 +4098,12 @@ public class MainViewModelTests
                 isAdministrator: () => true,
                 activateUsbKeyboard: _ => true);
             var driver = Assert.IsType<UsbKeyboardDriverViewModel>(vm.EnvironmentVm.UsbKeyboardDriver);
-            await driver.ActivateForVoiceAsync();
+            await driver.PendingOperation;
 
             var usbShortcut = new ConfiguredButtonAction
             {
                 Action = ButtonAction.CustomShortcut,
-                Shortcut = "Ctrl+Alt+O",
-                DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+                Shortcut = "Ctrl+Alt+O"
             };
 
             bt.RaiseVoiceSessionStarted(bt.ConnectedDeviceAddress);
@@ -4032,7 +4119,7 @@ public class MainViewModelTests
             Assert.True(vm.IsVoiceConfigurationBusy);
             Assert.False(vm.DeleteVoiceInputMode(0));
             Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
-            Assert.True(driver.IsRequired);
+            Assert.Same(driver, vm.EnvironmentVm.UsbKeyboardDriver);
             Assert.Equal(["click-start:RAlt", "click-end:RAlt", "click-start:Ctrl+Alt+O"], blockingUsb.SnapshotEvents());
 
             blockingUsb.AllowClickFinish.Set();
@@ -4040,7 +4127,7 @@ public class MainViewModelTests
             await vm.PendingVoiceEndTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.False(vm.IsVoiceConfigurationBusy);
             Assert.Equal(1, config.Current.VoiceInputModes.ActiveIndex);
-            Assert.False(driver.IsRequired);
+            Assert.Same(driver, vm.EnvironmentVm.UsbKeyboardDriver);
 
             Assert.Equal(
                 ["click-start:RAlt", "click-end:RAlt", "click-start:Ctrl+Alt+O", "click-end:Ctrl+Alt+O", "click-start:RAlt", "click-end:RAlt"],
@@ -4052,8 +4139,10 @@ public class MainViewModelTests
         }
     }
 
-    [Fact]
-    public async Task UsbIpCustomShortcut_DroppingRequirementDuringInFlightFailure_DoesNotResurrectWarningBanner()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UsbIpCustomShortcut_FailedReport_OnlyWarnsForBrokenKeyboard(bool readyAfterFailure)
     {
         string path = Path.Combine(Path.GetTempPath(), $"rb-usbip-stale-banner-{Guid.NewGuid():N}.json");
         try
@@ -4074,8 +4163,7 @@ public class MainViewModelTests
                         SingleClick = new ConfiguredButtonAction
                         {
                             Action = ButtonAction.CustomShortcut,
-                            Shortcut = "Ctrl+Alt+O",
-                            DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+                            Shortcut = "Ctrl+Alt+O"
                         }
                     }
                 ]
@@ -4085,28 +4173,37 @@ public class MainViewModelTests
             var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = dev.BluetoothAddress };
             bt.ReadyAddresses.Add(dev.BluetoothAddress);
 
+            var fallbackCalls = new List<string>();
             using var blockingUsb = new BlockingUsbKeyboardSender { NextClickResult = false };
             using var vm = new MainViewModel(config, bt, executeMapping: null,
                 loadUsbKeyboard: () => blockingUsb,
                 isAdministrator: () => true,
-                activateUsbKeyboard: _ => true);
+                activateUsbKeyboard: _ => true)
+            {
+                SendShortcutClickForTest = shortcut => { fallbackCalls.Add(shortcut); return true; }
+            };
             var driver = Assert.IsType<UsbKeyboardDriverViewModel>(vm.EnvironmentVm.UsbKeyboardDriver);
-            await driver.ActivateAsync();
+            await driver.PendingOperation;
 
             vm.ExecuteButtonAction(dev.BluetoothAddress, RemoteButton.YouTube,
                 dev.Mappings[0].GetConfiguredAction(ButtonTrigger.SingleClick));
             await blockingUsb.ClickEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-            // Remove the only device using USB/IP while SendClick is in flight.
-            vm.DevicesVm.RemoveDevice(dev);
-            Assert.False(driver.IsRequired);
-            Assert.False(vm.HasWarningBanner);
-
+            ActionFeedbackPresentation? feedback = null;
+            vm.ActionFeedbackCenter.PresentationChanged += item => feedback = item;
+            blockingUsb.IsReady = readyAfterFailure;
             blockingUsb.AllowClickFinish.Set();
             await vm.PendingUsbIpShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
             await driver.PendingOperation;
 
-            Assert.False(vm.HasWarningBanner);
+            // The down report may already have succeeded. Never replay the shortcut.
+            Assert.Empty(fallbackCalls);
+            Assert.Equal(!readyAfterFailure, vm.HasWarningBanner);
+            if (readyAfterFailure)
+            {
+                Assert.Equal(AppLocalization.Get("Feedback_Shortcut_Conflict"), feedback?.Message);
+                Assert.Null(feedback?.RecoveryAction);
+            }
         }
         finally
         {
@@ -4137,13 +4234,12 @@ public class MainViewModelTests
                 isAdministrator: () => true,
                 activateUsbKeyboard: _ => true);
             var driver = Assert.IsType<UsbKeyboardDriverViewModel>(vm.EnvironmentVm.UsbKeyboardDriver);
-            await driver.ActivateForVoiceAsync();
+            await driver.PendingOperation;
 
             var usbShortcut = new ConfiguredButtonAction
             {
                 Action = ButtonAction.CustomShortcut,
-                Shortcut = "Ctrl+Alt+O",
-                DeliveryMode = ShortcutDeliveryMode.UsbIpKeyboard
+                Shortcut = "Ctrl+Alt+O"
             };
 
             bt.RaiseVoiceSessionStarted(bt.ConnectedDeviceAddress);

@@ -511,7 +511,7 @@ public class ConfigServiceTests : IDisposable
     }
 
     [Fact]
-    public void CustomShortcutDeliveryMode_PersistsUsbIpOmitsStandardAndNormalizesNonCustomActions()
+    public void CustomShortcutDeliveryMode_NormalizesLegacyDeliveryModeAndOmitsItFromJson()
     {
         string path = Path.Combine(_tempDir, "usbip-delivery.json");
         var service = new ConfigService(path);
@@ -545,14 +545,13 @@ public class ConfigServiceTests : IDisposable
         service.Save();
 
         string json = File.ReadAllText(path);
-        Assert.Contains("\"DeliveryMode\": \"UsbIpKeyboard\"", json);
-        Assert.DoesNotContain("\"DeliveryMode\": \"Standard\"", json);
+        Assert.DoesNotContain("\"DeliveryMode\"", json);
 
         var reloaded = new ConfigService(path).Current;
         var mapping = reloaded.Devices.Single().Mappings.Single(m => m.Button == RemoteButton.YouTube);
-        Assert.Equal(ShortcutDeliveryMode.UsbIpKeyboard, mapping.GetConfiguredAction(ButtonTrigger.SingleClick).DeliveryMode);
+        Assert.Equal("Ctrl+Alt+O", mapping.GetConfiguredAction(ButtonTrigger.SingleClick).Shortcut);
+        Assert.Equal(ShortcutDeliveryMode.Standard, mapping.GetConfiguredAction(ButtonTrigger.SingleClick).DeliveryMode);
         Assert.Equal(ShortcutDeliveryMode.Standard, mapping.GetConfiguredAction(ButtonTrigger.DoubleClick).DeliveryMode);
-        Assert.True(reloaded.UsesUsbIpCustomShortcut());
 
         // Non-CustomShortcut actions carrying DeliveryMode in JSON are normalized back to Standard on load.
         string dirtyPath = Path.Combine(_tempDir, "usbip-dirty.json");
@@ -599,7 +598,6 @@ public class ConfigServiceTests : IDisposable
         Assert.Equal(ShortcutDeliveryMode.Standard, home.GetConfiguredAction(ButtonTrigger.LongPress).DeliveryMode);
         Assert.Equal(ShortcutDeliveryMode.Standard,
             dev.ApplicationButtonProfiles.Single().Overrides.Single().SingleClick!.DeliveryMode);
-        Assert.False(normalized.UsesUsbIpCustomShortcut());
     }
 
     [Fact]
@@ -672,7 +670,6 @@ public class ConfigServiceTests : IDisposable
         var dbl = mapping.GetConfiguredAction(ButtonTrigger.DoubleClick);
         Assert.Null(dbl.SecondaryShortcutDelayMs);
         Assert.Equal(0, dbl.EffectiveSecondaryShortcutDelayMs);
-        Assert.False(reloaded.UsesUsbIpCustomShortcut());
 
         var appOverride = reloaded.Devices.Single().ApplicationButtonProfiles.Single().Overrides.Single().SingleClick!;
         Assert.Equal(120, appOverride.SecondaryShortcutDelayMs);
