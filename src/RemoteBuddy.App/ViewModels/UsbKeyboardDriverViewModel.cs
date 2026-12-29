@@ -37,7 +37,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
     private int _version;
     private volatile bool _activatingDevice;
     private volatile bool _disposed;
-    private DriverState _state = DriverState.Disabled;
+    private DriverState _state = DriverState.Loading;
 
     internal UsbKeyboardDriverViewModel(Func<bool> isAdministrator, Action finishVoiceSession,
         Func<IUsbKeyboardSender?>? load = null, Func<IUsbKeyboardSender, bool>? activate = null,
@@ -108,29 +108,33 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
 
     internal Task CheckAsync()
     {
+        bool needsAdmin = NeedsElevation;
+        int version;
         lock (_queueLock)
         {
             if (_disposed || !_operation.IsCompleted) return _operation;
-            if (NeedsElevation)
-            {
-                SetState(DriverState.NeedsAdmin);
-                return Task.CompletedTask;
-            }
-
-            int version = _version;
-            if (_activeKeyboard == null) PublishStatus(version, DriverState.Loading);
-            return QueueOperationLocked(() =>
-            {
-                if (version != Volatile.Read(ref _version)) return;
-                if (_activeKeyboard is { } current)
-                {
-                    if (current.IsReady && (current is not UsbIpKeyboard usb || usb.IsDevicePresent())) return;
-                    UnloadKeyboard();
-                    PublishStatus(version, DriverState.Disconnected);
-                }
-                Activate(version);
-            });
+            version = _version;
+            if (!needsAdmin) return QueueOperationLocked(() => CheckDevice(version));
         }
+
+        if (_state != DriverState.NeedsAdmin) PublishStatus(version, DriverState.NeedsAdmin);
+        return Task.CompletedTask;
+    }
+
+    private void CheckDevice(int version)
+    {
+        if (version != Volatile.Read(ref _version)) return;
+        if (_activeKeyboard is { } current)
+        {
+            if (current.IsReady && (current is not UsbIpKeyboard usb || usb.IsDevicePresent())) return;
+            UnloadKeyboard();
+            PublishStatus(version, DriverState.Disconnected);
+        }
+        else
+        {
+            PublishStatus(version, DriverState.Loading);
+        }
+        Activate(version);
     }
 
     internal Task PendingOperation
@@ -230,9 +234,8 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
             Interlocked.Increment(ref _version);
             _loadedKeyboard = keyboard;
             Volatile.Write(ref _activeKeyboard, keyboard);
-            if (keyboard != null)
-                SetState(DriverState.Active);
         }
+        if (keyboard != null) SetState(DriverState.Active);
     }
 
     public void Dispose()
