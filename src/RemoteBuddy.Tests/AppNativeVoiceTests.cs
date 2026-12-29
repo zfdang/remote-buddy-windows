@@ -569,12 +569,16 @@ public class AppNativeVoiceTests
             // Cancelled picker keeps native voice OFF (no audio-only mode).
             wechat.IsNativeVoiceEnabled = true;
             Assert.False(wechat.IsNativeVoiceActive);
+            Assert.Equal(AppLocalization.Get("AppInt_VoiceMode_Off"), wechat.NativeVoiceSummary);
             Assert.Null(AppIntegrationPolicy.ResolveActiveNativeVoice(config.Current, "WeChat", null, null));
 
             // Confirming a valid shortcut saves and enables native voice.
             nextPick = "Ctrl+Alt+V";
             wechat.IsNativeVoiceEnabled = true;
             Assert.True(wechat.IsNativeVoiceActive);
+            Assert.Equal(AppLocalization.Get("AppInt_VoiceMode_On"), wechat.NativeVoiceSummary);
+            wechat.IsGestureHold = true;
+            Assert.Equal(AppLocalization.Get("AppInt_VoiceMode_On"), wechat.NativeVoiceSummary);
             Assert.Equal("Ctrl+Alt+V", wechat.NativeVoiceShortcut);
             Assert.NotNull(AppIntegrationPolicy.ResolveActiveNativeVoice(config.Current, "WeChat", null, null));
         }

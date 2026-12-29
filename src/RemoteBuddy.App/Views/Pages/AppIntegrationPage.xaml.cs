@@ -45,6 +45,19 @@ public partial class AppIntegrationPage : UserControl
         }
     }
 
+    private void OnDetailsVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is FrameworkElement { IsVisible: true, Parent: FrameworkElement row } details)
+        {
+            // Wait for the previous row to collapse and the new row to be measured.
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+            {
+                if (details.IsVisible)
+                    row.BringIntoView();
+            }));
+        }
+    }
+
     private string? PickNativeVoiceShortcut(AppIntegrationEntryViewModel item, string? initialShortcut)
     {
         var picker = new ShortcutPickerWindow(

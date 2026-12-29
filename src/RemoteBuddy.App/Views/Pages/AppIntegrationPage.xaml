@@ -38,6 +38,29 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="IntegrationRowStyle" TargetType="ToggleButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border Background="{TemplateBinding Background}" Padding="14,12">
+                            <ContentPresenter HorizontalAlignment="Stretch"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#10007ACC"/>
+                </Trigger>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Background" Value="#24007ACC"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Palette_82C4FF}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
 
     <ScrollViewer Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
@@ -62,10 +85,10 @@
             <!-- Introduction & hoisted accessibility/focus help tip -->
             <TextBlock Text="{resources:Loc AppIntegration_Intro1}"
                        FontSize="13.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+            <DockPanel Margin="0,0,0,16">
                 <TextBlock Text="ⓘ" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
                 <TextBlock Text="{resources:Loc AppIntegration_Subtitle}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-            </StackPanel>
+            </DockPanel>
 
             <!-- Dismissible Notice Banner -->
             <Border Background="{Binding NoticeBackground, Converter={StaticResource ThemeBrushConverter}}"
@@ -112,239 +135,257 @@
                 </StackPanel>
             </DockPanel>
 
-            <!-- Unified Applications List -->
-            <ItemsControl ItemsSource="{Binding Entries}">
-                <ItemsControl.ItemContainerStyle>
-                    <Style TargetType="ContentPresenter">
-                        <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}"/>
-                    </Style>
-                </ItemsControl.ItemContainerStyle>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Border Background="{DynamicResource CardBackgroundBrush}"
-                                BorderBrush="{DynamicResource BorderColorBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="16,12"
-                                Margin="0,0,0,10">
-                            <StackPanel>
-                                <!-- Card Header -->
-                                <DockPanel LastChildFill="True">
-                                    <Button Content="{resources:Loc AppInt_Custom_DeleteBtn}"
-                                            DockPanel.Dock="Right"
-                                            Padding="10,3"
-                                            FontSize="12"
-                                            Margin="12,0,0,0"
-                                            VerticalAlignment="Center"
-                                            Tag="{Binding}"
-                                            Click="OnDeleteCustomAppClick"
-                                            Visibility="{Binding IsRemovable, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding DisplayName}"
-                                                   FontSize="15"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource PrimaryTextBrush}"
-                                                   VerticalAlignment="Center"
-                                                   Margin="0,0,8,0"/>
-                                        <Border Background="{DynamicResource Palette_282B32}"
-                                                BorderBrush="{DynamicResource BorderColorBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="10"
-                                                Padding="8,1"
-                                                Margin="0,0,6,0"
-                                                VerticalAlignment="Center"
-                                                Visibility="{Binding IsFocusActive, Converter={StaticResource BoolToVisibilityConverter}}">
-                                            <TextBlock Text="{Binding FocusStatusPillText}"
-                                                       FontSize="11"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                        </Border>
-                                        <Border Background="{DynamicResource Palette_1B3C5E}"
-                                                BorderBrush="{DynamicResource Palette_2F5987}"
-                                                BorderThickness="1"
-                                                CornerRadius="10"
-                                                Padding="8,1"
-                                                VerticalAlignment="Center"
-                                                Visibility="{Binding IsNativeVoiceActive, Converter={StaticResource BoolToVisibilityConverter}}">
-                                            <TextBlock Text="{Binding NativeVoicePillText}"
-                                                       FontSize="11"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource Palette_82C4FF}"/>
-                                        </Border>
-                                    </WrapPanel>
-                                </DockPanel>
-
-                                <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,10,0,10" Opacity="0.7"/>
-
-                                <!-- Section 1: Focus Settings -->
+            <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}"
+                    BorderThickness="1" CornerRadius="8">
+                <StackPanel>
+                    <Grid Margin="14,9" TextElement.Foreground="{DynamicResource SecondaryTextBrush}"
+                          TextElement.FontWeight="SemiBold" TextElement.FontSize="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="20"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{resources:Loc AppInt_Column_App}"/>
+                        <TextBlock Grid.Column="1" Text="{resources:Loc AppInt_Focus_SectionTitle}" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Column="2" Text="{resources:Loc AppInt_VoiceMode_SectionTitle}" TextWrapping="Wrap"/>
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Entries}">
+                        <ItemsControl.ItemContainerStyle>
+                            <Style TargetType="ContentPresenter">
+                                <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}"/>
+                            </Style>
+                        </ItemsControl.ItemContainerStyle>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
                                 <StackPanel>
-                                    <DockPanel LastChildFill="False">
-                                        <TextBlock Text="{resources:Loc AppInt_Focus_SectionTitle}"
-                                                   FontSize="13"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource PrimaryTextBrush}"
-                                                   VerticalAlignment="Center"
-                                                   DockPanel.Dock="Left"/>
-                                        <Border Background="{DynamicResource Palette_23252A}"
-                                                BorderBrush="{DynamicResource BorderColorBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="6"
-                                                Padding="2"
-                                                DockPanel.Dock="Right">
-                                            <StackPanel Orientation="Horizontal">
-                                                <RadioButton Style="{StaticResource SegmentedRadioButtonStyle}"
-                                                             GroupName="{Binding FocusModeGroupName}"
-                                                             IsChecked="{Binding IsFocusOff, Mode=TwoWay}"
-                                                             Content="{resources:Loc AppInt_Focus_Mode_Off}"/>
-                                                <RadioButton Style="{StaticResource SegmentedRadioButtonStyle}"
-                                                             GroupName="{Binding FocusModeGroupName}"
-                                                             IsChecked="{Binding IsFocusBuiltIn, Mode=TwoWay}"
-                                                             Content="{resources:Loc AppInt_Focus_Mode_BuiltIn}"
-                                                             Visibility="{Binding HasBuiltInFocus, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                                                <RadioButton Style="{StaticResource SegmentedRadioButtonStyle}"
-                                                             GroupName="{Binding FocusModeGroupName}"
-                                                             IsChecked="{Binding IsFocusCustom, Mode=TwoWay}"
-                                                             Content="{resources:Loc AppInt_Focus_Mode_Custom}"/>
+                                    <Border Height="1" Background="{DynamicResource BorderColorBrush}"/>
+                                    <ToggleButton Style="{StaticResource IntegrationRowStyle}" IsChecked="{Binding IsExpanded, Mode=TwoWay}"
+                                                  AutomationProperties.Name="{Binding DisplayName}"
+                                                  AutomationProperties.HelpText="{Binding SummaryAccessibilityText}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="20"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold"
+                                                       Margin="0,0,10,0" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding FocusSummary}" TextWrapping="Wrap" VerticalAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ShowCustomFocusWarning}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource Palette_FFB347}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Grid.Column="2" Text="{Binding NativeVoiceSummary}" VerticalAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsNativeVoiceActive}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource Palette_82C4FF}"/>
+                                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Grid.Column="3" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Text" Value="&#xE76C;"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                                                <Setter Property="Text" Value="&#xE70D;"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
+                                    </ToggleButton>
+                                    <Border Background="#10007ACC" Padding="14,12" IsVisibleChanged="OnDetailsVisibilityChanged"
+                                            Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <StackPanel>
+                                            <!-- Section 1: Focus Settings -->
+                                            <StackPanel>
+                                                <DockPanel LastChildFill="False">
+                                                    <TextBlock Text="{resources:Loc AppInt_Focus_SectionTitle}"
+                                                               FontSize="13"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource PrimaryTextBrush}"
+                                                               VerticalAlignment="Center"
+                                                               DockPanel.Dock="Left"/>
+                                                    <Border Background="{DynamicResource Palette_23252A}"
+                                                            BorderBrush="{DynamicResource BorderColorBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="6"
+                                                            Padding="2"
+                                                            DockPanel.Dock="Right">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <RadioButton Style="{StaticResource SegmentedRadioButtonStyle}"
+                                                                         GroupName="{Binding FocusModeGroupName}"
+                                                                         IsChecked="{Binding IsFocusOff, Mode=TwoWay}"
+                                                                         Content="{resources:Loc AppInt_Focus_Mode_Off}"/>
+                                                            <RadioButton Style="{StaticResource SegmentedRadioButtonStyle}"
+                                                                         GroupName="{Binding FocusModeGroupName}"
+                                                                         IsChecked="{Binding IsFocusBuiltIn, Mode=TwoWay}"
+                                                                         Content="{resources:Loc AppInt_Focus_Mode_BuiltIn}"
+                                                                         Visibility="{Binding HasBuiltInFocus, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                            <RadioButton Style="{StaticResource SegmentedRadioButtonStyle}"
+                                                                         GroupName="{Binding FocusModeGroupName}"
+                                                                         IsChecked="{Binding IsFocusCustom, Mode=TwoWay}"
+                                                                         Content="{resources:Loc AppInt_Focus_Mode_Custom}"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DockPanel>
+
+                                                <TextBlock Text="{Binding FocusDescription}"
+                                                           FontSize="12"
+                                                           TextWrapping="Wrap"
+                                                           Margin="0,6,0,0">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding ShowCustomFocusWarning}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource Palette_FFB347}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+
+                                                <!-- Custom focus target controls (shown only when FocusMode == Custom) -->
+                                                <DockPanel Margin="0,8,0,0"
+                                                           Visibility="{Binding IsFocusCustom, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                                                        <Button Content="{Binding RecordButtonText}"
+                                                                Padding="12,4"
+                                                                FontSize="12"
+                                                                Margin="0,0,8,0"
+                                                                Command="{Binding DataContext.RecordCustomFocusCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}"/>
+                                                        <Button Content="{resources:Loc AppInt_Custom_TestBtn}"
+                                                                Padding="12,4"
+                                                                FontSize="12"
+                                                                IsEnabled="{Binding CanTestFocus}"
+                                                                Command="{Binding DataContext.TestCustomFocusCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}"/>
+                                                    </StackPanel>
+                                                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Border Background="{Binding TargetTypeBadgeBackground, Converter={StaticResource ThemeBrushConverter}}"
+                                                                BorderBrush="{Binding TargetTypeBadgeBorder, Converter={StaticResource ThemeBrushConverter}}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="4"
+                                                                Padding="6,1"
+                                                                Margin="0,0,8,0"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding TargetTypeBadgeText}"
+                                                                       FontSize="11"
+                                                                       Foreground="{Binding TargetTypeBadgeForeground, Converter={StaticResource ThemeBrushConverter}}"/>
+                                                        </Border>
+                                                        <TextBlock Text="{Binding TestStatusText}"
+                                                                   Foreground="{Binding TestStatusColor, Converter={StaticResource ThemeBrushConverter}}"
+                                                                   FontSize="12"
+                                                                   VerticalAlignment="Center"
+                                                                   Visibility="{Binding HasTestStatus, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                    </WrapPanel>
+                                                </DockPanel>
                                             </StackPanel>
-                                        </Border>
-                                    </DockPanel>
 
-                                    <TextBlock Text="{Binding FocusDescription}"
-                                               FontSize="12"
-                                               TextWrapping="Wrap"
-                                               Margin="0,6,0,0">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding ShowCustomFocusWarning}" Value="True">
-                                                        <Setter Property="Foreground" Value="{DynamicResource Palette_FFB347}"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
+                                            <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,10,0,10" Opacity="0.7"/>
 
-                                    <!-- Custom focus target controls (shown only when FocusMode == Custom) -->
-                                    <DockPanel Margin="0,8,0,0"
-                                               Visibility="{Binding IsFocusCustom, Converter={StaticResource BoolToVisibilityConverter}}">
-                                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                                            <Button Content="{Binding RecordButtonText}"
-                                                    Padding="12,4"
-                                                    FontSize="12"
-                                                    Margin="0,0,8,0"
-                                                    Command="{Binding DataContext.RecordCustomFocusCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"/>
-                                            <Button Content="{resources:Loc AppInt_Custom_TestBtn}"
-                                                    Padding="12,4"
-                                                    FontSize="12"
-                                                    IsEnabled="{Binding CanTestFocus}"
-                                                    Command="{Binding DataContext.TestCustomFocusCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"/>
-                                        </StackPanel>
-                                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Border Background="{Binding TargetTypeBadgeBackground, Converter={StaticResource ThemeBrushConverter}}"
-                                                    BorderBrush="{Binding TargetTypeBadgeBorder, Converter={StaticResource ThemeBrushConverter}}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="4"
-                                                    Padding="6,1"
-                                                    Margin="0,0,8,0"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding TargetTypeBadgeText}"
-                                                           FontSize="11"
-                                                           Foreground="{Binding TargetTypeBadgeForeground, Converter={StaticResource ThemeBrushConverter}}"/>
-                                            </Border>
-                                            <TextBlock Text="{Binding TestStatusText}"
-                                                       Foreground="{Binding TestStatusColor, Converter={StaticResource ThemeBrushConverter}}"
-                                                       FontSize="12"
+                                            <DockPanel LastChildFill="True">
+                                                <CheckBox Style="{DynamicResource ToggleSwitchCheckBoxStyle}"
+                                                          IsChecked="{Binding IsNativeVoiceEnabled, Mode=TwoWay}"
+                                                          AutomationProperties.Name="{Binding NativeVoiceToggleAccessibilityName}"
+                                                          DockPanel.Dock="Right"
+                                                          VerticalAlignment="Center"
+                                                          Margin="12,0,0,0"/>
+                                                <TextBlock Text="{resources:Loc AppInt_VoiceMode_ToggleLabel}"
+                                                           FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource PrimaryTextBrush}"
+                                                           VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                            <WrapPanel Orientation="Horizontal"
                                                        VerticalAlignment="Center"
-                                                       Visibility="{Binding HasTestStatus, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                                        </WrapPanel>
-                                    </DockPanel>
-                                </StackPanel>
-
-                                <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="0,10,0,10" Opacity="0.7"/>
-
-                                <!-- Section 2: Voice Mode Integration -->
-                                <StackPanel>
-                                    <TextBlock Text="{resources:Loc AppInt_VoiceMode_SectionTitle}"
-                                               FontSize="13"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource PrimaryTextBrush}"/>
-
-                                    <TextBlock Text="{Binding MicHintText}"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource SecondaryTextBrush}"
-                                               TextWrapping="Wrap"
-                                               Margin="0,5,0,0"
-                                               Visibility="{Binding IsNativeVoiceActive, Converter={StaticResource BoolToVisibilityConverter}}"/>
-
-                                    <WrapPanel Orientation="Horizontal"
-                                               VerticalAlignment="Center"
-                                               Margin="0,8,0,0"
-                                               Visibility="{Binding ShowShortcutControls, Converter={StaticResource BoolToVisibilityConverter}}">
-                                        <TextBlock Text="{resources:Loc AppInt_VoiceMode_ShortcutLabel}"
-                                                   FontSize="12"
-                                                   Foreground="{DynamicResource SecondaryTextBrush}"
-                                                   VerticalAlignment="Center"
-                                                   Margin="0,0,8,0"/>
-                                        <Border Background="{DynamicResource Palette_23252A}"
-                                                BorderBrush="{DynamicResource BorderColorBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="5"
-                                                Padding="8,3"
-                                                Margin="0,0,8,0"
-                                                VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding NativeVoiceShortcut}"
-                                                       FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                       Margin="0,8,0,0"
+                                                       Visibility="{Binding IsNativeVoiceActive, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <TextBlock Text="{resources:Loc AppInt_VoiceMode_ShortcutLabel}"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource SecondaryTextBrush}"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,8,0"/>
+                                                <Border Background="{DynamicResource Palette_23252A}"
+                                                        BorderBrush="{DynamicResource BorderColorBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="5"
+                                                        Padding="8,3"
+                                                        Margin="0,0,8,0"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding NativeVoiceShortcut}"
+                                                               FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                               FontSize="12"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                                </Border>
+                                                <Button Content="{resources:Loc AppInt_VoiceMode_ChangeShortcut}"
+                                                        Padding="10,3"
+                                                        FontSize="12"
+                                                        Margin="0,0,8,0"
+                                                        VerticalAlignment="Center"
+                                                        Command="{Binding DataContext.ChangeNativeVoiceShortcutCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"/>
+                                                <Border Background="{DynamicResource Palette_23252A}"
+                                                        BorderBrush="{DynamicResource BorderColorBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="6"
+                                                        Padding="2"
+                                                        VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <RadioButton Style="{StaticResource SegmentedRadioButtonStyle}"
+                                                                     GroupName="{Binding GestureModeGroupName}"
+                                                                     IsChecked="{Binding IsGestureToggle, Mode=TwoWay}"
+                                                                     Content="{resources:Loc AppInt_VoiceMode_Gesture_Toggle}"/>
+                                                        <RadioButton Style="{StaticResource SegmentedRadioButtonStyle}"
+                                                                     GroupName="{Binding GestureModeGroupName}"
+                                                                     IsChecked="{Binding IsGestureHold, Mode=TwoWay}"
+                                                                     Content="{resources:Loc AppInt_VoiceMode_Gesture_Hold}"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </WrapPanel>
+                                            <TextBlock Text="{Binding MicHintText}"
                                                        FontSize="12"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource PrimaryTextBrush}"/>
-                                        </Border>
-                                        <Button Content="{resources:Loc AppInt_VoiceMode_ChangeShortcut}"
-                                                Padding="10,3"
-                                                FontSize="12"
-                                                Margin="0,0,8,0"
-                                                VerticalAlignment="Center"
-                                                Command="{Binding DataContext.ChangeNativeVoiceShortcutCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}"/>
-                                        <Border Background="{DynamicResource Palette_23252A}"
-                                                BorderBrush="{DynamicResource BorderColorBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="6"
-                                                Padding="2"
-                                                VerticalAlignment="Center">
-                                            <StackPanel Orientation="Horizontal">
-                                                <RadioButton Style="{StaticResource SegmentedRadioButtonStyle}"
-                                                             GroupName="{Binding GestureModeGroupName}"
-                                                             IsChecked="{Binding IsGestureToggle, Mode=TwoWay}"
-                                                             Content="{resources:Loc AppInt_VoiceMode_Gesture_Toggle}"/>
-                                                <RadioButton Style="{StaticResource SegmentedRadioButtonStyle}"
-                                                             GroupName="{Binding GestureModeGroupName}"
-                                                             IsChecked="{Binding IsGestureHold, Mode=TwoWay}"
-                                                             Content="{resources:Loc AppInt_VoiceMode_Gesture_Hold}"/>
-                                            </StackPanel>
-                                        </Border>
-                                    </WrapPanel>
-
-                                    <DockPanel LastChildFill="True" Margin="0,8,0,0">
-                                        <CheckBox Style="{DynamicResource ToggleSwitchCheckBoxStyle}"
-                                                  IsChecked="{Binding IsNativeVoiceEnabled, Mode=TwoWay}"
-                                                  AutomationProperties.Name="{Binding NativeVoiceToggleAccessibilityName}"
-                                                  DockPanel.Dock="Right"
-                                                  VerticalAlignment="Center"
-                                                  Margin="12,0,0,0"/>
-                                        <TextBlock Text="{resources:Loc AppInt_VoiceMode_ToggleLabel}"
-                                                   FontSize="12.5"
-                                                   Foreground="{DynamicResource PrimaryTextBrush}"
-                                                   VerticalAlignment="Center"/>
-                                    </DockPanel>
+                                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,5,0,0"
+                                                       Visibility="{Binding IsNativeVoiceActive, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                            <Button Content="{resources:Loc AppInt_Custom_DeleteBtn}"
+                                                    HorizontalAlignment="Right"
+                                                    Padding="10,3"
+                                                    FontSize="12"
+                                                    Margin="0,12,0,0"
+                                                    VerticalAlignment="Center"
+                                                    Tag="{Binding}"
+                                                    Click="OnDeleteCustomAppClick"
+                                                    Visibility="{Binding IsRemovable, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
-                            </StackPanel>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>
