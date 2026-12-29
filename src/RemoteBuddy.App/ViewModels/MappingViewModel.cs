@@ -461,6 +461,7 @@ public partial class MappingViewModel : ObservableObject
     internal event Action<RemoteButton>? HardwareButtonPressed;
     internal event Action? CanvasStateChanged;
     internal event Action<ButtonAction, string?, bool>? RequestOpenShortcutPicker;
+    internal event Action? MappingsChanged;
 
     public bool IsEditorOpen => EditingButton.HasValue && EditingTrigger.HasValue;
     public bool HasShortcutError => !string.IsNullOrEmpty(ShortcutValidationError);
@@ -752,6 +753,7 @@ public partial class MappingViewModel : ObservableObject
         LoadMappings();
         MappingRevision++;
         OnPropertyChanged(nameof(MappingRevision));
+        MappingsChanged?.Invoke();
         CanvasStateChanged?.Invoke();
     }
 
@@ -1340,6 +1342,7 @@ public partial class MappingViewModel : ObservableObject
         _config.Update(cfg => cfg.RemoveCustomApplicationProfile(profileId));
         _drafts.Clear();
         LoadMappings();
+        MappingsChanged?.Invoke();
         if (editingButton is { } btn)
         {
             SelectButton(btn);
@@ -1447,6 +1450,7 @@ public partial class MappingViewModel : ObservableObject
                     selectedDev.Mappings = defaults;
                 }
             });
+            MappingsChanged?.Invoke();
             EditingButton = null;
             EditingTrigger = null;
             LoadMappings();
@@ -1696,6 +1700,7 @@ public partial class MappingViewModel : ObservableObject
                 ownerDevice.Mappings = merged;
             }
         });
+        MappingsChanged?.Invoke();
     }
 
     [RelayCommand]
@@ -1716,6 +1721,7 @@ public partial class MappingViewModel : ObservableObject
                     selectedDev.Mappings = merged;
                 }
             });
+            MappingsChanged?.Invoke();
         }
     }
 

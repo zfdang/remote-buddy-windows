@@ -312,6 +312,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void OnMappingsChanged()
+    {
+        ResetGestures();
+        IntegrationsVm.RefreshVoiceModeShortcuts();
+    }
+
     private void UpdateUsbKeyboardRequirement()
     {
         _usbKeyboardDriver.IsRequired = true;
@@ -410,6 +416,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             () => Navigate("Mapping"),
             () => MappingVm.SelectedDevice);
         DevicesVm.DevicesChanged += OnDevicesChanged;
+        MappingVm.MappingsChanged += OnMappingsChanged;
         _usbKeyboardDriver = new UsbKeyboardDriverViewModel(
             () => IsAdministratorForTest(), FinishUsbKeyboardVoiceSession, loadUsbKeyboard,
             activateUsbKeyboard, restartAsAdministrator: RestartAsAdministrator);
@@ -3194,6 +3201,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         GeneralVm.Dispose();
         DevicesVm.DevicesChanged -= OnDevicesChanged;
+        MappingVm.MappingsChanged -= OnMappingsChanged;
         DevicesVm.Dispose();
         _rawInputReceiver.Dispose();
         FlushChannelSave();

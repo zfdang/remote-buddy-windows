@@ -293,6 +293,7 @@ public partial class MappingViewModel
         if (SelectedDevice is not { } device || ActiveApplicationProfile is not { } profile) return;
         _config.Update(_ => device.ApplicationButtonProfiles = device.ApplicationButtonProfiles
             .Where(candidate => !ReferenceEquals(candidate, profile)).ToList());
+        MappingsChanged?.Invoke();
         CloseEditor();
         RefreshApplicationScopes();
         LoadMappings();
@@ -303,6 +304,7 @@ public partial class MappingViewModel
         if (!_config.Current.Devices.Contains(device) || !device.ApplicationButtonProfiles.Contains(profile)) return;
         var inherited = device.ResolveButtonMapping(edited.Button, null) ?? new ButtonMapping { Button = edited.Button };
         _config.Update(_ => profile.SaveButton(inherited, edited));
+        MappingsChanged?.Invoke();
         if (!ReferenceEquals(SelectedDevice, device) || !ReferenceEquals(ActiveApplicationProfile, profile)) return;
         MappingRevision++;
         OnPropertyChanged(nameof(MappingRevision));

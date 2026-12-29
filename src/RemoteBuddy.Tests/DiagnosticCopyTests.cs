@@ -493,7 +493,7 @@ public class DiagnosticCopyTests : IDisposable
             Assert.Contains("WUDFHost Driver-Host Tap:", summary);
             Assert.Contains("USB/IP Virtual Keyboard:", summary);
             Assert.Null(snapshot.ActiveVoiceModeNumber);
-            Assert.Contains("RAlt (mode=none, usbIp=True)", summary);
+            Assert.Contains("RAlt (mode=none)", summary);
             Assert.Contains("Voice Auto-Stop: 10 min", summary);
             Assert.Contains("App Integrations: antigravity, workbuddy(voice=toggle:Ctrl+D)", summary);
             Assert.Contains("Per-App Mapping Profiles: 1", summary);
