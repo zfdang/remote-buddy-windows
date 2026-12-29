@@ -200,7 +200,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private static string GetPhraseRoutingSource(ulong address) => $"hid:{address:X12}";
 
     [ObservableProperty]
-    private string _currentTitle = "Remote Buddy (Windows)";
+    private string _currentTitle = AppLocalization.Get("About_AppName");
 
     [ObservableProperty]
     private string _activePageName = "General";
@@ -467,6 +467,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal void RefreshLocalization()
     {
+        CurrentTitle = AppLocalization.Get("About_AppName");
         UpdateConnectedDeviceName(false, string.Empty);
         if (_activeWarningKind != WarningKind.None)
         {

@@ -33,7 +33,7 @@
             <DockPanel LastChildFill="True">
                 <!-- App Logo & Title -->
                 <StackPanel DockPanel.Dock="Top" Margin="22,26,22,22">
-                    <TextBlock Text="Remote Buddy" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                    <TextBlock Text="{resources:Loc App_Title}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
                     <TextBlock Text="{resources:Loc App_Subtitle}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4,0,0"/>
                 </StackPanel>
 
