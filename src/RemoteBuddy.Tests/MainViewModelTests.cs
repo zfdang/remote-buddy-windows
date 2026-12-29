@@ -2263,6 +2263,8 @@ public class MainViewModelTests
 
             bt.RaiseVoiceSessionStarted(bt.ConnectedDeviceAddress);
             config.Current.InputTool.Tool = tool == TargetInputTool.DoubaoInput ? TargetInputTool.WeChatInput : TargetInputTool.DoubaoInput;
+            // A replacement keyboard must never receive the closing click of a previous session.
+            vm.UsbKeyboardForTest = new FakeUsbKeyboardSender();
             bt.RaiseVoiceSessionEnded(bt.ConnectedDeviceAddress);
 
             bool hold = triggerMode == VoiceTriggerMode.HoldToTalk;

@@ -33,7 +33,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         string? AppNativeName = null,
         nint PinnedWindow = 0,
         uint PinnedProcessId = 0,
-        bool ShortcutSent = false);
+        bool ShortcutSent = false,
+        IUsbKeyboardSender? Keyboard = null);
 
     private readonly ConfigService _configService;
     private readonly IBluetoothManager _bluetoothManager;
@@ -1866,7 +1867,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                         ActionFeedbackCenter.RecordFailure("voice_shortcut", AppLocalization.Get("Feedback_VoiceInput"), AppLocalization.Get("Feedback_Voice_ForegroundChanged"));
                     return;
                 }
-                DispatchVoiceShortcutLocked(session);
+                DispatchVoiceShortcutLocked(session with { Keyboard = _usbKeyboardDriver.ReadyKeyboard });
             }
             finally
             {
@@ -1905,7 +1906,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         bool hold = session.TriggerMode == VoiceTriggerMode.HoldToTalk;
         bool administrator = IsAdministratorForTest();
-        var usbKeyboard = session.UsesUsbIp && administrator ? _usbKeyboardDriver.ReadyKeyboard : null;
+        var usbKeyboard = session.UsesUsbIp && administrator ? session.Keyboard : null;
         bool sent = session.UsesUsbIp
             ? usbKeyboard != null && (hold ? usbKeyboard.SendDown(session.Shortcut) : usbKeyboard.SendClick(session.Shortcut))
             : hold ? SendVoiceShortcutDownForTest(session.Shortcut) : SendVoiceShortcutClickForTest(session.Shortcut);
@@ -2046,7 +2047,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var usbKeyboard = session.UsesUsbIp ? _usbKeyboardDriver.ReadyKeyboard : null;
+        var usbKeyboard = session.Keyboard;
         bool sent = session.UsesUsbIp
             ? usbKeyboard != null && (hold ? usbKeyboard.SendUp(session.Shortcut) : usbKeyboard.SendClick(session.Shortcut))
             : hold ? SendVoiceShortcutUpForTest(session.Shortcut) : SendVoiceShortcutClickForTest(session.Shortcut);
