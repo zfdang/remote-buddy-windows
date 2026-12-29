@@ -154,6 +154,9 @@ public class MainViewModelTests
         public int StartVoiceSessionCount { get; private set; }
         public int StopVoiceSessionCount { get; private set; }
         public int ResetVoiceStateCount { get; private set; }
+        public List<(ulong Address, bool IsDown, HidVoiceSearchSource Source)> HidVoiceSearchFallbackCalls { get; } = [];
+        public void NotifyHidVoiceSearchFallback(ulong address, bool isDown = true, HidVoiceSearchSource source = HidVoiceSearchSource.Unknown) =>
+            HidVoiceSearchFallbackCalls.Add((address, isDown, source));
         public void RaiseConnectionStatusChanged(bool connected, string name, ulong address = 0) =>
             ConnectionStatusChanged?.Invoke(address != 0 ? address : ConnectedDeviceAddress, connected, name);
         public void RaiseVoiceButtonPressed(ulong address) => VoiceButtonPressed?.Invoke(address);
@@ -4683,6 +4686,74 @@ public class MainViewModelTests
             vm.OnWudfHogpReport(addr, kbdVoiceDown);
             vm.OnWudfHogpReport(addr, kbdRelease);
             Assert.Equal(1, bt.StartVoiceSessionCount);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void WudfHogpReport_T1VoiceSearch_TracksPressReleaseAllAndDisposeCleanup()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"wudf-hogp-t1-voice-search-{Guid.NewGuid():N}.json");
+        try
+        {
+            const ulong addr = 0x112233445577;
+            var config = new ConfigService(path);
+            var device = new RemoteDevice
+            {
+                Id = "t1_voice_search_hogp",
+                BluetoothAddress = addr,
+                Name = "T1-Remote",
+                ModelType = RemoteModelType.T1Remote
+            };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = addr };
+            bt.ReadyAddresses.Add(addr);
+            var vm = new MainViewModel(config, bt);
+            try
+            {
+                byte[] hogpVoiceDown = [0x21, 0x02];
+                byte[] hogpConsumerRelease = [0x00, 0x00];
+                byte[] hogpUnknownConsumer = [0x99, 0x02];
+
+                // 2B HOGP press fires once (duplicate press while held is ignored), 2B zero frame releases.
+                vm.OnWudfHogpReport(addr, hogpVoiceDown);
+                vm.OnWudfHogpReport(addr, hogpVoiceDown);
+                vm.OnWudfHogpReport(addr, hogpConsumerRelease);
+                vm.OnWudfHogpReport(addr, hogpConsumerRelease);
+
+                // Unrecognized Consumer report (group 2) still clears held voice-search state.
+                vm.OnWudfHogpReport(addr, hogpVoiceDown);
+                vm.OnWudfHogpReport(addr, hogpUnknownConsumer);
+
+                // OnWudfHogpReleaseAll clears held voice-search state even when no other buttons are held.
+                vm.OnWudfHogpReport(addr, hogpVoiceDown);
+                vm.OnWudfHogpReleaseAll(addr);
+
+                // Dispose (DisposeWudfTapReceivers) clears any remaining held voice-search state.
+                vm.OnWudfHogpReport(addr, hogpVoiceDown);
+            }
+            finally
+            {
+                vm.Dispose();
+            }
+
+            Assert.Equal(
+                [
+                    (addr, true, HidVoiceSearchSource.WudfTap),
+                    (addr, false, HidVoiceSearchSource.WudfTap),
+                    (addr, true, HidVoiceSearchSource.WudfTap),
+                    (addr, false, HidVoiceSearchSource.WudfTap),
+                    (addr, true, HidVoiceSearchSource.WudfTap),
+                    (addr, false, HidVoiceSearchSource.WudfTap),
+                    (addr, true, HidVoiceSearchSource.WudfTap),
+                    (addr, false, HidVoiceSearchSource.WudfTap)
+                ],
+                bt.HidVoiceSearchFallbackCalls);
         }
         finally
         {

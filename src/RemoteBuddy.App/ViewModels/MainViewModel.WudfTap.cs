@@ -559,14 +559,14 @@ public partial class MainViewModel
                 return;
             }
 
-            var decoded = definition.DecodeHidReport(report);
-            if (!decoded.Recognized) return;
-
             byte reportGroup = ResolveHogpReportGroup(definition.ModelType, report);
             if (reportGroup == 2 && _wudfHogpVoiceSearchHeld.Remove(address))
             {
                 _bluetoothManager.NotifyHidVoiceSearchFallback(address, isDown: false, HidVoiceSearchSource.WudfTap);
             }
+
+            var decoded = definition.DecodeHidReport(report);
+            if (!decoded.Recognized) return;
 
             var groupKey = (address, reportGroup);
             if (!_wudfHogpHeldButtons.TryGetValue(groupKey, out var held))

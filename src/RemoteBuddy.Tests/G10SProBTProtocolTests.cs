@@ -849,4 +849,27 @@ public class G10SProBTProtocolTests
 
         await manager.FlushAudioPipelineForTestAsync(frameSize: 120, gain: 1.0f, removeDC: true);
     }
+
+    [Fact]
+    public async Task SecondPressStartSearch_WhileStreamingOnG10S_StopsVoiceSession()
+    {
+        using var manager = new WinRtBluetoothManager
+        {
+            ConnectedDeviceNameOverride = "G10_REMOTE",
+            StartAudioHandlerForTest = () => true
+        };
+        manager.SetReadyForTest();
+        manager.SetSessionStateForTest(BluetoothSessionState.Streaming, sessionId: 6);
+
+        var closeTcs = new TaskCompletionSource<byte>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.SendClosePacketHandlerForTest = sessionId =>
+        {
+            closeTcs.TrySetResult(sessionId);
+            return Task.CompletedTask;
+        };
+
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeStartSearch]);
+
+        Assert.Equal((byte)6, await closeTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+    }
 }
