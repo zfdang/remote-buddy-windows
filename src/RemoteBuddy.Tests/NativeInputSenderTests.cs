@@ -247,7 +247,7 @@ public class NativeInputSenderTests
         int reports = 0;
         using var keyboard = new UsbIpKeyboard((_, _) => reports++, clickHoldMs: 0);
         Assert.True(keyboard.SendDown("Ctrl+Win"));
-        Assert.False(keyboard.SendClick("Ctrl+C"));
+        Assert.Equal(UsbShortcutResult.Conflict, keyboard.SendShortcut("Ctrl+C", hold: false));
         Assert.False(keyboard.SendClick("Ctrl+Win"));
         Assert.Equal(1, reports);
         Assert.True(keyboard.SendUp("Ctrl+Win"));
@@ -282,7 +282,7 @@ public class NativeInputSenderTests
         Assert.Equal(new byte[] { 0x04, 0x05, 0x06, 0x07, 0x08, 0x09 }, reports[^1].Keys);
 
         Assert.False(keyboard.SendKey('G', isKeyUp: false));
-        Assert.False(keyboard.SendClick("Ctrl+G"));
+        Assert.Equal(UsbShortcutResult.KeyLimit, keyboard.SendShortcut("Ctrl+G", hold: false));
         Assert.Equal(6, reports.Count);
         Assert.True(keyboard.SendKey('A', isKeyUp: true));
         Assert.Equal(new byte[] { 0x05, 0x06, 0x07, 0x08, 0x09 }, reports[^1].Keys);

@@ -28,6 +28,10 @@ public class MainViewModelTests
         public bool NextResult { get; set; } = true;
         public Action<string>? OnDown { get; set; }
 
+        public UsbShortcutResult SendShortcut(string shortcut, bool hold) =>
+            (hold ? SendDown(shortcut) : SendClick(shortcut)) ? UsbShortcutResult.Sent :
+                IsReady ? UsbShortcutResult.Conflict : UsbShortcutResult.DeviceFailure;
+
         public bool SendDown(string shortcut)
         {
             DownCalls.Add(shortcut);
@@ -3719,6 +3723,10 @@ public class MainViewModelTests
         public Func<string, Exception?>? ThrowOnClick { get; set; }
         public bool IsReady { get; set; } = true;
 
+        public UsbShortcutResult SendShortcut(string shortcut, bool hold) =>
+            (hold ? SendDown(shortcut) : SendClick(shortcut)) ? UsbShortcutResult.Sent :
+                IsReady ? UsbShortcutResult.Conflict : UsbShortcutResult.DeviceFailure;
+
         public bool SendDown(string shortcut)
         {
             lock (_sync) _events.Add($"down:{shortcut}");
@@ -3909,6 +3917,31 @@ public class MainViewModelTests
         {
             if (File.Exists(path)) File.Delete(path);
         }
+    }
+
+    [Fact]
+    public async Task UsbIpCustomShortcut_KeyLimitShowsTransientFeedbackWithoutChangingHeldKeys()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-key-limit-{Guid.NewGuid():N}.json"));
+        var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 1 };
+        int reports = 0;
+        using var keyboard = new UsbIpKeyboard((_, _) => reports++);
+        using var vm = new MainViewModel(config, bt, executeMapping: null,
+            loadUsbKeyboard: () => keyboard, isAdministrator: () => true);
+        await vm.EnvironmentVm.UsbKeyboardDriver!.PendingOperation;
+        for (ushort vk = 'A'; vk <= 'F'; vk++) Assert.True(keyboard.SendKey(vk, false));
+
+        vm.ExecuteButtonAction(1, RemoteButton.YouTube, new ConfiguredButtonAction
+        {
+            Action = ButtonAction.CustomShortcut,
+            Shortcut = "Ctrl+G"
+        });
+        await vm.PendingUsbIpShortcutTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(6, reports);
+        Assert.False(vm.HasWarningBanner);
+        Assert.Equal(AppLocalization.Get("Feedback_Shortcut_KeyLimit"),
+            vm.ActionFeedbackCenter.CurrentPresentation?.Message);
     }
 
     [Theory]

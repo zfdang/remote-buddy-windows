@@ -1902,13 +1902,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private static string? ShortcutRejectionKey(UsbShortcutResult result) => result switch
+    {
+        UsbShortcutResult.Conflict => "Feedback_Shortcut_Conflict",
+        UsbShortcutResult.KeyLimit => "Feedback_Shortcut_KeyLimit",
+        UsbShortcutResult.Unsupported => "Feedback_Shortcut_Unsupported",
+        _ => null
+    };
+
     private (bool Sent, string? FailureReason) SendVoiceShortcut(ActiveVoiceSession session)
     {
         bool hold = session.TriggerMode == VoiceTriggerMode.HoldToTalk;
         bool administrator = IsAdministratorForTest();
         var usbKeyboard = session.UsesUsbIp && administrator ? session.Keyboard : null;
+        var result = usbKeyboard?.SendShortcut(session.Shortcut, hold) ?? UsbShortcutResult.DeviceFailure;
         bool sent = session.UsesUsbIp
-            ? usbKeyboard != null && (hold ? usbKeyboard.SendDown(session.Shortcut) : usbKeyboard.SendClick(session.Shortcut))
+            ? result == UsbShortcutResult.Sent
             : hold ? SendVoiceShortcutDownForTest(session.Shortcut) : SendVoiceShortcutClickForTest(session.Shortcut);
         string backend = session.UsesUsbIp ? "USB/IP" : "SendInput";
         string? failureCode = sent
@@ -1919,7 +1928,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     ? "NotAdministrator"
                     : usbKeyboard == null
                         ? "KeyboardNotReady"
-                        : "KeyboardSendFailed";
+                        : result.ToString();
         AppLogger.Info($"{backend} voice shortcut start: Tool={session.Tool}, AppNative={session.IsAppNative} ({session.AppNativeName ?? "none"}), Mode={session.TriggerMode}, Shortcut='{session.Shortcut}', Success={sent}, Reason={failureCode ?? "none"}, Administrator={administrator}, KeyboardReady={usbKeyboard != null}, addr=0x{session.DeviceAddress:X12}", "MainViewModel");
         if (sent)
         {
@@ -1927,11 +1936,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return (true, null);
         }
 
-        if (usbKeyboard is { IsReady: true })
+        if (ShortcutRejectionKey(result) is { } rejectionKey)
         {
-            string conflict = AppLocalization.Get("Feedback_Shortcut_Conflict");
-            ActionFeedbackCenter.RecordFailure("voice_shortcut", AppLocalization.Get("Feedback_VoiceInput"), conflict);
-            return (false, conflict);
+            string rejection = AppLocalization.Get(rejectionKey);
+            ActionFeedbackCenter.RecordFailure("voice_shortcut", AppLocalization.Get("Feedback_VoiceInput"), rejection);
+            return (false, rejection);
         }
 
         string messageKey = session.UsesUsbIp
@@ -2887,7 +2896,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
 
             bool sent;
-            bool rejected = false;
+            string? rejectionKey = null;
             string backend;
             await _usbIpKeyboardIoGate.WaitAsync().ConfigureAwait(false);
             try
@@ -2898,8 +2907,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 if (keyboard != null)
                 {
                     backend = "USB/IP";
-                    sent = await Task.Run(() => keyboard.SendClick(shortcut)).ConfigureAwait(false);
-                    rejected = !sent && keyboard.IsReady;
+                    var result = await Task.Run(() => keyboard.SendShortcut(shortcut, hold: false)).ConfigureAwait(false);
+                    sent = result == UsbShortcutResult.Sent;
+                    rejectionKey = ShortcutRejectionKey(result);
                 }
                 else
                 {
@@ -2927,10 +2937,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                         ActionFeedbackCenter.RecordSuccess(feedbackActionId, feedbackActionName);
                     }
                 }
-                else if (rejected)
+                else if (rejectionKey != null)
                 {
                     ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName,
-                        AppLocalization.Get("Feedback_Shortcut_Conflict"));
+                        AppLocalization.Get(rejectionKey));
                 }
                 else if (backend == "USB/IP")
                 {

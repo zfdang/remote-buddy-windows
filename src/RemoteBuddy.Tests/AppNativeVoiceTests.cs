@@ -113,6 +113,10 @@ public class AppNativeVoiceTests
         public int ReleaseCalls { get; private set; }
         public bool IsReady { get; set; } = true;
 
+        public UsbShortcutResult SendShortcut(string shortcut, bool hold) =>
+            (hold ? SendDown(shortcut) : SendClick(shortcut)) ? UsbShortcutResult.Sent :
+                IsReady ? UsbShortcutResult.Conflict : UsbShortcutResult.DeviceFailure;
+
         public bool SendDown(string shortcut)
         {
             DownCalls.Add(shortcut);

@@ -6,10 +6,19 @@ using RemoteBuddy.Core.Diagnostics;
 
 namespace RemoteBuddy.Platform.Windows.Input;
 
+public enum UsbShortcutResult
+{
+    Sent,
+    Conflict,
+    KeyLimit,
+    Unsupported,
+    DeviceFailure
+}
+
 public interface IUsbKeyboardSender : IDisposable
 {
     bool IsReady { get; }
-    bool SendDown(string shortcut);
+    UsbShortcutResult SendShortcut(string shortcut, bool hold);
     bool SendUp(string shortcut);
     bool Release();
     bool SendClick(string shortcut);
@@ -112,18 +121,28 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
         }
     }
 
-    public bool SendDown(string shortcut)
+    public bool SendDown(string shortcut) => SendShortcut(shortcut, hold: true) == UsbShortcutResult.Sent;
+
+    public bool SendClick(string shortcut) => SendShortcut(shortcut, hold: false) == UsbShortcutResult.Sent;
+
+    public UsbShortcutResult SendShortcut(string shortcut, bool hold)
     {
         if (!TryEncodeShortcut(shortcut, out byte modifiers, out byte key))
         {
             AppLogger.Warn($"Unsupported USB/IP keyboard shortcut '{shortcut}'.", nameof(UsbIpKeyboard));
-            return false;
+            return UsbShortcutResult.Unsupported;
         }
 
         lock (_sync)
         {
-            if (_disposed || !HasControllerLocked()) return false;
-            if (!HasRoomForKey(key)) return RejectConflict("six-key limit");
+            if (_disposed || !HasControllerLocked()) return UsbShortcutResult.DeviceFailure;
+            if (!hold && (key == 0 ? (HeldModifiers() & modifiers) == modifiers : IsHeld(key)))
+                return RejectConflict("key already held");
+            if (!HasRoomForKey(key))
+            {
+                AppLogger.Warn("USB/IP shortcut rejected: six-key limit", nameof(UsbIpKeyboard));
+                return UsbShortcutResult.KeyLimit;
+            }
             if ((HeldModifiers() & ~modifiers) != 0) return RejectConflict("conflicting modifier");
             try
             {
@@ -143,13 +162,15 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
                     }
                 }
                 SubmitMergedReportLocked();
-                return true;
+                if (hold) return UsbShortcutResult.Sent;
+                if (_clickHoldMs > 0) Thread.Sleep(_clickHoldMs);
+                return SendUp(shortcut) ? UsbShortcutResult.Sent : UsbShortcutResult.DeviceFailure;
             }
             catch (Exception error)
             {
                 AppLogger.Error("USB/IP keyboard press failed", error, nameof(UsbIpKeyboard));
                 ResetControllerLocked();
-                return false;
+                return UsbShortcutResult.DeviceFailure;
             }
         }
     }
@@ -207,7 +228,11 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
         lock (_sync)
         {
             if (_disposed || !HasControllerLocked()) return false;
-            if (!isKeyUp && !HasRoomForKey(key)) return false;
+            if (!isKeyUp && !HasRoomForKey(key))
+            {
+                AppLogger.Warn("USB/IP direct key rejected: six-key limit", nameof(UsbIpKeyboard));
+                return false;
+            }
             try
             {
                 if (isKeyUp)
@@ -260,24 +285,10 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
         }
     }
 
-    public bool SendClick(string shortcut)
-    {
-        lock (_sync)
-        {
-            if (!TryEncodeShortcut(shortcut, out byte modifiers, out byte key)) return false;
-            // A held key cannot generate a fresh down edge.
-            if (key == 0 ? (HeldModifiers() & modifiers) == modifiers : IsHeld(key))
-                return RejectConflict("key already held");
-            if (!SendDown(shortcut)) return false;
-            if (_clickHoldMs > 0) Thread.Sleep(_clickHoldMs);
-            return SendUp(shortcut);
-        }
-    }
-
-    private static bool RejectConflict(string reason)
+    private static UsbShortcutResult RejectConflict(string reason)
     {
         AppLogger.Warn($"USB/IP shortcut rejected: {reason}", nameof(UsbIpKeyboard));
-        return false;
+        return UsbShortcutResult.Conflict;
     }
 
     private bool IsHeld(byte key) => _shortcutKeyCounts.ContainsKey(key) || _directKeyOrder.Contains(key);

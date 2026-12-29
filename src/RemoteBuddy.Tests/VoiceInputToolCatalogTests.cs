@@ -409,6 +409,10 @@ public class VoiceInputToolCatalogTests
     {
         public bool IsReady { get; private set; }
         public bool Activate() => IsReady = true;
+        public UsbShortcutResult SendShortcut(string shortcut, bool hold) =>
+            (hold ? SendDown(shortcut) : SendClick(shortcut)) ? UsbShortcutResult.Sent :
+                IsReady ? UsbShortcutResult.Conflict : UsbShortcutResult.DeviceFailure;
+
         public bool SendDown(string shortcut) => throw new NotSupportedException();
         public bool SendUp(string shortcut) => throw new NotSupportedException();
         public bool Release() => throw new NotSupportedException();
