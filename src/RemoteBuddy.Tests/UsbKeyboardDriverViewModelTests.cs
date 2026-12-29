@@ -10,41 +10,35 @@ namespace RemoteBuddy.Tests;
 public class UsbKeyboardDriverViewModelTests
 {
     [Fact]
-    public async Task SelectingSupportedToolLoadsDriverAndFirstVoiceActivatesKeyboard()
+    public async Task StartupAttachesKeyboardOnceAndRepairsDisconnection()
     {
-        var keyboard = new TestKeyboard();
-        var calls = new List<string>();
+        var first = new TestKeyboard();
+        var next = new TestKeyboard();
+        int loads = 0, ended = 0;
         using var driver = new UsbKeyboardDriverViewModel(
-            () => true, () => calls.Add("end voice"),
-            () => { calls.Add("load"); return keyboard; },
-            sender => { calls.Add("activate"); return ((TestKeyboard)sender).Activate(); });
-
-        await driver.ActivateForVoiceAsync();
-        Assert.Equal("未启用", driver.StatusMessage);
-        Assert.Empty(calls);
-
-        driver.IsRequired = true;
+            () => true, () => ended++, () => ++loads == 1 ? first : next,
+            sender => ((TestKeyboard)sender).Activate());
         await driver.PendingOperation;
-        Assert.Equal("驱动已加载，首次使用时激活", driver.StatusMessage);
-        Assert.Equal(["load"], calls);
-        Assert.Null(driver.ReadyKeyboard);
-
-        await driver.ActivateForVoiceAsync();
-        await driver.ActivateForVoiceAsync();
-        Assert.Equal(["load", "activate"], calls);
-        Assert.Equal("已激活", driver.StatusMessage);
-        Assert.Same(keyboard, driver.ReadyKeyboard);
-
-        driver.IsRequired = false;
-        await driver.PendingOperation;
-        Assert.Equal(["load", "activate", "end voice"], calls);
-        Assert.Equal("未启用", driver.StatusMessage);
-        Assert.Null(driver.ReadyKeyboard);
-        Assert.True(keyboard.Disposed);
+        Assert.Same(first, driver.ReadyKeyboard);
+        await driver.CheckAsync();
+        Assert.Equal(1, loads);
+        first.Dispose();
+        await driver.CheckAsync();
+        Assert.Equal(1, ended);
+        Assert.Same(next, driver.ReadyKeyboard);
     }
 
     [Fact]
-    public async Task ToolChangeDiscardsActivationThatCompletesLate()
+    public async Task ActivationRequiresReadySender()
+    {
+        using var driver = new UsbKeyboardDriverViewModel(() => true, () => { }, () => new TestKeyboard(), _ => true);
+        await driver.PendingOperation;
+        Assert.True(driver.NeedsAttention);
+        Assert.False(driver.IsReady);
+    }
+
+    [Fact]
+    public async Task ConcurrentChecksShareStartup()
     {
         var keyboard = new TestKeyboard();
         using var canFinishActivation = new ManualResetEventSlim();
@@ -56,15 +50,14 @@ public class UsbKeyboardDriverViewModelTests
                 entered.SetResult();
                 Assert.True(canFinishActivation.Wait(TimeSpan.FromSeconds(10)));
                 return ((TestKeyboard)sender).Activate();
-            }) { IsRequired = true };
+            });
 
-        Task activation = driver.ActivateForVoiceAsync();
+        Task activation = driver.PendingOperation;
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Same(activation, driver.ActivateForVoiceAsync());
+            Assert.Same(activation, driver.CheckAsync());
             Assert.Null(driver.ReadyKeyboard);
-            driver.IsRequired = false;
         }
         finally
         {
@@ -72,23 +65,22 @@ public class UsbKeyboardDriverViewModelTests
         }
 
         await driver.PendingOperation;
-        Assert.Null(driver.ReadyKeyboard);
-        Assert.True(keyboard.Disposed);
-        Assert.Equal("未启用", driver.StatusMessage);
+        Assert.Same(keyboard, driver.ReadyKeyboard);
     }
 
     [Fact]
-    public async Task AFailedLoadCanRetryOnTheFirstVoiceSession()
+    public async Task AFailedLoadCanRetryFromPermissions()
     {
         int loads = 0;
         var keyboard = new TestKeyboard();
         using var driver = new UsbKeyboardDriverViewModel(
             () => true, () => { }, () => ++loads == 1 ? null : keyboard,
-            sender => ((TestKeyboard)sender).Activate()) { IsRequired = true };
+            sender => ((TestKeyboard)sender).Activate());
 
         await driver.PendingOperation;
         Assert.Contains("加载失败", driver.StatusMessage);
-        await driver.ActivateForVoiceAsync();
+        driver.RetryCommand.Execute(null);
+        await driver.PendingOperation;
         Assert.Equal(2, loads);
         Assert.Same(keyboard, driver.ReadyKeyboard);
     }
@@ -104,7 +96,7 @@ public class UsbKeyboardDriverViewModelTests
             loading.TrySetResult();
             Assert.True(finishLoad.Wait(TimeSpan.FromSeconds(10)));
             return keyboard;
-        }) { IsRequired = true };
+        });
 
         await loading.Task.WaitAsync(TimeSpan.FromSeconds(5));
         try
@@ -127,9 +119,9 @@ public class UsbKeyboardDriverViewModelTests
         var keyboard = new TestKeyboard();
         using var driver = new UsbKeyboardDriverViewModel(
             () => true, () => { }, () => keyboard,
-            sender => ((TestKeyboard)sender).Activate()) { IsRequired = true };
+            sender => ((TestKeyboard)sender).Activate());
 
-        await driver.ActivateForVoiceAsync();
+        await driver.PendingOperation;
         Assert.Same(keyboard, driver.ReadyKeyboard);
 
         driver.Dispose();
@@ -144,14 +136,14 @@ public class UsbKeyboardDriverViewModelTests
         bool restarted = false;
         using var driver = new UsbKeyboardDriverViewModel(
             () => false, () => { }, () => throw new InvalidOperationException("Unexpected driver load."),
-            restartAsAdministrator: () => restarted = true) { IsRequired = true };
+            restartAsAdministrator: () => restarted = true);
 
         Assert.True(driver.NeedsElevation);
         Assert.Equal("需要管理员权限", driver.StatusMessage);
-        await driver.ActivateForVoiceAsync();
+        await driver.PendingOperation;
         Assert.Null(driver.ReadyKeyboard);
 
-        driver.RestartAsAdministratorCommand.Execute(null);
+        driver.RetryCommand.Execute(null);
         Assert.True(restarted);
     }
 
@@ -163,18 +155,17 @@ public class UsbKeyboardDriverViewModelTests
             () => true, () => { }, () => keyboard, sender => ((TestKeyboard)sender).Activate());
         Assert.False(adminDriver.NeedsAttention);
 
-        adminDriver.IsRequired = true;
         await adminDriver.PendingOperation;
         Assert.False(adminDriver.NeedsAttention);
 
-        await adminDriver.ActivateForVoiceAsync();
+        await adminDriver.CheckAsync();
         Assert.False(adminDriver.NeedsAttention);
 
-        using var nonAdminDriver = new UsbKeyboardDriverViewModel(() => false, () => { }) { IsRequired = true };
+        using var nonAdminDriver = new UsbKeyboardDriverViewModel(() => false, () => { });
         Assert.True(nonAdminDriver.NeedsAttention);
 
         using var failedDriver = new UsbKeyboardDriverViewModel(
-            () => true, () => { }, () => null) { IsRequired = true };
+            () => true, () => { }, () => null);
         await failedDriver.PendingOperation;
         Assert.True(failedDriver.NeedsAttention);
     }

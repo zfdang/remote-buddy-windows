@@ -500,10 +500,8 @@ public class ConvertersAndViewModelTests
         general.DriverStatus = DriverReadinessStatus.Ready;
         general.CableOutputStatus = CableOutputReadiness.Active;
 
-        Assert.True(general.PermissionsReady);
-        keyboard.IsRequired = true;
         Assert.False(general.PermissionsReady);
-        Assert.Contains("当前输入工具需要管理员权限", general.PermissionsSummary);
+        Assert.Contains("需要管理员权限", general.PermissionsSummary);
 
         using var nonAdminGeneral = new GeneralViewModel(config, bluetooth, () => { }, _ => { });
         using var nonAdminKeyboard = new UsbKeyboardDriverViewModel(() => false, () => { });

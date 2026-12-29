@@ -282,7 +282,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             ResetGestures();
             RefreshInputSources();
-            UpdateUsbKeyboardRequirement();
             if (value == null)
             {
                 ApplyPendingVoiceInputModeChange();
@@ -301,11 +300,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnOnboardingPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(OnboardingViewModel.SelectedTool))
-        {
-            UpdateUsbKeyboardRequirement();
-        }
-        else if (args.PropertyName is nameof(OnboardingViewModel.SelectedDevice) or nameof(OnboardingViewModel.IsDeviceConnected) ||
+        if (args.PropertyName is nameof(OnboardingViewModel.SelectedDevice) or nameof(OnboardingViewModel.IsDeviceConnected) ||
                  (args.PropertyName == nameof(OnboardingViewModel.CurrentStep) && ActiveOnboardingVm?.CurrentWizardStep == WizardStep.ButtonTest))
         {
             RefreshInputSources();
@@ -316,11 +311,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         ResetGestures();
         IntegrationsVm.RefreshVoiceModeShortcuts();
-    }
-
-    private void UpdateUsbKeyboardRequirement()
-    {
-        _usbKeyboardDriver.IsRequired = true;
     }
 
     internal void ShowVoiceShortcutStartupNotice()
@@ -438,7 +428,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             RetryFailedButtonCapture = RefreshInputSources
         };
         GeneralVm.ObservePermissionDetails(EnvironmentVm);
-        UpdateUsbKeyboardRequirement();
         AppIntegrationVm = new AppIntegrationViewModel(
             _configService,
             captureService: null,
@@ -543,7 +532,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IntegrationsVm.Reload();
         AppIntegrationVm.LoadIntegrations();
         _bluetoothManager.SetAutoReconnectTargets(_configService.Current.Devices.Select(d => d.BluetoothAddress));
-        UpdateUsbKeyboardRequirement();
         RefreshInputSources();
         RefreshConnectedDeviceName();
         GeneralVm.RefreshRemoteStatus();
@@ -566,7 +554,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _bluetoothManager.SetAutoReconnectTargets(_configService.Current.Devices.Select(d => d.BluetoothAddress));
         MappingVm.SyncWithDevices();
         IntegrationsVm.RefreshVoiceModeShortcuts();
-        UpdateUsbKeyboardRequirement();
         RefreshInputSources();
         RefreshConnectedDeviceName();
         GeneralVm.RefreshRemoteStatus();
@@ -1860,7 +1847,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (session.UsesUsbIp)
         {
-            await _usbKeyboardDriver.ActivateForVoiceAsync();
+            await _usbKeyboardDriver.PendingOperation;
             await _usbIpKeyboardIoGate.WaitAsync();
             try
             {
@@ -2797,11 +2784,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 {
                     _usbIpKeyboardIoGate.Release();
                 }
-                AppLogger.Warn($"USB/IP shortcut '{shortcut}' failed; falling back to SendInput.", "MainViewModel");
-            }
-            if (_usbKeyboardDriver.CanAttemptActivation)
-            {
-                _ = _usbKeyboardDriver.ActivateAsync();
+                _usbKeyboardDriver.RefreshReadiness();
+                return false;
             }
         }
         backend = "SendInput";
@@ -2823,11 +2807,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 _usbIpKeyboardIoGate.Release();
             }
-            AppLogger.Warn("USB/IP delete line failed; falling back to SendInput.", "MainViewModel");
-        }
-        if (IsAdministratorForTest() && _usbKeyboardDriver.CanAttemptActivation)
-        {
-            _ = _usbKeyboardDriver.ActivateAsync();
+            _usbKeyboardDriver.RefreshReadiness();
+            return false;
         }
         backend = "SendInput";
         return NativeInputSender.SendDeleteLine();
@@ -2845,7 +2826,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         if (IsAdministratorForTest() &&
             UsbIpKeyboard.TryEncodeShortcut(shortcut, out _, out _) &&
-            _usbKeyboardDriver.CanAttemptActivation)
+            _usbKeyboardDriver.CanSendOrStarting)
         {
             string lastDownSource = _dedup.TryGetValue(address, out var deviceDedup) &&
                 deviceDedup.TryGetValue((button, true), out var lastDown)
@@ -2876,7 +2857,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             if (_usbKeyboardDriver.ReadyKeyboard == null && IsAdministratorForTest())
             {
-                await _usbKeyboardDriver.ActivateAsync().ConfigureAwait(false);
+                await _usbKeyboardDriver.PendingOperation.ConfigureAwait(false);
                 if (_disposed) return;
             }
 
@@ -2892,12 +2873,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 {
                     backend = "USB/IP";
                     sent = await Task.Run(() => keyboard.SendClick(shortcut)).ConfigureAwait(false);
-                    if (!sent)
-                    {
-                        AppLogger.Warn($"USB/IP shortcut '{shortcut}' failed; falling back to SendInput.", "MainViewModel");
-                        backend = "SendInput (fallback)";
-                        sent = SendShortcutClickForTest(shortcut);
-                    }
+                    if (!sent) _usbKeyboardDriver.RefreshReadiness();
                 }
                 else
                 {
@@ -2960,7 +2936,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         bool refreshReadiness)
     {
         if (refreshReadiness) _usbKeyboardDriver.RefreshReadiness();
-        if (!_usbKeyboardDriver.IsRequired) return;
         _activeWarningKind = WarningKind.UsbKeyboard;
         _activeWarningUsbMessageKey = messageKey;
         _activeWarningUsbRecoveryKey = recoveryKey;

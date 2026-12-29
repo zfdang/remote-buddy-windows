@@ -163,12 +163,6 @@ public class OnboardingConnectionTests
         {
             UsbKeyboardDriver = driver
         };
-        wizard.PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName == nameof(OnboardingViewModel.SelectedTool)) driver.IsRequired = wizard.UsesUsbKeyboard;
-        };
-
-        driver.IsRequired = wizard.UsesUsbKeyboard;
         wizard.ApplyPreset(preset);
         wizard.NextStep();
         Assert.Equal(WizardStep.ImeConfig, wizard.CurrentWizardStep);

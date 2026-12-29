@@ -879,16 +879,9 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
             {
                 return AppLocalization.Get("Integrations_Transport_UsbNeedsAttention");
             }
-            return AppLocalization.Get("Integrations_Transport_UsbReady");
+            return drv is { IsReady: false } ? drv.StatusMessage : AppLocalization.Get("Integrations_Transport_UsbReady");
         }
     }
-
-    public bool ShowUsbKeyboardWarning =>
-        UsesUsbKeyboard && _getUsbKeyboardDriver?.Invoke()?.NeedsAttention == true;
-
-    public string UsbKeyboardStatusSummary => _getUsbKeyboardDriver?.Invoke() is { } drv
-        ? AppLocalization.Format("Integrations_UsbWarningFmt", drv.StatusMessage)
-        : string.Empty;
 
     public string InputMethodsFaqUrl => AppLinks.InputMethodsFaqUrl;
 
@@ -1121,8 +1114,6 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasModeCompatibilityWarning));
         OnPropertyChanged(nameof(ModeCompatibilityWarningText));
         OnPropertyChanged(nameof(TransportSummaryText));
-        OnPropertyChanged(nameof(ShowUsbKeyboardWarning));
-        OnPropertyChanged(nameof(UsbKeyboardStatusSummary));
         OnPropertyChanged(nameof(InputMethodsFaqUrl));
     }
 
@@ -1186,8 +1177,6 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
     private void OnUsbKeyboardDriverPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         OnPropertyChanged(nameof(TransportSummaryText));
-        OnPropertyChanged(nameof(ShowUsbKeyboardWarning));
-        OnPropertyChanged(nameof(UsbKeyboardStatusSummary));
     }
 
     public void Dispose()
@@ -1332,6 +1321,7 @@ public partial class EnvironmentViewModel : ObservableObject
     [RelayCommand]
     private void RefreshStatusFromPage()
     {
+        _ = UsbKeyboardDriver?.CheckAsync();
         RetryFailedButtonCapture?.Invoke();
         RefreshStatus();
     }
@@ -1724,7 +1714,8 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             or nameof(EnvironmentViewModel.WudfStatusBadgeText)
             or nameof(EnvironmentViewModel.HasWudfDevices)
             or nameof(EnvironmentViewModel.ShowIncompleteInstallSection)
-            or nameof(UsbKeyboardDriverViewModel.IsRequired)
+            or nameof(UsbKeyboardDriverViewModel.IsReady)
+            or nameof(UsbKeyboardDriverViewModel.StatusMessage)
             or nameof(UsbKeyboardDriverViewModel.NeedsElevation))
             NotifyPermissionsSummaryChanged();
     }
@@ -1742,7 +1733,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
 
     private bool AudioPermissionsReady => DriverStatus == DriverReadinessStatus.Ready &&
         CableOutputStatus is CableOutputReadiness.Active or CableOutputReadiness.Unknown;
-    private bool KeyboardNeedsAttention => _permissionDetails?.UsbKeyboardDriver?.NeedsElevation == true;
+    private bool KeyboardNeedsAttention => _permissionDetails?.UsbKeyboardDriver?.IsReady == false;
     private bool AdminNeedsAttention => _permissionDetails is { IsAdministrator: false };
     private bool WudfNeedsAttention => _permissionDetails?.WudfInjectionNeedsAttention == true;
 
@@ -1774,8 +1765,10 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             if (!AudioPermissionsReady) return AudioPermissionsSummary;
 
             List<string> pending = [];
-            if (AdminNeedsAttention || KeyboardNeedsAttention)
+            if (AdminNeedsAttention || _permissionDetails?.UsbKeyboardDriver?.NeedsElevation == true)
                 pending.Add(AppLocalization.Get("General_Perm_NeedAdmin"));
+            else if (KeyboardNeedsAttention)
+                pending.Add($"{AppLocalization.Get("UsbKeyboard_Title")} · {_permissionDetails!.UsbKeyboardDriver!.StatusMessage}");
             if (WudfNeedsAttention)
                 pending.Add(AppLocalization.Get("General_Perm_WudfInjectionDetail"));
             return string.Join(AppLocalization.Get("General_Perm_ListSeparator"), pending) + AppLocalization.Get("General_Perm_SentenceEnd");

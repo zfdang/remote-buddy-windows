@@ -298,7 +298,7 @@ public class VoiceInputToolCatalogTests
             config.Update(cfg => cfg.InputTool.Tool = TargetInputTool.DoubaoInput);
 
             string? navigatedPage = null;
-            using var nonAdminDriver = new UsbKeyboardDriverViewModel(() => false, () => { }) { IsRequired = true };
+            using var nonAdminDriver = new UsbKeyboardDriverViewModel(() => false, () => { });
             using var nonAdminVm = new IntegrationsViewModel(
                 config,
                 getUsbKeyboardDriver: () => nonAdminDriver,
@@ -306,7 +306,6 @@ public class VoiceInputToolCatalogTests
 
             nonAdminVm.OpenPermissionsCommand.Execute(null);
             Assert.Equal("Permissions", navigatedPage);
-            Assert.True(nonAdminVm.ShowUsbKeyboardWarning);
             Assert.Contains("需管理员权限", nonAdminVm.TransportSummaryText);
 
             var keyboard = new StubUsbKeyboardSender();
@@ -327,16 +326,11 @@ public class VoiceInputToolCatalogTests
                 if (args.PropertyName != null) changedProperties.Add(args.PropertyName);
             };
 
-            adminDriver.IsRequired = true;
             await adminDriver.PendingOperation;
-            Assert.True(adminVm.ShowUsbKeyboardWarning);
             Assert.Contains("需要注意", adminVm.TransportSummaryText);
+            await adminDriver.CheckAsync();
             Assert.Contains(nameof(IntegrationsViewModel.TransportSummaryText), changedProperties);
-            Assert.Contains(nameof(IntegrationsViewModel.ShowUsbKeyboardWarning), changedProperties);
-            Assert.Contains(nameof(IntegrationsViewModel.UsbKeyboardStatusSummary), changedProperties);
 
-            await adminDriver.ActivateForVoiceAsync();
-            Assert.False(adminVm.ShowUsbKeyboardWarning);
             Assert.Contains("已就绪", adminVm.TransportSummaryText);
         }
         finally

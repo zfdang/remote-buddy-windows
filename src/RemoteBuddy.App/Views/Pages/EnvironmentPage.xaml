@@ -1,6 +1,7 @@
 <UserControl x:Class="RemoteBuddy.App.Views.Pages.EnvironmentPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:keyboard="clr-namespace:RemoteBuddy.App.Views"
              xmlns:resources="clr-namespace:RemoteBuddy.App.Resources">
     <ScrollViewer Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="0,0,0,24">
@@ -66,6 +67,7 @@
                 </StackPanel>
             </Border>
 
+            <keyboard:UsbKeyboardStatus DataContext="{Binding UsbKeyboardDriver}"/>
             <!-- Incomplete installation: required DLL missing or mismatched after a partial upgrade -->
             <Border Background="{Binding WudfStatusBadgeBgColor, Converter={StaticResource ThemeBrushConverter}}"
                     BorderBrush="{Binding WudfStatusBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}"

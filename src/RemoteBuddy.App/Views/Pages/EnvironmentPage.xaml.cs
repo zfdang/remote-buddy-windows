@@ -10,6 +10,11 @@ public partial class EnvironmentPage : UserControl
     public EnvironmentPage()
     {
         InitializeComponent();
+        Loaded += (_, _) =>
+        {
+            if (DataContext is ViewModels.EnvironmentViewModel environment)
+                _ = environment.UsbKeyboardDriver?.CheckAsync();
+        };
     }
 
 }

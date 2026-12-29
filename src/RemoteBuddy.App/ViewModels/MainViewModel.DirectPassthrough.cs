@@ -245,10 +245,6 @@ public partial class MainViewModel
                     _usbIpKeyboardIoGate.Release();
                 }
             }
-            if (!isKeyUp && _usbKeyboardDriver.CanAttemptActivation)
-            {
-                _ = _usbKeyboardDriver.ActivateAsync();
-            }
         }
         return SendDirectPassthroughKeyForTest(vk, isKeyUp);
     }

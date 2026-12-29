@@ -52,6 +52,16 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
 
     private bool HasControllerLocked() => _keyboard != null || _submitOverride != null;
 
+    private string? _devicePath;
+
+    private static IEnumerable<string> KeyboardPaths() =>
+        HidDeviceReader.EnumerateHidDevicePaths().Where(path =>
+            path.Contains("VID_FFFF&PID_0001", StringComparison.OrdinalIgnoreCase));
+
+    // SetupAPI enumeration belongs on the driver worker, never on the input path.
+    public bool IsDevicePresent() => _devicePath != null &&
+        KeyboardPaths().Contains(_devicePath, StringComparer.OrdinalIgnoreCase);
+
     public bool TryLoad()
     {
         lock (_sync)
@@ -82,11 +92,20 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
             {
                 var profile = _context!.GetProfile("remote-buddy-keyboard")
                     ?? throw new InvalidOperationException("Could not load the generic USB keyboard profile.");
+                var existing = KeyboardPaths().ToHashSet(StringComparer.OrdinalIgnoreCase);
                 _keyboard = _context.CreateController(profile, "remote-buddy-keyboard", HMBackend.Usbip);
-                return true;
+                // Wait for Windows to enumerate our new HID interface without typing a test key.
+                for (int attempt = 0; attempt < 30; attempt++)
+                {
+                    _devicePath = KeyboardPaths().FirstOrDefault(path => !existing.Contains(path));
+                    if (_devicePath != null) return true;
+                    Thread.Sleep(100);
+                }
+                throw new TimeoutException("USB/IP keyboard HID interface did not appear.");
             }
             catch (Exception error)
             {
+                ResetControllerLocked();
                 AppLogger.Error("USB/IP keyboard activation failed", error, nameof(UsbIpKeyboard));
                 return false;
             }
@@ -322,7 +341,7 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
             _context.LoadProfilesFromDirectory(directory);
             if (_context.GetProfile("remote-buddy-keyboard") == null)
                 throw new InvalidOperationException("Could not load the generic USB keyboard profile.");
-            _context.InstallDriver();
+            if (!_context.IsDriverInstalled) _context.InstallDriver();
         }
         finally
         {
