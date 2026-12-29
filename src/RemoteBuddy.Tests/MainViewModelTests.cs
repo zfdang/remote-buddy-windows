@@ -1025,6 +1025,9 @@ public class MainViewModelTests
             };
 
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, true);
+            // A keyboard that comes online during the hold must not take over the release.
+            vm.IsAdministratorForTest = () => true;
+            vm.UsbKeyboardForTest = new FakeUsbKeyboardSender();
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Ok, false);
             // Back is not one of the five passthrough buttons: its DirectPassthrough config has no effect.
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Back, true);

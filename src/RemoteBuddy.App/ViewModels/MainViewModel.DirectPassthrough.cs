@@ -27,6 +27,7 @@ public partial class MainViewModel
         int maxHoldMs,
         Func<long> getTickCount64,
         Func<bool> canContinue,
+        Func<ushort, bool, bool> sendKey,
         Action<DirectPassthroughHold, string> onAutoStop)
     {
         private readonly object _sync = new();
@@ -36,16 +37,16 @@ public partial class MainViewModel
         public byte Usage { get; } = usage;
         public ushort VirtualKey { get; } = virtualKey;
 
-        public void StartRepeat(Func<ushort, bool, bool> sendKey, int initialDelayMs, int intervalMs)
+        public void StartRepeat(int initialDelayMs, int intervalMs)
         {
             lock (_sync)
             {
                 if (_stopped) return;
-                _repeatTimer = new Timer(_ => TrySendRepeat(sendKey), null, initialDelayMs, intervalMs);
+                _repeatTimer = new Timer(_ => TrySendRepeat(), null, initialDelayMs, intervalMs);
             }
         }
 
-        private void TrySendRepeat(Func<ushort, bool, bool> sendKey)
+        private void TrySendRepeat()
         {
             Timer? timerToDispose = null;
             string? stopReason = null;
@@ -82,7 +83,7 @@ public partial class MainViewModel
             }
         }
 
-        public void Stop(Func<ushort, bool, bool> sendKey)
+        public void Stop()
         {
             Timer? timer;
             lock (_sync)
@@ -199,6 +200,9 @@ public partial class MainViewModel
             return;
         }
 
+        // Repeat and release must use the same device as the original down report.
+        var sendKey = ResolvePassthroughSender(vk);
+        if (!sendKey(vk, false)) return;
         var hold = new DirectPassthroughHold(
             keyboardUsage,
             vk,
@@ -206,11 +210,10 @@ public partial class MainViewModel
             DirectPassthroughMaxHoldMsForTest,
             GetTickCount64ForTest,
             canContinue,
+            sendKey,
             OnDirectPassthroughAutoStopped);
         _directPassthroughHeld[owner] = hold;
-        SendDirectPassthroughKeyUnified(vk, false);
         hold.StartRepeat(
-            SendDirectPassthroughKeyUnified,
             DirectPassthroughInitialRepeatMsForTest,
             DirectPassthroughRepeatIntervalMsForTest);
         AppLogger.Info($"Direct passthrough key down: addr=0x{address:X12}, button={button}, hidUsage=0x{keyboardUsage:X2}, vk=0x{vk:X2}", "MainViewModel");
@@ -228,32 +231,33 @@ public partial class MainViewModel
         });
     }
 
-    private bool SendDirectPassthroughKeyUnified(ushort vk, bool isKeyUp)
+    private Func<ushort, bool, bool> ResolvePassthroughSender(ushort vk)
     {
-        if (IsAdministratorForTest() &&
-            UsbIpKeyboard.TryEncodeVirtualKey(vk, out _, out _))
+        if (!IsAdministratorForTest() || !UsbIpKeyboard.TryEncodeVirtualKey(vk, out _, out _) ||
+            _usbKeyboardDriver.ReadyKeyboard is not { } keyboard)
+            return SendDirectPassthroughKeyForTest;
+
+        return (key, isKeyUp) =>
         {
-            if (_usbKeyboardDriver.ReadyKeyboard is { } keyboard)
+            _usbIpKeyboardIoGate.Wait();
+            try
             {
-                _usbIpKeyboardIoGate.Wait();
-                try
-                {
-                    return keyboard.SendKey(vk, isKeyUp);
-                }
-                finally
-                {
-                    _usbIpKeyboardIoGate.Release();
-                }
+                if (keyboard.SendKey(key, isKeyUp)) return true;
+                _usbKeyboardDriver.RefreshReadiness();
+                return false;
             }
-        }
-        return SendDirectPassthroughKeyForTest(vk, isKeyUp);
+            finally
+            {
+                _usbIpKeyboardIoGate.Release();
+            }
+        };
     }
 
     private bool StopDirectPassthrough(ulong address, RemoteButton button)
     {
         if (!_directPassthroughHeld.Remove((address, button), out var hold)) return false;
         if (_directPassthroughHeld.ContainsValue(hold)) return true;
-        hold.Stop(SendDirectPassthroughKeyUnified);
+        hold.Stop();
         AppLogger.Info($"Direct passthrough key up: addr=0x{address:X12}, button={button}, hidUsage=0x{hold.Usage:X2}, vk=0x{hold.VirtualKey:X2}", "MainViewModel");
         return true;
     }

@@ -123,6 +123,7 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
         lock (_sync)
         {
             if (_disposed || !HasControllerLocked()) return false;
+            if (!HasRoomForKey(key) || (HeldModifiers() & ~modifiers) != 0) return false;
             try
             {
                 for (int bit = 0; bit < 8; bit++)
@@ -205,6 +206,7 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
         lock (_sync)
         {
             if (_disposed || !HasControllerLocked()) return false;
+            if (!isKeyUp && !HasRoomForKey(key)) return false;
             try
             {
                 if (isKeyUp)
@@ -259,12 +261,23 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
 
     public bool SendClick(string shortcut)
     {
-        if (!SendDown(shortcut)) return false;
-        if (_clickHoldMs > 0) Thread.Sleep(_clickHoldMs);
-        return SendUp(shortcut);
+        lock (_sync)
+        {
+            if (!TryEncodeShortcut(shortcut, out byte modifiers, out byte key)) return false;
+            // A held key cannot generate a fresh down edge.
+            if (key == 0 ? (HeldModifiers() & modifiers) == modifiers : IsHeld(key)) return false;
+            if (!SendDown(shortcut)) return false;
+            if (_clickHoldMs > 0) Thread.Sleep(_clickHoldMs);
+            return SendUp(shortcut);
+        }
     }
 
-    private void SubmitMergedReportLocked()
+    private bool IsHeld(byte key) => _shortcutKeyCounts.ContainsKey(key) || _directKeyOrder.Contains(key);
+
+    private bool HasRoomForKey(byte key) => key == 0 || IsHeld(key) ||
+        _shortcutKeyOrder.Count + _directKeyOrder.Count(k => !_shortcutKeyCounts.ContainsKey(k)) < MaxSimultaneousKeys;
+
+    private byte HeldModifiers()
     {
         byte modifiers = _directModifiers;
         for (int bit = 0; bit < 8; bit++)
@@ -273,6 +286,12 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
                 modifiers |= (byte)(1 << bit);
         }
 
+        return modifiers;
+    }
+
+    private void SubmitMergedReportLocked()
+    {
+        byte modifiers = HeldModifiers();
         List<byte> keys = new(MaxSimultaneousKeys);
         foreach (byte usage in _shortcutKeyOrder)
         {
