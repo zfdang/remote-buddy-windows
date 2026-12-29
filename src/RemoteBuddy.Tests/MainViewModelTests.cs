@@ -4681,6 +4681,12 @@ public class MainViewModelTests
             Assert.Equal(["vol-up", "menu-long"], executed);
             vm.OnWudfHogpReport(addr, kbdRelease);
 
+            // Voice search replaces VolumeUp without an intervening release.
+            vm.OnWudfHogpReport(addr, consumerVolUp);
+            vm.OnWudfHogpReport(addr, [0x21, 0x02]);
+            Assert.Equal(["vol-up", "menu-long", "vol-up"], executed);
+            vm.OnWudfHogpReport(addr, consumerRelease);
+
             // Keyboard Voice hold (0xAA) sets VoiceHoldPressed without adding to Buttons and must trigger voice.
             byte[] kbdVoiceDown = Convert.FromHexString("010000AA0000000000");
             vm.OnWudfHogpReport(addr, kbdVoiceDown);

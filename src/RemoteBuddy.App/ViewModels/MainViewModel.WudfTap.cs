@@ -550,8 +550,16 @@ public partial class MainViewModel
             if (device == null) return;
 
             var (_, definition) = ResolveEffectiveRemote(device);
+            byte reportGroup = ResolveHogpReportGroup(definition.ModelType, report);
+            var groupKey = (address, reportGroup);
             if (definition.IsSpecialVoiceSearchHidReport(report))
             {
+                // Voice search replaces the previous Consumer usage even without a zero report.
+                if (_wudfHogpHeldButtons.Remove(groupKey, out var previous))
+                {
+                    foreach (var btn in previous)
+                        HandleDeviceButton(address, btn, false, InputSource.WudfTap);
+                }
                 if (_wudfHogpVoiceSearchHeld.Add(address))
                 {
                     _bluetoothManager.NotifyHidVoiceSearchFallback(address, isDown: true, HidVoiceSearchSource.WudfTap);
@@ -559,7 +567,6 @@ public partial class MainViewModel
                 return;
             }
 
-            byte reportGroup = ResolveHogpReportGroup(definition.ModelType, report);
             if (reportGroup == 2 && _wudfHogpVoiceSearchHeld.Remove(address))
             {
                 _bluetoothManager.NotifyHidVoiceSearchFallback(address, isDown: false, HidVoiceSearchSource.WudfTap);
@@ -568,7 +575,6 @@ public partial class MainViewModel
             var decoded = definition.DecodeHidReport(report);
             if (!decoded.Recognized) return;
 
-            var groupKey = (address, reportGroup);
             if (!_wudfHogpHeldButtons.TryGetValue(groupKey, out var held))
             {
                 held = [];
