@@ -9,7 +9,7 @@
 ## Remote Buddy 的发送方式
 
 - 豆包与 Chatterfly 使用 Microsoft 签名的 `usbip-win2` 主机控制器和 HIDMaestro 的公开 USB/IP 接口。虚拟键盘按原组合发送左右修饰键，会话结束时释放按住的键。单击切换模式也使用虚拟键盘。
-- 微信、Typeless、Wispr Flow、Windows 听写、自定义工具和普通按键映射使用 `SendInput`。VB-CABLE 通过 WASAPI 接收遥控器音频。
+- 其他语音工具和应用原生语音也使用虚拟键盘。普通按键映射优先使用虚拟键盘，设备不可用或无法编码按键时可使用 `SendInput`。已尝试发送的快捷键不会自动重发，以免重复执行。VB-CABLE 通过 WASAPI 接收遥控器音频。
 - Remote Buddy 依靠输入法的全局热键，保持当前输入法。USB/IP 路径使用 Windows 已信任的驱动签名。
 
 ## 设置与验收

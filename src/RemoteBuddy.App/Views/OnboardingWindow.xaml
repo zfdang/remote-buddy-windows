@@ -5,7 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:RemoteBuddy.App.ViewModels"
         xmlns:keyboard="clr-namespace:RemoteBuddy.App.Views"
-             xmlns:resources="clr-namespace:RemoteBuddy.App.Resources"
+        xmlns:resources="clr-namespace:RemoteBuddy.App.Resources"
         mc:Ignorable="d"
         Title="{Binding WindowTitle}" Height="760" Width="960"
         MinWidth="820" MinHeight="580"
@@ -45,8 +45,9 @@
                 <TextBlock Text="{resources:Loc Onboarding_Welcome_LangHelp}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,24"/>
             </StackPanel>
 
-            <!-- Step 2: Virtual Audio Driver Check -->
-            <StackPanel x:Name="Step2Panel" Visibility="Collapsed">
+            <!-- Step 2: Keyboard and audio drivers -->
+            <ScrollViewer x:Name="Step2Panel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+              <StackPanel>
                 <TextBlock Text="{resources:Loc Onboarding_Step2_Heading}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
                 <keyboard:UsbKeyboardStatus DataContext="{Binding UsbKeyboardDriver}"/>
                 <TextBlock Text="{resources:Loc Onboarding_Step2_Desc}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,16"/>
@@ -69,7 +70,8 @@
                                    Visibility="{Binding CableLoopbackMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
                     </StackPanel>
                 </Border>
-            </StackPanel>
+              </StackPanel>
+            </ScrollViewer>
 
             <!-- Step 3: Remote Pairing & Connection -->
             <Grid x:Name="Step3Panel" Visibility="Collapsed">

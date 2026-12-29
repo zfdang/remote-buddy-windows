@@ -190,7 +190,7 @@
   "Env_Admin_Desc_Admin": "Remote Buddy 当前以管理员身份运行。各项功能的状态见下方。",
   "Env_Admin_Desc_User": "Remote Buddy 当前以普通用户身份运行。管理员权限是完整功能的必要条件，普通用户模式下无法保证程序正常工作，请点击下方按钮以管理员身份重启。",
   "Env_Admin_Bullet_DriverHost": "• 驱动层按键拦截：以管理员身份运行时，应用会自动通过 Frida Gadget 注入读取遥控器按键并阻止部分按键传给系统。",
-  "Env_Admin_Bullet_Usb": "• 虚拟键盘：选择豆包或 Chatterfly 时，自动准备并启用虚拟键盘。",
+  "Env_Admin_Bullet_Usb": "• 虚拟键盘：启动时自动检查并安装所需驱动，连接虚拟键盘以发送语音和按键映射快捷键。",
   "Env_Admin_Bullet_Uipi": "• 快捷键：向以管理员身份运行的窗口发送模拟按键时，Remote Buddy 也需要以管理员身份运行。",
   "Env_Admin_Restart": "以管理员身份重启",
   "Env_Install_Title": "安装不完整",

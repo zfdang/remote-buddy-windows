@@ -190,7 +190,7 @@
   "Env_Admin_Desc_Admin": "Remote Buddy is currently running as administrator. Feature statuses are shown below.",
   "Env_Admin_Desc_User": "Remote Buddy is currently running as a standard user. Administrator privileges are required for full functionality and normal operation cannot be guaranteed otherwise; click below to restart as administrator.",
   "Env_Admin_Bullet_DriverHost": "• Driver-host button interception: When running as administrator, Remote Buddy automatically uses Frida Gadget injection to read remote button presses and block some of them from reaching Windows.",
-  "Env_Admin_Bullet_Usb": "• Virtual Keyboard: Automatically prepares and activates the virtual keyboard when Doubao or Chatterfly is selected.",
+  "Env_Admin_Bullet_Usb": "• Virtual Keyboard: At startup, Remote Buddy installs the driver if needed and connects the keyboard for voice shortcuts and button mappings.",
   "Env_Admin_Bullet_Uipi": "• Shortcuts: Remote Buddy must also run as administrator to send simulated keystrokes to elevated windows.",
   "Env_Admin_Restart": "Restart as Administrator",
   "Env_Install_Title": "Incomplete Installation",

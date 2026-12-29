@@ -42,7 +42,7 @@ Remote Buddy for Windows turns a Bluetooth TV remote into a system-wide voice-in
 
 - **No extra receiver, direct built-in Bluetooth**: Connects directly via native Windows 10/11 WinRT BLE GATT APIs to Xiaomi, Google Chromecast, and other compatible Bluetooth remotes—no 2.4 GHz dongle required.
 - **Low-latency audio pipeline & syllable-loss protection**: Implements the full ATVV voice protocol state machine (including `AUDIO_SYNC` calibration and dynamic `SessionID` tracking) and a pure-C# in-memory 16 kHz / 16-bit mono IMA ADPCM decoder with WASAPI Pre-roll and Drain buffering so input tools don't clip the first or last syllables.
-- **Built-in presets for major voice tools**: Supports WeType (WeChat Input Method), Doubao Input Method / Desktop App, Tencent Chatterfly, Typeless, Wispr Flow, Windows Voice Typing (`Win + H`), and custom global-shortcut voice tools. Doubao and Chatterfly filter synthetic `SendInput` events, so Remote Buddy automatically drives them via a signed USB/IP virtual keyboard; all other tools use Windows `SendInput`.
+- **Built-in presets for major voice tools**: Supports WeType (WeChat Input Method), Doubao Input Method / Desktop App, Tencent Chatterfly, Typeless, Wispr Flow, Windows Voice Typing (`Win + H`), and custom global-shortcut voice tools. All voice tools use the USB/IP virtual keyboard for shortcuts.
 - **Multi-remote concurrency & per-app button overrides**: Connect multiple remotes at the same time with per-device configurations (single click, double click, long press mapped to shortcuts, media keys, URLs, app launches, or text snippets; voice audio follows first-come occupancy). Each remote also supports foreground-app mapping overrides from installed desktop or Microsoft Store apps.
 - **Light / Dark / System color modes**: Switch under **General → Appearance** and the UI updates immediately without restarting.
 - **Bilingual UI (Simplified Chinese / English) with live switching**: Follows the Windows display language by default, or switch between **System Default**, **简体中文**, and **English** at any time on Step 1 of the Setup Wizard or under **General → Language** with instant updates across the interface.
@@ -61,7 +61,7 @@ Remote Buddy for Windows turns a Bluetooth TV remote into a system-wide voice-in
    >
    > Running as Administrator is required for Remote Buddy to operate in full:
    > - Remote Buddy automatically loads Frida Gadget into the Windows driver host process `WUDFHost.exe` to read remote button reports per device, **zeroes every report and forwards the raw bytes only to the app**, which owns all output (the hook never emits keys to Windows; physical PC keyboards are unaffected);
-   > - Prepares the USB/IP driver and activates the virtual keyboard on first dictation when using Doubao or Tencent Chatterfly;
+   > - Checks the USB/IP driver at startup, installs it if needed and connects the keyboard. Check its status or retry in Permissions & Drivers.
    > - Crosses Windows **UIPI** boundaries so shortcuts work reliably in elevated terminals or admin windows;
    > - Enables in-app VB-CABLE driver installation and Bluetooth adapter restarts during troubleshooting.
 3. **Install VB-CABLE virtual microphone and reboot Windows**: On Step 2 of the Setup Wizard or under **Permissions & Drivers**, click **Install VB-CABLE** (downloads checksum-verified `VBCABLE_Driver_Pack46.zip` from the project mirror with VB-Audio fallback), choose `Install Driver` in the installer, and **restart your PC**.
@@ -90,7 +90,7 @@ Multi-remote coexistence with Xiaomi `RC003`, Google `G9N9N`, and `G10S Pro BT` 
 
 ## Supported Input Methods & Voice Tools
 
-> If your voice tool supports automatic microphone selection, try it first so your regular PC/headset microphone continues working with keyboard shortcuts. If remote audio isn't picked up in auto mode, manually choose **`CABLE Output (VB-Audio Virtual Cable)`**. Always run Remote Buddy as Administrator for full functionality, including button capture, elevated-window shortcuts, and the USB/IP virtual keyboard required by Doubao and Chatterfly.
+> If your voice tool supports automatic microphone selection, try it first so your regular PC/headset microphone continues working with keyboard shortcuts. If remote audio isn't picked up in auto mode, manually choose **`CABLE Output (VB-Audio Virtual Cable)`**. Always run Remote Buddy as Administrator for full functionality, including button capture, elevated-window shortcuts, and the USB/IP virtual keyboard.
 
 | Tool | Recommended Trigger & Default Shortcut | Integration Notes |
 | :--- | :--- | :--- |
@@ -115,8 +115,8 @@ In **Integration**, save up to five wizard-verified voice integration modes. Ren
 ```text
 Ordinary buttons → `WUDFHost.exe` single Gadget hook (MAC-matched, always zeroed & forwarded)
                  → App decodes by model and routes by Bluetooth address
-                 → Five passthrough buttons emit configured KeyDown/KeyUp; others run mappings (SendInput)
-Voice button     → BLE GATT ATVV control notifications   → Voice session lock          → SendInput or USB/IP virtual keyboard (Doubao / Chatterfly)
+                 → Five passthrough buttons emit configured KeyDown/KeyUp; others run mappings (USB/IP preferred for shortcuts)
+Voice button     → BLE GATT ATVV control notifications   → Voice session lock          → USB/IP virtual keyboard
 Microphone audio → ATVV audio notifications              → Pure C# IMA ADPCM decoder   → WASAPI Render → VB-CABLE Virtual Mic → Input tool
 ```
 
@@ -127,7 +127,7 @@ Microphone audio → ATVV audio notifications              → Pure C# IMA ADPCM
 | **Bluetooth** | Native Windows 10/11 WinRT BLE API (`Windows.Devices.Bluetooth`) |
 | **Audio Decoding & Output** | Pure C# IMA ADPCM decoder (with `AUDIO_SYNC` alignment) + [NAudio](https://github.com/naudio/NAudio) WASAPI Render stream |
 | **Virtual Microphone** | [VB-CABLE](https://vb-audio.com/Cable/) (WHQL-signed virtual audio cable; downloaded and checksum-verified on demand—not redistributed) |
-| **Input Interception & Injection** | `WUDFHost.exe` + Frida Gadget single-Gadget multi-device MAC-matched tap (zeroes all target reports), Win32 `SendInput` (40-byte x64 aligned; mappings, five-button passthrough key codes, and non-USB/IP voice shortcuts), plus `HIDMaestro` / `usbip-win2` USB/IP virtual keyboard for Doubao and Chatterfly |
+| **Input Interception & Injection** | `WUDFHost.exe` + Frida Gadget single-Gadget multi-device MAC-matched tap (zeroes all target reports), `HIDMaestro` / `usbip-win2` USB/IP virtual keyboard for voice and mapped shortcuts, with Win32 `SendInput` fallback for supported non-voice actions |
 
 ---
 
