@@ -246,6 +246,32 @@ public class UsbKeyboardDriverViewModelTests
         }
     }
 
+    [Fact]
+    public async Task LifecycleTransitions_RecordDiagnosticLogs()
+    {
+        var first = new TestKeyboard();
+        var second = new TestKeyboard();
+        int loadCount = 0;
+        using var driver = new UsbKeyboardDriverViewModel(
+            () => true,
+            () => { },
+            () => ++loadCount == 1 ? first : second,
+            sender => ((TestKeyboard)sender).Activate());
+        await driver.PendingOperation;
+
+        first.Dispose();
+        await driver.CheckAsync();
+
+        using var failedDriver = new UsbKeyboardDriverViewModel(() => true, () => { }, () => null);
+        await failedDriver.PendingOperation;
+
+        string logs = string.Join("\n", RemoteBuddy.Core.Diagnostics.AppLogger.GetRecentLogLines());
+        Assert.Contains("USB/IP virtual keyboard active", logs);
+        Assert.Contains("USB/IP virtual keyboard disconnected; reconnecting", logs);
+        Assert.Contains("USB/IP virtual keyboard driver failed to load", logs);
+        Assert.Contains("USB/IP virtual keyboard retry scheduled in 15s", logs);
+    }
+
     private sealed class TestKeyboard : IUsbKeyboardSender
     {
         public bool Disposed { get; private set; }

@@ -173,7 +173,11 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
             }
         }
 
-        if (_state != DriverState.NeedsAdmin) PublishStatus(version, DriverState.NeedsAdmin);
+        if (_state != DriverState.NeedsAdmin)
+        {
+            AppLogger.Info("USB/IP virtual keyboard requires administrator privileges", nameof(UsbKeyboardDriverViewModel));
+            PublishStatus(version, DriverState.NeedsAdmin);
+        }
         return Task.CompletedTask;
     }
 
@@ -181,13 +185,20 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
     private void ScheduleNextCheck(int version)
     {
         bool ready = ReadyKeyboard != null;
+        int failures;
+        int delaySeconds;
         lock (_queueLock)
         {
             if (_disposed || version != _version) return;
             _consecutiveFailures = ready ? 0 : Math.Min(4, _consecutiveFailures + 1);
+            failures = _consecutiveFailures;
             NextCheckDelay = TimeSpan.FromSeconds(15 << Math.Max(0, _consecutiveFailures - 1));
+            delaySeconds = (int)NextCheckDelay.TotalSeconds;
             _monitor?.Change(NextCheckDelay, Timeout.InfiniteTimeSpan);
         }
+
+        if (!ready)
+            AppLogger.Warn($"USB/IP virtual keyboard retry scheduled in {delaySeconds}s (failures={failures})", nameof(UsbKeyboardDriverViewModel));
     }
 
     private void CheckDevice(int version)
@@ -196,6 +207,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         if (_activeKeyboard is { } current)
         {
             if (current.IsReady && (current is not UsbIpKeyboard usb || usb.IsDevicePresent())) return;
+            AppLogger.Warn("USB/IP virtual keyboard disconnected; reconnecting", nameof(UsbKeyboardDriverViewModel));
             UnloadKeyboard();
             PublishStatus(version, DriverState.Disconnected);
         }
@@ -229,15 +241,22 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
     private void Load(int version)
     {
         if (version != Volatile.Read(ref _version) || _loadedKeyboard != null) return;
+        bool threw = false;
         try
         {
             _loadedKeyboard = _load();
         }
         catch (Exception error)
         {
+            threw = true;
             AppLogger.Error("USB/IP keyboard driver load failed", error, nameof(UsbKeyboardDriverViewModel));
         }
-        if (_loadedKeyboard == null) PublishStatus(version, DriverState.LoadFailed);
+        if (_loadedKeyboard == null)
+        {
+            if (!threw)
+                AppLogger.Warn("USB/IP virtual keyboard driver failed to load", nameof(UsbKeyboardDriverViewModel));
+            PublishStatus(version, DriverState.LoadFailed);
+        }
     }
 
     private void Activate(int version)
@@ -251,14 +270,20 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
             if (version != Volatile.Read(ref _version)) return;
             PublishStatus(version, DriverState.Activating);
             bool active = false;
+            bool threw = false;
             try { active = _activate(keyboard) && keyboard.IsReady; }
             catch (Exception error)
             {
+                threw = true;
                 AppLogger.Error("USB/IP keyboard activation failed", error, nameof(UsbKeyboardDriverViewModel));
             }
 
             if (version != Volatile.Read(ref _version)) return;
             Volatile.Write(ref _activeKeyboard, active ? keyboard : null);
+            if (active)
+                AppLogger.Info("USB/IP virtual keyboard active", nameof(UsbKeyboardDriverViewModel));
+            else if (!threw)
+                AppLogger.Warn("USB/IP virtual keyboard activation did not reach ready state", nameof(UsbKeyboardDriverViewModel));
             PublishStatus(version, active ? DriverState.Active : DriverState.ActivateFailed);
         }
         finally
