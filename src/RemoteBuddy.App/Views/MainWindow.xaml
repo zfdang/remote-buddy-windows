@@ -32,9 +32,29 @@
         <Border Grid.Column="0" Background="{DynamicResource SidebarBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="0,0,1,0">
             <DockPanel LastChildFill="True">
                 <!-- App Logo & Title -->
-                <StackPanel DockPanel.Dock="Top" Margin="22,26,22,22">
-                    <TextBlock Text="{resources:Loc App_Title}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                    <TextBlock Text="{resources:Loc App_Subtitle}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4,0,0"/>
+                <StackPanel DockPanel.Dock="Top">
+                    <StackPanel HorizontalAlignment="Center" Margin="16,20,16,14">
+                        <Image x:Name="SidebarAppLogoImage" Width="44" Height="44"
+                               HorizontalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality">
+                            <Image.Source>
+                                <BitmapImage UriSource="pack://application:,,,/RemoteBuddy.App;component/Resources/app.png"
+                                             DecodePixelWidth="88"
+                                             CacheOption="OnLoad"/>
+                            </Image.Source>
+                        </Image>
+                        <TextBlock Text="{resources:Loc App_Title}"
+                                   FontSize="15" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource PrimaryTextBrush}"
+                                   HorizontalAlignment="Center" TextAlignment="Center"
+                                   Margin="0,8,0,0"/>
+                        <TextBlock Text="{resources:Loc App_Subtitle}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   HorizontalAlignment="Center" TextAlignment="Center"
+                                   Margin="0,3,0,0"/>
+                    </StackPanel>
+                    <Border Height="1" Background="{DynamicResource BorderColorBrush}" Margin="16,0,16,8"/>
                 </StackPanel>
 
                 <!-- Audio Activity Bar at Bottom -->
