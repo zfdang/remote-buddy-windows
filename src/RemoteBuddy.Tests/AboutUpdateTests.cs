@@ -758,11 +758,83 @@ public class AboutUpdateTests
             new string('f', 64)));
     }
 
+    [Fact]
+    public void DualArch_ParsesArm64ManifestAndGitHubReleaseAndVerifiesSignature()
+    {
+        const string tag = "v26-12-29.700";
+        const long size = 71234567;
+        string arm64Url = $"https://github.com/zfdang/remote-buddy-windows/releases/download/{tag}/Remote_Buddy_Windows_{tag}_arm64.zip";
+
+        using var manifestWithBoth = JsonDocument.Parse($$"""
+            {
+              "tag": "{{tag}}",
+              "packages": {
+                "x64": { "name": "Remote_Buddy_Windows_{{tag}}_x64.zip", "size": 76539880 },
+                "arm64": { "name": "Remote_Buddy_Windows_{{tag}}_arm64.zip", "size": {{size}} }
+              }
+            }
+            """);
+        var arm64Release = WindowsRelease.Parse(manifestWithBoth.RootElement, "arm64");
+        Assert.Equal("arm64", arm64Release.PackageArch);
+        Assert.Contains("Windows ARM64", arm64Release.PackageDescription);
+        Assert.Equal(
+            $"https://remote.zfdang.com/downloads/Remote_Buddy_Windows_{tag}_arm64.zip",
+            arm64Release.DownloadUrl);
+
+        using var manifestX64Only = JsonDocument.Parse($$"""
+            {
+              "tag": "{{tag}}",
+              "packages": {
+                "x64": { "name": "Remote_Buddy_Windows_{{tag}}_x64.zip", "size": 76539880 }
+              }
+            }
+            """);
+        Assert.Throws<InvalidDataException>(() => WindowsRelease.Parse(manifestX64Only.RootElement, "arm64"));
+
+        using var ghRelease = JsonDocument.Parse($$"""
+            {"tag_name":"{{tag}}","draft":false,"prerelease":false,"assets":[
+              {"name":"Remote_Buddy_Windows_{{tag}}_x64.zip","size":76539880,
+               "browser_download_url":"https://github.com/zfdang/remote-buddy-windows/releases/download/{{tag}}/Remote_Buddy_Windows_{{tag}}_x64.zip","digest":"sha256:{{SampleSha256}}"},
+              {"name":"Remote_Buddy_Windows_{{tag}}_arm64.zip","size":{{size}},
+               "browser_download_url":"{{arm64Url}}","digest":"sha256:{{SampleSha256}}"},
+              {"name":"Remote_Buddy_Windows_{{tag}}_arm64.sig.json","size":512,
+               "browser_download_url":"{{arm64Url}}.sig.json"}
+            ]}
+            """);
+        var ghArm64 = WindowsRelease.ParseGitHubRelease(ghRelease.RootElement, "arm64");
+        Assert.Equal("arm64", ghArm64.PackageArch);
+        Assert.Equal(arm64Url, ghArm64.DownloadUrl);
+        Assert.Equal(size, ghArm64.PackageSize);
+
+        var (sig, pubKeys) = CreateTestSignature(tag, size, SampleSha256, packageArch: "arm64");
+        var signedArm64 = ghArm64 with { Signature = sig, TrustedPublicKeys = pubKeys };
+        Assert.True(signedArm64.HasVerifiedSignature);
+        Assert.True(signedArm64.CanInstall);
+    }
+
+    [Fact]
+    public void AboutViewModel_FormatArchitectureDisplay_DistinguishesNativeAndEmulated()
+    {
+        Assert.Equal(
+            RemoteBuddy.Core.Localization.AppLocalization.Get("About_Arch_X64"),
+            AboutViewModel.FormatArchitectureDisplay(System.Runtime.InteropServices.Architecture.X64, System.Runtime.InteropServices.Architecture.X64));
+        Assert.Equal(
+            RemoteBuddy.Core.Localization.AppLocalization.Get("About_Arch_Arm64"),
+            AboutViewModel.FormatArchitectureDisplay(System.Runtime.InteropServices.Architecture.Arm64, System.Runtime.InteropServices.Architecture.Arm64));
+        Assert.Equal(
+            RemoteBuddy.Core.Localization.AppLocalization.Get("About_Arch_X64OnArm64"),
+            AboutViewModel.FormatArchitectureDisplay(System.Runtime.InteropServices.Architecture.X64, System.Runtime.InteropServices.Architecture.Arm64));
+        Assert.Equal(
+            RemoteBuddy.Core.Localization.AppLocalization.Get("About_Arch_X86"),
+            AboutViewModel.FormatArchitectureDisplay(System.Runtime.InteropServices.Architecture.X86, System.Runtime.InteropServices.Architecture.X64));
+    }
+
     private static (WindowsUpdateSignature Signature, IReadOnlyDictionary<string, string> PublicKeys) CreateTestSignature(
         string tag,
         long packageSize,
         string packageSha256,
-        string keyId = UpdateSignatureVerifier.DefaultKeyId)
+        string keyId = UpdateSignatureVerifier.DefaultKeyId,
+        string packageArch = "x64")
     {
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         string publicKeyBase64 = Convert.ToBase64String(ecdsa.ExportSubjectPublicKeyInfo());
@@ -772,7 +844,7 @@ public class AboutUpdateTests
             [FridaGadgetAssets.DllFileName] = new string('2', 64)
         };
         byte[] payload = UpdateSignatureVerifier.BuildCanonicalPayload(
-            keyId, tag, $"Remote_Buddy_Windows_{tag}_x64.zip", packageSize, packageSha256, files);
+            keyId, tag, WindowsRelease.GetPackageFileName(tag, packageArch), packageSize, packageSha256, files);
         byte[] sigBytes = ecdsa.SignData(payload, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
         var signature = new WindowsUpdateSignature(
             UpdateSignatureVerifier.SupportedVersion,

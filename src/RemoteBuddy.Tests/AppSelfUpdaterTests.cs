@@ -357,6 +357,16 @@ public class AppSelfUpdaterTests
             var badResultParent = CreateValidJob();
             badResultParent.ResultPath = Path.Combine(tempRoot, AppSelfUpdater.ResultFileName);
             Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(badResultParent, jobPath, tempRoot));
+
+            var validArm64 = CreateValidJob();
+            validArm64.PackageArch = "arm64";
+            validArm64.ZipPath = Path.Combine(jobDir, "Remote_Buddy_Windows_v26-12-23.396_arm64.zip");
+            AppSelfUpdater.ValidateJob(validArm64, jobPath, tempRoot, expectedPackageArch: "arm64");
+            Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(validArm64, jobPath, tempRoot, expectedPackageArch: "x64"));
+
+            var badArch = CreateValidJob();
+            badArch.PackageArch = "x86";
+            Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(badArch, jobPath, tempRoot));
         }
         finally { Directory.Delete(tempRoot, recursive: true); }
     }

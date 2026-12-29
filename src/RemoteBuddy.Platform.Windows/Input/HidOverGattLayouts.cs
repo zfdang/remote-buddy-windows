@@ -1,12 +1,13 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 namespace RemoteBuddy.Platform.Windows.Input;
 
 /// <summary>
-/// Resolved layout inside microsoft.bluetooth.profiles.hidovergatt.dll (x64).
+/// Resolved layout inside microsoft.bluetooth.profiles.hidovergatt.dll (x64 or ARM64).
 /// </summary>
 public readonly record struct HidOverGattLayout(
     uint OnReportValueChangedRva,
@@ -14,11 +15,15 @@ public readonly record struct HidOverGattLayout(
     string? BuildVersion = null);
 
 /// <summary>
-/// Built-in SHA-256 layout table for microsoft.bluetooth.profiles.hidovergatt.dll (x64).
+/// Built-in SHA-256 layout tables for microsoft.bluetooth.profiles.hidovergatt.dll (x64 and ARM64).
 /// Deliberately avoids downloading or parsing PDB symbols at runtime.
 /// </summary>
 public static class HidOverGattLayouts
 {
+    public const ushort PeMachineX86 = 0x014C;
+    public const ushort PeMachineX64 = 0x8664;
+    public const ushort PeMachineArm64 = 0xAA64;
+
     public static string DefaultModulePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.Windows),
         "System32", "drivers", "umdf", "microsoft.bluetooth.profiles.hidovergatt.dll");
@@ -31,7 +36,7 @@ public static class HidOverGattLayouts
     /// for Winbindex versions not yet resolved, and are not part of the lookup table.
     /// Runtime lookup stays O(1) by exact SHA-256.
     /// </summary>
-    private static readonly Dictionary<string, HidOverGattLayout> KnownLayouts =
+    private static readonly Dictionary<string, HidOverGattLayout> KnownX64Layouts =
         new(StringComparer.OrdinalIgnoreCase)
         {
 
@@ -245,9 +250,96 @@ public static class HidOverGattLayouts
             ["de2b7ff2a61d50473cfe1e00ec012e99bda9361d563249ef93dce59f576e9936"] = new(0x1580C, 8, null), // ◀ layout change: RVA 0xCD40 → 0x1580C, MAC offset 24 → 8; 11-24H2 · KB5095093/KB5101650
         };
 
-    public static int Count => KnownLayouts.Count;
+    /// <summary>
+    /// Built-in SHA-256 layout table for ARM64 microsoft.bluetooth.profiles.hidovergatt.dll.
+    /// </summary>
+    private static readonly Dictionary<string, HidOverGattLayout> KnownArm64Layouts =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            // ── Windows 11 26H1 (ARM64) · 10.0.28000 ─────────────────────────────────────────────
+            // Verified against official MSDL PDB (87EA221BCAC5778E6443E3723FFB630F1, Issue #257):
+            //   OnReportValueChanged = 0x1A6D8, GetRemoteDeviceAddress = LDR X0, [X0, #8]
+            ["204d6d0bccfd6cd21b46ed4830a062cf5305dee6607ce3ad461c8a04283160ca"] = new(0x1A6D8, 8, "10.0.28000.3614"),
+        };
 
-    public static IReadOnlyDictionary<string, HidOverGattLayout> All => KnownLayouts;
+    private static readonly Dictionary<string, HidOverGattLayout> AllLayouts = BuildAllLayouts();
+
+    private static Dictionary<string, HidOverGattLayout> BuildAllLayouts()
+    {
+        var combined = new Dictionary<string, HidOverGattLayout>(
+            KnownX64Layouts.Count + KnownArm64Layouts.Count,
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in KnownX64Layouts)
+            combined[entry.Key] = entry.Value;
+        foreach (var entry in KnownArm64Layouts)
+            combined[entry.Key] = entry.Value;
+        return combined;
+    }
+
+    private static Dictionary<string, HidOverGattLayout> GetLayoutsFor(Architecture architecture) =>
+        architecture == Architecture.Arm64 ? KnownArm64Layouts : KnownX64Layouts;
+
+    public static int Count => AllLayouts.Count;
+
+    public static IReadOnlyDictionary<string, HidOverGattLayout> All => AllLayouts;
+
+    public static int GetCountFor(Architecture architecture) => GetLayoutsFor(architecture).Count;
+
+    public static ushort ExpectedPeMachine(Architecture architecture) => architecture switch
+    {
+        Architecture.X64 => PeMachineX64,
+        Architecture.Arm64 => PeMachineArm64,
+        Architecture.X86 => PeMachineX86,
+        _ => 0
+    };
+
+    public static string FormatPeMachine(ushort machine) => machine switch
+    {
+        PeMachineX64 => "x64",
+        PeMachineArm64 => "arm64",
+        PeMachineX86 => "x86",
+        _ => $"0x{machine:X4}"
+    };
+
+    public static bool TryReadPeMachine(string modulePath, out ushort machine)
+    {
+        machine = 0;
+        if (string.IsNullOrWhiteSpace(modulePath) || !File.Exists(modulePath))
+            return false;
+
+        try
+        {
+            using var stream = File.OpenRead(modulePath);
+            if (stream.Length < 0x40)
+                return false;
+
+            Span<byte> dosHeader = stackalloc byte[0x40];
+            if (stream.ReadAtLeast(dosHeader, dosHeader.Length, throwOnEndOfStream: false) < dosHeader.Length)
+                return false;
+
+            if (dosHeader[0] != 'M' || dosHeader[1] != 'Z')
+                return false;
+
+            int peOffset = BitConverter.ToInt32(dosHeader[0x3C..]);
+            if (peOffset < 0x40 || peOffset > stream.Length - 6)
+                return false;
+
+            stream.Position = peOffset;
+            Span<byte> peHeader = stackalloc byte[6];
+            if (stream.ReadAtLeast(peHeader, peHeader.Length, throwOnEndOfStream: false) < peHeader.Length)
+                return false;
+
+            if (peHeader[0] != 'P' || peHeader[1] != 'E' || peHeader[2] != 0 || peHeader[3] != 0)
+                return false;
+
+            machine = BitConverter.ToUInt16(peHeader[4..]);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
 
     public static bool TryResolveBySha256(string? sha256Hex, out HidOverGattLayout layout)
     {
@@ -256,7 +348,17 @@ public static class HidOverGattLayouts
             layout = default;
             return false;
         }
-        return KnownLayouts.TryGetValue(sha256Hex.Trim(), out layout);
+        return AllLayouts.TryGetValue(sha256Hex.Trim(), out layout);
+    }
+
+    public static bool TryResolveBySha256(string? sha256Hex, Architecture architecture, out HidOverGattLayout layout)
+    {
+        if (string.IsNullOrWhiteSpace(sha256Hex))
+        {
+            layout = default;
+            return false;
+        }
+        return GetLayoutsFor(architecture).TryGetValue(sha256Hex.Trim(), out layout);
     }
 
     private static readonly object FileCacheLock = new();
@@ -264,11 +366,20 @@ public static class HidOverGattLayouts
     private static DateTime _cachedLastWriteUtc;
     private static long _cachedFileLength = -1;
     private static string _cachedSha256 = string.Empty;
+    private static ushort _cachedPeMachine;
 
-    public static bool TryResolveFromFile(string modulePath, out HidOverGattLayout layout, out string sha256Hex)
+    public static bool TryResolveFromFile(string modulePath, out HidOverGattLayout layout, out string sha256Hex) =>
+        TryResolveFromFile(modulePath, out layout, out sha256Hex, out _);
+
+    public static bool TryResolveFromFile(
+        string modulePath,
+        out HidOverGattLayout layout,
+        out string sha256Hex,
+        out ushort peMachine)
     {
         layout = default;
         sha256Hex = string.Empty;
+        peMachine = 0;
         if (string.IsNullOrWhiteSpace(modulePath) || !File.Exists(modulePath))
             return false;
 
@@ -277,6 +388,7 @@ public static class HidOverGattLayouts
         DateTime lastWriteUtc = info.LastWriteTimeUtc;
         long length = info.Length;
 
+        bool cacheHit = false;
         lock (FileCacheLock)
         {
             if (string.Equals(_cachedModulePath, fullPath, StringComparison.OrdinalIgnoreCase) &&
@@ -285,21 +397,31 @@ public static class HidOverGattLayouts
                 !string.IsNullOrEmpty(_cachedSha256))
             {
                 sha256Hex = _cachedSha256;
-                return KnownLayouts.TryGetValue(sha256Hex, out layout);
+                peMachine = _cachedPeMachine;
+                cacheHit = true;
             }
         }
 
-        using var stream = File.OpenRead(fullPath);
-        sha256Hex = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-
-        lock (FileCacheLock)
+        if (!cacheHit)
         {
-            _cachedModulePath = fullPath;
-            _cachedLastWriteUtc = lastWriteUtc;
-            _cachedFileLength = length;
-            _cachedSha256 = sha256Hex;
+            using var stream = File.OpenRead(fullPath);
+            sha256Hex = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            TryReadPeMachine(fullPath, out peMachine);
+
+            lock (FileCacheLock)
+            {
+                _cachedModulePath = fullPath;
+                _cachedLastWriteUtc = lastWriteUtc;
+                _cachedFileLength = length;
+                _cachedSha256 = sha256Hex;
+                _cachedPeMachine = peMachine;
+            }
         }
 
-        return KnownLayouts.TryGetValue(sha256Hex, out layout);
+        Architecture currentArch = RuntimeInformation.ProcessArchitecture;
+        if (peMachine != 0 && peMachine != ExpectedPeMachine(currentArch))
+            return false;
+
+        return GetLayoutsFor(currentArch).TryGetValue(sha256Hex, out layout);
     }
 }

@@ -683,8 +683,15 @@ public class WudfHidTapTests
     public void FridaGadgetAssets_UsesPinnedHashesAndRejectsTampering()
     {
         Assert.Equal("17.15.3", FridaGadgetAssets.Version);
-        Assert.Equal("b566d70189b6d551ad8f4e0bea24de08a3d4c0f559bb35b2bdb67d45182240c2", FridaGadgetAssets.ArchiveSha256);
-        Assert.Equal("6fca4007b2284c765a6c15c967a741f536b5865bf83867326a54029a3b752748", FridaGadgetAssets.DllSha256);
+        Assert.Equal("b566d70189b6d551ad8f4e0bea24de08a3d4c0f559bb35b2bdb67d45182240c2", FridaGadgetAssets.X64ArchiveSha256);
+        Assert.Equal("6fca4007b2284c765a6c15c967a741f536b5865bf83867326a54029a3b752748", FridaGadgetAssets.X64DllSha256);
+        Assert.Equal("17ade780ea883255acc1eedf57924ddab673c93d8468b5bd539c3264600fa710", FridaGadgetAssets.Arm64ArchiveSha256);
+        Assert.Equal("0660635b8b9d0079a4b213d08ced852bcad0735912bd217ecf3d1520656b74fd", FridaGadgetAssets.Arm64DllSha256);
+        Assert.Equal(FridaGadgetAssets.GetArchiveSha256(System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture), FridaGadgetAssets.ArchiveSha256);
+        Assert.Equal(FridaGadgetAssets.GetDllSha256(System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture), FridaGadgetAssets.DllSha256);
+        Assert.True(FridaGadgetAssets.IsSupportedArchitecture(System.Runtime.InteropServices.Architecture.X64));
+        Assert.True(FridaGadgetAssets.IsSupportedArchitecture(System.Runtime.InteropServices.Architecture.Arm64));
+        Assert.False(FridaGadgetAssets.IsSupportedArchitecture(System.Runtime.InteropServices.Architecture.X86));
 
         string temp = Path.GetTempFileName();
         try
@@ -697,6 +704,83 @@ public class WudfHidTapTests
         {
             File.Delete(temp);
         }
+    }
+
+    [Fact]
+    public void HidOverGattLayouts_SeparatesX64AndArm64TablesAndReadsPeMachine()
+    {
+        // Issue #257 ARM64 26H1 (10.0.28000.3614) PDB-verified layout.
+        const string arm64Sha = "204d6d0bccfd6cd21b46ed4830a062cf5305dee6607ce3ad461c8a04283160ca";
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(arm64Sha, out var combined));
+        Assert.Equal(0x1A6D8u, combined.OnReportValueChangedRva);
+        Assert.Equal(8, combined.AddressOffset);
+        Assert.Equal("10.0.28000.3614", combined.BuildVersion);
+
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(arm64Sha, System.Runtime.InteropServices.Architecture.Arm64, out var arm64Layout));
+        Assert.Equal(0x1A6D8u, arm64Layout.OnReportValueChangedRva);
+        Assert.False(HidOverGattLayouts.TryResolveBySha256(arm64Sha, System.Runtime.InteropServices.Architecture.X64, out _));
+
+        // Synthetic PE header checks for x64 and ARM64 + non-PE fallback.
+        string x64File = CreateSyntheticPeFile(HidOverGattLayouts.PeMachineX64);
+        string arm64File = CreateSyntheticPeFile(HidOverGattLayouts.PeMachineArm64);
+        string nonPeFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(nonPeFile, "not-a-pe"u8.ToArray());
+
+            Assert.True(HidOverGattLayouts.TryReadPeMachine(x64File, out ushort x64Mach));
+            Assert.Equal(HidOverGattLayouts.PeMachineX64, x64Mach);
+            Assert.Equal("x64", HidOverGattLayouts.FormatPeMachine(x64Mach));
+
+            Assert.True(HidOverGattLayouts.TryReadPeMachine(arm64File, out ushort arm64Mach));
+            Assert.Equal(HidOverGattLayouts.PeMachineArm64, arm64Mach);
+            Assert.Equal("arm64", HidOverGattLayouts.FormatPeMachine(arm64Mach));
+
+            Assert.False(HidOverGattLayouts.TryReadPeMachine(nonPeFile, out ushort unknownMach));
+            Assert.Equal(0, unknownMach);
+
+            // Cross-arch DLL must never trigger UnknownHogpDllReporter.
+            string wrongArchFile = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64
+                ? x64File
+                : arm64File;
+            Assert.Null(UnknownHogpDllReporter.Inspect(wrongArchFile));
+        }
+        finally
+        {
+            File.Delete(x64File);
+            File.Delete(arm64File);
+            File.Delete(nonPeFile);
+        }
+    }
+
+    [Theory]
+    [InlineData(System.Runtime.InteropServices.Architecture.X64, 0, HidOverGattLayouts.PeMachineX64, true)]
+    [InlineData(System.Runtime.InteropServices.Architecture.X64, 0, HidOverGattLayouts.PeMachineArm64, false)]
+    [InlineData(System.Runtime.InteropServices.Architecture.X64, HidOverGattLayouts.PeMachineX64, HidOverGattLayouts.PeMachineArm64, true)]
+    [InlineData(System.Runtime.InteropServices.Architecture.Arm64, 0, HidOverGattLayouts.PeMachineArm64, true)]
+    [InlineData(System.Runtime.InteropServices.Architecture.Arm64, 0, HidOverGattLayouts.PeMachineX64, false)]
+    [InlineData(System.Runtime.InteropServices.Architecture.X86, 0, HidOverGattLayouts.PeMachineX64, false)]
+    public void WudfHostInjector_VerifiesTargetHostArchitectureCompatibility(
+        System.Runtime.InteropServices.Architecture currentArch,
+        ushort targetProcessMachine,
+        ushort targetNativeMachine,
+        bool expected)
+    {
+        Assert.Equal(expected, WudfHostInjector.IsTargetHostArchitectureCompatible(currentArch, targetProcessMachine, targetNativeMachine));
+    }
+
+    private static string CreateSyntheticPeFile(ushort machine)
+    {
+        string path = Path.GetTempFileName();
+        byte[] bytes = new byte[0x80];
+        bytes[0] = (byte)'M';
+        bytes[1] = (byte)'Z';
+        BitConverter.TryWriteBytes(bytes.AsSpan(0x3C), 0x40);
+        bytes[0x40] = (byte)'P';
+        bytes[0x41] = (byte)'E';
+        BitConverter.TryWriteBytes(bytes.AsSpan(0x44), machine);
+        File.WriteAllBytes(path, bytes);
+        return path;
     }
 
     [Fact]

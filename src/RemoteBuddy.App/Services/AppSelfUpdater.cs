@@ -243,7 +243,8 @@ internal sealed class AppSelfUpdater
             ?? throw new InvalidOperationException("Cannot resolve the installation directory.");
         string tempDirectory = Path.Combine(TempRoot, release.Tag);
         Directory.CreateDirectory(tempDirectory);
-        string zipPath = Path.Combine(tempDirectory, $"Remote_Buddy_Windows_{release.Tag}_x64.zip");
+        string packageArch = WindowsRelease.NormalizePackageArch(release.PackageArch);
+        string zipPath = Path.Combine(tempDirectory, WindowsRelease.GetPackageFileName(release.Tag, packageArch));
         string jobPath = Path.Combine(tempDirectory, JobFileName);
 
         var downloadProgress = progress is null ? null : new Progress<double>(p => progress.Report(p * 0.95));
@@ -254,6 +255,7 @@ internal sealed class AppSelfUpdater
         var job = new UpdateJob
         {
             Tag = release.Tag,
+            PackageArch = packageArch,
             ZipPath = zipPath,
             Sha256 = release.Sha256!,
             Signature = release.Signature,
@@ -290,10 +292,21 @@ internal sealed class AppSelfUpdater
         _requestExit();
     }
 
-    internal static void ValidateJob(UpdateJob job, string jobPath, string? tempRootOverride = null)
+    internal static void ValidateJob(
+        UpdateJob job,
+        string jobPath,
+        string? tempRootOverride = null,
+        string? expectedPackageArch = null)
     {
         if (WindowsRelease.ParseVersion(job.Tag) is null)
             throw new InvalidDataException("Invalid update job tag.");
+        string packageArch = WindowsRelease.NormalizePackageArch(job.PackageArch);
+        if (expectedPackageArch != null &&
+            !string.Equals(packageArch, WindowsRelease.NormalizePackageArch(expectedPackageArch), StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Update job package architecture does not match the running process.");
+        }
+        job.PackageArch = packageArch;
         if (!WindowsRelease.IsSha256Hex(job.Sha256))
             throw new InvalidDataException("Invalid update job SHA-256.");
         if (job.Signature is null ||
@@ -326,7 +339,7 @@ internal sealed class AppSelfUpdater
             throw new InvalidDataException("Update job file must reside inside the job temp directory.");
 
         string fullZipPath = Path.GetFullPath(job.ZipPath);
-        string expectedZipName = $"Remote_Buddy_Windows_{job.Tag}_x64.zip";
+        string expectedZipName = WindowsRelease.GetPackageFileName(job.Tag, packageArch);
         if (!fullZipPath.StartsWith(tempDirWithSep, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(Path.GetFileName(fullZipPath), expectedZipName, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Update job package path must match the release tag inside the job temp directory.");
@@ -399,7 +412,7 @@ internal sealed class AppSelfUpdater
             long zipSize = new FileInfo(job.ZipPath).Length;
             if (!UpdateSignatureVerifier.VerifySignatureMetadata(
                     job.Tag,
-                    $"Remote_Buddy_Windows_{job.Tag}_x64.zip",
+                    WindowsRelease.GetPackageFileName(job.Tag, job.PackageArch),
                     zipSize,
                     job.Sha256,
                     job.Signature,
@@ -578,6 +591,7 @@ internal sealed class AppSelfUpdater
     internal sealed class UpdateJob
     {
         public string Tag { get; set; } = string.Empty;
+        public string PackageArch { get; set; } = "x64";
         public string ZipPath { get; set; } = string.Empty;
         public string Sha256 { get; set; } = string.Empty;
         public WindowsUpdateSignature? Signature { get; set; }
