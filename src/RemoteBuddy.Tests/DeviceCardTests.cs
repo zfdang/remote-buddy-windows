@@ -78,6 +78,16 @@ public sealed class DeviceCardTests
                 page.Measure(new Size(580, 720));
                 page.Arrange(new Rect(0, 0, 580, 720));
                 page.UpdateLayout();
+                var connect = Assert.Single(Descendants(page).OfType<Button>(),
+                    b => b.Name == "ConnectButton" && b.DataContext == devices[0]);
+                Assert.Equal(AppLocalization.Get("Devices_Connect"), connect.Content);
+                devices[0].ConnectionDisplayState = RemoteConnectionDisplayState.ConnectionFailed;
+                page.UpdateLayout();
+                Assert.Equal(AppLocalization.Get("Devices_Recovery_RetryBtn"), connect.Content);
+                Assert.Same(devices[0], connect.CommandParameter);
+                Assert.Single(Descendants(page).OfType<Button>(),
+                    b => b.DataContext == devices[0] && Equals(b.Content, AppLocalization.Get("Devices_Recovery_RetryBtn")));
+
                 var controls = Descendants(page).OfType<ToggleButton>().ToList();
                 var arrows = controls.Where(b => b.Name == "DeviceToggle").ToList();
                 Assert.Equal(2, arrows.Count);
@@ -93,6 +103,10 @@ public sealed class DeviceCardTests
                 specs[0].IsChecked = true;
                 arrows[0].IsChecked = false;
                 page.UpdateLayout();
+                Assert.Equal(Visibility.Visible, connect.Visibility);
+                devices[0].ConnectionDisplayState = RemoteConnectionDisplayState.Disconnected;
+                page.UpdateLayout();
+                Assert.Equal(AppLocalization.Get("Devices_Connect"), connect.Content);
                 Assert.True(arrows[1].IsChecked);
                 Assert.False(specs[1].IsChecked);
                 arrows[0].IsChecked = true;

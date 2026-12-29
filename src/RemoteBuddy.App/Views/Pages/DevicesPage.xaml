@@ -116,7 +116,7 @@
                                                 ToolTip="{resources:Loc Devices_ReconnectTip}"
                                                 Command="{Binding DataContext.ReconnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding}"/>
-                                        <Button Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}" Content="{resources:Loc Devices_Connect}" FontSize="12" FontWeight="Medium" Padding="10,7"
+                                        <Button Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}" x:Name="ConnectButton" Content="{Binding ConnectActionText}" FontSize="12" FontWeight="Medium" Padding="10,7"
                                                 Background="{Binding PrimaryActionBackground, Converter={StaticResource ThemeBrushConverter}}"
                                                 BorderBrush="{Binding PrimaryActionBorderColor, Converter={StaticResource ThemeBrushConverter}}"
                                                 Foreground="{Binding PrimaryActionForeground, Converter={StaticResource ThemeBrushConverter}}"
@@ -202,16 +202,10 @@
                                                            Foreground="{DynamicResource Palette_FF6666}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                                             </StackPanel>
                                             <TextBlock Text="{resources:Loc Devices_Recovery_FailedSteps}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,5,0,10"/>
-                                            <StackPanel Orientation="Horizontal">
-                                                <Button Content="{resources:Loc Devices_Recovery_RetryBtn}" Padding="10,5" FontSize="12"
-                                                        Foreground="White" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_007ACC}"
-                                                        Command="{Binding DataContext.ConnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                        CommandParameter="{Binding}"/>
-                                                <Button Content="{resources:Loc Devices_Recovery_OpenBluetoothBtn}" Padding="10,5" FontSize="12" Margin="8,0,0,0"
-                                                        Background="{DynamicResource Palette_333842}" BorderBrush="{DynamicResource Palette_4A5260}"
-                                                        Foreground="{DynamicResource PrimaryTextBrush}"
-                                                        Command="{Binding DataContext.OpenBluetoothSettingsCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
-                                            </StackPanel>
+                                            <Button Content="{resources:Loc Devices_Recovery_OpenBluetoothBtn}" Padding="10,5" FontSize="12" HorizontalAlignment="Left"
+                                                    Background="{DynamicResource Palette_333842}" BorderBrush="{DynamicResource Palette_4A5260}"
+                                                    Foreground="{DynamicResource PrimaryTextBrush}"
+                                                    Command="{Binding DataContext.OpenBluetoothSettingsCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
                                         </StackPanel>
                                     </Border>
 

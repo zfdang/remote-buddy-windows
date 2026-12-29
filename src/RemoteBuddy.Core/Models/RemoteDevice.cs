@@ -281,6 +281,7 @@ public partial class RemoteDevice : ObservableObject
     [NotifyPropertyChangedFor(nameof(PrimaryActionBackground))]
     [NotifyPropertyChangedFor(nameof(PrimaryActionBorderColor))]
     [NotifyPropertyChangedFor(nameof(PrimaryActionForeground))]
+    [NotifyPropertyChangedFor(nameof(ConnectActionText))]
     [NotifyPropertyChangedFor(nameof(ShowConnectionFailedGuidance))]
     [NotifyPropertyChangedFor(nameof(ShowWaitingForWakeGuidance))]
     private RemoteConnectionDisplayState _connectionDisplayState;
@@ -368,6 +369,10 @@ public partial class RemoteDevice : ObservableObject
         RemoteConnectionDisplayState.Disconnected => "#82C4FF",
         _ => "#FFFFFF"
     };
+
+    [JsonIgnore]
+    public string ConnectActionText => AppLocalization.Get(
+        ShowConnectionFailedGuidance ? "Devices_Recovery_RetryBtn" : "Devices_Connect");
 
     [JsonIgnore]
     public bool ShowConnectionFailedGuidance => ConnectionDisplayState == RemoteConnectionDisplayState.ConnectionFailed;
@@ -641,6 +646,7 @@ public partial class RemoteDevice : ObservableObject
         OnPropertyChanged(nameof(IsConnected));
         OnPropertyChanged(nameof(ConnectionDisplayState));
         OnPropertyChanged(nameof(ConnectionStatusText));
+        OnPropertyChanged(nameof(ConnectActionText));
         OnPropertyChanged(nameof(ShowConnectionFailedGuidance));
         OnPropertyChanged(nameof(ShowWaitingForWakeGuidance));
         OnPropertyChanged(nameof(BatteryLevel));
