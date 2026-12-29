@@ -28,8 +28,8 @@ public class WudfHidTapTests
     public void HidOverGattLayouts_ContainsAllVerifiedEntriesWithoutPdbFallback()
     {
         Assert.True(HidOverGattLayouts.GetCountFor(System.Runtime.InteropServices.Architecture.X64) >= 168, "Built-in x64 layout table must not lose verified entries.");
-        Assert.True(HidOverGattLayouts.GetCountFor(System.Runtime.InteropServices.Architecture.Arm64) >= 89, "Built-in ARM64 layout table must not lose verified entries.");
-        Assert.True(HidOverGattLayouts.Count >= 257, "Combined built-in layout table must not lose verified entries.");
+        Assert.True(HidOverGattLayouts.GetCountFor(System.Runtime.InteropServices.Architecture.Arm64) >= 100, "Built-in ARM64 layout table must not lose verified entries.");
+        Assert.True(HidOverGattLayouts.Count >= 268, "Combined built-in layout table must not lose verified entries.");
         foreach (var (sha, layout) in HidOverGattLayouts.All)
         {
             Assert.Equal(64, sha.Length);
@@ -715,6 +715,9 @@ public class WudfHidTapTests
         var arm64Samples = new (string Sha, uint Rva, int Offset, string Version)[]
         {
             ("3245dca69585cea421fc14e821982105de7245abe14a7880167bedb786456759", 0x100F8u, 24, "10.0.19041.7850"),
+            ("fff3275522ccc93606b737e7d4cccc71a608351794395e76771e78890dd0f78f", 0x14028u, 24, "10.0.22621.1"),
+            ("0396df917e0a75775b8fd48cc766fe68fadd6008a23473102fd31ba5669d158b", 0x19028u, 24, "10.0.22621.3810"),
+            ("499429181db38df1818acba35184154fb2d5b9bb72075f4376e95ff5bbc88625", 0x14368u, 24, "10.0.22621.5840"),
             ("7f5472af6c1f7b35c43a8a4554744905297098cd277eb7fab4e6d27eec030207", 0x14368u, 24, "10.0.22621.7640"),
             ("d97a48b7dbe62475a6e8e06f94885dd8489ba0ebd69940b9c480fa503b01b772", 0x13968u, 24, "10.0.26100.1"),
             ("b58c082d165224605ca4b0a07e2ec81e87d374b38b147ae62a9c4825ed23a951", 0x1A358u, 24, "10.0.26100.5074"),
