@@ -24,7 +24,9 @@ public sealed class T1RemoteDefinition : RemoteDefinitionBase
         UsesPreparsedConsumerHid: false,
         RequiresPnpVersionReadBeforeVoice: false,
         SupportsAtvvMicExtendKeepalive: true,
-        SuppressesBrowserHomeKey: true);
+        SuppressesBrowserHomeKey: true,
+        StopsOnSecondPressAudioStart: true,
+        SupportsHidVoiceSearchFallback: true);
 
     private static readonly RemoteCommonPhraseLayout SharedLayout = new(
         SupportsBaseButtons: true,
@@ -124,9 +126,11 @@ public sealed class T1RemoteDefinition : RemoteDefinitionBase
     }
 
     public override bool IsSpecialVoiceSearchHidReport(ReadOnlySpan<byte> report) =>
-        report.Length is 3 or 5 &&
-        report[0] == T1RemoteProtocol.ConsumerReportId &&
-        BinaryPrimitives.ReadUInt16LittleEndian(report[1..]) == T1RemoteProtocol.VoiceSearchConsumerUsage;
+        (report.Length is 3 or 5 &&
+         report[0] == T1RemoteProtocol.ConsumerReportId &&
+         BinaryPrimitives.ReadUInt16LittleEndian(report[1..]) == T1RemoteProtocol.VoiceSearchConsumerUsage) ||
+        (report.Length == 2 &&
+         BinaryPrimitives.ReadUInt16LittleEndian(report) == T1RemoteProtocol.VoiceSearchConsumerUsage);
 
     public override List<ButtonMapping> CreateDefaultMappings()
     {

@@ -199,7 +199,7 @@ public class G10SProBTProtocolTests
         Assert.True(def.Capabilities.StopsOnSecondPressAudioStart);
         Assert.True(def.Capabilities.SupportsHidVoiceSearchFallback);
         Assert.False(def.Capabilities.SupportsSmartToggleVoiceMode);
-        Assert.False(RemoteCatalog.Get(RemoteModelType.T1Remote).Capabilities.SupportsHidVoiceSearchFallback);
+        Assert.False(RemoteCatalog.Get(RemoteModelType.GoogleG9N9N).Capabilities.SupportsHidVoiceSearchFallback);
 
         Assert.True(def.NativeKeys.TryGetValue(RemoteButton.PlayPause, out var playPausePolicy));
         Assert.Equal(NativeKeyBehavior.MediaPlayPause, playPausePolicy.Behavior);
@@ -459,11 +459,11 @@ public class G10SProBTProtocolTests
     }
 
     [Fact]
-    public async Task HidVoiceSearchFallback_NonG10SRemote_IsNoOp()
+    public async Task HidVoiceSearchFallback_NonFallbackRemote_IsNoOp()
     {
         using var manager = new WinRtBluetoothManager
         {
-            ConnectedDeviceNameOverride = "T1-Remote",
+            ConnectedDeviceNameOverride = "Chromecast Remote",
             StartAudioHandlerForTest = () => true,
             HidVoiceSearchFallbackDelayMsForTest = 20
         };
@@ -848,5 +848,28 @@ public class G10SProBTProtocolTests
         };
 
         await manager.FlushAudioPipelineForTestAsync(frameSize: 120, gain: 1.0f, removeDC: true);
+    }
+
+    [Fact]
+    public async Task SecondPressStartSearch_WhileStreamingOnG10S_StopsVoiceSession()
+    {
+        using var manager = new WinRtBluetoothManager
+        {
+            ConnectedDeviceNameOverride = "G10_REMOTE",
+            StartAudioHandlerForTest = () => true
+        };
+        manager.SetReadyForTest();
+        manager.SetSessionStateForTest(BluetoothSessionState.Streaming, sessionId: 6);
+
+        var closeTcs = new TaskCompletionSource<byte>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.SendClosePacketHandlerForTest = sessionId =>
+        {
+            closeTcs.TrySetResult(sessionId);
+            return Task.CompletedTask;
+        };
+
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeStartSearch]);
+
+        Assert.Equal((byte)6, await closeTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
     }
 }
