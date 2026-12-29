@@ -126,7 +126,6 @@ jobs:
         run: python scripts/test-release-notes.py
 
       - name: Test update signing script
-        if: matrix.arch == 'x64'
         run: python scripts/test-update-signing.py
 
       - name: Run unit tests
@@ -346,12 +345,12 @@ jobs:
 
   sync-website:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [build, publish]
+    needs: [metadata, publish]
     runs-on: ubuntu-latest
     permissions: {}
     env:
       GH_TOKEN: ${{ secrets.TOKEN_TO_CALL_REMOTE_BUDDY }}
-      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
     steps:
       - name: Trigger website rebuild after publication
         shell: bash
