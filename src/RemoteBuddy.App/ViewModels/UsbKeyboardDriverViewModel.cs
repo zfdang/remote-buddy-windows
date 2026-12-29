@@ -77,6 +77,50 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
     };
 
     public string StatusSummary => StatusMessage;
+    public string StatusDescription => _state switch
+    {
+        DriverState.Active => AppLocalization.Get("UsbKeyboard_Desc_Active"),
+        DriverState.NeedsAdmin => AppLocalization.Get("UsbKeyboard_Desc_NeedsAdmin"),
+        _ => StatusMessage
+    };
+
+    public string StatusBadgeText => _state switch
+    {
+        DriverState.Active => AppLocalization.Get("UsbKeyboard_Active"),
+        DriverState.Loading or DriverState.Activating => AppLocalization.Get("UsbKeyboard_Badge_Starting"),
+        DriverState.NeedsAdmin => AppLocalization.Get("Env_Wudf_Badge_NeedAdmin"),
+        DriverState.Disconnected => AppLocalization.Get("UsbKeyboard_Badge_Disconnected"),
+        DriverState.LoadFailed or DriverState.ActivateFailed => AppLocalization.Get("UsbKeyboard_Badge_Failed"),
+        _ => AppLocalization.Get("UsbKeyboard_Disabled")
+    };
+
+    public string StatusBadgeColor => _state switch
+    {
+        DriverState.Active => "#44FF88",
+        DriverState.Loading or DriverState.Activating => "#88CCFF",
+        DriverState.NeedsAdmin or DriverState.Disconnected => "#FFB347",
+        DriverState.LoadFailed or DriverState.ActivateFailed => "#FF6666",
+        _ => "#AAB1BE"
+    };
+
+    public string StatusBadgeBgColor => _state switch
+    {
+        DriverState.Active => "#1C3827",
+        DriverState.Loading or DriverState.Activating => "#1E2836",
+        DriverState.NeedsAdmin or DriverState.Disconnected => "#3D2E18",
+        DriverState.LoadFailed or DriverState.ActivateFailed => "#3D1818",
+        _ => "#25272B"
+    };
+
+    public string StatusBadgeBorderColor => _state switch
+    {
+        DriverState.Active => "#2D6A42",
+        DriverState.Loading or DriverState.Activating => "#385373",
+        DriverState.NeedsAdmin or DriverState.Disconnected => "#8A5A1A",
+        DriverState.LoadFailed or DriverState.ActivateFailed => "#8A2D2D",
+        _ => "#3E4249"
+    };
+
     public bool IsReady => ReadyKeyboard != null;
 
     internal IUsbKeyboardSender? ReadyKeyboard =>
@@ -96,6 +140,11 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(RetryLabel));
         OnPropertyChanged(nameof(StatusMessage));
         OnPropertyChanged(nameof(StatusSummary));
+        OnPropertyChanged(nameof(StatusDescription));
+        OnPropertyChanged(nameof(StatusBadgeText));
+        OnPropertyChanged(nameof(StatusBadgeColor));
+        OnPropertyChanged(nameof(StatusBadgeBgColor));
+        OnPropertyChanged(nameof(StatusBadgeBorderColor));
     }
 
     [RelayCommand]
@@ -232,6 +281,11 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(NeedsAttention));
         OnPropertyChanged(nameof(StatusMessage));
         OnPropertyChanged(nameof(StatusSummary));
+        OnPropertyChanged(nameof(StatusDescription));
+        OnPropertyChanged(nameof(StatusBadgeText));
+        OnPropertyChanged(nameof(StatusBadgeColor));
+        OnPropertyChanged(nameof(StatusBadgeBgColor));
+        OnPropertyChanged(nameof(StatusBadgeBorderColor));
     }
 
     private void PublishStatus(int version, DriverState state)

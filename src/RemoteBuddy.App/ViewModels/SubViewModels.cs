@@ -1716,6 +1716,8 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             or nameof(EnvironmentViewModel.ShowIncompleteInstallSection)
             or nameof(UsbKeyboardDriverViewModel.IsReady)
             or nameof(UsbKeyboardDriverViewModel.StatusMessage)
+            or nameof(UsbKeyboardDriverViewModel.NeedsAttention)
+            or nameof(UsbKeyboardDriverViewModel.StatusBadgeText)
             or nameof(UsbKeyboardDriverViewModel.NeedsElevation))
             NotifyPermissionsSummaryChanged();
     }
@@ -1741,9 +1743,15 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
     public string PermissionsStatusText => PermissionsReady
         ? AppLocalization.Get("General_Perm_Ready")
         : AudioPermissionsReady
-            ? WudfNeedsAttention
-                ? AppLocalization.Get("General_Perm_WudfInjection")
-                : AppLocalization.Get("General_Perm_Pending")
+            ? AdminNeedsAttention || _permissionDetails?.UsbKeyboardDriver?.NeedsElevation == true
+                ? AppLocalization.Get("General_Perm_Pending")
+                : WudfNeedsAttention
+                    ? AppLocalization.Get("General_Perm_WudfInjection")
+                    : KeyboardNeedsAttention
+                        ? AppLocalization.Get(_permissionDetails?.UsbKeyboardDriver?.NeedsAttention == true
+                            ? "General_Perm_UsbKeyboard"
+                            : "UsbKeyboard_Badge_Starting")
+                        : AppLocalization.Get("General_Perm_Pending")
             : DriverStatus switch
             {
                 DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Disabled => AppLocalization.Get("Env_Badge_OutputDisabled"),

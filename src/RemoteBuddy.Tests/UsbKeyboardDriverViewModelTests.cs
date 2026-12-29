@@ -200,6 +200,52 @@ public class UsbKeyboardDriverViewModelTests
         Assert.True(failedDriver.NeedsAttention);
     }
 
+    [Fact]
+    public async Task StatusBadgeAndDescription_ReflectStateAndLocalization()
+    {
+        string previousLanguage = RemoteBuddy.Core.Localization.AppLocalization.LanguageSetting;
+        try
+        {
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.ChineseCode);
+
+            var keyboard = new TestKeyboard();
+            using var activeDriver = new UsbKeyboardDriverViewModel(
+                () => true, () => { }, () => keyboard, sender => ((TestKeyboard)sender).Activate());
+            await activeDriver.PendingOperation;
+            Assert.Equal("已激活", activeDriver.StatusBadgeText);
+            Assert.Equal("#44FF88", activeDriver.StatusBadgeColor);
+            Assert.Equal("#1C3827", activeDriver.StatusBadgeBgColor);
+            Assert.Equal("#2D6A42", activeDriver.StatusBadgeBorderColor);
+            Assert.Contains("USB/IP 虚拟键盘", activeDriver.StatusDescription);
+
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.EnglishCode);
+            activeDriver.RefreshLocalization();
+            Assert.Equal("Active", activeDriver.StatusBadgeText);
+            Assert.Contains("USB/IP virtual keyboard", activeDriver.StatusDescription);
+
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.ChineseCode);
+            using var nonAdminDriver = new UsbKeyboardDriverViewModel(() => false, () => { });
+            Assert.Equal("需管理员权限", nonAdminDriver.StatusBadgeText);
+            Assert.Equal("#FFB347", nonAdminDriver.StatusBadgeColor);
+            Assert.Equal("#3D2E18", nonAdminDriver.StatusBadgeBgColor);
+            Assert.Equal("#8A5A1A", nonAdminDriver.StatusBadgeBorderColor);
+            Assert.Contains("管理员权限", nonAdminDriver.StatusDescription);
+
+            using var failedDriver = new UsbKeyboardDriverViewModel(
+                () => true, () => { }, () => null);
+            await failedDriver.PendingOperation;
+            Assert.Equal("异常", failedDriver.StatusBadgeText);
+            Assert.Equal("#FF6666", failedDriver.StatusBadgeColor);
+            Assert.Equal("#3D1818", failedDriver.StatusBadgeBgColor);
+            Assert.Equal("#8A2D2D", failedDriver.StatusBadgeBorderColor);
+            Assert.Equal(failedDriver.StatusMessage, failedDriver.StatusDescription);
+        }
+        finally
+        {
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
+
     private sealed class TestKeyboard : IUsbKeyboardSender
     {
         public bool Disposed { get; private set; }
