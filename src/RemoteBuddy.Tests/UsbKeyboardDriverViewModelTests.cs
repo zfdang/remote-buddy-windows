@@ -68,6 +68,35 @@ public class UsbKeyboardDriverViewModelTests
         Assert.Same(keyboard, driver.ReadyKeyboard);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FailedStartupBacksOffUntilReady(bool failLoad)
+    {
+        bool recovered = false;
+        var keyboard = new TestKeyboard();
+        using var driver = new UsbKeyboardDriverViewModel(
+            () => true, () => { }, () => failLoad && !recovered ? null : keyboard,
+            _ => recovered && keyboard.Activate());
+        await driver.PendingOperation;
+        Assert.Equal(TimeSpan.FromSeconds(15), driver.NextCheckDelay);
+        foreach (int seconds in new[] { 30, 60, 120, 120 })
+        {
+            await driver.CheckAsync(automatic: true);
+            Assert.True(driver.NeedsAttention);
+            Assert.Equal(TimeSpan.FromSeconds(seconds), driver.NextCheckDelay);
+        }
+        driver.RetryCommand.Execute(null);
+        await driver.PendingOperation;
+        Assert.Equal(TimeSpan.FromSeconds(15), driver.NextCheckDelay);
+        await driver.CheckAsync(automatic: true);
+        recovered = true;
+        await driver.CheckAsync(automatic: true);
+        Assert.Same(keyboard, driver.ReadyKeyboard);
+        Assert.Equal(TimeSpan.FromSeconds(15), driver.NextCheckDelay);
+        Assert.False(driver.NeedsAttention);
+    }
+
     [Fact]
     public async Task AFailedLoadCanRetryFromPermissions()
     {
@@ -139,6 +168,7 @@ public class UsbKeyboardDriverViewModelTests
             restartAsAdministrator: () => restarted = true);
 
         Assert.True(driver.NeedsElevation);
+        Assert.Equal(Timeout.InfiniteTimeSpan, driver.NextCheckDelay);
         Assert.Equal("需要管理员权限", driver.StatusMessage);
         await driver.PendingOperation;
         Assert.Null(driver.ReadyKeyboard);

@@ -32,6 +32,8 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
     private readonly object _queueLock = new();
     private Task _operation = Task.CompletedTask;
     private readonly System.Threading.Timer? _monitor;
+    private int _consecutiveFailures;
+    internal TimeSpan NextCheckDelay { get; private set; } = Timeout.InfiniteTimeSpan;
     private IUsbKeyboardSender? _loadedKeyboard;
     private IUsbKeyboardSender? _activeKeyboard;
     private int _version;
@@ -49,15 +51,12 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         _load = load ?? (Application.Current is App ? LoadKeyboard : () => null);
         _activate = activate ?? (keyboard => ((UsbIpKeyboard)keyboard).TryActivate());
         _restartAsAdministrator = restartAsAdministrator;
-        _ = CheckAsync();
         if (load == null && Application.Current is App)
         {
-            _monitor = new System.Threading.Timer(_ =>
-            {
-                if (Volatile.Read(ref _activeKeyboard) != null) CheckAsync();
-            }, null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+            _monitor = new System.Threading.Timer(_ => CheckAsync(automatic: true));
             Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
         }
+        _ = CheckAsync();
     }
 
     private void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs args)
@@ -106,7 +105,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         else _ = CheckAsync();
     }
 
-    internal Task CheckAsync()
+    internal Task CheckAsync(bool automatic = false)
     {
         bool needsAdmin = NeedsElevation;
         int version;
@@ -114,11 +113,32 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         {
             if (_disposed || !_operation.IsCompleted) return _operation;
             version = _version;
-            if (!needsAdmin) return QueueOperationLocked(() => CheckDevice(version));
+            if (!needsAdmin)
+            {
+                if (!automatic) _consecutiveFailures = 0;
+                return QueueOperationLocked(() =>
+                {
+                    try { CheckDevice(version); }
+                    finally { ScheduleNextCheck(version); }
+                });
+            }
         }
 
         if (_state != DriverState.NeedsAdmin) PublishStatus(version, DriverState.NeedsAdmin);
         return Task.CompletedTask;
+    }
+
+    // Rearm only after this attempt finishes, including failed loads and HID timeouts.
+    private void ScheduleNextCheck(int version)
+    {
+        bool ready = ReadyKeyboard != null;
+        lock (_queueLock)
+        {
+            if (_disposed || version != _version) return;
+            _consecutiveFailures = ready ? 0 : Math.Min(4, _consecutiveFailures + 1);
+            NextCheckDelay = TimeSpan.FromSeconds(15 << Math.Max(0, _consecutiveFailures - 1));
+            _monitor?.Change(NextCheckDelay, Timeout.InfiniteTimeSpan);
+        }
     }
 
     private void CheckDevice(int version)
