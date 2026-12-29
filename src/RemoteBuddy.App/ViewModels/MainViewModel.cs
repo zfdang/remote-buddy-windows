@@ -2783,12 +2783,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 _usbIpKeyboardIoGate.Wait();
                 try
                 {
-                    return keyboard.SendClick(shortcut);
+                    if (keyboard.SendClick(shortcut))
+                        return true;
                 }
                 finally
                 {
                     _usbIpKeyboardIoGate.Release();
                 }
+                AppLogger.Warn($"USB/IP shortcut '{shortcut}' failed; falling back to SendInput.", "MainViewModel");
             }
             if (_usbKeyboardDriver.CanAttemptActivation)
             {
@@ -2807,12 +2809,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _usbIpKeyboardIoGate.Wait();
             try
             {
-                return keyboard.SendClick("Shift+Home") && keyboard.SendClick("Backspace");
+                if (keyboard.SendClick("Shift+Home") && keyboard.SendClick("Backspace"))
+                    return true;
             }
             finally
             {
                 _usbIpKeyboardIoGate.Release();
             }
+            AppLogger.Warn("USB/IP delete line failed; falling back to SendInput.", "MainViewModel");
         }
         if (IsAdministratorForTest() && _usbKeyboardDriver.CanAttemptActivation)
         {
@@ -2881,6 +2885,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 {
                     backend = "USB/IP";
                     sent = await Task.Run(() => keyboard.SendClick(shortcut)).ConfigureAwait(false);
+                    if (!sent)
+                    {
+                        AppLogger.Warn($"USB/IP shortcut '{shortcut}' failed; falling back to SendInput.", "MainViewModel");
+                        backend = "SendInput (fallback)";
+                        sent = SendShortcutClickForTest(shortcut);
+                    }
                 }
                 else
                 {

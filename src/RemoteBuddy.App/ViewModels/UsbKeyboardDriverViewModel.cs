@@ -243,8 +243,14 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
 
     internal void SetKeyboardForTest(IUsbKeyboardSender? keyboard)
     {
-        _loadedKeyboard = keyboard;
-        Volatile.Write(ref _activeKeyboard, keyboard);
+        lock (_queueLock)
+        {
+            Interlocked.Increment(ref _version);
+            _loadedKeyboard = keyboard;
+            Volatile.Write(ref _activeKeyboard, keyboard);
+            if (keyboard != null)
+                SetState(DriverState.Active);
+        }
     }
 
     public void Dispose()
