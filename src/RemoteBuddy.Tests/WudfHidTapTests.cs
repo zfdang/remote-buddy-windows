@@ -27,7 +27,9 @@ public class WudfHidTapTests
     [Fact]
     public void HidOverGattLayouts_ContainsAllVerifiedEntriesWithoutPdbFallback()
     {
-        Assert.True(HidOverGattLayouts.Count >= 168, "Built-in layout table must not lose verified entries.");
+        Assert.True(HidOverGattLayouts.GetCountFor(System.Runtime.InteropServices.Architecture.X64) >= 168, "Built-in x64 layout table must not lose verified entries.");
+        Assert.True(HidOverGattLayouts.GetCountFor(System.Runtime.InteropServices.Architecture.Arm64) >= 89, "Built-in ARM64 layout table must not lose verified entries.");
+        Assert.True(HidOverGattLayouts.Count >= 257, "Combined built-in layout table must not lose verified entries.");
         foreach (var (sha, layout) in HidOverGattLayouts.All)
         {
             Assert.Equal(64, sha.Length);
@@ -709,16 +711,30 @@ public class WudfHidTapTests
     [Fact]
     public void HidOverGattLayouts_SeparatesX64AndArm64TablesAndReadsPeMachine()
     {
-        // Issue #257 ARM64 26H1 (10.0.28000.3614) PDB-verified layout.
-        const string arm64Sha = "204d6d0bccfd6cd21b46ed4830a062cf5305dee6607ce3ad461c8a04283160ca";
-        Assert.True(HidOverGattLayouts.TryResolveBySha256(arm64Sha, out var combined));
-        Assert.Equal(0x1A6D8u, combined.OnReportValueChangedRva);
-        Assert.Equal(8, combined.AddressOffset);
-        Assert.Equal("10.0.28000.3614", combined.BuildVersion);
+        // Representative PDB-verified ARM64 layouts across all 5 branches (incl. Issue #257).
+        var arm64Samples = new (string Sha, uint Rva, int Offset, string Version)[]
+        {
+            ("3245dca69585cea421fc14e821982105de7245abe14a7880167bedb786456759", 0x100F8u, 24, "10.0.19041.7850"),
+            ("7f5472af6c1f7b35c43a8a4554744905297098cd277eb7fab4e6d27eec030207", 0x14368u, 24, "10.0.22621.7640"),
+            ("d97a48b7dbe62475a6e8e06f94885dd8489ba0ebd69940b9c480fa503b01b772", 0x13968u, 24, "10.0.26100.1"),
+            ("b58c082d165224605ca4b0a07e2ec81e87d374b38b147ae62a9c4825ed23a951", 0x1A358u, 24, "10.0.26100.5074"),
+            ("6effac31febb413050ffbaa90a8966c9c9e2bd1a9e99d08cf6d79f2388b40589", 0x1A668u, 8, "10.0.26100.9818"),
+            ("9c700a3f5b9df52e04230b01aae1a172e362fb4a13af018b16472c395ad2811c", 0x18F18u, 24, "10.0.28000.1896"),
+            ("204d6d0bccfd6cd21b46ed4830a062cf5305dee6607ce3ad461c8a04283160ca", 0x1A6D8u, 8, "10.0.28000.3614"),
+            ("bfaf1a14aaf8bd2ecd95f27f3e0e8b096edef981b589d7c19d9f15ecad9ed08a", 0x1DA78u, 8, "10.0.29728.1002"),
+        };
+        foreach (var sample in arm64Samples)
+        {
+            Assert.True(HidOverGattLayouts.TryResolveBySha256(sample.Sha, out var combined));
+            Assert.Equal(sample.Rva, combined.OnReportValueChangedRva);
+            Assert.Equal(sample.Offset, combined.AddressOffset);
+            Assert.Equal(sample.Version, combined.BuildVersion);
 
-        Assert.True(HidOverGattLayouts.TryResolveBySha256(arm64Sha, System.Runtime.InteropServices.Architecture.Arm64, out var arm64Layout));
-        Assert.Equal(0x1A6D8u, arm64Layout.OnReportValueChangedRva);
-        Assert.False(HidOverGattLayouts.TryResolveBySha256(arm64Sha, System.Runtime.InteropServices.Architecture.X64, out _));
+            Assert.True(HidOverGattLayouts.TryResolveBySha256(sample.Sha, System.Runtime.InteropServices.Architecture.Arm64, out var arm64Layout));
+            Assert.Equal(sample.Rva, arm64Layout.OnReportValueChangedRva);
+            Assert.Equal(sample.Offset, arm64Layout.AddressOffset);
+            Assert.False(HidOverGattLayouts.TryResolveBySha256(sample.Sha, System.Runtime.InteropServices.Architecture.X64, out _));
+        }
 
         // Synthetic PE header checks for x64 and ARM64 + non-PE fallback.
         string x64File = CreateSyntheticPeFile(HidOverGattLayouts.PeMachineX64);

@@ -23,7 +23,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-from hogp_layout_tool import IMAGE_FILE_MACHINE_AMD64, TARGET_FILE, load_winbindex, msdl_candidate_urls
+from hogp_layout_tool import ARCH_MACHINES, IMAGE_FILE_MACHINE_AMD64, TARGET_FILE, load_winbindex, msdl_candidate_urls
 
 
 def grab(cache: Path, item: tuple[str, str, str]) -> tuple[str, str, str, str | None, bool]:
@@ -49,15 +49,17 @@ def main() -> int:
     parser.add_argument("--cache", type=Path,
                         default=Path(tempfile.gettempdir()) / "hogp-layout-cache")
     parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--arch", choices=("x64", "arm64"), default="x64", help="target PE architecture")
     parser.add_argument("--insider", action="store_true", help="harvest the Winbindex Insider dataset")
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
 
+    target_machine = ARCH_MACHINES[args.arch]
     index = load_winbindex(args.cache, insider=args.insider)
     items = []
     for sha, entry in index.items():
         fi = entry["fileInfo"]
-        if fi.get("machineType", IMAGE_FILE_MACHINE_AMD64) != IMAGE_FILE_MACHINE_AMD64:
+        if fi.get("machineType", IMAGE_FILE_MACHINE_AMD64) != target_machine:
             continue
         urls = msdl_candidate_urls(fi)
         if urls:
