@@ -440,6 +440,7 @@ public sealed class UsbIpKeyboard : IUsbKeyboardSender, IDisposable
         var keyboard = _keyboard;
         var context = _context;
         _keyboard = null;
+        _devicePath = null;
         _context = null;
         try
         {
