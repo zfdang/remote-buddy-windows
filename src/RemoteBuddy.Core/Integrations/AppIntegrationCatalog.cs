@@ -96,11 +96,15 @@ public static class AppIntegrationCatalog
         return ScoreComposer(profile, automationId, name);
     }
 
-    public static int ScoreComposer(ComposerFocusProfile profile, string automationId, string name)
+    public static int ScoreComposer(ComposerFocusProfile profile, string automationId, string name) =>
+        ScoreComposer(profile, automationId, name, helpText: null);
+
+    public static int ScoreComposer(ComposerFocusProfile profile, string automationId, string name, string? helpText)
     {
         string key = Normalize(automationId);
         string label = Normalize(name);
-        if (IsExcluded(key) || IsExcluded(label)) return 0;
+        string helpLabel = Normalize(helpText ?? string.Empty);
+        if (IsExcluded(key) || IsExcluded(label) || IsExcluded(helpLabel)) return 0;
 
         if (CommonComposerAutomationIds.Contains(key) ||
             profile.AutomationIds.Contains(key, StringComparer.Ordinal))
@@ -108,15 +112,19 @@ public static class AppIntegrationCatalog
             return 2;
         }
 
-        if (CommonComposerLabels.Contains(label) ||
-            profile.ExactLabels.Contains(label, StringComparer.Ordinal) ||
-            profile.LabelPrefixes.Any(prefix => label.StartsWith(prefix, StringComparison.Ordinal)))
+        if (MatchesComposerLabel(profile, label) ||
+            (helpLabel.Length > 0 && MatchesComposerLabel(profile, helpLabel)))
         {
             return 1;
         }
 
         return 0;
     }
+
+    private static bool MatchesComposerLabel(ComposerFocusProfile profile, string normalizedLabel) =>
+        CommonComposerLabels.Contains(normalizedLabel) ||
+        profile.ExactLabels.Contains(normalizedLabel, StringComparer.Ordinal) ||
+        profile.LabelPrefixes.Any(prefix => normalizedLabel.StartsWith(prefix, StringComparison.Ordinal));
 
     public static bool MatchesAdjacentButtons(ComposerAdjacentButtonMode mode, IEnumerable<string> buttonNames)
     {
@@ -148,5 +156,6 @@ public static class AppIntegrationCatalog
 
     private static bool IsSendOrStopButtonLabel(string label) =>
         label is "发送" or "发送消息" or "send" or "sendmessage" or
-        "停止" or "停止生成" or "stop" or "stopgenerating";
+        "提交" or "submit" or
+        "停止" or "停止生成" or "stop" or "stopgenerating" or "stopgeneration";
 }

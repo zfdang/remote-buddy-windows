@@ -1773,7 +1773,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 ActionFeedbackCenter.RecordFailure("voice_shortcut", AppLocalization.Get("Feedback_VoiceInput"), AppLocalization.Get("Feedback_Voice_ForegroundChanged"));
         }
         else if (IsVoiceLive())
+        {
+            if (result is AppFocusResult.ComposerUnavailable or AppFocusResult.TimedOut)
+            {
+                ActionFeedbackCenter.RecordFailure(
+                    "app_focus",
+                    AppLocalization.Get("Feedback_AppFocus_Title"),
+                    AppLocalization.Format("Feedback_AppFocus_Unavailable", target.DisplayName ?? target.IntegrationId));
+            }
             await StartVoiceShortcutAsync(session);
+        }
 
         bool IsVoiceLive()
         {

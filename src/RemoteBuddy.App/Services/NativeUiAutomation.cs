@@ -52,8 +52,12 @@ internal static class UiaIds
     public const int ControlTypeImage = 50006;
     public const int ControlTypeText = 50020;
     public const int ControlTypeCustom = 50025;
+    public const int ControlTypeGroup = 50026;
     public const int ControlTypeDocument = 50030;
     public const int ControlTypeWindow = 50032;
+    public const int ControlTypePane = 50033;
+
+    public const int PropertyConditionFlagsIgnoreCase = 1;
 
     public const int TreeScopeElement = 1;
     public const int TreeScopeChildren = 2;

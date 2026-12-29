@@ -243,7 +243,157 @@ public class MainViewModelTests
         Assert.False(sent.Task.IsCompleted);
         focus.Completion.SetResult((AppFocusResult)result);
         Assert.Equal(InputToolConfig.DefaultWeChatShortcut, await sent.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+        if ((AppFocusResult)result == AppFocusResult.ComposerUnavailable)
+        {
+            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            Assert.Equal("app_focus", vm.ActionFeedbackCenter.CurrentPresentation?.ActionId);
+        }
+        else
+        {
+            Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
+        }
         bluetooth.RaiseVoiceSessionEnded(1);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(UiaIds.ControlTypeWindow)]
+    [InlineData(UiaIds.ControlTypePane)]
+    [InlineData(UiaIds.ControlTypeGroup)]
+    [InlineData(UiaIds.ControlTypeCustom)]
+    public void FocusBuiltInCoordinateFallback_AcceptsUnreadableContainerWhileForeground(int? focusedType)
+    {
+        var fallback = new ComposerCoordinateFallback(0.68, 0.85, 320, 400, 100);
+        int clicks = 0;
+        var result = AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
+            integrationId: "wechat",
+            fallback: fallback,
+            checkTarget: () => null,
+            elapsed: System.Diagnostics.Stopwatch.StartNew(),
+            skipExistingInputCheck: false,
+            isEligibleWindow: () => true,
+            tryGetWindowRect: () => (0, 0, 1000, 700),
+            getDpiScale: () => 1.0,
+            isPointInTargetWindow: (_, _) => true,
+            isClickPointPermitted: (_, _) => true,
+            hasEditableFocus: () => false,
+            sendClick: (_, _) => { clicks++; return true; },
+            readFocusedElementInfo: () => (focusedType, false),
+            isTargetForeground: () => true,
+            sleepMs: _ => { });
+
+        Assert.Equal(1, clicks);
+        Assert.Equal(AppFocusResult.ComposerFocused, result);
+    }
+
+    [Fact]
+    public void FocusBuiltInCoordinateFallback_HandlesConfirmedRejectedAndPreFocusedCases()
+    {
+        var fallback = new ComposerCoordinateFallback(0.68, 0.85, 320, 400, 100);
+        int clicks = 0;
+
+        // Pre-existing editable focus returns ExistingInput without clicking.
+        var existing = AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
+            "wechat", fallback, () => null, System.Diagnostics.Stopwatch.StartNew(),
+            skipExistingInputCheck: false,
+            isEligibleWindow: () => true,
+            tryGetWindowRect: () => (0, 0, 1000, 700),
+            getDpiScale: () => 1.0,
+            isPointInTargetWindow: (_, _) => true,
+            isClickPointPermitted: (_, _) => true,
+            hasEditableFocus: () => true,
+            sendClick: (_, _) => { clicks++; return true; },
+            readFocusedElementInfo: () => (null, false),
+            isTargetForeground: () => true,
+            sleepMs: _ => { });
+        Assert.Equal(AppFocusResult.ExistingInput, existing);
+        Assert.Equal(0, clicks);
+
+        // Click followed by editable focus returns ComposerFocused.
+        int focusChecks = 0;
+        var confirmed = AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
+            "wechat", fallback, () => null, System.Diagnostics.Stopwatch.StartNew(),
+            skipExistingInputCheck: false,
+            isEligibleWindow: () => true,
+            tryGetWindowRect: () => (0, 0, 1000, 700),
+            getDpiScale: () => 1.0,
+            isPointInTargetWindow: (_, _) => true,
+            isClickPointPermitted: (_, _) => true,
+            hasEditableFocus: () => ++focusChecks >= 2,
+            sendClick: (_, _) => { clicks++; return true; },
+            readFocusedElementInfo: () => (UiaIds.ControlTypeButton, false),
+            isTargetForeground: () => true,
+            sleepMs: _ => { });
+        Assert.Equal(AppFocusResult.ComposerFocused, confirmed);
+        Assert.Equal(1, clicks);
+
+        // Non-composer interactive control (Button) fails confirmation.
+        clicks = 0;
+        var buttonFocused = AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
+            "wechat", fallback, () => null, System.Diagnostics.Stopwatch.StartNew(),
+            skipExistingInputCheck: false,
+            isEligibleWindow: () => true,
+            tryGetWindowRect: () => (0, 0, 1000, 700),
+            getDpiScale: () => 1.0,
+            isPointInTargetWindow: (_, _) => true,
+            isClickPointPermitted: (_, _) => true,
+            hasEditableFocus: () => false,
+            sendClick: (_, _) => { clicks++; return true; },
+            readFocusedElementInfo: () => (UiaIds.ControlTypeButton, false),
+            isTargetForeground: () => true,
+            sleepMs: _ => { });
+        Assert.Equal(AppFocusResult.ComposerUnavailable, buttonFocused);
+        Assert.Equal(1, clicks);
+
+        // Excluded/sensitive focused element fails confirmation even on container control type.
+        var excludedFocused = AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
+            "wechat", fallback, () => null, System.Diagnostics.Stopwatch.StartNew(),
+            skipExistingInputCheck: false,
+            isEligibleWindow: () => true,
+            tryGetWindowRect: () => (0, 0, 1000, 700),
+            getDpiScale: () => 1.0,
+            isPointInTargetWindow: (_, _) => true,
+            isClickPointPermitted: (_, _) => true,
+            hasEditableFocus: () => false,
+            sendClick: (_, _) => true,
+            readFocusedElementInfo: () => (UiaIds.ControlTypeCustom, true),
+            isTargetForeground: () => true,
+            sleepMs: _ => { });
+        Assert.Equal(AppFocusResult.ComposerUnavailable, excludedFocused);
+
+        // Guard checks reject ineligible, too-small, occluded, and sensitive hit-test points without clicking.
+        clicks = 0;
+        Assert.Equal(AppFocusResult.ComposerUnavailable, AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
+            "wechat", fallback, () => null, System.Diagnostics.Stopwatch.StartNew(), false,
+            () => false, () => (0, 0, 1000, 700), () => 1.0, (_, _) => true, (_, _) => true,
+            () => false, (_, _) => { clicks++; return true; }, () => (null, false), () => true, _ => { }));
+        Assert.Equal(AppFocusResult.ComposerUnavailable, AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
+            "wechat", fallback, () => null, System.Diagnostics.Stopwatch.StartNew(), false,
+            () => true, () => (0, 0, 200, 200), () => 1.0, (_, _) => true, (_, _) => true,
+            () => false, (_, _) => { clicks++; return true; }, () => (null, false), () => true, _ => { }));
+        Assert.Equal(AppFocusResult.ComposerUnavailable, AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
+            "wechat", fallback, () => null, System.Diagnostics.Stopwatch.StartNew(), false,
+            () => true, () => (0, 0, 1000, 700), () => 1.0, (_, _) => false, (_, _) => true,
+            () => false, (_, _) => { clicks++; return true; }, () => (null, false), () => true, _ => { }));
+        Assert.Equal(AppFocusResult.ComposerUnavailable, AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
+            "wechat", fallback, () => null, System.Diagnostics.Stopwatch.StartNew(), false,
+            () => true, () => (0, 0, 1000, 700), () => 1.0, (_, _) => true, (_, _) => false,
+            () => false, (_, _) => { clicks++; return true; }, () => (null, false), () => true, _ => { }));
+        Assert.Equal(0, clicks);
+
+        // Losing foreground after click returns ForegroundChanged / ComposerUnavailable as reported.
+        var lostForeground = AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
+            "wechat", fallback, () => null, System.Diagnostics.Stopwatch.StartNew(), false,
+            () => true, () => (0, 0, 1000, 700), () => 1.0, (_, _) => true, (_, _) => true,
+            () => false, (_, _) => true, () => (null, false), () => false, _ => { });
+        Assert.Equal(AppFocusResult.ComposerUnavailable, lostForeground);
+
+        var changedBefore = AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
+            "wechat", fallback, () => AppFocusResult.ForegroundChanged, System.Diagnostics.Stopwatch.StartNew(), false,
+            () => true, () => (0, 0, 1000, 700), () => 1.0, (_, _) => true, (_, _) => true,
+            () => false, (_, _) => true, () => (null, false), () => true, _ => { });
+        Assert.Equal(AppFocusResult.ForegroundChanged, changedBefore);
     }
 
     [Fact]

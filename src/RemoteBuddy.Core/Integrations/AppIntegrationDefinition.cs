@@ -40,6 +40,55 @@ public sealed record AppLaunchSpec(
             : [new AppLaunchTarget(ProcessNames, ExecutableNames, CandidatePaths, StartMenuKeywords)];
 }
 
+public sealed record ComposerCoordinateFallback(
+    double HorizontalRatio,
+    double VerticalRatio,
+    double MinimumWindowWidth,
+    double MinimumWindowHeight,
+    double MaximumBottomInset)
+{
+    public bool TryComputeFocusPoint(
+        int winLeft,
+        int winTop,
+        int winRight,
+        int winBottom,
+        double dpiScale,
+        out int x,
+        out int y)
+    {
+        x = 0;
+        y = 0;
+        if (!double.IsFinite(HorizontalRatio) ||
+            !double.IsFinite(VerticalRatio) ||
+            !double.IsFinite(MinimumWindowWidth) ||
+            !double.IsFinite(MinimumWindowHeight) ||
+            !double.IsFinite(MaximumBottomInset))
+        {
+            return false;
+        }
+
+        double scale = double.IsFinite(dpiScale) && dpiScale > 0 ? dpiScale : 1.0;
+        int winWidth = winRight - winLeft;
+        int winHeight = winBottom - winTop;
+        if (winWidth <= 4 || winHeight <= 4 ||
+            winWidth < MinimumWindowWidth * scale ||
+            winHeight < MinimumWindowHeight * scale)
+        {
+            return false;
+        }
+
+        double clampedH = Math.Clamp(HorizontalRatio, 0.0, 1.0);
+        double clampedV = Math.Clamp(VerticalRatio, 0.0, 1.0);
+        double bottomInset = Math.Min(winHeight * (1.0 - clampedV), MaximumBottomInset * scale);
+        int rawX = winLeft + (int)Math.Round(winWidth * clampedH);
+        int rawY = winBottom - (int)Math.Round(bottomInset);
+
+        x = Math.Clamp(rawX, winLeft + 2, winRight - 2);
+        y = Math.Clamp(rawY, winTop + 2, winBottom - 2);
+        return true;
+    }
+}
+
 public sealed record ComposerFocusProfile
 {
     public IReadOnlyList<ComposerControlKind> ScanControlKinds { get; init; } =
@@ -57,6 +106,7 @@ public sealed record ComposerFocusProfile
     public bool AllowLowerHalfWideFallback { get; init; }
     public IReadOnlyList<ComposerControlKind> FallbackControlKinds { get; init; } = [ComposerControlKind.Edit];
     public bool PreferStructuralEditRanking { get; init; }
+    public ComposerCoordinateFallback? CoordinateFallback { get; init; }
 
     public static ComposerFocusProfile Generic { get; } = new();
 }

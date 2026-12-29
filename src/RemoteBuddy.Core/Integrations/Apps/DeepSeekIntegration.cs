@@ -23,12 +23,21 @@ public sealed class DeepSeekIntegration : AppIntegrationDefinition
 
     public override ComposerFocusProfile Focus { get; } = new()
     {
-        ScanControlKinds = [ComposerControlKind.Edit],
-        ExactLabels = ["messagedeepseek", "给deepseek发送消息"],
-        LabelPrefixes = ["描述你想要构建的内容", "describewhatyouwanttobuild"],
+        ScanControlKinds = [ComposerControlKind.Edit, ComposerControlKind.Document, ComposerControlKind.Custom],
+        ExactLabels = ["messagedeepseek", "给deepseek发送消息", "向deepseek发送消息", "给deepseek发消息"],
+        LabelPrefixes =
+        [
+            "描述你想要构建的内容",
+            "describewhatyouwanttobuild",
+            "messageorrunatask",
+            "发送消息或运行任务",
+            "给deepseek发送消息",
+            "向deepseek发送消息",
+            "messagedeepseek"
+        ],
         AdjacentButtonMode = ComposerAdjacentButtonMode.AnyComposerButton,
         AllowLowerHalfWideFallback = true,
-        FallbackControlKinds = [ComposerControlKind.Edit],
+        FallbackControlKinds = [ComposerControlKind.Edit, ComposerControlKind.Document, ComposerControlKind.Custom],
         PreferStructuralEditRanking = true
     };
 }
