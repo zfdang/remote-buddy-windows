@@ -227,6 +227,41 @@ public class T1RemoteProtocolTests
         Assert.Equal((byte)7, await closeTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
     }
 
+    [Theory]
+    [InlineData("T1-Remote")]
+    [InlineData("G10_REMOTE")]
+    public async Task SecondPressStartSearch_LateHidAfterStop_DoesNotReopenMicrophone(string name)
+    {
+        using var manager = new WinRtBluetoothManager
+        {
+            ConnectedDeviceNameOverride = name,
+            StartAudioHandlerForTest = () => true,
+            TickCountProviderForTest = () => 1000L,
+            HidVoiceSearchFallbackDelayMsForTest = 5000
+        };
+        manager.SetReadyForTest();
+        manager.SetSessionStateForTest(BluetoothSessionState.Streaming, sessionId: 7);
+        manager.SendClosePacketHandlerForTest = _ =>
+        {
+            manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStop, 0]);
+            return Task.CompletedTask;
+        };
+
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeStartSearch]);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        while (manager.SessionStateForTest != BluetoothSessionState.Idle)
+            await Task.Delay(10, timeout.Token);
+
+        manager.TickCountProviderForTest = () => 1063L;
+        manager.NotifyHidVoiceSearchFallback(0, true, HidVoiceSearchSource.WudfTap);
+        Assert.False(manager.HasPendingHidVoiceSearchFallbackForTest);
+        manager.NotifyHidVoiceSearchFallback(0, false, HidVoiceSearchSource.WudfTap);
+
+        // Only one press is paired. A subsequent HID-only press must still work.
+        manager.NotifyHidVoiceSearchFallback(0, true, HidVoiceSearchSource.WudfTap);
+        Assert.True(manager.HasPendingHidVoiceSearchFallbackForTest);
+    }
+
     [Fact]
     public async Task SecondPressAudioStart_WhileStreamingOnT1_StopsVoiceSession()
     {
