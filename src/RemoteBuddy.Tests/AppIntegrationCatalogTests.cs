@@ -202,6 +202,17 @@ public class AppIntegrationCatalogTests
         Assert.Equal(0, AppIntegrationCatalog.ScoreComposer(deepseek.Focus, "", "Search messages", "Message or run a task..."));
         Assert.Equal(0, AppIntegrationCatalog.ScoreComposer(deepseek.Focus, "", "Search messages", null));
 
+        // HelpText with search wording must not exclude a composer matched by AutomationId or Name.
+        Assert.True(AppIntegrationCatalog.TryGetById("chatgpt", out var chatgpt));
+        Assert.Equal(2, AppIntegrationCatalog.ScoreComposer(chatgpt.Focus, "prompt-textarea", "", "Search or ask anything"));
+        Assert.Equal(1, AppIntegrationCatalog.ScoreComposer(deepseek.Focus, "", "Message DeepSeek", "搜索或输入消息"));
+        Assert.Equal(1, AppIntegrationCatalog.ScoreComposer(chatgpt.Focus, "", "Ask anything", "Search or ask anything"));
+        // HelpText alone with excluded wording must not match.
+        Assert.Equal(0, AppIntegrationCatalog.ScoreComposer(chatgpt.Focus, "", "", "Search chats"));
+        // Sensitive HelpText still blocks matching even when Name matches.
+        Assert.Equal(0, AppIntegrationCatalog.ScoreComposer(deepseek.Focus, "", "Message DeepSeek", "Enter your password"));
+        Assert.Equal(0, AppIntegrationCatalog.ScoreComposer(deepseek.Focus, "", "Message DeepSeek", "请输入验证码"));
+
         Assert.True(deepseek.MatchesAdjacentButtons(["Submit"]));
         Assert.True(deepseek.MatchesAdjacentButtons(["提交"]));
     }

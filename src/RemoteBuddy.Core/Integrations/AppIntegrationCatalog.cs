@@ -104,7 +104,8 @@ public static class AppIntegrationCatalog
         string key = Normalize(automationId);
         string label = Normalize(name);
         string helpLabel = Normalize(helpText ?? string.Empty);
-        if (IsExcluded(key) || IsExcluded(label) || IsExcluded(helpLabel)) return 0;
+        if (IsExcluded(key) || IsExcluded(label)) return 0;
+        if (CustomIntegrationUiaMatcher.ContainsSensitiveTerms(helpText)) return 0;
 
         if (CommonComposerAutomationIds.Contains(key) ||
             profile.AutomationIds.Contains(key, StringComparer.Ordinal))
@@ -113,7 +114,7 @@ public static class AppIntegrationCatalog
         }
 
         if (MatchesComposerLabel(profile, label) ||
-            (helpLabel.Length > 0 && MatchesComposerLabel(profile, helpLabel)))
+            (helpLabel.Length > 0 && !IsExcluded(helpLabel) && MatchesComposerLabel(profile, helpLabel)))
         {
             return 1;
         }

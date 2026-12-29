@@ -489,11 +489,7 @@ internal sealed partial class AppComposerFocus
                 if (focused.CurrentIsKeyboardFocusable == 0)
                     return false;
 
-                string? ariaRole = focused.CurrentAriaRole?.Trim();
-                return !string.IsNullOrEmpty(ariaRole) &&
-                       (string.Equals(ariaRole, "textbox", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(ariaRole, "searchbox", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(ariaRole, "combobox", StringComparison.OrdinalIgnoreCase));
+                return IsEditableAriaRole(focused.CurrentAriaRole);
             }
         }
         catch (COMException)

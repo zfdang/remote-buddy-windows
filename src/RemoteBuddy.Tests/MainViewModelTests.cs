@@ -92,6 +92,7 @@ public class MainViewModelTests
         public CancellationToken Token { get; private set; }
         public bool Foreground { get; set; } = true;
         public CapturedForegroundApp? CapturedForeground { get; set; }
+        public CustomIntegrationInputTarget? CustomTarget { get; set; }
         public bool FocusEnabled { get; set; } = true;
         public int CaptureCount { get; private set; }
         public int FocusCallCount { get; private set; }
@@ -103,7 +104,7 @@ public class MainViewModelTests
         }
 
         public AppFocusTarget? Capture(AppConfig config) =>
-            FocusEnabled ? Target : null;
+            FocusEnabled ? (CustomTarget != null ? Target with { CustomTarget = CustomTarget } : Target) : null;
 
         public AppFocusTarget? ResolveFocusTarget(CapturedForegroundApp foreground, AppConfig config)
         {
@@ -256,6 +257,73 @@ public class MainViewModelTests
     }
 
     [Theory]
+    [InlineData("textbox", true)]
+    [InlineData("searchbox", true)]
+    [InlineData("combobox", true)]
+    [InlineData(" TextBox ", true)]
+    [InlineData("SEARCHBOX", true)]
+    [InlineData("button", false)]
+    [InlineData("region", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsEditableAriaRole_MatchesUnifiedEditableRoles(string? role, bool expected)
+    {
+        Assert.Equal(expected, AppComposerFocus.IsEditableAriaRole(role));
+    }
+
+    [Theory]
+    [InlineData((int)AppFocusResult.ComposerUnavailable, false, "录制自定义位置")]
+    [InlineData((int)AppFocusResult.ComposerUnavailable, true, "重新录制")]
+    [InlineData((int)AppFocusResult.TimedOut, false, "超时")]
+    [InlineData((int)AppFocusResult.TimedOut, true, "超时")]
+    public async Task AppIntegration_FocusFailureReportsDistinctHudMessage(int result, bool isCustom, string expectedSnippet)
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-focus-hud-{Guid.NewGuid():N}.json"));
+        var customTarget = isCustom
+            ? new CustomIntegrationInputTarget
+            {
+                Kind = CustomIntegrationTargetKind.WindowCoordinate,
+                Coordinate = new CustomIntegrationCoordinateTarget
+                {
+                    HorizontalRatio = 0.5,
+                    VerticalRatio = 0.85,
+                    BottomInset = 80
+                }
+            }
+            : null;
+        if (isCustom)
+        {
+            Assert.True(AppIntegrationPolicy.SaveRecordedCustomFocusTarget(config.Current, AppIntegrationEntry.CatalogId("chatgpt"), customTarget!));
+        }
+        else
+        {
+            AppIntegrationPolicy.SetFocusMode(config.Current, AppIntegrationEntry.CatalogId("chatgpt"), AppFocusMode.BuiltIn);
+        }
+
+        var bluetooth = new TestBluetoothManager();
+        var focus = new FakeAppComposerFocus
+        {
+            CustomTarget = customTarget
+        };
+        var sent = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fakeUsb = new FakeUsbKeyboardSender { OnDown = shortcut => sent.TrySetResult(shortcut) };
+        using var vm = new MainViewModel(config, bluetooth)
+        {
+            AppComposerFocusForTest = focus,
+            IsAdministratorForTest = () => true,
+            UsbKeyboardForTest = fakeUsb
+        };
+
+        bluetooth.RaiseVoiceSessionStarted(1);
+        focus.Completion.SetResult((AppFocusResult)result);
+        Assert.Equal(InputToolConfig.DefaultWeChatShortcut, await sent.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+        Assert.Equal("app_focus", vm.ActionFeedbackCenter.CurrentPresentation?.ActionId);
+        Assert.Contains(expectedSnippet, vm.ActionFeedbackCenter.CurrentPresentation?.Message);
+        bluetooth.RaiseVoiceSessionEnded(1);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData(0)]
     [InlineData(UiaIds.ControlTypeWindow)]
@@ -276,7 +344,7 @@ public class MainViewModelTests
             tryGetWindowRect: () => (0, 0, 1000, 700),
             getDpiScale: () => 1.0,
             isPointInTargetWindow: (_, _) => true,
-            isClickPointPermitted: (_, _) => true,
+            isClickPointPermitted: (_, _) => (true, UiaIds.ControlTypePane),
             hasEditableFocus: () => false,
             sendClick: (_, _) => { clicks++; return true; },
             readFocusedElementInfo: () => (focusedType, false),
@@ -301,7 +369,7 @@ public class MainViewModelTests
             tryGetWindowRect: () => (0, 0, 1000, 700),
             getDpiScale: () => 1.0,
             isPointInTargetWindow: (_, _) => true,
-            isClickPointPermitted: (_, _) => true,
+            isClickPointPermitted: (_, _) => (true, null),
             hasEditableFocus: () => true,
             sendClick: (_, _) => { clicks++; return true; },
             readFocusedElementInfo: () => (null, false),
@@ -319,7 +387,7 @@ public class MainViewModelTests
             tryGetWindowRect: () => (0, 0, 1000, 700),
             getDpiScale: () => 1.0,
             isPointInTargetWindow: (_, _) => true,
-            isClickPointPermitted: (_, _) => true,
+            isClickPointPermitted: (_, _) => (true, UiaIds.ControlTypeEdit),
             hasEditableFocus: () => ++focusChecks >= 2,
             sendClick: (_, _) => { clicks++; return true; },
             readFocusedElementInfo: () => (UiaIds.ControlTypeButton, false),
@@ -337,7 +405,7 @@ public class MainViewModelTests
             tryGetWindowRect: () => (0, 0, 1000, 700),
             getDpiScale: () => 1.0,
             isPointInTargetWindow: (_, _) => true,
-            isClickPointPermitted: (_, _) => true,
+            isClickPointPermitted: (_, _) => (true, UiaIds.ControlTypePane),
             hasEditableFocus: () => false,
             sendClick: (_, _) => { clicks++; return true; },
             readFocusedElementInfo: () => (UiaIds.ControlTypeButton, false),
@@ -354,7 +422,7 @@ public class MainViewModelTests
             tryGetWindowRect: () => (0, 0, 1000, 700),
             getDpiScale: () => 1.0,
             isPointInTargetWindow: (_, _) => true,
-            isClickPointPermitted: (_, _) => true,
+            isClickPointPermitted: (_, _) => (true, UiaIds.ControlTypeCustom),
             hasEditableFocus: () => false,
             sendClick: (_, _) => true,
             readFocusedElementInfo: () => (UiaIds.ControlTypeCustom, true),
@@ -366,32 +434,32 @@ public class MainViewModelTests
         clicks = 0;
         Assert.Equal(AppFocusResult.ComposerUnavailable, AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
             "wechat", fallback, () => null, System.Diagnostics.Stopwatch.StartNew(), false,
-            () => false, () => (0, 0, 1000, 700), () => 1.0, (_, _) => true, (_, _) => true,
+            () => false, () => (0, 0, 1000, 700), () => 1.0, (_, _) => true, (_, _) => (true, null),
             () => false, (_, _) => { clicks++; return true; }, () => (null, false), () => true, _ => { }));
         Assert.Equal(AppFocusResult.ComposerUnavailable, AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
             "wechat", fallback, () => null, System.Diagnostics.Stopwatch.StartNew(), false,
-            () => true, () => (0, 0, 200, 200), () => 1.0, (_, _) => true, (_, _) => true,
+            () => true, () => (0, 0, 200, 200), () => 1.0, (_, _) => true, (_, _) => (true, null),
             () => false, (_, _) => { clicks++; return true; }, () => (null, false), () => true, _ => { }));
         Assert.Equal(AppFocusResult.ComposerUnavailable, AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
             "wechat", fallback, () => null, System.Diagnostics.Stopwatch.StartNew(), false,
-            () => true, () => (0, 0, 1000, 700), () => 1.0, (_, _) => false, (_, _) => true,
+            () => true, () => (0, 0, 1000, 700), () => 1.0, (_, _) => false, (_, _) => (true, null),
             () => false, (_, _) => { clicks++; return true; }, () => (null, false), () => true, _ => { }));
         Assert.Equal(AppFocusResult.ComposerUnavailable, AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
             "wechat", fallback, () => null, System.Diagnostics.Stopwatch.StartNew(), false,
-            () => true, () => (0, 0, 1000, 700), () => 1.0, (_, _) => true, (_, _) => false,
+            () => true, () => (0, 0, 1000, 700), () => 1.0, (_, _) => true, (_, _) => (false, UiaIds.ControlTypeButton),
             () => false, (_, _) => { clicks++; return true; }, () => (null, false), () => true, _ => { }));
         Assert.Equal(0, clicks);
 
         // Losing foreground after click returns ForegroundChanged / ComposerUnavailable as reported.
         var lostForeground = AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
             "wechat", fallback, () => null, System.Diagnostics.Stopwatch.StartNew(), false,
-            () => true, () => (0, 0, 1000, 700), () => 1.0, (_, _) => true, (_, _) => true,
+            () => true, () => (0, 0, 1000, 700), () => 1.0, (_, _) => true, (_, _) => (true, null),
             () => false, (_, _) => true, () => (null, false), () => false, _ => { });
         Assert.Equal(AppFocusResult.ComposerUnavailable, lostForeground);
 
         var changedBefore = AppComposerFocus.FocusBuiltInCoordinateFallbackCore(
             "wechat", fallback, () => AppFocusResult.ForegroundChanged, System.Diagnostics.Stopwatch.StartNew(), false,
-            () => true, () => (0, 0, 1000, 700), () => 1.0, (_, _) => true, (_, _) => true,
+            () => true, () => (0, 0, 1000, 700), () => 1.0, (_, _) => true, (_, _) => (true, null),
             () => false, (_, _) => true, () => (null, false), () => true, _ => { });
         Assert.Equal(AppFocusResult.ForegroundChanged, changedBefore);
     }
