@@ -548,8 +548,9 @@ public partial class RemoteDevice : ObservableObject
     public string GuideTopics => ModelType switch
     {
         RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003 => AppLocalization.Get("Devices_Topics_Xiaomi"),
-        RemoteModelType.GoogleGY3LE => AppLocalization.Get("Devices_Topics_Streamer"),
-        RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleZTKAIR57 => AppLocalization.Get("Devices_Topics_Google"),
+        RemoteModelType.GoogleGY3LE => AppLocalization.Get(IsSmartToggleMode ? "Devices_Topics_Streamer" : "Devices_Topics_StreamerHold"),
+        RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleZTKAIR57 =>
+            AppLocalization.Get(IsSmartToggleMode ? "Devices_Topics_Google" : "Devices_Topics_GoogleHold"),
         RemoteModelType.T1Remote => AppLocalization.Get("Devices_Topics_T1"),
         RemoteModelType.G10SProBT => AppLocalization.Get("Devices_Topics_G10S"),
         _ => string.Empty
@@ -559,7 +560,7 @@ public partial class RemoteDevice : ObservableObject
     public string UsageGuideTitle => Definition.GetUsageGuide().Title;
 
     [JsonIgnore]
-    public IReadOnlyList<string> UsageGuideSteps => Definition.GetUsageGuide().Steps;
+    public IReadOnlyList<string> UsageGuideSteps => Definition.GetUsageGuide(VoiceButtonMode).Steps;
 
     [JsonIgnore]
     public bool IsG9N9N => ModelType is RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleGY3LE or RemoteModelType.GoogleZTKAIR57;
@@ -688,6 +689,8 @@ public partial class RemoteDevice : ObservableObject
     partial void OnVoiceButtonModeChanged(G9N9NVoiceButtonMode value)
     {
         OnPropertyChanged(nameof(VoiceModeHelp));
+        OnPropertyChanged(nameof(GuideTopics));
+        OnPropertyChanged(nameof(UsageGuideSteps));
         OnPropertyChanged(nameof(IsSmartToggleMode));
         OnPropertyChanged(nameof(IsHoldToTalkMode));
     }

@@ -289,6 +289,8 @@
   "Devices_Topics_Xiaomi": "按住说话",
   "Devices_Topics_Google": "指示灯、收音时长与免提操作",
   "Devices_Topics_Streamer": "星标键、收音时长与免提操作",
+  "Devices_Topics_GoogleHold": "指示灯与收音时长",
+  "Devices_Topics_StreamerHold": "星标键与收音时长",
   "Devices_Topics_T1": "免提收音、飞鼠与键盘",
   "Devices_Topics_G10S": "免提收音、共用键与飞鼠",
   "Devices_GainTitle": "麦克风增益",

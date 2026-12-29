@@ -289,6 +289,8 @@
   "Devices_Topics_Xiaomi": "Hold to talk",
   "Devices_Topics_Google": "Indicator light, recording duration and hands-free use",
   "Devices_Topics_Streamer": "Star button, recording duration and hands-free use",
+  "Devices_Topics_GoogleHold": "Indicator light and recording duration",
+  "Devices_Topics_StreamerHold": "Star button and recording duration",
   "Devices_Topics_T1": "Hands-free recording, air mouse and keyboard",
   "Devices_Topics_G10S": "Hands-free recording, shared buttons and air mouse",
   "Devices_GainTitle": "Microphone gain",

@@ -49,6 +49,29 @@ public sealed class DeviceCardTests
         Assert.Equal(model != RemoteModelType.Unknown, device.HasDeviceIllustration);
     }
 
+    [Theory]
+    [InlineData(RemoteModelType.GoogleG9N9N, "Google")]
+    [InlineData(RemoteModelType.GoogleZTKAIR57, "Google")]
+    [InlineData(RemoteModelType.GoogleGY3LE, "Streamer")]
+    public void GoogleGuideTracksVoiceMode(RemoteModelType model, string topics)
+    {
+        var device = new RemoteDevice { ModelType = model };
+        var smartSteps = device.UsageGuideSteps;
+        var changes = new List<string?>();
+        device.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
+
+        device.IsHoldToTalkMode = true;
+        Assert.Contains(nameof(RemoteDevice.GuideTopics), changes);
+        Assert.Contains(nameof(RemoteDevice.UsageGuideSteps), changes);
+        Assert.Equal(AppLocalization.Get($"Devices_Topics_{topics}Hold"), device.GuideTopics);
+        Assert.Equal(smartSteps.Take(2), device.UsageGuideSteps);
+
+        device.IsSmartToggleMode = true;
+        Assert.Equal(AppLocalization.Get($"Devices_Topics_{topics}"), device.GuideTopics);
+        Assert.Equal(3, device.UsageGuideSteps.Count);
+        Assert.Equal(smartSteps, device.UsageGuideSteps);
+    }
+
     [Fact]
     public void CardsStartOpenWithIndependentDetailsAndAnArrowOnlyToggle()
     {

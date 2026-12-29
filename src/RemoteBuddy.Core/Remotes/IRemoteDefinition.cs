@@ -37,7 +37,7 @@ public interface IRemoteDefinition
     IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> NativeKeys { get; }
 
     string GetDisplayName();
-    RemoteUsageGuide GetUsageGuide();
+    RemoteUsageGuide GetUsageGuide(G9N9NVoiceButtonMode mode = G9N9NVoiceButtonMode.SmartToggle);
     string GetMappingDeviceNote();
     string? GetMappingNotice();
 
@@ -79,6 +79,7 @@ public abstract class RemoteDefinitionBase : IRemoteDefinition
 
     protected abstract string UsageGuideTitleKey { get; }
     protected abstract IReadOnlyList<string> UsageGuideStepKeys { get; }
+    protected virtual string? HandsFreeGuideStepKey => null;
 
     private static readonly IReadOnlyDictionary<RemoteButton, NativeKeyPolicy> EmptyNativeKeys =
         new Dictionary<RemoteButton, NativeKeyPolicy>();
@@ -91,9 +92,13 @@ public abstract class RemoteDefinitionBase : IRemoteDefinition
 
     public abstract string GetDisplayName();
 
-    public RemoteUsageGuide GetUsageGuide() => new(
-        AppLocalization.Get(UsageGuideTitleKey),
-        UsageGuideStepKeys.Select(AppLocalization.Get).ToArray());
+    public RemoteUsageGuide GetUsageGuide(G9N9NVoiceButtonMode mode = G9N9NVoiceButtonMode.SmartToggle)
+    {
+        IEnumerable<string> steps = UsageGuideStepKeys;
+        if (mode == G9N9NVoiceButtonMode.SmartToggle && HandsFreeGuideStepKey is { } handsFree)
+            steps = steps.Append(handsFree);
+        return new(AppLocalization.Get(UsageGuideTitleKey), steps.Select(AppLocalization.Get).ToArray());
+    }
 
     public string GetMappingDeviceNote() => AppLocalization.Get(MappingDeviceNoteKey);
 
