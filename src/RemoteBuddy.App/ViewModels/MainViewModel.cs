@@ -1972,6 +1972,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // A toggle ends with a fresh click. Allow the current repair to finish before
+        // choosing its sender, without blocking the dispatcher or holding the I/O gate.
+        if (session.TriggerMode == VoiceTriggerMode.ClickToToggle &&
+            session.Keyboard is { IsReady: false } && !_disposed)
+        {
+            _pendingVoiceEndTask = EndUsbIpVoiceShortcutAsync(session, _usbKeyboardDriver.PendingOperation);
+            return;
+        }
+
         if (_usbIpKeyboardIoGate.Wait(0))
         {
             try { EndVoiceShortcutCore(session); }
@@ -1999,11 +2008,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task EndUsbIpVoiceShortcutAsync(ActiveVoiceSession session)
+    private async Task EndUsbIpVoiceShortcutAsync(ActiveVoiceSession session, Task? repair = null)
     {
         lock (_voiceLifecycleLock) _pendingUsbVoiceEnds++;
         try
         {
+            if (repair != null) await repair.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
             await _usbIpKeyboardIoGate.WaitAsync().ConfigureAwait(false);
             try
             {
@@ -2024,7 +2034,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 ActionFeedbackCenter.RecordFailure(
                     actionId: "voice_shortcut_end",
                     actionName: AppLocalization.Get("Feedback_VoiceInputEnd"),
-                    reason: AppLocalization.Format("Feedback_Voice_EndFailed", "USB/IP"));
+                    reason: session.TriggerMode == VoiceTriggerMode.ClickToToggle
+                        ? AppLocalization.Get("Feedback_Voice_StopToggleFailed")
+                        : AppLocalization.Format("Feedback_Voice_EndFailed", "USB/IP"));
                 _usbKeyboardDriver.RefreshReadiness();
             });
         }
@@ -2054,7 +2066,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var usbKeyboard = session.Keyboard;
+        // Detaching the original controller already releases its held keys.
+        if (hold && session.Keyboard is { IsReady: false }) return;
+        var usbKeyboard = hold ? session.Keyboard : _usbKeyboardDriver.ReadyKeyboard;
         bool sent = session.UsesUsbIp
             ? usbKeyboard != null && (hold ? usbKeyboard.SendUp(session.Shortcut) : usbKeyboard.SendClick(session.Shortcut))
             : hold ? SendVoiceShortcutUpForTest(session.Shortcut) : SendVoiceShortcutClickForTest(session.Shortcut);
@@ -2068,7 +2082,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 ActionFeedbackCenter.RecordFailure(
                     actionId: "voice_shortcut_end",
                     actionName: AppLocalization.Get("Feedback_VoiceInputEnd"),
-                    reason: AppLocalization.Format("Feedback_Voice_EndFailed", backend));
+                    reason: !hold && session.UsesUsbIp
+                        ? AppLocalization.Get("Feedback_Voice_StopToggleFailed")
+                        : AppLocalization.Format("Feedback_Voice_EndFailed", backend));
                 if (session.UsesUsbIp) _usbKeyboardDriver.RefreshReadiness();
             });
         }
@@ -2076,7 +2092,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void FinishUsbKeyboardVoiceSession()
     {
-        if (_activeVoiceSession is not { UsesUsbIp: true } session) return;
+        // A delayed disconnect notification must not stop a newer session.
+        if (_activeVoiceSession is not { UsesUsbIp: true, Keyboard.IsReady: false } session) return;
         ReleaseHeldVoiceShortcut();
         _ = session.DeviceAddress == 0
             ? _bluetoothManager.StopVoiceSessionAsync()

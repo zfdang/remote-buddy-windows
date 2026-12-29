@@ -59,6 +59,7 @@
   "Feedback_Voice_UsbNotReady": "虚拟键盘未能自动激活，请查看「权限与驱动」中的状态后重试。",
   "Feedback_Voice_UsbSendFailed": "虚拟键盘未能发送语音快捷键，请检查驱动状态后重试。",
   "Feedback_Voice_SendInputFailed": "Windows 未能发送语音快捷键，请检查目标窗口权限与快捷键设置。",
+  "Feedback_Voice_StopToggleFailed": "未能发送停止快捷键，请检查语音工具是否仍在录音，必要时手动停止。",
   "Feedback_Voice_EndFailed": "{0} 未能释放语音快捷键，请检查键盘状态后重试。",
   "Feedback_Voice_AudioInactivityTimeout": "未收到遥控器语音流，输入已超时停止，若白灯常亮请等待约 15 秒自动重启后再试。",
   "Feedback_Shortcut_Unconfigured": "未设置快捷键，请在按键映射中重新配置。",

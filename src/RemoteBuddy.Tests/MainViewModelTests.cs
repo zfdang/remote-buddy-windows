@@ -2226,7 +2226,7 @@ public class MainViewModelTests
     [InlineData(TargetInputTool.WisprFlow, VoiceTriggerMode.HoldToTalk, "Ctrl+Win")]
     [InlineData(TargetInputTool.WindowsDictation, VoiceTriggerMode.ClickToToggle, "Win+H")]
     [InlineData(TargetInputTool.Custom, VoiceTriggerMode.HoldToTalk, "Ctrl+Alt+F9")]
-    public void VoiceSession_UsesUsbIpForHardwareBackedToolsAndReleasesThroughTheSameSender(
+    public void VoiceSession_PinsHeldKeysAndUsesCurrentKeyboardForStopClicks(
         TargetInputTool tool,
         VoiceTriggerMode triggerMode,
         string shortcut)
@@ -2263,14 +2263,16 @@ public class MainViewModelTests
 
             bt.RaiseVoiceSessionStarted(bt.ConnectedDeviceAddress);
             config.Current.InputTool.Tool = tool == TargetInputTool.DoubaoInput ? TargetInputTool.WeChatInput : TargetInputTool.DoubaoInput;
-            // A replacement keyboard must never receive the closing click of a previous session.
-            vm.UsbKeyboardForTest = new FakeUsbKeyboardSender();
+            var replacement = new FakeUsbKeyboardSender();
+            vm.UsbKeyboardForTest = replacement;
             bt.RaiseVoiceSessionEnded(bt.ConnectedDeviceAddress);
 
             bool hold = triggerMode == VoiceTriggerMode.HoldToTalk;
             Assert.Equal(hold ? [shortcut] : [], fakeUsb.DownCalls);
             Assert.Equal(hold ? [shortcut] : [], fakeUsb.UpCalls);
-            Assert.Equal(hold ? [] : [shortcut, shortcut], fakeUsb.ClickCalls);
+            Assert.Equal(hold ? [] : [shortcut], fakeUsb.ClickCalls);
+            Assert.Equal(hold ? [] : [shortcut], replacement.ClickCalls);
+            Assert.Empty(replacement.UpCalls);
             Assert.Empty(nativeEvents);
             Assert.False(vm.HasWarningBanner);
         }
@@ -2278,6 +2280,44 @@ public class MainViewModelTests
         {
             if (File.Exists(path)) File.Delete(path);
         }
+    }
+
+    [Theory]
+    [InlineData(VoiceTriggerMode.ClickToToggle, true)]
+    [InlineData(VoiceTriggerMode.ClickToToggle, false)]
+    [InlineData(VoiceTriggerMode.HoldToTalk, true)]
+    public async Task DisconnectDuringVoice_EndsOnceAfterRepair(VoiceTriggerMode mode, bool repaired)
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-reconnect-{Guid.NewGuid():N}.json"));
+        config.Current.InputTool.Tool = TargetInputTool.DoubaoInput;
+        config.Current.InputTool.TriggerMode = mode;
+        config.Current.InputTool.Shortcut = "RAlt";
+        var bluetooth = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 1 };
+        var first = new FakeUsbKeyboardSender();
+        var next = new FakeUsbKeyboardSender();
+        int loads = 0;
+        using var vm = new MainViewModel(config, bluetooth, executeMapping: null,
+            loadUsbKeyboard: () => ++loads == 1 ? first : repaired ? next : null,
+            isAdministrator: () => true, activateUsbKeyboard: _ => true);
+        var driver = vm.EnvironmentVm.UsbKeyboardDriver!;
+        await driver.PendingOperation;
+        bluetooth.RaiseVoiceSessionStarted(1);
+        await vm.PendingVoiceShortcutTaskForTest;
+        ActionFeedbackPresentation? failure = null;
+        vm.ActionFeedbackCenter.PresentationChanged += item =>
+        {
+            if (item?.Kind == ActionFeedbackKind.Failure) failure = item;
+        };
+        first.IsReady = false;
+        await driver.CheckAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await vm.PendingVoiceEndTaskForTest.WaitAsync(TimeSpan.FromSeconds(5));
+        bluetooth.RaiseVoiceSessionEnded(1);
+        Assert.Equal(1, bluetooth.StopVoiceSessionCount);
+        Assert.Equal(mode == VoiceTriggerMode.ClickToToggle ? ["RAlt"] : [], first.ClickCalls);
+        Assert.Equal(mode == VoiceTriggerMode.ClickToToggle && repaired ? ["RAlt"] : [], next.ClickCalls);
+        Assert.Empty(next.UpCalls);
+        if (repaired) Assert.Null(failure);
+        else Assert.Equal(AppLocalization.Get("Feedback_Voice_StopToggleFailed"), failure?.Message);
     }
 
     [Theory]
