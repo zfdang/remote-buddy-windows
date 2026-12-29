@@ -589,6 +589,64 @@ public class DiagnosticCopyTests : IDisposable
     }
 
     [Fact]
+    public void AboutPage_SeparatesHeroAndUpdatesCards_AndTogglesSponsorQrPopup()
+    {
+        Exception? threadEx = null;
+        var thread = new Thread(() =>
+        {
+            var previousLanguage = Core.Localization.AppLocalization.LanguageSetting;
+            try
+            {
+                Core.Localization.AppLocalization.SetLanguage(Core.Localization.AppLocalization.ChineseCode);
+                var resources = new System.Windows.ResourceDictionary
+                {
+                    ["PrimaryTextBrush"] = System.Windows.Media.Brushes.White,
+                    ["SecondaryTextBrush"] = System.Windows.Media.Brushes.Gray,
+                    ["CardBackgroundBrush"] = System.Windows.Media.Brushes.Black,
+                    ["BorderColorBrush"] = System.Windows.Media.Brushes.DarkGray,
+                    ["StringToVisibilityConverter"] = new App.Converters.StringToVisibilityConverter(),
+                    ["BoolToVisibilityConverter"] = new App.Converters.BoolToVisibilityConverter()
+                };
+
+                var page = new AboutPage(resources);
+                Assert.NotSame(page.HeroCard, page.UpdatesCard);
+                Assert.NotNull(page.AppHeroLogoImage.Source);
+                Assert.NotNull(page.WeChatSponsorQrImage.Source);
+                Assert.NotNull(page.AlipaySponsorQrImage.Source);
+                Assert.Null(page.ActiveSponsorQr);
+
+                page.ToggleSponsorQr("wechat");
+                Assert.Equal("wechat", page.ActiveSponsorQr);
+                Assert.Equal("微信支付", page.SponsorPopupTitle.Text);
+                Assert.NotNull(page.SponsorPopupImage.Source);
+
+                page.ToggleSponsorQr("alipay");
+                Assert.Equal("alipay", page.ActiveSponsorQr);
+                Assert.Equal("支付宝", page.SponsorPopupTitle.Text);
+                Assert.NotNull(page.SponsorPopupImage.Source);
+
+                page.ToggleSponsorQr("alipay");
+                Assert.Null(page.ActiveSponsorQr);
+                Assert.False(page.SponsorQrPopup.IsOpen);
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+            finally
+            {
+                Core.Localization.AppLocalization.SetLanguage(previousLanguage);
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (threadEx != null) throw threadEx;
+    }
+
+    [Fact]
     public void AboutViewModel_OpenNewRemoteProbe_AndMainViewModel_SuspendResumeLifecycle()
     {
         bool probeRequested = false;

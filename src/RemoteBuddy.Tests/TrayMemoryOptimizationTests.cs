@@ -1097,11 +1097,17 @@ public class TrayMemoryOptimizationTests
                 };
 
                 var page = new AboutPage(resources);
-                var image = FindVisualChild<Image>(page);
-                Assert.NotNull(image);
-                var bitmap = Assert.IsType<BitmapImage>(image!.Source);
-                Assert.Equal(104, bitmap.DecodePixelWidth);
-                Assert.True(bitmap.PixelWidth <= 104, $"Expected downsampled app icon width <= 104, got {bitmap.PixelWidth}");
+                var logoBitmap = Assert.IsType<BitmapImage>(page.AppHeroLogoImage.Source);
+                Assert.Equal(168, logoBitmap.DecodePixelWidth);
+                Assert.True(logoBitmap.PixelWidth <= 168, $"Expected downsampled app icon width <= 168, got {logoBitmap.PixelWidth}");
+
+                var weChatBitmap = Assert.IsType<BitmapImage>(page.WeChatSponsorQrImage.Source);
+                Assert.Equal(224, weChatBitmap.DecodePixelWidth);
+                Assert.True(weChatBitmap.PixelWidth <= 224, $"Expected downsampled WeChat QR width <= 224, got {weChatBitmap.PixelWidth}");
+
+                var alipayBitmap = Assert.IsType<BitmapImage>(page.AlipaySponsorQrImage.Source);
+                Assert.Equal(224, alipayBitmap.DecodePixelWidth);
+                Assert.True(alipayBitmap.PixelWidth <= 224, $"Expected downsampled Alipay QR width <= 224, got {alipayBitmap.PixelWidth}");
             }
             catch (Exception ex)
             {
