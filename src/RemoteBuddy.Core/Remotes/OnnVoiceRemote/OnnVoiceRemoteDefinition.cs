@@ -170,7 +170,7 @@ public sealed class OnnVoiceRemoteDefinition : RemoteDefinitionBase
         AddDefaultMapping(list, RemoteButton.Left, ButtonAction.ArrowLeft);
         AddDefaultMapping(list, RemoteButton.Right, ButtonAction.ArrowRight);
         AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, ButtonAction.DeleteLine);
-        AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView);
+        AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView, ButtonAction.CycleVoiceInputMode);
         AddDefaultMapping(list, RemoteButton.LiveTv, ButtonAction.OpenCommonPhrases);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.VolumeDown, ButtonAction.VolumeDown);
