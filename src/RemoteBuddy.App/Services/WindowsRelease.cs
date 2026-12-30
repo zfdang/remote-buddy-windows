@@ -232,7 +232,9 @@ internal sealed record WindowsRelease(
         if (site is null) return github;
         if (site.HasDigestConflict) return site;
 
-        if (github is not null && string.Equals(github.Tag, site.Tag, StringComparison.OrdinalIgnoreCase))
+        if (github is not null &&
+            string.Equals(github.PackageArch, site.PackageArch, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(github.Tag, site.Tag, StringComparison.OrdinalIgnoreCase))
         {
             if (site.Sha256 is not null && github.Sha256 is not null &&
                 !string.Equals(site.Sha256, github.Sha256, StringComparison.OrdinalIgnoreCase))

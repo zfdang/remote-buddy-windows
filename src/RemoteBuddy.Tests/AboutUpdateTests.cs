@@ -810,6 +810,11 @@ public class AboutUpdateTests
         var signedArm64 = ghArm64 with { Signature = sig, TrustedPublicKeys = pubKeys };
         Assert.True(signedArm64.HasVerifiedSignature);
         Assert.True(signedArm64.CanInstall);
+        var x64 = WindowsRelease.ParseGitHubRelease(ghRelease.RootElement, "x64");
+        var site = arm64Release with { Sha256 = SampleSha256, Signature = sig, TrustedPublicKeys = pubKeys };
+        var merged = WindowsRelease.MergeOfficialWithGitHubBackup(site, x64);
+        Assert.Equal(WindowsRelease.GetGitHubPackageDownloadUrl(tag, "arm64"), merged!.BackupDownloadUrl);
+        Assert.True(merged.CanInstall);
     }
 
     [Fact]

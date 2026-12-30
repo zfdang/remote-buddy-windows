@@ -202,7 +202,7 @@ public class AppSelfUpdaterTests
         File.WriteAllText(targetDll, "old-gadget-dll");
         byte[] newDllBytes = Encoding.UTF8.GetBytes("new-gadget-dll");
 
-        string zipPath = Path.Combine(jobDir, $"Remote_Buddy_Windows_{tag}_x64.zip");
+        string zipPath = Path.Combine(jobDir, WindowsRelease.GetPackageFileName(tag, WindowsRelease.CurrentPackageArch));
         using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
         {
             var exeEntry = archive.CreateEntry(UpdatePackageApplier.ExeFileName, CompressionLevel.NoCompression);
@@ -218,6 +218,7 @@ public class AppSelfUpdaterTests
         var job = new AppSelfUpdater.UpdateJob
         {
             Tag = tag,
+            PackageArch = WindowsRelease.CurrentPackageArch,
             ZipPath = zipPath,
             Sha256 = sha,
             Signature = signature,
@@ -286,7 +287,7 @@ public class AppSelfUpdaterTests
         string tempRoot = CreateTempDirectory();
         string jobDir = Path.Combine(tempRoot, "v26-12-23.396");
         Directory.CreateDirectory(jobDir);
-        string zipPath = Path.Combine(jobDir, "Remote_Buddy_Windows_v26-12-23.396_x64.zip");
+        string zipPath = Path.Combine(jobDir, WindowsRelease.GetPackageFileName("v26-12-23.396", WindowsRelease.CurrentPackageArch));
         string jobPath = Path.Combine(jobDir, AppSelfUpdater.JobFileName);
         string installDir = Path.Combine(tempRoot, "install");
         string resultDir = Path.Combine(tempRoot, "RemoteBuddy");
@@ -298,6 +299,7 @@ public class AppSelfUpdaterTests
             AppSelfUpdater.UpdateJob CreateValidJob() => new()
             {
                 Tag = "v26-12-23.396",
+                PackageArch = WindowsRelease.CurrentPackageArch,
                 ZipPath = zipPath,
                 Sha256 = validSha,
                 Signature = CreateDummySignature(),
@@ -335,7 +337,7 @@ public class AppSelfUpdaterTests
 
             var outsideTemp = CreateValidJob();
             outsideTemp.TempDirectory = tempRoot + "-evil";
-            outsideTemp.ZipPath = Path.Combine(outsideTemp.TempDirectory, "Remote_Buddy_Windows_v26-12-23.396_x64.zip");
+            outsideTemp.ZipPath = Path.Combine(outsideTemp.TempDirectory, WindowsRelease.GetPackageFileName("v26-12-23.396", WindowsRelease.CurrentPackageArch));
             Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(outsideTemp, jobPath, tempRoot));
 
             var mismatchedJobPath = CreateValidJob();
@@ -347,7 +349,7 @@ public class AppSelfUpdaterTests
             Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(wrongZipName, jobPath, tempRoot));
 
             var outsideZip = CreateValidJob();
-            outsideZip.ZipPath = Path.Combine(tempRoot, "Remote_Buddy_Windows_v26-12-23.396_x64.zip");
+            outsideZip.ZipPath = Path.Combine(tempRoot, WindowsRelease.GetPackageFileName("v26-12-23.396", WindowsRelease.CurrentPackageArch));
             Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(outsideZip, jobPath, tempRoot));
 
             var badResultName = CreateValidJob();
@@ -358,11 +360,10 @@ public class AppSelfUpdaterTests
             badResultParent.ResultPath = Path.Combine(tempRoot, AppSelfUpdater.ResultFileName);
             Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(badResultParent, jobPath, tempRoot));
 
-            var validArm64 = CreateValidJob();
-            validArm64.PackageArch = "arm64";
-            validArm64.ZipPath = Path.Combine(jobDir, "Remote_Buddy_Windows_v26-12-23.396_arm64.zip");
-            AppSelfUpdater.ValidateJob(validArm64, jobPath, tempRoot, expectedPackageArch: "arm64");
-            Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(validArm64, jobPath, tempRoot, expectedPackageArch: "x64"));
+            var wrongArch = CreateValidJob();
+            wrongArch.PackageArch = WindowsRelease.CurrentPackageArch == "x64" ? "arm64" : "x64";
+            wrongArch.ZipPath = Path.Combine(jobDir, WindowsRelease.GetPackageFileName(wrongArch.Tag, wrongArch.PackageArch));
+            Assert.Throws<InvalidDataException>(() => AppSelfUpdater.ValidateJob(wrongArch, jobPath, tempRoot));
 
             var badArch = CreateValidJob();
             badArch.PackageArch = "x86";
@@ -476,7 +477,7 @@ public class AppSelfUpdaterTests
         string nonExistentInstallDir = Path.Combine(profileDir, "missing-install");
         Directory.CreateDirectory(jobDir);
 
-        string zipPath = Path.Combine(jobDir, $"Remote_Buddy_Windows_{tag}_x64.zip");
+        string zipPath = Path.Combine(jobDir, WindowsRelease.GetPackageFileName(tag, WindowsRelease.CurrentPackageArch));
         File.WriteAllText(zipPath, "corrupted-zip-content");
         string jobPath = Path.Combine(jobDir, AppSelfUpdater.JobFileName);
         string resultDir = Path.Combine(profileDir, "RemoteBuddy");
@@ -486,6 +487,7 @@ public class AppSelfUpdaterTests
         var job = new AppSelfUpdater.UpdateJob
         {
             Tag = tag,
+            PackageArch = WindowsRelease.CurrentPackageArch,
             ZipPath = zipPath,
             Sha256 = new string('b', 64),
             Signature = CreateDummySignature(),
@@ -534,7 +536,7 @@ public class AppSelfUpdaterTests
         string targetExe = Path.Combine(installDir, UpdatePackageApplier.ExeFileName);
         File.WriteAllBytes(targetExe, [.. validIdentityExe, .. Encoding.UTF8.GetBytes("previous-build")]);
 
-        string zipPath = Path.Combine(jobDir, $"Remote_Buddy_Windows_{tag}_x64.zip");
+        string zipPath = Path.Combine(jobDir, WindowsRelease.GetPackageFileName(tag, WindowsRelease.CurrentPackageArch));
         using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
         {
             var entry = archive.CreateEntry(UpdatePackageApplier.ExeFileName);
@@ -551,6 +553,7 @@ public class AppSelfUpdaterTests
         var job = new AppSelfUpdater.UpdateJob
         {
             Tag = tag,
+            PackageArch = WindowsRelease.CurrentPackageArch,
             ZipPath = zipPath,
             Sha256 = sha,
             Signature = signature,
@@ -625,7 +628,7 @@ public class AppSelfUpdaterTests
         string targetDll = Path.Combine(installDir, FridaGadgetAssets.DllFileName);
         File.WriteAllText(targetDll, "old-gadget-dll");
 
-        string zipPath = Path.Combine(jobDir, $"Remote_Buddy_Windows_{tag}_x64.zip");
+        string zipPath = Path.Combine(jobDir, WindowsRelease.GetPackageFileName(tag, WindowsRelease.CurrentPackageArch));
         using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
         {
             var exeEntry = archive.CreateEntry(UpdatePackageApplier.ExeFileName, CompressionLevel.NoCompression);
@@ -641,6 +644,7 @@ public class AppSelfUpdaterTests
         var job = new AppSelfUpdater.UpdateJob
         {
             Tag = tag,
+            PackageArch = WindowsRelease.CurrentPackageArch,
             ZipPath = zipPath,
             Sha256 = sha,
             Signature = signature,
@@ -696,7 +700,7 @@ public class AppSelfUpdaterTests
         File.WriteAllText(targetDll, "old-gadget-dll");
         byte[] upgradedGadgetBytes = Encoding.UTF8.GetBytes("upgraded-frida-gadget-payload-for-future-release");
 
-        string zipPath = Path.Combine(jobDir, $"Remote_Buddy_Windows_{tag}_x64.zip");
+        string zipPath = Path.Combine(jobDir, WindowsRelease.GetPackageFileName(tag, WindowsRelease.CurrentPackageArch));
         using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
         {
             var exeEntry = archive.CreateEntry(UpdatePackageApplier.ExeFileName, CompressionLevel.NoCompression);
@@ -712,6 +716,7 @@ public class AppSelfUpdaterTests
         var job = new AppSelfUpdater.UpdateJob
         {
             Tag = tag,
+            PackageArch = WindowsRelease.CurrentPackageArch,
             ZipPath = zipPath,
             Sha256 = sha,
             Signature = signature,
@@ -766,7 +771,7 @@ public class AppSelfUpdaterTests
         string targetDll = Path.Combine(installDir, FridaGadgetAssets.DllFileName);
         File.WriteAllText(targetDll, "old-gadget-dll");
 
-        string zipPath = Path.Combine(jobDir, $"Remote_Buddy_Windows_{tag}_x64.zip");
+        string zipPath = Path.Combine(jobDir, WindowsRelease.GetPackageFileName(tag, WindowsRelease.CurrentPackageArch));
         using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
         {
             var exeEntry = archive.CreateEntry(UpdatePackageApplier.ExeFileName, CompressionLevel.NoCompression);
@@ -783,6 +788,7 @@ public class AppSelfUpdaterTests
         var job = new AppSelfUpdater.UpdateJob
         {
             Tag = tag,
+            PackageArch = WindowsRelease.CurrentPackageArch,
             ZipPath = zipPath,
             Sha256 = sha,
             Signature = signature,

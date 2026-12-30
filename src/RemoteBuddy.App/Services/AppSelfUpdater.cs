@@ -232,6 +232,8 @@ internal sealed class AppSelfUpdater
     internal async Task DownloadAndRestartAsync(
         WindowsRelease release, IProgress<double>? progress, CancellationToken cancellationToken)
     {
+        if (WindowsRelease.NormalizePackageArch(release.PackageArch) != WindowsRelease.CurrentPackageArch)
+            throw new InvalidDataException("Update package architecture does not match the running process.");
         if (!release.CanInstall)
             throw new InvalidDataException("The release does not provide a verifiable download.");
 
@@ -295,14 +297,12 @@ internal sealed class AppSelfUpdater
     internal static void ValidateJob(
         UpdateJob job,
         string jobPath,
-        string? tempRootOverride = null,
-        string? expectedPackageArch = null)
+        string? tempRootOverride = null)
     {
         if (WindowsRelease.ParseVersion(job.Tag) is null)
             throw new InvalidDataException("Invalid update job tag.");
         string packageArch = WindowsRelease.NormalizePackageArch(job.PackageArch);
-        if (expectedPackageArch != null &&
-            !string.Equals(packageArch, WindowsRelease.NormalizePackageArch(expectedPackageArch), StringComparison.Ordinal))
+        if (packageArch != WindowsRelease.CurrentPackageArch)
         {
             throw new InvalidDataException("Update job package architecture does not match the running process.");
         }
