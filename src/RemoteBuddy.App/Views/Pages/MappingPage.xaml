@@ -281,19 +281,23 @@
                     </Grid>
                 </Border>
                 <controls:DetailHeaderPanel Grid.Row="1" Margin="0,12">
-                    <ComboBox ItemsSource="{Binding CurrentMappings}" SelectedValuePath="Button" SelectedValue="{Binding EditorKey, Mode=TwoWay}"
-                              MinWidth="122" MaxWidth="210" Height="40" FontSize="18" FontWeight="SemiBold"
-                              AutomationProperties.Name="{resources:Loc Mapping_Key}" VerticalContentAlignment="Center">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate>
-                                <DockPanel>
-                                    <ContentControl Content="{Binding ButtonIcon}" Width="26" Height="22" Margin="0,0,5,0"
-                                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
-                                    <TextBlock Text="{Binding ButtonName}" TextTrimming="CharacterEllipsis"/>
-                                </DockPanel>
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
+                    <DockPanel>
+                        <controls:MappingOverrideBadge DockPanel.Dock="Right" Margin="6,0,0,0"
+                            Visibility="{Binding ShowEditorOverrideBadge, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                        <ComboBox ItemsSource="{Binding CurrentMappings}" SelectedValuePath="Button" SelectedValue="{Binding EditorKey, Mode=TwoWay}"
+                                  MinWidth="122" MaxWidth="210" Height="40" FontSize="18" FontWeight="SemiBold"
+                                  AutomationProperties.Name="{resources:Loc Mapping_Key}" VerticalContentAlignment="Center">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <ContentControl Content="{Binding ButtonIcon}" Width="26" Height="22" Margin="0,0,5,0"
+                                                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
+                                        <TextBlock Text="{Binding ButtonName}" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </DockPanel>
                     <Button x:Name="RestoreButton" HorizontalAlignment="Right"
                             Content="{Binding RestoreSummary}" ToolTip="{Binding RestoreSummary}" ToolTipService.ShowOnDisabled="True"
                             Command="{Binding RestoreDefaultActionCommand}" VerticalAlignment="Center"

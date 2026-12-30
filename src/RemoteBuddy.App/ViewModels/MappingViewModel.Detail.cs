@@ -219,6 +219,7 @@ public partial class MappingViewModel
     {
         OnPropertyChanged(nameof(ShowOverview));
         OnPropertyChanged(nameof(EditorKey));
+        OnPropertyChanged(nameof(ShowEditorOverrideBadge));
         OnPropertyChanged(nameof(DetailDescription));
         OnPropertyChanged(nameof(DisabledDescription));
         OnPropertyChanged(nameof(GestureTabs));

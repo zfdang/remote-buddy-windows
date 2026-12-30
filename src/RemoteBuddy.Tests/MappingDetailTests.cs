@@ -33,6 +33,29 @@ public sealed class MappingDetailTests : IDisposable
     }
 
     [Fact]
+    public void GlobalBadgeTracksOtherGesturesAndDisappearsInAppScope()
+    {
+        const RemoteButton button = RemoteButton.YouTube;
+        Assert.False(_vm.ShowsGlobalOverrideBadge(button));
+        _vm.AddApplicationMapping(@"C:\Apps\demo.exe");
+        _vm.BeginEdit(button, ButtonTrigger.DoubleClick);
+        _vm.SelectAction(ButtonAction.Copy);
+        Assert.True(_vm.DiffersFromDefaultMapping(button, ButtonTrigger.DoubleClick));
+        Assert.False(_vm.ShowEditorOverrideBadge);
+
+        var app = _vm.SelectedApplicationScope;
+        _vm.SelectedApplicationScope = _vm.ApplicationScopes[0];
+        _vm.BeginEdit(button, ButtonTrigger.SingleClick);
+        Assert.True(_vm.ShowsGlobalOverrideBadge(button));
+        Assert.True(_vm.ShowEditorOverrideBadge);
+        Assert.False(_vm.ShowsGlobalOverrideBadge(RemoteButton.Back));
+        _vm.SelectedApplicationScope = app;
+        Assert.False(_vm.ShowEditorOverrideBadge);
+        _vm.RemoveApplicationMapping();
+        Assert.False(_vm.ShowsGlobalOverrideBadge(button));
+    }
+
+    [Fact]
     public void VoiceModeChoiceIsSearchableAndSavesTheNumberedAction()
     {
         var config = new ConfigService(_path);

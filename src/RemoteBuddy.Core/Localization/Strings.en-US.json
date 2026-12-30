@@ -665,6 +665,7 @@
   "Mapping_SelectAppFilter_Exe": "Applications (*.exe)|*.exe",
   "Mapping_ResetConfirmTitle": "Reset All Defaults?",
   "Mapping_ResetConfirmMsg": "Reset all button actions on \"{0}\" to factory defaults? Recorded custom shortcuts will be cleared. This cannot be undone.",
+  "Canvas_GlobalOverrideTip": "Some apps override the global mapping for this button.",
   "Canvas_OverrideTip": "App-specific mapping differs from Global Mapping",
   "Canvas_DiffersFromDefault": "Differs from Global Mapping",
   "Canvas_VoiceBadge": "Voice Trigger",

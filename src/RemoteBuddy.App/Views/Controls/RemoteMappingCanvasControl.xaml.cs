@@ -430,7 +430,13 @@ public partial class RemoteMappingCanvasControl : UserControl
         icon.Width = 18;
         icon.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(icon);
-        if (hasOverride)
+        if (_vm?.ShowsGlobalOverrideBadge(button) == true)
+        {
+            var badge = new MappingOverrideBadge();
+            DockPanel.SetDock(badge, Dock.Right);
+            header.Children.Add(badge);
+        }
+        else if (hasOverride)
         {
             var marker = new Ellipse
             {
