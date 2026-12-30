@@ -25,6 +25,11 @@ public readonly record struct WudfInjectResult(
     int Win32Error = 0,
     string? ActualHash = null)
 {
+    internal static WudfInjectResult ArchitectureCheckFailure(int win32Error) =>
+        win32Error == 0
+            ? new(WudfInjectResultKind.Skipped, "target_arch_mismatch")
+            : new(WudfInjectResultKind.Failed, "target_arch_check_failed", win32Error);
+
     public bool Succeeded => Kind is WudfInjectResultKind.Injected or WudfInjectResultKind.AlreadyLoaded;
 }
 
@@ -214,7 +219,7 @@ public static class WudfHostInjector
 
             if (!TryVerifyTargetHostArchitecture(hostPid, out int archErr))
             {
-                return new(WudfInjectResultKind.Skipped, "target_arch_mismatch", archErr);
+                return WudfInjectResult.ArchitectureCheckFailure(archErr);
             }
 
             string expectedRuntimeDir = Path.GetFullPath(GetRuntimeDirectory(hostPid));

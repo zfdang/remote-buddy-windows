@@ -24,6 +24,25 @@ namespace RemoteBuddy.Tests;
 
 public class WudfHidTapTests
 {
+    [Theory]
+    [InlineData(0, WudfInjectResultKind.Skipped, "target_arch_mismatch")]
+    [InlineData(5, WudfInjectResultKind.Failed, "target_arch_check_failed")]
+    [InlineData(87, WudfInjectResultKind.Failed, "target_arch_check_failed")]
+    public void ArchitectureCheckFailure_OnlyMismatchSuggestsNativeBuild(
+        int error, WudfInjectResultKind expectedKind, string expectedReason)
+    {
+        var result = WudfInjectResult.ArchitectureCheckFailure(error);
+        Assert.Equal(expectedKind, result.Kind);
+        Assert.Equal(expectedReason, result.Reason);
+        Assert.Equal(error, result.Win32Error);
+        string hint = EnvironmentViewModel.ResolveWudfReasonGuidance(result.Reason);
+        string mismatchHint = AppLocalization.Get("Env_Wudf_Hint_ArchMismatch");
+        if (error == 0)
+            Assert.Equal(mismatchHint, hint);
+        else
+            Assert.NotEqual(mismatchHint, hint);
+    }
+
     [Fact]
     public void HidOverGattLayouts_ContainsAllVerifiedEntriesWithoutPdbFallback()
     {
