@@ -430,6 +430,38 @@ public class CustomApplicationIntegrationTests
     }
 
     [Fact]
+    public void IntegrationRows_ExpandOneAtATimeAndRevealNewApps()
+    {
+        string path = CreateTempConfigPath();
+        try
+        {
+            using var vm = new AppIntegrationViewModel(new ConfigService(path));
+            Assert.All(vm.Entries, entry => Assert.False(entry.IsExpanded));
+            var first = vm.Entries[0];
+            var second = vm.Entries[1];
+            first.IsExpanded = true;
+            second.IsExpanded = true;
+            Assert.False(first.IsExpanded);
+            Assert.True(second.IsExpanded);
+            second.IsExpanded = false;
+            Assert.All(vm.Entries, entry => Assert.False(entry.IsExpanded));
+
+            first.IsExpanded = true;
+            Assert.True(vm.AddCustomApp("NotesTest", "NotesTest", @"C:\NotesTest.exe"));
+            var added = Assert.Single(vm.Entries, entry => entry.IsExpanded);
+            Assert.Equal("NotesTest", added.DisplayName);
+            vm.RefreshLocalization();
+            Assert.True(added.IsExpanded);
+            vm.RemoveIntegration(added);
+            Assert.All(vm.Entries, entry => Assert.False(entry.IsExpanded));
+        }
+        finally
+        {
+            CleanupConfigPath(path);
+        }
+    }
+
+    [Fact]
     public async Task ViewModel_UnifiedCatalogCustomFocusAndUserAppWorkflow()
     {
         string path = CreateTempConfigPath();
@@ -467,6 +499,7 @@ public class CustomApplicationIntegrationTests
             // 3. Catalog app can record a custom focus target directly on its unified entry
             var weChat = vm.Entries.First(e => e.Id == AppIntegrationEntry.CatalogId("wechat"));
             Assert.Equal(AppFocusMode.BuiltIn, weChat.FocusMode);
+            Assert.Equal(AppLocalization.Get("AppInt_Focus_Mode_BuiltIn"), weChat.FocusSummary);
             Assert.False(weChat.HasCustomFocusTarget);
 
             await vm.RecordCustomFocusAsync(weChat);
@@ -494,12 +527,14 @@ public class CustomApplicationIntegrationTests
             Assert.Equal(AppFocusMode.Custom, slack.FocusMode);
             Assert.False(slack.HasCustomFocusTarget);
             Assert.False(slack.IsFocusActive);
+            Assert.Equal(AppLocalization.Get("AppInt_Custom_Badge_Unrecorded"), slack.FocusSummary);
             Assert.False(slack.IsNativeVoiceActive);
 
             // 7. Record target on user app -> becomes active
             await vm.RecordCustomFocusAsync(slack);
             Assert.True(slack.HasCustomFocusTarget);
             Assert.True(slack.IsFocusActive);
+            Assert.Equal(AppLocalization.Get("AppInt_Focus_Mode_Custom"), slack.FocusSummary);
 
             // 8. DisableAll turns off focus & native voice on all entries; EnableAll turns focus back on only
             slack.IsNativeVoiceEnabled = false;
@@ -508,6 +543,7 @@ public class CustomApplicationIntegrationTests
             vm.DisableAll();
             Assert.Equal(AppFocusMode.Off, weChat.FocusMode);
             Assert.Equal(AppFocusMode.Off, slack.FocusMode);
+            Assert.Equal(AppLocalization.Get("AppInt_Focus_Mode_Off"), slack.FocusSummary);
             Assert.False(antigravity.IsNativeVoiceActive);
 
             vm.EnableAll();
@@ -616,6 +652,9 @@ public class CustomApplicationIntegrationTests
             "AppInt_Notice_AlreadyAdded",
             "AppInt_Notice_AddedPromptRecord",
             "AppInt_Notice_RecordBeforeEnable",
+            "AppInt_Column_App",
+            "AppInt_VoiceMode_On",
+            "AppInt_VoiceMode_Off",
             "AppInt_Notice_CustomDisabledByBuiltIn",
             "AppInt_Notice_RecordSuccessUia",
             "AppInt_Notice_RecordSuccessCoord",

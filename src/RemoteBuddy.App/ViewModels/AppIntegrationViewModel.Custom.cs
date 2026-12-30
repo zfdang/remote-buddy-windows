@@ -25,6 +25,19 @@ public partial class AppIntegrationEntryViewModel : ObservableObject
     private readonly Action<AppIntegrationEntryViewModel, bool> _onNativeVoiceEnabledToggled;
     private readonly Action<AppIntegrationEntryViewModel, AppNativeVoiceGestureMode> _onNativeVoiceGestureSelected;
 
+    private readonly Action<AppIntegrationEntryViewModel> _onExpanded;
+    private bool _isExpanded;
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set
+        {
+            if (SetProperty(ref _isExpanded, value) && value)
+                _onExpanded(this);
+        }
+    }
+
     public AppIntegrationEntry Entry { get; private set; }
 
     public string Id => Entry.Id;
@@ -71,9 +84,13 @@ public partial class AppIntegrationEntryViewModel : ObservableObject
     public bool IsFocusActive => Entry.IsFocusActive;
     public bool ShowCustomFocusWarning => Entry.FocusMode == AppFocusMode.Custom && !HasCustomFocusTarget;
 
-    public string FocusStatusPillText => Entry.FocusMode == AppFocusMode.BuiltIn
-        ? AppLocalization.Get("AppInt_Focus_Mode_BuiltIn")
-        : AppLocalization.Get("AppInt_Focus_Mode_Custom");
+    public string FocusSummary => AppLocalization.Get(Entry.FocusMode switch
+    {
+        AppFocusMode.BuiltIn => "AppInt_Focus_Mode_BuiltIn",
+        AppFocusMode.Custom when !HasCustomFocusTarget => "AppInt_Custom_Badge_Unrecorded",
+        AppFocusMode.Custom => "AppInt_Focus_Mode_Custom",
+        _ => "AppInt_Focus_Mode_Off"
+    });
 
     private string TargetIdentifier
     {
@@ -193,7 +210,6 @@ public partial class AppIntegrationEntryViewModel : ObservableObject
 
     public string? NativeVoiceShortcut => Entry.NativeVoice.Shortcut;
     public bool HasValidShortcut => Entry.NativeVoice.HasValidShortcut;
-    public bool ShowShortcutControls => HasValidShortcut || Entry.DefaultNativeVoicePreset != null;
 
     public AppNativeVoiceGestureMode GestureMode => Entry.NativeVoice.GestureMode;
 
@@ -217,8 +233,13 @@ public partial class AppIntegrationEntryViewModel : ObservableObject
         }
     }
 
-    public string NativeVoicePillText => AppLocalization.Get("AppInt_VoiceMode_SectionTitle");
+    public string NativeVoiceSummary => AppLocalization.Get(
+        IsNativeVoiceActive ? "AppInt_VoiceMode_On" : "AppInt_VoiceMode_Off");
     public string MicHintText => AppLocalization.Get("AppInt_VoiceMode_MicHint");
+
+    public string SummaryAccessibilityText =>
+        $"{AppLocalization.Get("AppInt_Focus_SectionTitle")} {FocusSummary}, " +
+        $"{AppLocalization.Get("AppInt_VoiceMode_SectionTitle")} {NativeVoiceSummary}";
 
     public string NativeVoiceToggleAccessibilityName =>
         $"{DisplayName} {AppLocalization.Get("AppInt_VoiceMode_ToggleLabel")}";
@@ -227,9 +248,11 @@ public partial class AppIntegrationEntryViewModel : ObservableObject
         AppIntegrationEntry entry,
         Action<AppIntegrationEntryViewModel, AppFocusMode> onFocusModeSelected,
         Action<AppIntegrationEntryViewModel, bool> onNativeVoiceEnabledToggled,
-        Action<AppIntegrationEntryViewModel, AppNativeVoiceGestureMode> onNativeVoiceGestureSelected)
+        Action<AppIntegrationEntryViewModel, AppNativeVoiceGestureMode> onNativeVoiceGestureSelected,
+        Action<AppIntegrationEntryViewModel> onExpanded)
     {
         Entry = entry;
+        _onExpanded = onExpanded;
         _onFocusModeSelected = onFocusModeSelected;
         _onNativeVoiceEnabledToggled = onNativeVoiceEnabledToggled;
         _onNativeVoiceGestureSelected = onNativeVoiceGestureSelected;
@@ -257,7 +280,7 @@ public partial class AppIntegrationEntryViewModel : ObservableObject
         OnPropertyChanged(nameof(HasCustomFocusTarget));
         OnPropertyChanged(nameof(IsFocusActive));
         OnPropertyChanged(nameof(ShowCustomFocusWarning));
-        OnPropertyChanged(nameof(FocusStatusPillText));
+        OnPropertyChanged(nameof(FocusSummary));
         OnPropertyChanged(nameof(FocusDescription));
         OnPropertyChanged(nameof(CanTestFocus));
         OnPropertyChanged(nameof(RecordButtonText));
@@ -269,11 +292,11 @@ public partial class AppIntegrationEntryViewModel : ObservableObject
         OnPropertyChanged(nameof(IsNativeVoiceEnabled));
         OnPropertyChanged(nameof(NativeVoiceShortcut));
         OnPropertyChanged(nameof(HasValidShortcut));
-        OnPropertyChanged(nameof(ShowShortcutControls));
         OnPropertyChanged(nameof(GestureMode));
         OnPropertyChanged(nameof(IsGestureToggle));
         OnPropertyChanged(nameof(IsGestureHold));
-        OnPropertyChanged(nameof(NativeVoicePillText));
+        OnPropertyChanged(nameof(NativeVoiceSummary));
+        OnPropertyChanged(nameof(SummaryAccessibilityText));
         OnPropertyChanged(nameof(MicHintText));
         OnPropertyChanged(nameof(NativeVoiceToggleAccessibilityName));
     }
@@ -322,7 +345,16 @@ public partial class AppIntegrationViewModel
     };
 
     private AppIntegrationEntryViewModel CreateEntryViewModel(AppIntegrationEntry entry) =>
-        new(entry, OnFocusModeSelected, OnNativeVoiceEnabledToggled, OnNativeVoiceGestureSelected);
+        new(entry, OnFocusModeSelected, OnNativeVoiceEnabledToggled, OnNativeVoiceGestureSelected, OnEntryExpanded);
+
+    private void OnEntryExpanded(AppIntegrationEntryViewModel current)
+    {
+        foreach (var item in Entries)
+        {
+            if (!ReferenceEquals(item, current))
+                item.IsExpanded = false;
+        }
+    }
 
     private void SyncEntriesFromConfig()
     {
@@ -514,8 +546,10 @@ public partial class AppIntegrationViewModel
         var fresh = AppIntegrationPolicy.FindEntryById(_config.Current, entryId);
         if (fresh != null)
         {
-            Entries.Add(CreateEntryViewModel(fresh));
+            var added = CreateEntryViewModel(fresh);
+            Entries.Add(added);
             SortEntriesInPlace();
+            added.IsExpanded = true;
         }
 
         SettingsChanged?.Invoke();
