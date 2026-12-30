@@ -8,6 +8,7 @@
   "Devices_Guide_Onn_3": "Assign Bookmark, Settings, Disney+ and HBO Max in Button Mapping.",
   "Mapping_DeviceNote_Onn": "TV opens common phrases. Channel buttons scroll. Voice input is unavailable.",
   "Onboarding_Step3_PairOnn": "• Onn: Hold Home and Back for about 4 seconds, then select TV BLE Remote.",
+  "Platform_Ble_OnnDisconnected": "The Onn remote is disconnected. Press any button to wake it, then retry.",
   "Platform_Ble_OnnIdentity": "Could not verify the Onn remote identity. Check the paired device and retry.",
   "Button_Bookmark": "Bookmark",
   "Onboarding_Key_Bookmark": "Bookmark",

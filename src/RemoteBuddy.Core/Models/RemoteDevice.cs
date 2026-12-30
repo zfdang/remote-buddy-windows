@@ -591,6 +591,7 @@ public partial class RemoteDevice : ObservableObject
     public bool IsT1 => ModelType == RemoteModelType.T1Remote;
     [JsonIgnore]
     public bool IsG10SProBT => ModelType == RemoteModelType.G10SProBT;
+    [JsonIgnore]
     public bool IsOnn => ModelType == RemoteModelType.OnnVoiceRemote;
     [JsonIgnore]
     public bool IsXiaomi => !IsG9N9N && !IsT1 && !IsG10SProBT && !IsOnn;

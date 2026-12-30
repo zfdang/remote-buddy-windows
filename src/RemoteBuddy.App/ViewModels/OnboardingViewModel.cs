@@ -350,6 +350,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 ? _standardSteps.Where(step => step is not (WizardStep.AudioTest or WizardStep.ImeConfig or WizardStep.TranscriptionVerify)).ToArray()
                 : _standardSteps;
             TotalSteps = _activeSteps.Length;
+            CurrentStep = Math.Clamp(CurrentStep, 1, TotalSteps);
             OnPropertyChanged(nameof(StepProgressText));
             OnPropertyChanged(nameof(HasCompletionVoiceMode));
         }

@@ -272,7 +272,7 @@ public class ConfigServiceTests : IDisposable
         {
             "IsConnected", "BatteryLevel", "HardwareInformation",
             "HidDevicePath", "HidUsagePage", "HidUsage", "HidReportLength", "HidCaptureStatus",
-            "HasHidInfo", "HidSpecSummary", "IsG9N9N", "IsT1", "IsXiaomi",
+            "HasHidInfo", "HidSpecSummary", "IsG9N9N", "IsT1", "IsG10SProBT", "IsOnn", "IsXiaomi",
             "FormattedAddress", "ModelDisplayName", "IllustrationSource",
             "HasCustomName", "DefaultDisplayName", "DisplayName", "CardSubtitle", "CardSubtitleToolTip", "EditAliasAccessibilityName",
             "VoiceModeHelp", "IsSmartToggleMode", "IsHoldToTalkMode"

@@ -56,14 +56,14 @@ public sealed class OnnVoiceRemoteDefinition : RemoteDefinitionBase
             new(RemoteButton.YouTube, RemoteMappingSide.Left, new NormalizedPoint(0.280, 0.682), 0.862),
             new(RemoteButton.DisneyPlus, RemoteMappingSide.Left, new NormalizedPoint(0.280, 0.741), 0.952),
             new(RemoteButton.Input, RemoteMappingSide.Right, new NormalizedPoint(0.800, 0.056), 0.048),
-            new(RemoteButton.Settings, RemoteMappingSide.Right, new NormalizedPoint(0.780, 0.156), 0.229),
-            new(RemoteButton.Right, RemoteMappingSide.Right, new NormalizedPoint(0.760, 0.285), 0.319),
-            new(RemoteButton.Down, RemoteMappingSide.Right, new NormalizedPoint(0.500, 0.358), 0.410),
-            new(RemoteButton.LiveTv, RemoteMappingSide.Right, new NormalizedPoint(0.785, 0.421), 0.500),
-            new(RemoteButton.ChannelUp, RemoteMappingSide.Right, new NormalizedPoint(0.785, 0.520), 0.590),
-            new(RemoteButton.Mute, RemoteMappingSide.Right, new NormalizedPoint(0.500, 0.558), 0.681),
-            new(RemoteButton.ChannelDown, RemoteMappingSide.Right, new NormalizedPoint(0.785, 0.598), 0.771),
-            new(RemoteButton.Netflix, RemoteMappingSide.Right, new NormalizedPoint(0.720, 0.682), 0.862),
+            new(RemoteButton.Settings, RemoteMappingSide.Right, new NormalizedPoint(0.780, 0.156), 0.148),
+            new(RemoteButton.Right, RemoteMappingSide.Right, new NormalizedPoint(0.760, 0.285), 0.249),
+            new(RemoteButton.Down, RemoteMappingSide.Right, new NormalizedPoint(0.500, 0.358), 0.349),
+            new(RemoteButton.LiveTv, RemoteMappingSide.Right, new NormalizedPoint(0.785, 0.421), 0.450),
+            new(RemoteButton.ChannelUp, RemoteMappingSide.Right, new NormalizedPoint(0.785, 0.520), 0.550),
+            new(RemoteButton.Mute, RemoteMappingSide.Right, new NormalizedPoint(0.500, 0.558), 0.651),
+            new(RemoteButton.ChannelDown, RemoteMappingSide.Right, new NormalizedPoint(0.785, 0.598), 0.751),
+            new(RemoteButton.Netflix, RemoteMappingSide.Right, new NormalizedPoint(0.720, 0.682), 0.852),
             new(RemoteButton.HboMax, RemoteMappingSide.Right, new NormalizedPoint(0.720, 0.741), 0.952)
         ]);
 

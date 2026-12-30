@@ -311,6 +311,19 @@ public class OnboardingConnectionTests
         }
     }
 
+    [Fact]
+    public void OnnDistinguishesOfflineAndUnverifiedDevices()
+    {
+        var missing = new RemoteDeviceInformation(0x1234);
+        var verified = missing with { PnpId = (0x1D5A, 0xC081) };
+        var mismatch = missing with { PnpId = (0x1D5A, 0xC082) };
+        Assert.Null(WinRtBluetoothManager.OnnConnectionError(verified, true));
+        Assert.Equal("Platform_Ble_OnnDisconnected", WinRtBluetoothManager.OnnConnectionError(verified, false));
+        Assert.Equal("Platform_Ble_OnnDisconnected", WinRtBluetoothManager.OnnConnectionError(missing, false));
+        Assert.Equal("Platform_Ble_OnnIdentity", WinRtBluetoothManager.OnnConnectionError(missing, true));
+        Assert.Equal("Platform_Ble_OnnIdentity", WinRtBluetoothManager.OnnConnectionError(mismatch, true));
+    }
+
     [Theory]
     [InlineData(WizardMode.Full, 4, 8)]
     [InlineData(WizardMode.DeviceOnly, 2, 4)]
@@ -319,7 +332,12 @@ public class OnboardingConnectionTests
     {
         using var bt = new FakeOnboardingBluetoothManager();
         using var vm = new OnboardingViewModel(CreateConfig(), bt, mode);
+        vm.CurrentStep = standardCount;
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
         vm.SelectedDevice = new RemoteDevice { Name = "TV BLE Remote", ModelType = RemoteModelType.OnnVoiceRemote };
+        Assert.Equal(vm.TotalSteps, vm.CurrentStep);
+        Assert.Contains(nameof(vm.CompleteSummaryDescription), changes);
         Assert.False(vm.HasCompletionVoiceMode);
         Assert.Equal(buttonStep + 1, vm.TotalSteps);
         vm.CurrentStep = buttonStep;

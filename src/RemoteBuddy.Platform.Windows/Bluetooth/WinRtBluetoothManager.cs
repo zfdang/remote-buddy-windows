@@ -443,7 +443,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             if (detectedDefinition.ModelType == RemoteModelType.OnnVoiceRemote)
             {
                 var info = await ReadDeviceInformationAsync(device, new RemoteDeviceInformation(bluetoothAddress),
-                    pnpOnly: true, cancellationToken: handshakeToken).ConfigureAwait(false);
+                    pnpOnly: true, cancellationToken: handshakeToken, cacheMode: BluetoothCacheMode.Uncached).ConfigureAwait(false);
                 if (info.PnpId == null && Input.HidDeviceReader.FindBestDevice(bluetoothAddress) is
                     { VendorId: ushort vid, ProductId: ushort pid })
                 {
@@ -451,15 +451,14 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 }
 
                 handshakeToken.ThrowIfCancellationRequested();
-                if (info.PnpId is not { } id || !detectedDefinition.MatchesPnpId(id.VendorId, id.ProductId) ||
-                    device.ConnectionStatus != BluetoothConnectionStatus.Connected)
+                var status = device.ConnectionStatus;
+                var error = OnnConnectionError(info, status == BluetoothConnectionStatus.Connected);
+                if (error != null)
                 {
-                    lock (_stateLock)
-                    {
-                        if (targetConnGen != _connectionGeneration) return false;
-                        CleanupAttempt();
-                        ConnectionStatusChanged?.Invoke(bluetoothAddress, false, AppLocalization.Get("Platform_Ble_OnnIdentity"));
-                    }
+                    AppLogger.Warn($"Onn connection rejected reason={error} addr=0x{bluetoothAddress:X12} " +
+                        $"generation={targetConnGen} name='{device.Name}' pnpId={info.VendorProductId ?? "missing"} status={status}",
+                        "BluetoothManager");
+                    Disconnect(AppLocalization.Get(error), expectedConnectionGeneration: targetConnGen, reportAttemptFailure: true);
                     return false;
                 }
                 return await FinishConnectionAsync(device, detectedDefinition.ModelType, info).ConfigureAwait(false);
@@ -1181,13 +1180,23 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         return true;
     }
 
+    internal static string? OnnConnectionError(RemoteDeviceInformation info, bool connected)
+    {
+        if (info.PnpId is { } id &&
+            !RemoteCatalog.Get(RemoteModelType.OnnVoiceRemote).MatchesPnpId(id.VendorId, id.ProductId))
+            return "Platform_Ble_OnnIdentity";
+        if (!connected) return "Platform_Ble_OnnDisconnected";
+        return info.PnpId == null ? "Platform_Ble_OnnIdentity" : null;
+    }
+
     private static async Task<RemoteDeviceInformation> ReadDeviceInformationAsync(
         BluetoothLEDevice device, RemoteDeviceInformation information,
-        bool pnpOnly, CancellationToken cancellationToken = default)
+        bool pnpOnly, CancellationToken cancellationToken = default,
+        BluetoothCacheMode cacheMode = BluetoothCacheMode.Cached)
     {
         try
         {
-            var result = await AwaitWinRtOperationAsync(() => device.GetGattServicesForUuidAsync(DeviceInformationServiceUuid),
+            var result = await AwaitWinRtOperationAsync(() => device.GetGattServicesForUuidAsync(DeviceInformationServiceUuid, cacheMode),
                 cancellationToken, DisposeServices).ConfigureAwait(false);
             if (result.Services.Count == 0) return information;
 
@@ -1197,7 +1206,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 var service = result.Services[0];
                 if (pnpOnly)
                 {
-                    var pnp = await ReadDeviceInformationValueAsync(service, PnpIdUuid, cancellationToken).ConfigureAwait(false);
+                    var pnp = await ReadDeviceInformationValueAsync(service, PnpIdUuid, cancellationToken, cacheMode).ConfigureAwait(false);
                     return information with
                     {
                         PnpId = RemoteDeviceInformation.DecodePnpId(pnp),
@@ -1236,17 +1245,18 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     }
 
     private static async Task<byte[]?> ReadDeviceInformationValueAsync(
-        GattDeviceService service, Guid uuid, CancellationToken cancellationToken = default)
+        GattDeviceService service, Guid uuid, CancellationToken cancellationToken = default,
+        BluetoothCacheMode cacheMode = BluetoothCacheMode.Cached)
     {
         try
         {
             var characteristics = await AwaitWinRtOperationAsync(
-                () => service.GetCharacteristicsForUuidAsync(uuid), cancellationToken).ConfigureAwait(false);
+                () => service.GetCharacteristicsForUuidAsync(uuid, cacheMode), cancellationToken).ConfigureAwait(false);
             if (characteristics.Status != GattCommunicationStatus.Success || characteristics.Characteristics.Count == 0)
                 return null;
 
             var value = await AwaitWinRtOperationAsync(
-                characteristics.Characteristics[0].ReadValueAsync, cancellationToken).ConfigureAwait(false);
+                () => characteristics.Characteristics[0].ReadValueAsync(cacheMode), cancellationToken).ConfigureAwait(false);
             if (value.Status != GattCommunicationStatus.Success || value.Value == null) return null;
             CryptographicBuffer.CopyToByteArray(value.Value, out var bytes);
             return bytes;

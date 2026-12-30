@@ -119,7 +119,7 @@
                         <TextBlock Text="{resources:Loc Onboarding_Step3_PairXiaomi}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,3"/>
                         <TextBlock Text="{resources:Loc Onboarding_Step3_PairG9N9N}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,3"/>
                         <TextBlock Text="{resources:Loc Onboarding_Step3_PairT1}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,3"/>
-                        <TextBlock Text="{resources:Loc Onboarding_Step3_PairG10S}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                        <TextBlock Text="{resources:Loc Onboarding_Step3_PairG10S}" Margin="0,0,0,3" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
                         <TextBlock Text="{resources:Loc Onboarding_Step3_PairOnn}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
                     </StackPanel>
                 </Border>
