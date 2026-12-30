@@ -432,7 +432,7 @@ public partial class RemoteMappingCanvasControl : UserControl
         header.Children.Add(icon);
         if (_vm?.ShowsGlobalOverrideBadge(button) == true)
         {
-            var badge = new MappingOverrideBadge();
+            var badge = new MappingOverrideBadge { Margin = new Thickness(0, -3, -2, -3) };
             DockPanel.SetDock(badge, Dock.Right);
             header.Children.Add(badge);
         }

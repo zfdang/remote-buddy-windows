@@ -230,7 +230,7 @@
                         </WrapPanel>
                         <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"
                                    Visibility="{Binding IsApplicationMapping, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
-                            <Run Text="{resources:Loc Mapping_GlobalOverrideLegendPrefix}"/><InlineUIContainer BaselineAlignment="Center"><controls:MappingOverrideBadge Margin="1,0,1,0" IsHitTestVisible="False"/></InlineUIContainer><Run Text="{resources:Loc Mapping_GlobalOverrideLegendSuffix}"/>
+                            <Run Text="{resources:Loc Mapping_GlobalOverrideLegendPrefix}"/><InlineUIContainer BaselineAlignment="Center"><controls:MappingOverrideBadge Width="18" Height="16" Margin="1,0,1,0" IsHitTestVisible="False"/></InlineUIContainer><Run Text="{resources:Loc Mapping_GlobalOverrideLegendSuffix}"/>
                         </TextBlock>
                         </StackPanel>
                     </Border>

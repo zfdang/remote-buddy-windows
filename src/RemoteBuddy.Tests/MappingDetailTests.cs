@@ -45,6 +45,9 @@ public sealed class MappingDetailTests : IDisposable
             {
                 AppLocalization.SetLanguage(AppLocalization.EnglishCode);
                 var badge = new MappingOverrideBadge();
+                Assert.Equal(MappingOverrideBadge.DefaultHitWidth, badge.Width);
+                Assert.Equal(MappingOverrideBadge.DefaultHitHeight, badge.Height);
+                Assert.Equal(MappingOverrideBadge.TooltipInitialShowDelayMs, ToolTipService.GetInitialShowDelay(badge));
                 foreach (var language in new[] { AppLocalization.EnglishCode, AppLocalization.ChineseCode, AppLocalization.EnglishCode })
                 {
                     AppLocalization.SetLanguage(language);
