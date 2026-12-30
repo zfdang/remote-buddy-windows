@@ -852,7 +852,11 @@ public class OnboardingConnectionTests
         using var manager = new FakeOnboardingBluetoothManager();
         using var vm = new OnboardingViewModel(CreateConfig(), manager, WizardMode.Full);
 
-        Assert.Equal(6, vm.PairingGuideModels.Count);
+        Assert.Equal(new[]
+        {
+            RemoteModelType.GoogleG9N9N, RemoteModelType.G10SProBT, RemoteModelType.XiaomiRC003,
+            RemoteModelType.OnnVoiceRemote, RemoteModelType.T1Remote, RemoteModelType.GoogleGY3LE
+        }, vm.PairingGuideModels.Select(item => item.ModelType));
         var onnGuide = Assert.Single(vm.PairingGuideModels, m => m.ModelType == RemoteModelType.OnnVoiceRemote);
         Assert.True(onnGuide.IsButtonOnly);
 
