@@ -7,6 +7,31 @@ namespace RemoteBuddy.Core.Models;
 
 public sealed class ApplicationButtonProfile
 {
+    internal static ApplicationButtonProfile GoogleBrowserPreset(string path) => new()
+    {
+        ExecutablePath = path,
+        Overrides =
+        [
+            new() { Button = RemoteButton.Up, SingleClick = new() { Action = ButtonAction.ScrollUp } },
+            new() { Button = RemoteButton.Down, SingleClick = new() { Action = ButtonAction.ScrollDown } },
+            new() { Button = RemoteButton.Left, SingleClick = ConfiguredButtonAction.DirectPassthrough },
+            new() { Button = RemoteButton.Right, SingleClick = ConfiguredButtonAction.DirectPassthrough },
+            new() { Button = RemoteButton.Ok, SingleClick = ConfiguredButtonAction.DirectPassthrough },
+            new()
+            {
+                Button = RemoteButton.YouTube,
+                SingleClick = new() { Action = ButtonAction.CustomShortcut, Shortcut = "Ctrl+Shift+Tab" },
+                LongPress = new() { Action = ButtonAction.Refresh }
+            },
+            new()
+            {
+                Button = RemoteButton.Netflix,
+                SingleClick = new() { Action = ButtonAction.CustomShortcut, Shortcut = "Ctrl+Tab" },
+                LongPress = new() { Action = ButtonAction.CloseWindow }
+            }
+        ]
+    };
+
     public string ExecutablePath { get; set; } = string.Empty;
 
     /// <summary>

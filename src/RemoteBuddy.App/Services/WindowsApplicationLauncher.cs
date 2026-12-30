@@ -539,6 +539,22 @@ internal static class WindowsApplicationLauncher
         }
     }
 
+    internal static IReadOnlyList<string> InstalledBrowserPaths()
+    {
+        var paths = new List<string>();
+        foreach (var app in new[] { PresetApplication.Chrome, PresetApplication.Edge })
+        {
+            // A foreground mapping needs the executable path, never a Start Menu shortcut.
+            var target = PresetSpecs[app].LaunchTargets[0];
+            var path = ResolveLaunchTarget(app, target, includeAppNameKeyword: false,
+                enumerateStartMenuShortcuts: () => []);
+            if (path != null && Path.IsPathFullyQualified(path) &&
+                target.ExecutableNames.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
+                paths.Add(path);
+        }
+        return paths;
+    }
+
     private static string? ResolveLaunchTarget(
         PresetApplication app,
         AppLaunchTarget target,

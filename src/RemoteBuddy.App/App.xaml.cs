@@ -175,7 +175,7 @@ public partial class App : Application
         SessionEnding += OnSessionEnding;
 
         RemoteBuddy.Platform.Windows.Audio.VirtualAudioAuditor.PrewarmEndpointCache();
-        _configService = new ConfigService();
+        _configService = new ConfigService(browserPaths: WindowsApplicationLauncher.InstalledBrowserPaths);
         AppLocalization.SetLanguage(_configService.Current.Language);
         StartupService.TryUpgradeStartupToElevatedIfNeeded();
         _bluetoothManager = new MultiRemoteBluetoothManager(() => _configService.Read(c => c.VoiceAutoStopMinutes));

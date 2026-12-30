@@ -60,8 +60,11 @@ public class ConfigService
     public bool HasSaveFailure => Volatile.Read(ref _hasSaveFailure);
     public event Action? SaveFailureChanged;
 
-    public ConfigService(string? customPath = null)
+    private readonly Func<IReadOnlyList<string>>? _browserPaths;
+
+    public ConfigService(string? customPath = null, Func<IReadOnlyList<string>>? browserPaths = null)
     {
+        _browserPaths = browserPaths;
         if (!string.IsNullOrEmpty(customPath))
         {
             _configFilePath = customPath;
@@ -651,7 +654,7 @@ public class ConfigService
         bool saveFailureChanged = false;
         lock (_lock)
         {
-            canonical = UpsertDeviceLocked(Current, device, select);
+            canonical = UpsertDeviceLocked(Current, device, select, NewBrowserPaths(device));
             if (save)
             {
                 SaveLocked(out saveFailureChanged);
@@ -661,10 +664,20 @@ public class ConfigService
         return canonical;
     }
 
+    private IReadOnlyList<string> NewBrowserPaths(RemoteDevice? device)
+    {
+        if (_browserPaths == null ||
+            device?.ModelType is not (RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleGY3LE) ||
+            device.ApplicationButtonProfiles.Count != 0 ||
+            Current.Devices.Any(existing => existing.MatchesPhysicalDevice(device))) return [];
+        return _browserPaths();
+    }
+
     private static RemoteDevice UpsertDeviceLocked(
         AppConfig config,
         RemoteDevice device,
         bool select,
+        IReadOnlyList<string> browserPaths,
         bool overwriteCustomName = false,
         string? customNameOverride = null)
     {
@@ -712,6 +725,8 @@ public class ConfigService
             {
                 device.Mappings = RemoteDevice.CreateDefaultMappings(device.ModelType);
             }
+            foreach (var path in browserPaths)
+                device.ApplicationButtonProfiles.Add(ApplicationButtonProfile.GoogleBrowserPreset(path));
             config.Devices.Add(device);
             canonical = device;
         }
@@ -773,8 +788,11 @@ public class ConfigService
         bool saveFailureChanged;
         savedDevice = null;
         if (IsReadOnlyDueToFutureVersion) return false;
+        IReadOnlyList<string> browserPaths;
         lock (_lock)
         {
+            // Use the same detected applications for the saved snapshot and live device.
+            browserPaths = NewBrowserPaths(device);
             var draft = CreateSnapshot(Current);
             if (tool != null)
             {
@@ -819,6 +837,7 @@ public class ConfigService
                 config,
                 target,
                 select: true,
+                browserPaths: browserPaths,
                 overwriteCustomName: customNameOverride != null,
                 customNameOverride: customNameOverride);
         }
