@@ -7,6 +7,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Threading;
 using RemoteBuddy.App.Converters;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.App.Views.Pages;
@@ -255,21 +256,38 @@ public sealed class DeviceCardTests
                     Assert.Equal(Visibility.Collapsed, activateButtons[0].Visibility);
                     Assert.Equal(Visibility.Visible, activateButtons[1].Visibility);
 
+                    static void InspectMenu(Button menuButton, Action<ContextMenu> assertMenu)
+                    {
+                        var menu = Assert.IsType<ContextMenu>(menuButton.ContextMenu);
+                        menu.PlacementTarget = menuButton;
+                        menu.IsOpen = true;
+                        try
+                        {
+                            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+                            menu.UpdateLayout();
+                            assertMenu(menu);
+                        }
+                        finally
+                        {
+                            menu.IsOpen = false;
+                        }
+                    }
+
                     var menuButtons = buttons.Where(b => AutomationProperties.GetAutomationId(b).StartsWith("integration.mode-actions.")).ToList();
                     Assert.Equal(2, menuButtons.Count);
                     foreach (var menuButton in menuButtons)
                     {
-                        var menu = Assert.IsType<ContextMenu>(menuButton.ContextMenu);
-                        menu.PlacementTarget = menuButton;
-                        menu.ApplyTemplate();
-                        Assert.Same(menuButton.DataContext, menu.DataContext);
-                        Assert.Equal(4, menu.Items.Count);
-                        Assert.IsType<MenuItem>(menu.Items[0]);
-                        Assert.IsType<MenuItem>(menu.Items[1]);
-                        var sep = Assert.IsType<Separator>(menu.Items[2]);
-                        var deleteItem = Assert.IsType<MenuItem>(menu.Items[3]);
-                        Assert.Equal(Visibility.Visible, sep.Visibility);
-                        Assert.Equal(Visibility.Visible, deleteItem.Visibility);
+                        InspectMenu(menuButton, menu =>
+                        {
+                            Assert.Same(menuButton.DataContext, menu.DataContext);
+                            Assert.Equal(4, menu.Items.Count);
+                            Assert.IsType<MenuItem>(menu.Items[0]);
+                            Assert.IsType<MenuItem>(menu.Items[1]);
+                            var sep = Assert.IsType<Separator>(menu.Items[2]);
+                            var deleteItem = Assert.IsType<MenuItem>(menu.Items[3]);
+                            Assert.Equal(Visibility.Visible, sep.Visibility);
+                            Assert.Equal(Visibility.Visible, deleteItem.Visibility);
+                        });
                     }
 
                     // Single mode hides Delete and its Separator.
@@ -279,15 +297,19 @@ public sealed class DeviceCardTests
                     var singleMenuButton = Assert.Single(
                         Descendants(page).OfType<Button>(),
                         b => AutomationProperties.GetAutomationId(b) == "integration.mode-actions.0");
-                    var singleMenu = Assert.IsType<ContextMenu>(singleMenuButton.ContextMenu);
-                    singleMenu.PlacementTarget = singleMenuButton;
-                    singleMenu.ApplyTemplate();
-                    Assert.Same(singleMenuButton.DataContext, singleMenu.DataContext);
-                    Assert.False(Assert.IsType<VoiceInputModeCardViewModel>(singleMenu.DataContext).CanDelete);
-                    Assert.Equal(Visibility.Collapsed, Assert.IsType<Separator>(singleMenu.Items[2]).Visibility);
-                    Assert.Equal(Visibility.Collapsed, Assert.IsType<MenuItem>(singleMenu.Items[3]).Visibility);
+                    InspectMenu(singleMenuButton, singleMenu =>
+                    {
+                        Assert.Same(singleMenuButton.DataContext, singleMenu.DataContext);
+                        Assert.False(Assert.IsType<VoiceInputModeCardViewModel>(singleMenu.DataContext).CanDelete);
+                        Assert.Equal(Visibility.Collapsed, Assert.IsType<Separator>(singleMenu.Items[2]).Visibility);
+                        Assert.Equal(Visibility.Collapsed, Assert.IsType<MenuItem>(singleMenu.Items[3]).Visibility);
+                    });
                 }
                 catch (Exception ex) { failure = ex; }
+                finally
+                {
+                    Dispatcher.CurrentDispatcher.InvokeShutdown();
+                }
             });
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
