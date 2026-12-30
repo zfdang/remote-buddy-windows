@@ -81,6 +81,12 @@ public sealed class CommonPhraseStore
             ["page_up"] = "builtin-6",
             ["page_down"] = "builtin-10",
             ["delete"] = "builtin-11",
+            ["bookmark"] = "builtin-6",
+            ["settings"] = "builtin-7",
+            ["channel_up"] = "builtin-8",
+            ["channel_down"] = "builtin-9",
+            ["disney_plus"] = "builtin-10",
+            ["hbo_max"] = "builtin-11",
             ["power"] = "builtin-11"
         };
 

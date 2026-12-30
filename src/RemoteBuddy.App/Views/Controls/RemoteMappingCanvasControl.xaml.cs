@@ -297,7 +297,8 @@ public partial class RemoteMappingCanvasControl : UserControl
         var voice = RemoteMappingLayout.GetVoicePlacement(model);
         var voiceStart = RemoteMappingLayout.GetRemotePoint(voice.Anchor, canvasWidth, canvasHeight, remoteSize);
         var voiceEnd = RemoteMappingLayout.GetCardEdgePoint(voice.Side, voice.TargetY, canvasWidth, canvasHeight, cardWidth);
-        DrawConnection(voiceStart, voiceEnd, voice.Side, voiceActive, voiceActive);
+        if (model != RemoteModelType.OnnVoiceRemote)
+            DrawConnection(voiceStart, voiceEnd, voice.Side, voiceActive, voiceActive);
 
         // 3. Button cards
         foreach (var placement in placements)
@@ -309,6 +310,8 @@ public partial class RemoteMappingCanvasControl : UserControl
             Canvas.SetTop(card, top);
             RootCanvas.Children.Add(card);
         }
+
+        if (model == RemoteModelType.OnnVoiceRemote) return;
 
         // 4. Voice card
         var voiceCard = BuildVoiceCard(cardWidth, voiceActive);

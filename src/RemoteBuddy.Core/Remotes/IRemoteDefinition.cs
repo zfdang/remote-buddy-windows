@@ -111,7 +111,7 @@ public abstract class RemoteDefinitionBase : IRemoteDefinition
     public virtual bool MatchesDisModelNumber(string? modelNumber) => false;
     public virtual bool CanRefineModelTypeFrom(RemoteModelType currentModel) => false;
 
-    public bool MatchesHidPathByPidOrKeyword(string upperDevicePath)
+    public virtual bool MatchesHidPathByPidOrKeyword(string upperDevicePath)
     {
         if (string.IsNullOrEmpty(upperDevicePath)) return false;
 
@@ -136,7 +136,7 @@ public abstract class RemoteDefinitionBase : IRemoteDefinition
         return false;
     }
 
-    public bool MatchesHidPathByVendor(string upperDevicePath)
+    public virtual bool MatchesHidPathByVendor(string upperDevicePath)
     {
         if (string.IsNullOrEmpty(upperDevicePath)) return false;
 

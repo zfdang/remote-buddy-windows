@@ -265,7 +265,7 @@ public partial class MappingItemViewModel : ObservableObject
         RemoteButton.PageUp => "⇞",
         RemoteButton.PageDown => "⇟",
         RemoteButton.Delete => "⌫",
-        _ => "•"
+        _ => RemoteButtonMetadata.GetShortGlyph(button)
     };
 
     public string ButtonGlyph => GetButtonGlyph(Button);
@@ -732,7 +732,7 @@ public partial class MappingViewModel : ObservableObject
     public bool IsG9N9NLayout => SelectedDevice?.ModelType is RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleZTKAIR57;
     public bool IsGY3LELayout => SelectedDevice?.ModelType == RemoteModelType.GoogleGY3LE;
     public bool IsT1 => SelectedDevice?.ModelType == RemoteModelType.T1Remote;
-    public bool IsXiaomi => SelectedDevice != null && !IsG9N9N && !IsT1 && SelectedDevice.ModelType != RemoteModelType.G10SProBT;
+    public bool IsXiaomi => SelectedDevice?.IsXiaomi == true;
 
     public string DeviceNote => SelectedDevice == null
         ? AppLocalization.Get("Mapping_DeviceNote_Empty")
@@ -1657,6 +1657,7 @@ public partial class MappingViewModel : ObservableObject
                     RemoteButton.Power, RemoteButton.Back, RemoteButton.Home, RemoteButton.Menu,
                     RemoteButton.VolumeUp, RemoteButton.VolumeDown, RemoteButton.Mute
                 ],
+            RemoteModelType.OnnVoiceRemote => BackupButtonKeys.GetMappingButtons(modelType).ToArray(),
             RemoteModelType.G10SProBT =>
                 [
                     RemoteButton.Power, RemoteButton.PlayPause,

@@ -234,6 +234,7 @@ public static class RemoteBackupModel
         RemoteModelType.GoogleZTKAIR57 => "google_ztk_air57",
         RemoteModelType.GoogleGY3LE => "google_streamer_voice_remote",
         RemoteModelType.G10SProBT => "g10s_pro_bt",
+        RemoteModelType.OnnVoiceRemote => "onn_voice_remote",
         RemoteModelType.T1Remote => "t1_remote",
         _ => "rc001"
     };
@@ -246,6 +247,7 @@ public static class RemoteBackupModel
         RemoteModelType.GoogleZTKAIR57 => "ZTKA-IR57",
         RemoteModelType.GoogleGY3LE => "GY3LE",
         RemoteModelType.G10SProBT => "G10S-Pro-BT",
+        RemoteModelType.OnnVoiceRemote => "Onn-Voice-Remote",
         RemoteModelType.T1Remote => "T1",
         _ => "RC001"
     };
@@ -268,6 +270,9 @@ public static class RemoteBackupModel
                 return true;
             case "google_streamer_voice_remote":
                 model = RemoteModelType.GoogleGY3LE;
+                return true;
+            case "onn_voice_remote":
+                model = RemoteModelType.OnnVoiceRemote;
                 return true;
             case "g10s_pro_bt":
                 model = RemoteModelType.G10SProBT;
@@ -383,6 +388,7 @@ public static class BackupButtonKeys
                 RemoteButton.Power, RemoteButton.Back, RemoteButton.Home, RemoteButton.Menu,
                 RemoteButton.VolumeUp, RemoteButton.VolumeDown, RemoteButton.Mute
             ],
+        RemoteModelType.OnnVoiceRemote => RemoteCatalog.Get(modelType).MappingCanvas.ButtonPlacements.Select(p => p.Button).ToArray(),
         RemoteModelType.G10SProBT =>
             [
                 RemoteButton.Power, RemoteButton.PlayPause,

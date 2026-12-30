@@ -116,7 +116,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private readonly ConfigService _config;
     private readonly IBluetoothManager _bt;
 
-    private readonly WizardStep[] _activeSteps;
+    private readonly WizardStep[] _standardSteps;
+    private WizardStep[] _activeSteps;
 
     private readonly Action<RemoteDevice> _onDeviceDiscovered;
     private readonly Action<ulong, bool, string> _onConnectionChanged;
@@ -148,6 +149,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public string CompleteSummaryDescription => Mode switch
     {
+        WizardMode.Full when SelectedDevice?.IsOnn == true => AppLocalization.Get("Devices_Guide_Onn_1"),
         WizardMode.DeviceOnly => SelectedDevice != null
             ? AppLocalization.Format("Onboarding_CompleteDesc_DeviceNamed", CompletionRemoteDisplayName)
             : AppLocalization.Get("Onboarding_CompleteDesc_Device"),
@@ -163,7 +165,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public string CompletionRemoteModelName => SelectedDevice?.ModelDisplayName ?? string.Empty;
 
-    public bool HasCompletionVoiceMode => Mode != WizardMode.DeviceOnly;
+    public bool HasCompletionVoiceMode => Mode == WizardMode.Integration || (Mode == WizardMode.Full && SelectedDevice?.IsOnn != true);
 
     public string CompletionVoiceModeAlias => _pendingVoiceModeName;
 
@@ -342,6 +344,16 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedDeviceChanged(RemoteDevice? value)
     {
+        if (Mode != WizardMode.Integration)
+        {
+            _activeSteps = value?.IsOnn == true
+                ? _standardSteps.Where(step => step is not (WizardStep.AudioTest or WizardStep.ImeConfig or WizardStep.TranscriptionVerify)).ToArray()
+                : _standardSteps;
+            TotalSteps = _activeSteps.Length;
+            CurrentStep = Math.Clamp(CurrentStep, 1, TotalSteps);
+            OnPropertyChanged(nameof(StepProgressText));
+            OnPropertyChanged(nameof(HasCompletionVoiceMode));
+        }
         _pendingSelectedDeviceAlias = ResolveSavedAlias(value);
         NotifyCompletionRemoteAliasChanged();
         OnPropertyChanged(nameof(VerificationVoicePressHint));
@@ -935,14 +947,18 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 WizardStep.Complete
             ];
             LoadInitialVoiceMode();
+        }
+
+        _standardSteps = _activeSteps;
+        TotalSteps = _activeSteps.Length;
+        if (Mode == WizardMode.Full)
+        {
             SelectedDevice = _config.Current.Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
             foreach (var device in _config.Current.Devices)
                 DiscoveredDevices.Add(device);
             IsDeviceConnected = IsSelectedDeviceReady();
             if (IsDeviceConnected) SetConnectionStatus(ConnectionStatusState.ReadyInit);
         }
-
-        TotalSteps = _activeSteps.Length;
 
         _onDeviceDiscovered = (dev) =>
         {
@@ -1708,7 +1724,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             }
         }
         InputToolConfig? tool = null;
-        if (Mode is WizardMode.Full or WizardMode.Integration)
+        if (HasCompletionVoiceMode)
         {
             if (!ValidateToolConfig()) return;
             tool = new InputToolConfig
@@ -1742,7 +1758,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 out var savedDevice,
                 customNameOverride: SelectedDevice != null ? _pendingSelectedDeviceAlias : null,
                 voiceModeIndex: TargetVoiceModeIndex,
-                voiceModeName: Mode != WizardMode.DeviceOnly ? _pendingVoiceModeName : null))
+                voiceModeName: HasCompletionVoiceMode ? _pendingVoiceModeName : null))
         {
             ValidationError = AppLocalization.Get("Onboarding_Err_SaveFailed");
             return;

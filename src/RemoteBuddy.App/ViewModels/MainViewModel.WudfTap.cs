@@ -522,6 +522,8 @@ public partial class MainViewModel
         if (report.Length == 0) return 0;
         return model switch
         {
+            RemoteModelType.OnnVoiceRemote =>
+                report.Length is 2 or 3 || (report.Length == 4 && report[0] == 1) ? (byte)1 : (byte)0,
             RemoteModelType.G10SProBT or RemoteModelType.T1Remote =>
                 (report.Length == 9 && report[0] == 1) || report.Length == 8 ? (byte)1
                 : (report.Length is 3 or 5 && report[0] == 2) || (report.Length == 2 && report[0] != 3) ? (byte)2

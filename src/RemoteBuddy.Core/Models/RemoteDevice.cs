@@ -21,7 +21,8 @@ public enum RemoteModelType
     GoogleGY3LE,
     GoogleZTKAIR57,
     T1Remote,
-    G10SProBT
+    G10SProBT,
+    OnnVoiceRemote
 }
 
 public enum G9N9NVoiceButtonMode
@@ -548,6 +549,7 @@ public partial class RemoteDevice : ObservableObject
     public string FixedVoiceTrigger => SupportsVoiceButtonMode ? string.Empty : AppLocalization.Get(ModelType switch
     {
         RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003 => "Devices_VoiceMode_HoldToTalk",
+        RemoteModelType.OnnVoiceRemote => "Devices_OnnButtonsOnly",
         RemoteModelType.G10SProBT or RemoteModelType.T1Remote => "Devices_VoiceToggle",
         RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleGY3LE or RemoteModelType.GoogleZTKAIR57 => "Devices_VoiceUnknown",
         RemoteModelType.Unknown => "Devices_VoiceUnknown",
@@ -569,6 +571,7 @@ public partial class RemoteDevice : ObservableObject
             AppLocalization.Get(IsSmartToggleMode ? "Devices_Topics_Google" : "Devices_Topics_GoogleHold"),
         RemoteModelType.T1Remote => AppLocalization.Get("Devices_Topics_T1"),
         RemoteModelType.G10SProBT => AppLocalization.Get("Devices_Topics_G10S"),
+        RemoteModelType.OnnVoiceRemote => AppLocalization.Get("Devices_Topics_Onn"),
         _ => string.Empty
     };
 
@@ -589,7 +592,9 @@ public partial class RemoteDevice : ObservableObject
     [JsonIgnore]
     public bool IsG10SProBT => ModelType == RemoteModelType.G10SProBT;
     [JsonIgnore]
-    public bool IsXiaomi => !IsG9N9N && !IsT1 && !IsG10SProBT;
+    public bool IsOnn => ModelType == RemoteModelType.OnnVoiceRemote;
+    [JsonIgnore]
+    public bool IsXiaomi => !IsG9N9N && !IsT1 && !IsG10SProBT && !IsOnn;
 
     public bool MatchesPhysicalDevice(RemoteDevice? other)
     {
@@ -724,6 +729,7 @@ public partial class RemoteDevice : ObservableObject
         OnPropertyChanged(nameof(IsGY3LELayout));
         OnPropertyChanged(nameof(IsT1));
         OnPropertyChanged(nameof(IsG10SProBT));
+        OnPropertyChanged(nameof(IsOnn));
         OnPropertyChanged(nameof(IsXiaomi));
         OnPropertyChanged(nameof(IllustrationSource));
         OnPropertyChanged(nameof(HasDeviceIllustration));
