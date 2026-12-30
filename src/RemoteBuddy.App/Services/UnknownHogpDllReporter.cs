@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Microsoft.Win32;
 using RemoteBuddy.Core.Localization;
@@ -17,7 +18,9 @@ public sealed record UnknownHogpDllInfo(
     string FileVersion,
     string ProductVersion,
     string WindowsBuild,
-    string AppVersion);
+    string AppVersion,
+    string DllArchitecture = "unknown",
+    string ProcessArchitecture = "unknown");
 
 /// <summary>
 /// Helps users report an unrecognized microsoft.bluetooth.profiles.hidovergatt.dll build:
@@ -38,19 +41,27 @@ public static class UnknownHogpDllReporter
 
         try
         {
-            if (HidOverGattLayouts.TryResolveFromFile(path, out _, out string sha256) ||
+            if (HidOverGattLayouts.TryResolveFromFile(path, out _, out string sha256, out ushort peMachine) ||
                 string.IsNullOrWhiteSpace(sha256) || sha256.Length < 12)
+                return null;
+
+            Architecture currentArch = RuntimeInformation.ProcessArchitecture;
+            if (peMachine != 0 && peMachine != HidOverGattLayouts.ExpectedPeMachine(currentArch))
                 return null;
 
             var version = FileVersionInfo.GetVersionInfo(path);
             string appVersion = Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "unknown";
+            string dllArch = peMachine != 0 ? HidOverGattLayouts.FormatPeMachine(peMachine) : "unknown";
+            string appArch = FridaGadgetAssets.GetArchToken(currentArch);
             return new UnknownHogpDllInfo(
                 path,
                 sha256,
                 string.IsNullOrWhiteSpace(version.FileVersion) ? "unknown" : version.FileVersion,
                 string.IsNullOrWhiteSpace(version.ProductVersion) ? "unknown" : version.ProductVersion,
                 ReadWindowsBuild(),
-                appVersion);
+                appVersion,
+                dllArch,
+                appArch);
         }
         catch
         {
@@ -135,15 +146,23 @@ public static class UnknownHogpDllReporter
         }
     }
 
-    public static string BuildIssueTitle(UnknownHogpDllInfo info) =>
-        AppLocalization.IsChinese
-            ? $"新增 hidovergatt.dll 布局支持：{info.FileVersion} ({info.Sha256[..12]})"
-            : $"Add hidovergatt.dll layout: {info.FileVersion} ({info.Sha256[..12]})";
+    public static string BuildIssueTitle(UnknownHogpDllInfo info)
+    {
+        string archSuffix = !string.IsNullOrWhiteSpace(info.DllArchitecture) &&
+            !string.Equals(info.DllArchitecture, "unknown", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(info.DllArchitecture, "x64", StringComparison.OrdinalIgnoreCase)
+            ? $" [{info.DllArchitecture}]"
+            : string.Empty;
+        return AppLocalization.IsChinese
+            ? $"新增 hidovergatt.dll 布局支持{archSuffix}：{info.FileVersion} ({info.Sha256[..12]})"
+            : $"Add hidovergatt.dll layout{archSuffix}: {info.FileVersion} ({info.Sha256[..12]})";
+    }
 
     public static string BuildIssueBody(UnknownHogpDllInfo info)
     {
         string shaLine = $"- SHA-256: `{info.Sha256}`";
         string versionLine = $"- File version: `{info.FileVersion}` / product version: `{info.ProductVersion}`";
+        string archLine = $"- Architecture: `{info.DllArchitecture}` (app: `{info.ProcessArchitecture}`)";
         string windowsLine = $"- Windows build: `{info.WindowsBuild}`";
         string appLine = $"- Remote Buddy version: `{info.AppVersion}`";
         string pathLine = $"- System module path: `{info.ModulePath}`";
@@ -157,7 +176,7 @@ public static class UnknownHogpDllReporter
                 "",
                 $"请将 `{info.ModulePath}` **拖入本 issue 编辑器作为附件**（GitHub 支持将文件直接拖入输入框上传），或提供可下载的公开链接，以便我们分析 `HogpGattAdapter::OnReportValueChanged` 的新 RVA 与 MAC 偏移并发布升级。",
                 "",
-                shaLine, versionLine, windowsLine, appLine, pathLine,
+                shaLine, versionLine, archLine, windowsLine, appLine, pathLine,
                 "",
                 "> 该文件为 Microsoft 系统组件，仅用于分析函数偏移；请勿上传包含个人数据的文件。可在「权限与驱动」页点击「复制诊断信息」并粘贴相关日志。");
         }
@@ -169,7 +188,7 @@ public static class UnknownHogpDllReporter
             "",
             $"Please **drag `{info.ModulePath}` into this issue editor as an attachment** (GitHub supports dropping a file into the comment box), or provide a publicly downloadable link, so we can determine the new `HogpGattAdapter::OnReportValueChanged` RVA and MAC offset and ship an update.",
             "",
-            shaLine, versionLine, windowsLine, appLine, pathLine,
+            shaLine, versionLine, archLine, windowsLine, appLine, pathLine,
             "",
             "> This file is a Microsoft system component used only to analyze function offsets. Please do not attach files containing personal data. You may paste the diagnostics from the Permissions & Drivers page.");
     }

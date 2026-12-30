@@ -3,17 +3,28 @@
 
 param(
     [Parameter(Mandatory)] [string]$ReleaseTag,
-    [Parameter(Mandatory)] [string]$BinaryPackage,
+    [Parameter(Mandatory)] [Alias('BinaryPackage')] [string[]]$BinaryPackages,
     [Parameter(Mandatory)] [string]$Destination
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $repository = Split-Path -Parent $PSScriptRoot
-$binary = Get-Item -LiteralPath $BinaryPackage
-if ($binary.Name -ne ('Remote_Buddy_Windows_{0}_x64.zip' -f $ReleaseTag)) {
-    throw "Binary package $($binary.Name) does not match release $ReleaseTag."
+if ($BinaryPackages.Count -eq 0) {
+    throw 'At least one binary package must be provided.'
 }
+$allowedNames = @(
+    ('Remote_Buddy_Windows_{0}_x64.zip' -f $ReleaseTag),
+    ('Remote_Buddy_Windows_{0}_arm64.zip' -f $ReleaseTag)
+)
+$binaries = @($BinaryPackages | ForEach-Object { Get-Item -LiteralPath $_ })
+foreach ($binary in $binaries) {
+    if ($allowedNames -notcontains $binary.Name) {
+        throw "Binary package $($binary.Name) does not match release $ReleaseTag."
+    }
+}
+$primaryBinary = ($binaries | Where-Object { $_.Name -like '*_x64.zip' } | Select-Object -First 1)
+if (-not $primaryBinary) { $primaryBinary = $binaries[0] }
 
 function Get-PinnedSourceCommit([string]$Checkout, [string]$Url, [string]$Commit, [string]$Name) {
     $PSNativeCommandUseErrorActionPreference = $false
@@ -79,12 +90,19 @@ try {
         }
     }
 
+    $binaryEntries = @($binaries | Sort-Object Name | ForEach-Object {
+        [ordered]@{
+            name = $_.Name
+            sha256 = (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()
+        }
+    })
     [ordered]@{
         tag = $ReleaseTag
-        binary = $binary.Name
-        binarySha256 = (Get-FileHash -LiteralPath $binary.FullName).Hash.ToLowerInvariant()
+        binary = $primaryBinary.Name
+        binarySha256 = (Get-FileHash -LiteralPath $primaryBinary.FullName).Hash.ToLowerInvariant()
+        binaries = $binaryEntries
         sources = $sources
-    } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $stage 'source-manifest.json') -Encoding utf8
+    } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $stage 'source-manifest.json') -Encoding utf8
 
     $files = @($sources | ForEach-Object { $_.archive }) + 'source-manifest.json'
     $zip = [IO.Compression.ZipFile]::Open($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination), 'Create')

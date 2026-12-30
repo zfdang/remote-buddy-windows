@@ -1,12 +1,13 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 namespace RemoteBuddy.Platform.Windows.Input;
 
 /// <summary>
-/// Resolved layout inside microsoft.bluetooth.profiles.hidovergatt.dll (x64).
+/// Resolved layout inside microsoft.bluetooth.profiles.hidovergatt.dll (x64 or ARM64).
 /// </summary>
 public readonly record struct HidOverGattLayout(
     uint OnReportValueChangedRva,
@@ -14,11 +15,15 @@ public readonly record struct HidOverGattLayout(
     string? BuildVersion = null);
 
 /// <summary>
-/// Built-in SHA-256 layout table for microsoft.bluetooth.profiles.hidovergatt.dll (x64).
+/// Built-in SHA-256 layout tables for microsoft.bluetooth.profiles.hidovergatt.dll (x64 and ARM64).
 /// Deliberately avoids downloading or parsing PDB symbols at runtime.
 /// </summary>
 public static class HidOverGattLayouts
 {
+    public const ushort PeMachineX86 = 0x014C;
+    public const ushort PeMachineX64 = 0x8664;
+    public const ushort PeMachineArm64 = 0xAA64;
+
     public static string DefaultModulePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.Windows),
         "System32", "drivers", "umdf", "microsoft.bluetooth.profiles.hidovergatt.dll");
@@ -31,7 +36,7 @@ public static class HidOverGattLayouts
     /// for Winbindex versions not yet resolved, and are not part of the lookup table.
     /// Runtime lookup stays O(1) by exact SHA-256.
     /// </summary>
-    private static readonly Dictionary<string, HidOverGattLayout> KnownLayouts =
+    private static readonly Dictionary<string, HidOverGattLayout> KnownX64Layouts =
         new(StringComparer.OrdinalIgnoreCase)
         {
 
@@ -245,9 +250,207 @@ public static class HidOverGattLayouts
             ["de2b7ff2a61d50473cfe1e00ec012e99bda9361d563249ef93dce59f576e9936"] = new(0x1580C, 8, null), // ◀ layout change: RVA 0xCD40 → 0x1580C, MAC offset 24 → 8; 11-24H2 · KB5095093/KB5101650
         };
 
-    public static int Count => KnownLayouts.Count;
+    /// <summary>
+    /// Built-in SHA-256 layout table for ARM64 microsoft.bluetooth.profiles.hidovergatt.dll.
+    /// </summary>
+    private static readonly Dictionary<string, HidOverGattLayout> KnownArm64Layouts =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
 
-    public static IReadOnlyDictionary<string, HidOverGattLayout> All => KnownLayouts;
+            // ── Windows 10 2004 / 20H2 / 21H1 / 21H2 / 22H2 (ARM64) · 10.0.19041 ─────────────────
+            //     2 verified patches · RVA chain: 0xFD38 → 0x100F8 · MAC offset: 24
+            ["cde110e689ec475848081f875eaf76030d7984ec47fa2f704ae9f62733c7f60a"] = new(0xFD38, 24, "10.0.19041.1006"),
+            ["3245dca69585cea421fc14e821982105de7245abe14a7880167bedb786456759"] = new(0x100F8, 24, "10.0.19041.7850"), // ◀ layout change: RVA 0xFD38 → 0x100F8
+
+            // ── Windows 11 22H2 / 23H2 (ARM64) · 10.0.22621 ──────────────────────────────────────
+            //     13 verified patches · RVA chain: 0x14028 → 0x19028 → 0x14368 → 0x14558 → 0x14368 · MAC offset: 24
+            ["fff3275522ccc93606b737e7d4cccc71a608351794395e76771e78890dd0f78f"] = new(0x14028, 24, "10.0.22621.1"),
+            ["d75e7bd9d70e84a9cd2cf5c67a972c0e3246e7e7b6c8cc5a6e803f6bf5015085"] = new(0x14028, 24, "10.0.22621.1095"),
+            ["1abb0741fd440c5d1e9b963ff012fd2aadbe18b6f876d563ecf8f0a8c621425b"] = new(0x14028, 24, "10.0.22621.1778"), // KB5027231
+            ["6bb51a9a9a71dc61697c53f294e9d8897680cf15f2f152c1aa3e5a4e7575f34e"] = new(0x14028, 24, "10.0.22621.2070"), // KB5029263
+            ["6e49291219e27c035f3e8e790c1014c03c02920d2f5ef2276b8ad4379768b74f"] = new(0x14028, 24, "10.0.22621.2506"), // KB5032190
+            ["f15f5dbe5a286306d52886d550ef7ae883977b45e299042379ff44f1a33e4b24"] = new(0x14028, 24, "10.0.22621.3527"), // KB5037771
+            ["0396df917e0a75775b8fd48cc766fe68fadd6008a23473102fd31ba5669d158b"] = new(0x19028, 24, "10.0.22621.3810"), // ◀ layout change: RVA 0x14028 → 0x19028; KB5040442
+            ["64728770adf6b15a27445e18d14693d9498259e54bae2f87abcb379fcc8a107d"] = new(0x14368, 24, "10.0.22621.4391"), // ◀ layout change: RVA 0x19028 → 0x14368; KB5046633
+            ["88b4371cdb6a5c781c8c79e3b381d373e92994436d518a1c82dffd7ff2481275"] = new(0x14368, 24, "10.0.22621.4541"), // KB5048685
+            ["95aa063e5ba06a222d32586efbb6cd5d7b9d92721f9a8815a3fe88620f5da42a"] = new(0x14558, 24, "10.0.22621.5331"), // ◀ layout change: RVA 0x14368 → 0x14558; KB5058502
+            ["caab04977d3b3afe415cd45a66c1139af6dd2182eaa1aa64f8f8590575936ad4"] = new(0x14558, 24, "10.0.22621.5415"), // KB5060999
+            ["499429181db38df1818acba35184154fb2d5b9bb72075f4376e95ff5bbc88625"] = new(0x14368, 24, "10.0.22621.5840"), // ◀ layout change: RVA 0x14558 → 0x14368; KB5065431/KB5136483
+            ["7f5472af6c1f7b35c43a8a4554744905297098cd277eb7fab4e6d27eec030207"] = new(0x14368, 24, "10.0.22621.7640"),
+
+            // ── Windows 11 24H2 / 25H2 (ARM64) · 10.0.26100 ──────────────────────────────────────
+            //     42 verified patches · RVA chain: 0x13968 → 0x1C908 → 0x1CB58 → 0x1F198 → 0x1F188 → 0x20768 → 0x206E8 → 0x20668 → 0x1A358 → 0x19E88 → 0x194E8 → 0x19038 → 0x190D8 → 0x190F8 → 0x190E8 → 0x16EC8 → 0x1AE18 → 0x1A668 → 0x1A738 → 0x1A208 · MAC offset: 24 → 8
+            ["d97a48b7dbe62475a6e8e06f94885dd8489ba0ebd69940b9c480fa503b01b772"] = new(0x13968, 24, "10.0.26100.1"),
+            ["816f4832ba6396e98c65c7522906d4bb2d6c92bb424be6bea5b203b2d05b34ee"] = new(0x1C908, 24, "10.0.26100.3037"), // ◀ layout change: RVA 0x13968 → 0x1C908; KB5051987
+            ["5fb1fa9d5fa6862418b2f1a09ce45ce5d854a442d9d3b2bc680ceb2ded0235a9"] = new(0x1CB58, 24, "10.0.26100.3323"), // ◀ layout change: RVA 0x1C908 → 0x1CB58; KB5053598
+            ["f5433fad1f8b313148803ead1bd79567e7b0a3ece7119b13f2de16c354a6aa54"] = new(0x1F198, 24, "10.0.26100.3624"), // ◀ layout change: RVA 0x1CB58 → 0x1F198; KB5055523
+            ["8adee2c01d32fe817a79ea7e48b824f5eb38def50569b5470a20317f9f759593"] = new(0x1F188, 24, "10.0.26100.4061"), // ◀ layout change: RVA 0x1F198 → 0x1F188; KB5061977
+            ["74b9da3f5f336f3966f92ae2c84bfd485b8c138b3029079002ca817ee34f904c"] = new(0x20768, 24, "10.0.26100.4202"), // ◀ layout change: RVA 0x1F188 → 0x20768; KB5060842
+            ["21e60af8ca54dcb8772440d9ea8f0a0aab6c234ff3f457c6d7932ebe1e138523"] = new(0x206E8, 24, "10.0.26100.4484"), // ◀ layout change: RVA 0x20768 → 0x206E8; KB5062553
+            ["31accb9eeeba8db4b198bee6de5aa4c1b28d30ee3b64f4ec6b4eaec504d3922d"] = new(0x20668, 24, "10.0.26100.4768"), // ◀ layout change: RVA 0x206E8 → 0x20668; KB5063878
+            ["b58c082d165224605ca4b0a07e2ec81e87d374b38b147ae62a9c4825ed23a951"] = new(0x1A358, 24, "10.0.26100.5074"), // ◀ layout change: RVA 0x20668 → 0x1A358; KB5065426
+            ["2348c0301cf0347c139c290f9d22b27186fcbef6631d479262b7d7340bd3756a"] = new(0x19E88, 24, "10.0.26100.6725"), // ◀ layout change: RVA 0x1A358 → 0x19E88; KB5066835
+            ["9339db8722e401cf02685a1f80ecef3472a0efd8ec28d8c46088a12f1092daa5"] = new(0x194E8, 24, "10.0.26100.7019"), // ◀ layout change: RVA 0x19E88 → 0x194E8; KB5068861
+            ["272432bd9b86a10f92316112bc3a96aac8255bbc7f61be0657d0530abaf63ae6"] = new(0x19038, 24, "10.0.26100.7309"), // ◀ layout change: RVA 0x194E8 → 0x19038; KB5072033
+            ["17ca98d70bf06fc356e689cfeff1d53aee79719921b9c2438a4d332af917984c"] = new(0x190D8, 24, "10.0.26100.8115"), // ◀ layout change: RVA 0x19038 → 0x190D8; KB5083769
+            ["9d68521055febffb58140ffccfde9cebff9b8d0b3efda56dd348c7b0b2a96e95"] = new(0x190F8, 24, "10.0.26100.8328"), // ◀ layout change: RVA 0x190D8 → 0x190F8; KB5089549
+            ["f8e528935bd250a76e35edb12b74b1ace48ba88a42b307e3bf185337800a747d"] = new(0x190E8, 24, "10.0.26100.8521"), // ◀ layout change: RVA 0x190F8 → 0x190E8; KB5094126
+            ["84d8da8493fa22818892031d144798bfc58b1be4eabe9bfc20970e8fb0985751"] = new(0x16EC8, 8, "10.0.26100.8737"), // ◀ layout change: RVA 0x190E8 → 0x16EC8, MAC offset 24 → 8; KB5101650
+            ["7dfc84f4d0e0e80f1c6a15b0fc238456f1a9a5d24cb09f2d857aba747783f13f"] = new(0x16EC8, 8, "10.0.26100.8764"),
+            ["a06656d2008b34e48a944284d296659230a71d1698b7cd293d7483192d399ca0"] = new(0x16EC8, 8, "10.0.26100.8772"),
+            ["b2438544557bb1bc71b679dfb8b95a9032f203a1ee4d9efdfc11d699717c5d4c"] = new(0x16EC8, 8, "10.0.26100.8925"),
+            ["684fa58a06fae0a119319182d57ed282a6b1ddc217274bcffcc500db8eb54ebb"] = new(0x16EC8, 8, "10.0.26100.8935"),
+            ["977c276a4838f3bf9fa13c008a5928cd80edd117790144dff91c906421c54ab7"] = new(0x16EC8, 8, "10.0.26100.8972"), // KB5121003
+            ["516bce727e7f0686caf76af324a48dab98b010f53c95e3f8572b89b5d556f2cd"] = new(0x16EC8, 8, "10.0.26100.9278"), // KB5124008
+            ["a0badecd3d9bf357812da7528cec6d9293552b6821a78e0d6cbea1f19fb0488b"] = new(0x16EC8, 8, "10.0.26100.9492"),
+            ["ce54a1c9bd0fb9930f8c8b2002ef46b41fc50463b72a7cd20105f9d07c86475a"] = new(0x16EC8, 8, "10.0.26100.9502"),
+            ["f2bf6278e177fd876cf6a0fa2a1259250e0ea1808a328346e4514a8f83acf301"] = new(0x16EC8, 8, "10.0.26100.9539"),
+            ["352f5235ca02f426f26bcfe82732c1b65f0170112c8d73437550ac802676b6e7"] = new(0x16EC8, 8, "10.0.26100.9549"), // KB5127648
+            ["60506debfba192a31d2896c66231ec0277fdc99c0bddfd5fb958c5e3d97ff0e3"] = new(0x1AE18, 8, "10.0.26100.9568"), // ◀ layout change: RVA 0x16EC8 → 0x1AE18
+            ["db4e5a5813344eb90b4fd04bb0cfeb5e54b22c00efc21dc4b39704589dd74ce6"] = new(0x1AE18, 8, "10.0.26100.9577"),
+            ["2609bd51bff24a15037240442bd5fdd971ca6762da7c2440f4ad062d370aa1b9"] = new(0x1A668, 8, "10.0.26100.9587"), // ◀ layout change: RVA 0x1AE18 → 0x1A668
+            ["94e85d4cdc5d83c24e343701c951f8980a489b7123f464037cbfa1b013f9e2a5"] = new(0x1A668, 8, "10.0.26100.9596"),
+            ["2f92d0aea7dd6638a9ff4aa8d15ae0ba01c3f6f8fa86e4404bd9e185ffa4deb7"] = new(0x1A668, 8, "10.0.26100.9739"),
+            ["ec08d1a605d9e1e2bb92fa620b0b630f7c58a0b8431123b6ca0a032ae5d64bf4"] = new(0x1A668, 8, "10.0.26100.9750"),
+            ["8a91b8f2b2a0465228c00b27609792ccb36621d20c86ce6a88a687590a466631"] = new(0x1A668, 8, "10.0.26100.9756"),
+            ["e5635253d20e7105db113507dc853122b602af8a58bfde914ca42036fa02eea0"] = new(0x1A668, 8, "10.0.26100.9767"),
+            ["0133158579587f7715434c9b6f85d0d43e3b45c600cfd35613a92adb98f737b2"] = new(0x1A668, 8, "10.0.26100.9807"),
+            ["6effac31febb413050ffbaa90a8966c9c9e2bd1a9e99d08cf6d79f2388b40589"] = new(0x1A668, 8, "10.0.26100.9818"), // KB5132057
+            ["bbbfaaad284edba2dacd9d67ecea683696dcbf5b04c5c5e9ef13f5252421e6ab"] = new(0x1A668, 8, "10.0.26100.10021"),
+            ["ec79993f6936c6d49df3873436338a78a60e65e4fab9eca882505e05b045eb82"] = new(0x1A668, 8, "10.0.26100.10032"),
+            ["456631f4863f1759bd2d0a026946367f52d958e3e3f548aee91027ceb991df48"] = new(0x1A738, 8, "10.0.26100.10137"), // ◀ layout change: RVA 0x1A668 → 0x1A738
+            ["065ba9be468c5ca1a0a43e0b0f345a478e668246063964dfc4d0b8f302f856fa"] = new(0x1A738, 8, "10.0.26100.10147"),
+            ["0b5d1df9b71e171148e72de77056e2f97693745fd0e4714168e9d17a0d95a3ba"] = new(0x1A208, 8, "10.0.26100.10270"), // ◀ layout change: RVA 0x1A738 → 0x1A208
+            ["bd290420b5631dff9ab5569ccb07598c89d10d043a43a3a541b5cb324de7786e"] = new(0x1A208, 8, "10.0.26100.10280"),
+
+            // ── Windows 11 26H1 (ARM64) · 10.0.28000 ─────────────────────────────────────────────
+            //     27 verified patches · RVA chain: 0x192C8 → 0x18E48 → 0x18F18 → 0x18F48 → 0x16DD8 → 0x16DB8 → 0x16E78 → 0x16DB8 → 0x16E78 → 0x1A6B8 → 0x1A6D8 → 0x1A6B8 → 0x1A6D8 → 0x1A7C8 · MAC offset: 24 → 8
+            ["5c80644b572710bbbd78fed18aeca2c39b101836cf456fb55f88d34cc04f80fe"] = new(0x192C8, 24, "10.0.28000.1"),
+            ["9f2d562611807b07164cf8334a4e9d0b84786976021ed9b0b6a2f6bf7369490e"] = new(0x192C8, 24, "10.0.28000.4"),
+            ["5cdf488c8d4edbc208a5d5df18f22f6cbe532935e175782b077019b1c7df43d9"] = new(0x18E48, 24, "10.0.28000.1516"), // ◀ layout change: RVA 0x192C8 → 0x18E48; KB5077239
+            ["9c700a3f5b9df52e04230b01aae1a172e362fb4a13af018b16472c395ad2811c"] = new(0x18F18, 24, "10.0.28000.1896"), // ◀ layout change: RVA 0x18E48 → 0x18F18; KB5089548
+            ["38fff5d49a75c460047ab5b3c09e827c41c0e7f2f2373f32b2dd25772593aebc"] = new(0x18F48, 24, "10.0.28000.2179"), // ◀ layout change: RVA 0x18F18 → 0x18F48; KB5095051
+            ["de365b05c8ca35bfb99c9fe7f2f3312dfa547de8cc4f5007aa30198e065b8902"] = new(0x16DD8, 8, "10.0.28000.2336"), // ◀ layout change: RVA 0x18F48 → 0x16DD8, MAC offset 24 → 8; KB5101649
+            ["dc6e67b00d49c674c6c7b775555aac17196f920dc4b1746d1f9b0cf8308c2dda"] = new(0x16DD8, 8, "10.0.28000.2380"),
+            ["fb4fd900d47883fbb9e15c0c0131dcf87344df4e6d247218f0ecc8d0df1dd5cf"] = new(0x16DD8, 8, "10.0.28000.2387"),
+            ["95d8a17bacecbd818cfe899cddd87333d959e9cc32cb245e79370b5eb12d0c58"] = new(0x16DD8, 8, "10.0.28000.2605"), // KB5121000
+            ["c9fd4008819d0cd58c6443b0faf1105e3592c3bf91791807afc740e81d518deb"] = new(0x16DB8, 8, "10.0.28000.2623"), // ◀ layout change: RVA 0x16DD8 → 0x16DB8
+            ["d825dac3b441dd91a95aaccf31e23bfd7cd9437c7e0ba7aa247a93d4e6d5e059"] = new(0x16E78, 8, "10.0.28000.2630"), // ◀ layout change: RVA 0x16DB8 → 0x16E78
+            ["5b3e3afce3b84295b68a65c98f4e0b769555f045b8fcd38e9a2865dc4e27c555"] = new(0x16DB8, 8, "10.0.28000.2804"), // ◀ layout change: RVA 0x16E78 → 0x16DB8; KB5124006
+            ["b2d4656a527856740b02e5fe3d2ab379b7cf742385f32c617c6e23e022d05265"] = new(0x16E78, 8, "10.0.28000.3023"), // ◀ layout change: RVA 0x16DB8 → 0x16E78
+            ["fccc9c4f1930c758cd2bbbb0bd3672bdd1dba0cfddc84e22c4609a9655607f52"] = new(0x16E78, 8, "10.0.28000.3032"),
+            ["dcc8b01a1d9f703d9912cddc5b87f6e572ec576a995e8227eb807181965271ac"] = new(0x16E78, 8, "10.0.28000.3172"),
+            ["a39571674f94d8a70d11162086a5ff679e99806675d68364b62b5516f02d0a96"] = new(0x16E78, 8, "10.0.28000.3181"),
+            ["0eb5586ac2896e3345f172568dd44ca4eb6f20e23e56099fda611902fcaf3c5b"] = new(0x1A6B8, 8, "10.0.28000.3262"), // ◀ layout change: RVA 0x16E78 → 0x1A6B8
+            ["1cd22da6c4a07f89a080b864f7aced1b634b48b7d680033677b9fa21448c375d"] = new(0x1A6B8, 8, "10.0.28000.3272"),
+            ["52c37c206af6d07b117ab589a566ed6de267a4c88b7fdd8272a7cfe023016770"] = new(0x1A6D8, 8, "10.0.28000.3292"), // ◀ layout change: RVA 0x1A6B8 → 0x1A6D8
+            ["4c1a0b40bc14bd81cc1c75e82a8c91293955e8568b9424c30fd7ed8c4f668981"] = new(0x1A6D8, 8, "10.0.28000.3302"),
+            ["cc1cb5a3433af944a0ad45293bfd8fca98fa64ada3eebae74dbf17b25ee3ee72"] = new(0x1A6B8, 8, "10.0.28000.3351"), // ◀ layout change: RVA 0x1A6D8 → 0x1A6B8
+            ["15e6094b039d6e25ee4a367d5e7b59b25fd66654c8bc4cf74e680c40d3fbf6a3"] = new(0x1A6B8, 8, "10.0.28000.3365"), // KB5132059
+            ["17d75e5bd406bbe135cd22d5811825a31b5f390c329763518f7d4b0341dac3d1"] = new(0x1A6D8, 8, "10.0.28000.3382"), // ◀ layout change: RVA 0x1A6B8 → 0x1A6D8
+            ["035ad655c04e03c3b096f641a08025ab406f6c7cdfa62b74243ddd1e12bdcbb5"] = new(0x1A6D8, 8, "10.0.28000.3393"),
+            ["204d6d0bccfd6cd21b46ed4830a062cf5305dee6607ce3ad461c8a04283160ca"] = new(0x1A6D8, 8, "10.0.28000.3614"), // KB5135564; Issue #257
+            ["fb9ac2bc93d5000cfc116c32cc0a8a30408a5f4aa8e943d0ff5a47fea70d0486"] = new(0x1A7C8, 8, "10.0.28000.3805"), // ◀ layout change: RVA 0x1A6D8 → 0x1A7C8
+            ["8fd2518ba47d5fc7b5612966121afad3496435fd57c9c162a6dd75918bcee4c9"] = new(0x1A7C8, 8, "10.0.28000.3816"),
+
+            // ── Windows 11 Insider (Canary, ARM64) · 10.0.29591+ ─────────────────────────────────
+            //     16 verified patches · RVA chain: 0x16EE8 → 0x17088 → 0x17018 → 0x1D9C8 → 0x1DA78 · MAC offset: 8
+            ["7fa8d8a3a5525cf0029f057568269e3c3f4a1fd3e6928adfec1be297a4af679f"] = new(0x16EE8, 8, "10.0.29634.1000"),
+            ["2c703c247e9811e6526e9d56d5d5261a6d2df4aa911c0458d0838dec27c47a4b"] = new(0x16EE8, 8, "10.0.29639.1000"),
+            ["ec2575a049791187491306a0fe933b26fd886f845d1147e0a2d70fdfc2aff346"] = new(0x16EE8, 8, "10.0.29648.1000"),
+            ["8f3f405c67469904722e3e61cb0b902c4b9aac905c0d7be7a4993c2115dc3982"] = new(0x17088, 8, "10.0.29661.1000"), // ◀ layout change: RVA 0x16EE8 → 0x17088
+            ["3deafa929058415b880d67415737bf1289f993f4da8d076110957004823c2558"] = new(0x17088, 8, "10.0.29667.1000"),
+            ["d999563669dcc97c6773b87f80ee15c136169c994cad838c8164a2d585d173f8"] = new(0x17088, 8, "10.0.29671.1000"),
+            ["a2d0ed7c621cf13ae7e3f45a8aecbeb7cda02267021c0eb3d20440e38e44b040"] = new(0x17088, 8, "10.0.29680.1000"),
+            ["7fd3c61e7e748fb604dc2992a3984f28221177938440197916ad2052e6e26fcd"] = new(0x17018, 8, "10.0.29683.1000"), // ◀ layout change: RVA 0x17088 → 0x17018
+            ["5f55752cd05a78c0a23d73ba307f8e1d5f31c246985f5042cbe781571c95b013"] = new(0x17018, 8, "10.0.29695.1001"),
+            ["41a6c3967b6ff3520565259a4c8a8c5bba6d27b4665cca86098efdaa6ab77f74"] = new(0x17018, 8, "10.0.29698.1000"),
+            ["f75a768c1bc1bf1722d80b8d8da12a2c59bbe0a4d5d43c5c12a2cd5bc93b685d"] = new(0x1D9C8, 8, "10.0.29704.1000"), // ◀ layout change: RVA 0x17018 → 0x1D9C8
+            ["0cac103873accb9a65277a8e080839b2648f7672b20ff1ac597de8a5569c599d"] = new(0x1DA78, 8, "10.0.29708.1003"), // ◀ layout change: RVA 0x1D9C8 → 0x1DA78
+            ["597b9e3f5c2e21cb6e5b72946628a8e06426b7cb22ae0f94f981f0b5f7c93da2"] = new(0x1DA78, 8, "10.0.29712.1000"),
+            ["927cf673a2c312ca458f0aabc170121347b169324b70226212f75a8fba6c03e6"] = new(0x1DA78, 8, "10.0.29712.1013"),
+            ["b681f7c340b403631074e8a0337de5bf439efffa986a6080a8ce359bd4dbd674"] = new(0x1DA78, 8, "10.0.29716.1001"),
+            ["bfaf1a14aaf8bd2ecd95f27f3e0e8b096edef981b589d7c19d9f15ecad9ed08a"] = new(0x1DA78, 8, "10.0.29728.1002"),
+        };
+
+    private static readonly Dictionary<string, HidOverGattLayout> AllLayouts = BuildAllLayouts();
+
+    private static Dictionary<string, HidOverGattLayout> BuildAllLayouts()
+    {
+        var combined = new Dictionary<string, HidOverGattLayout>(
+            KnownX64Layouts.Count + KnownArm64Layouts.Count,
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in KnownX64Layouts)
+            combined[entry.Key] = entry.Value;
+        foreach (var entry in KnownArm64Layouts)
+            combined[entry.Key] = entry.Value;
+        return combined;
+    }
+
+    private static Dictionary<string, HidOverGattLayout> GetLayoutsFor(Architecture architecture) =>
+        architecture == Architecture.Arm64 ? KnownArm64Layouts : KnownX64Layouts;
+
+    public static int Count => AllLayouts.Count;
+
+    public static IReadOnlyDictionary<string, HidOverGattLayout> All => AllLayouts;
+
+    public static int GetCountFor(Architecture architecture) => GetLayoutsFor(architecture).Count;
+
+    public static ushort ExpectedPeMachine(Architecture architecture) => architecture switch
+    {
+        Architecture.X64 => PeMachineX64,
+        Architecture.Arm64 => PeMachineArm64,
+        Architecture.X86 => PeMachineX86,
+        _ => 0
+    };
+
+    public static string FormatPeMachine(ushort machine) => machine switch
+    {
+        PeMachineX64 => "x64",
+        PeMachineArm64 => "arm64",
+        PeMachineX86 => "x86",
+        _ => $"0x{machine:X4}"
+    };
+
+    public static bool TryReadPeMachine(string modulePath, out ushort machine)
+    {
+        machine = 0;
+        if (string.IsNullOrWhiteSpace(modulePath) || !File.Exists(modulePath))
+            return false;
+
+        try
+        {
+            using var stream = File.OpenRead(modulePath);
+            if (stream.Length < 0x40)
+                return false;
+
+            Span<byte> dosHeader = stackalloc byte[0x40];
+            if (stream.ReadAtLeast(dosHeader, dosHeader.Length, throwOnEndOfStream: false) < dosHeader.Length)
+                return false;
+
+            if (dosHeader[0] != 'M' || dosHeader[1] != 'Z')
+                return false;
+
+            int peOffset = BitConverter.ToInt32(dosHeader[0x3C..]);
+            if (peOffset < 0x40 || peOffset > stream.Length - 6)
+                return false;
+
+            stream.Position = peOffset;
+            Span<byte> peHeader = stackalloc byte[6];
+            if (stream.ReadAtLeast(peHeader, peHeader.Length, throwOnEndOfStream: false) < peHeader.Length)
+                return false;
+
+            if (peHeader[0] != 'P' || peHeader[1] != 'E' || peHeader[2] != 0 || peHeader[3] != 0)
+                return false;
+
+            machine = BitConverter.ToUInt16(peHeader[4..]);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
 
     public static bool TryResolveBySha256(string? sha256Hex, out HidOverGattLayout layout)
     {
@@ -256,7 +459,17 @@ public static class HidOverGattLayouts
             layout = default;
             return false;
         }
-        return KnownLayouts.TryGetValue(sha256Hex.Trim(), out layout);
+        return AllLayouts.TryGetValue(sha256Hex.Trim(), out layout);
+    }
+
+    public static bool TryResolveBySha256(string? sha256Hex, Architecture architecture, out HidOverGattLayout layout)
+    {
+        if (string.IsNullOrWhiteSpace(sha256Hex))
+        {
+            layout = default;
+            return false;
+        }
+        return GetLayoutsFor(architecture).TryGetValue(sha256Hex.Trim(), out layout);
     }
 
     private static readonly object FileCacheLock = new();
@@ -264,11 +477,20 @@ public static class HidOverGattLayouts
     private static DateTime _cachedLastWriteUtc;
     private static long _cachedFileLength = -1;
     private static string _cachedSha256 = string.Empty;
+    private static ushort _cachedPeMachine;
 
-    public static bool TryResolveFromFile(string modulePath, out HidOverGattLayout layout, out string sha256Hex)
+    public static bool TryResolveFromFile(string modulePath, out HidOverGattLayout layout, out string sha256Hex) =>
+        TryResolveFromFile(modulePath, out layout, out sha256Hex, out _);
+
+    public static bool TryResolveFromFile(
+        string modulePath,
+        out HidOverGattLayout layout,
+        out string sha256Hex,
+        out ushort peMachine)
     {
         layout = default;
         sha256Hex = string.Empty;
+        peMachine = 0;
         if (string.IsNullOrWhiteSpace(modulePath) || !File.Exists(modulePath))
             return false;
 
@@ -277,6 +499,7 @@ public static class HidOverGattLayouts
         DateTime lastWriteUtc = info.LastWriteTimeUtc;
         long length = info.Length;
 
+        bool cacheHit = false;
         lock (FileCacheLock)
         {
             if (string.Equals(_cachedModulePath, fullPath, StringComparison.OrdinalIgnoreCase) &&
@@ -285,21 +508,31 @@ public static class HidOverGattLayouts
                 !string.IsNullOrEmpty(_cachedSha256))
             {
                 sha256Hex = _cachedSha256;
-                return KnownLayouts.TryGetValue(sha256Hex, out layout);
+                peMachine = _cachedPeMachine;
+                cacheHit = true;
             }
         }
 
-        using var stream = File.OpenRead(fullPath);
-        sha256Hex = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-
-        lock (FileCacheLock)
+        if (!cacheHit)
         {
-            _cachedModulePath = fullPath;
-            _cachedLastWriteUtc = lastWriteUtc;
-            _cachedFileLength = length;
-            _cachedSha256 = sha256Hex;
+            using var stream = File.OpenRead(fullPath);
+            sha256Hex = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            TryReadPeMachine(fullPath, out peMachine);
+
+            lock (FileCacheLock)
+            {
+                _cachedModulePath = fullPath;
+                _cachedLastWriteUtc = lastWriteUtc;
+                _cachedFileLength = length;
+                _cachedSha256 = sha256Hex;
+                _cachedPeMachine = peMachine;
+            }
         }
 
-        return KnownLayouts.TryGetValue(sha256Hex, out layout);
+        Architecture currentArch = RuntimeInformation.ProcessArchitecture;
+        if (peMachine != 0 && peMachine != ExpectedPeMachine(currentArch))
+            return false;
+
+        return GetLayoutsFor(currentArch).TryGetValue(sha256Hex, out layout);
     }
 }

@@ -87,10 +87,117 @@ def group_key(sha, ver):
     return b
 
 
+ARM64_RELEASES = [
+    ("Windows 10 2004 / 20H2 / 21H1 / 21H2 / 22H2 (ARM64)", "19041"),
+    ("Windows 11 22H2 / 23H2 (ARM64)", "22621"),
+    ("Windows 11 24H2 / 25H2 (ARM64)", "26100"),
+    ("Windows 11 26H1 (ARM64)", "28000"),
+    ("Windows 11 Insider (Canary, ARM64)", "29591+"),
+]
+ARM64_RELEASE_BY_BRANCH = {b: name for name, b in ARM64_RELEASES}
+ARM64_LINE = re.compile(
+    r'^[ \t]*\["([0-9a-fA-F]{64})"\]\s*=\s*new\(0x([0-9A-Fa-f]+),\s*(\d+),\s*("[^"]*"|null)\),?(?:[ \t]*//[ \t]*([^\r\n]*))?$',
+    re.MULTILINE,
+)
+
+
+def extract_extra_comment(comment: str | None) -> str:
+    if not comment:
+        return ""
+    cleaned = re.sub(r"^◀\s*layout change:[^;]*;\s*", "", comment.strip())
+    if cleaned.startswith("◀"):
+        return ""
+    return cleaned
+
+
+def format_arm64_block(block_text: str) -> tuple[str, int]:
+    rows = []
+    for sha, rva, off, ver, comment in ARM64_LINE.findall(block_text):
+        rows.append((
+            sha.lower(),
+            int(rva, 16),
+            int(off),
+            None if ver == "null" else ver.strip('"'),
+            extract_extra_comment(comment),
+        ))
+    assert rows, "no ARM64 layout entries found"
+
+    groups = defaultdict(list)
+    for r in rows:
+        b = branch_of(r[3])
+        if b in ARM64_RELEASE_BY_BRANCH:
+            key = b
+        elif b and b.startswith(("295", "296", "297")):
+            key = "29591+"
+        else:
+            key = b
+        groups[key].append(r)
+
+    out = [
+        "    private static readonly Dictionary<string, HidOverGattLayout> KnownArm64Layouts =",
+        "        new(StringComparer.OrdinalIgnoreCase)",
+        "        {",
+    ]
+    keys = [b for _, b in ARM64_RELEASES] + [k for k in groups if k not in [b for _, b in ARM64_RELEASES]]
+    for b in keys:
+        if b not in groups:
+            continue
+        items = sorted(groups[b], key=lambda x: (version_key(x[3]), x[0]))
+        title = ARM64_RELEASE_BY_BRANCH.get(b, "Unversioned / unknown build branch (ARM64)")
+        rva_seq, off_seq = [], []
+        for _, rva, off, _, _ in items:
+            if not rva_seq or rva_seq[-1] != rva:
+                rva_seq.append(rva)
+            if not off_seq or off_seq[-1] != off:
+                off_seq.append(off)
+        header = f"            // ── {title}" + (f" · 10.0.{b} " if b else " ")
+        out.append("")
+        out.append(header + "─" * max(4, 100 - len(header)))
+        out.append(
+            f"            //     {len(items)} verified patches · RVA chain: {' → '.join(f'0x{x:X}' for x in rva_seq)}"
+            f" · MAC offset: {' → '.join(map(str, off_seq))}"
+        )
+        prev = None
+        for sha, rva, off, ver, extra in items:
+            ver_str = f'"{ver}"' if ver else "null"
+            parts = []
+            if prev is not None and (rva, off) != prev:
+                changes = []
+                if rva != prev[0]:
+                    changes.append(f"RVA 0x{prev[0]:X} → 0x{rva:X}")
+                if off != prev[1]:
+                    changes.append(f"MAC offset {prev[1]} → {off}")
+                parts.append("◀ layout change: " + ", ".join(changes))
+            if extra:
+                parts.append(extra)
+            comment_str = f" // {'; '.join(parts)}" if parts else ""
+            out.append(f'            ["{sha}"] = new(0x{rva:X}, {off}, {ver_str}),{comment_str}')
+            prev = (rva, off)
+
+    out.append("        };")
+    return "\n".join(out), len(rows)
+
+
 def build(text: str) -> tuple[str, int]:
+    x64_pat = re.compile(
+        r"    private static readonly Dictionary<string, HidOverGattLayout> KnownX64Layouts =\r?\n"
+        r"        new\(StringComparer\.OrdinalIgnoreCase\)\r?\n"
+        r"        \{.*?\r?\n        \};",
+        re.DOTALL,
+    )
+    arm64_pat = re.compile(
+        r"    private static readonly Dictionary<string, HidOverGattLayout> KnownArm64Layouts =\r?\n"
+        r"        new\(StringComparer\.OrdinalIgnoreCase\)\r?\n"
+        r"        \{.*?\r?\n        \};",
+        re.DOTALL,
+    )
+    x64_match = x64_pat.search(text)
+    arm64_match = arm64_pat.search(text)
+    assert x64_match and arm64_match, "Expected both KnownX64Layouts and KnownArm64Layouts dictionaries"
+
     rows = [(sha.lower(), int(rva, 16), int(off), None if ver == "null" else ver.strip('"'))
-            for sha, rva, off, ver in LINE.findall(text)]
-    assert rows, "no layout entries found"
+            for sha, rva, off, ver in LINE.findall(x64_match.group(0))]
+    assert rows, "no x64 layout entries found"
 
     groups = defaultdict(list)
     for r in rows:
@@ -101,8 +208,9 @@ def build(text: str) -> tuple[str, int]:
             if b in RELEASE_BY_BRANCH:
                 groups[b].append(("inferred", None, item))
 
-    head = text[: text.index("    private static readonly Dictionary")].rstrip("\n")
-    tail = text[text.index("    public static int Count"):]
+    head = text[: x64_match.start()].rstrip("\n")
+    between = text[x64_match.end() : arm64_match.start()]
+    tail = text[arm64_match.end() :]
     out = [head]
     if "/// <summary>" not in head:
         out.append("    /// <summary>")
@@ -113,7 +221,7 @@ def build(text: str) -> tuple[str, int]:
         out.append("    /// Runtime lookup stays O(1) by exact SHA-256.")
         out.append("    /// </summary>")
         out.append("")
-    out.append("    private static readonly Dictionary<string, HidOverGattLayout> KnownLayouts =")
+    out.append("    private static readonly Dictionary<string, HidOverGattLayout> KnownX64Layouts =")
     out.append("        new(StringComparer.OrdinalIgnoreCase)")
     out.append("        {")
 
@@ -177,9 +285,9 @@ def build(text: str) -> tuple[str, int]:
             prev = (rva, off)
 
     out.append("        };")
-    out.append("")
-    out.append(tail)
-    return "\n".join(out).rstrip() + "\n", len(rows)
+    x64_formatted = "\n".join(out)
+    arm64_formatted, arm64_count = format_arm64_block(arm64_match.group(0))
+    return (x64_formatted + between + arm64_formatted + tail).rstrip() + "\n", len(rows) + arm64_count
 
 
 def main() -> int:

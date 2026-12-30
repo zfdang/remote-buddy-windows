@@ -364,7 +364,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     internal Func<bool> IsAdministratorCheck { get; set; } = BluetoothAdapterHelper.IsAdministrator;
     internal Func<bool> IsWudfTapSupportedCheck { get; set; } =
-        () => OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64;
+        () => OperatingSystem.IsWindows() && FridaGadgetAssets.IsSupportedArchitecture(RuntimeInformation.ProcessArchitecture);
     internal Action? RestartAsAdministratorRequested { get; set; }
 
     public bool ShowButtonTestAdminHint =>

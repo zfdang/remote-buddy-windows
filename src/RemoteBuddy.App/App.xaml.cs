@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Runtime.InteropServices;
 using System.Windows;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
@@ -552,7 +553,12 @@ public partial class App : Application
                         probeVm = new NewRemoteProbeViewModel(
                             backend,
                             AboutViewModel.ResolveAppVersion(),
-                            Environment.Is64BitProcess ? "x64" : "x86");
+                            RuntimeInformation.ProcessArchitecture switch
+                            {
+                                Architecture.Arm64 => "arm64",
+                                Architecture.X64 => "x64",
+                                _ => "x86"
+                            });
                         backend = null;
 
                         var probeWin = new NewRemoteProbeWindow { DataContext = probeVm };

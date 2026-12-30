@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$Publish = $true,
+    [ValidateSet('win-x64', 'win-arm64')] [string]$RuntimeIdentifier = 'win-x64',
     [string]$OutputDir = "publish/latest-test"
 )
 
@@ -90,7 +91,7 @@ if ($Publish) {
 
     & dotnet publish src/RemoteBuddy.App/RemoteBuddy.App.csproj `
         -c Release `
-        -r win-x64 `
+        -r $RuntimeIdentifier `
         --self-contained true `
         -p:PublishSingleFile=true `
         -p:IncludeNativeLibrariesForSelfExtract=true `
