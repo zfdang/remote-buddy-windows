@@ -260,6 +260,9 @@ public sealed class DeviceCardTests
                     foreach (var menuButton in menuButtons)
                     {
                         var menu = Assert.IsType<ContextMenu>(menuButton.ContextMenu);
+                        menu.PlacementTarget = menuButton;
+                        menu.ApplyTemplate();
+                        Assert.Same(menuButton.DataContext, menu.DataContext);
                         Assert.Equal(4, menu.Items.Count);
                         Assert.IsType<MenuItem>(menu.Items[0]);
                         Assert.IsType<MenuItem>(menu.Items[1]);
@@ -277,6 +280,10 @@ public sealed class DeviceCardTests
                         Descendants(page).OfType<Button>(),
                         b => AutomationProperties.GetAutomationId(b) == "integration.mode-actions.0");
                     var singleMenu = Assert.IsType<ContextMenu>(singleMenuButton.ContextMenu);
+                    singleMenu.PlacementTarget = singleMenuButton;
+                    singleMenu.ApplyTemplate();
+                    Assert.Same(singleMenuButton.DataContext, singleMenu.DataContext);
+                    Assert.False(Assert.IsType<VoiceInputModeCardViewModel>(singleMenu.DataContext).CanDelete);
                     Assert.Equal(Visibility.Collapsed, Assert.IsType<Separator>(singleMenu.Items[2]).Visibility);
                     Assert.Equal(Visibility.Collapsed, Assert.IsType<MenuItem>(singleMenu.Items[3]).Visibility);
                 }
