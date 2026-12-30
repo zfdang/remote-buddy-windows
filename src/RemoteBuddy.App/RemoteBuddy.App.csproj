@@ -22,6 +22,7 @@
     <Resource Include="Resources\GoogleStreamerGY3LEIllustration.png" />
     <Resource Include="Resources\T1RemoteIllustration.png" />
     <Resource Include="Resources\G10SProBTIllustration.png" />
+    <Resource Include="Resources\OnnVoiceRemoteIllustration.png" />
     <ProjectReference Include="..\RemoteBuddy.Core\RemoteBuddy.Core.csproj" />
     <ProjectReference Include="..\RemoteBuddy.Platform.Windows\RemoteBuddy.Platform.Windows.csproj"
                       AdditionalProperties="FridaGadgetArch=arm64"

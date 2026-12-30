@@ -42,6 +42,12 @@ public static class RemoteButtonMetadata
         new(RemoteButton.Custom, "Button_Custom", "Onboarding_Key_Custom", "★", "custom", IsPhraseExtraButton: true),
         new(RemoteButton.PageUp, "Button_PageUp", "Onboarding_Key_PageUp", "⇞", "page_up", IsPhraseExtraButton: true),
         new(RemoteButton.PageDown, "Button_PageDown", "Onboarding_Key_PageDown", "⇟", "page_down", IsPhraseExtraButton: true),
+        new(RemoteButton.Bookmark, "Button_Bookmark", "Onboarding_Key_Bookmark", "☆", "bookmark", IsPhraseExtraButton: true),
+        new(RemoteButton.Settings, "Button_Settings", "Onboarding_Key_Settings", "⚙", "settings", IsPhraseExtraButton: true),
+        new(RemoteButton.ChannelUp, "Button_ChannelUp", "Onboarding_Key_ChannelUp", "CH+", "channel_up", IsPhraseExtraButton: true),
+        new(RemoteButton.ChannelDown, "Button_ChannelDown", "Onboarding_Key_ChannelDown", "CH−", "channel_down", IsPhraseExtraButton: true),
+        new(RemoteButton.DisneyPlus, "Button_DisneyPlus", "Onboarding_Key_DisneyPlus", "D+", "disney_plus", IsPhraseExtraButton: true),
+        new(RemoteButton.HboMax, "Button_HboMax", "Onboarding_Key_HboMax", "MAX", "hbo_max", IsPhraseExtraButton: true),
         new(RemoteButton.Delete, "Button_Delete", "Onboarding_Key_Delete", "⌫", "delete", IsPhraseExtraButton: true)
     ];
 

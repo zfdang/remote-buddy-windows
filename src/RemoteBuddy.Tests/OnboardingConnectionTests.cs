@@ -311,6 +311,30 @@ public class OnboardingConnectionTests
         }
     }
 
+    [Theory]
+    [InlineData(WizardMode.Full, 4, 8)]
+    [InlineData(WizardMode.DeviceOnly, 2, 4)]
+    public void OnnCompletesAfterButtonTestAndRestoresVoiceStepsWhenSwitchingDevices(
+        WizardMode mode, int buttonStep, int standardCount)
+    {
+        using var bt = new FakeOnboardingBluetoothManager();
+        using var vm = new OnboardingViewModel(CreateConfig(), bt, mode);
+        vm.SelectedDevice = new RemoteDevice { Name = "TV BLE Remote", ModelType = RemoteModelType.OnnVoiceRemote };
+        Assert.False(vm.HasCompletionVoiceMode);
+        Assert.Equal(buttonStep + 1, vm.TotalSteps);
+        vm.CurrentStep = buttonStep;
+        Assert.Equal(WizardStep.ButtonTest, vm.CurrentWizardStep);
+        vm.CurrentStep++;
+        Assert.Equal(WizardStep.Complete, vm.CurrentWizardStep);
+        vm.PreviousStep();
+        Assert.Equal(WizardStep.ButtonTest, vm.CurrentWizardStep);
+        vm.PreviousStep();
+        vm.SelectedDevice = new RemoteDevice { ModelType = RemoteModelType.GoogleG9N9N };
+        Assert.Equal(standardCount, vm.TotalSteps);
+        vm.CurrentStep = buttonStep + 1;
+        Assert.Equal(WizardStep.AudioTest, vm.CurrentWizardStep);
+    }
+
     [Fact]
     public void DeviceOnlyWizard_SelectedOfflineDevice_IgnoresOtherRemoteConnectionAndAudio()
     {

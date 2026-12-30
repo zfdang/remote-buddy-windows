@@ -29,7 +29,13 @@ public enum RemoteButton
     Custom,
     PageUp,
     PageDown,
-    Delete
+    Delete,
+    Bookmark,
+    Settings,
+    ChannelUp,
+    ChannelDown,
+    DisneyPlus,
+    HboMax
 }
 
 public enum ButtonActionType
