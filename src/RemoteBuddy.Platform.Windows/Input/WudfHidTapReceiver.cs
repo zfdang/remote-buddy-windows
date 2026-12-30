@@ -192,14 +192,17 @@ public sealed class WudfHidTapReceiver : IDisposable
 
             try
             {
-                _listener = new TcpListener(IPAddress.Loopback, 0);
-                _listener.Start(1);
-                ListenPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
-                _cts = new CancellationTokenSource();
+                var listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start(1);
+                var cts = new CancellationTokenSource();
+                _listener = listener;
+                ListenPort = ((IPEndPoint)listener.LocalEndpoint).Port;
+                _cts = cts;
                 SetStatusLocked(WudfTapStatus.Starting, "listening");
                 if (armStartingTimer)
                     ArmStartingTimerLocked();
-                _acceptTask = Task.Run(() => AcceptLoopAsync(_listener, _cts.Token));
+                var token = cts.Token;
+                _acceptTask = Task.Run(() => AcceptLoopAsync(listener, token));
                 return true;
             }
             catch (Exception ex)

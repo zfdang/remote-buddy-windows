@@ -180,23 +180,38 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void SelectPairingGuideModel(RemoteModelType modelType) => SelectedPairingGuideModel = modelType;
 
+    private static readonly (RemoteModelType Model, string ShortKey, string PairKey, bool IsButtonOnly)[] PairingGuideSpecs =
+    [
+        (RemoteModelType.GoogleG9N9N, "Onboarding_Step3_ModelShort_G9N9N", "Onboarding_Step3_PairG9N9N", false),
+        (RemoteModelType.GoogleGY3LE, "Onboarding_Step3_ModelShort_GY3LE", "Onboarding_Step3_PairGY3LE", false),
+        (RemoteModelType.XiaomiRC003, "Onboarding_Step3_ModelShort_Xiaomi", "Onboarding_Step3_PairXiaomi", false),
+        (RemoteModelType.T1Remote, "Onboarding_Step3_ModelShort_T1", "Onboarding_Step3_PairT1", false),
+        (RemoteModelType.G10SProBT, "Onboarding_Step3_ModelShort_G10S", "Onboarding_Step3_PairG10S", false),
+        (RemoteModelType.OnnVoiceRemote, "Onboarding_Step3_ModelShort_Onn", "Onboarding_Step3_PairOnn", true)
+    ];
+
+    private void SyncPairingGuideModelFromDevice(RemoteDevice? value)
+    {
+        if (value == null || value.ModelType == RemoteModelType.Unknown) return;
+        var guideModel = value.ModelType switch
+        {
+            RemoteModelType.XiaomiRC001 => RemoteModelType.XiaomiRC003,
+            RemoteModelType.GoogleZTKAIR57 => RemoteModelType.GoogleG9N9N,
+            _ => value.ModelType
+        };
+        if (PairingGuideSpecs.Any(s => s.Model == guideModel))
+        {
+            SelectedPairingGuideModel = guideModel;
+        }
+    }
+
     private void RefreshPairingGuideModels()
     {
-        var specs = new (RemoteModelType Model, string ShortKey, string PairKey, bool IsButtonOnly)[]
-        {
-            (RemoteModelType.GoogleG9N9N, "Onboarding_Step3_ModelShort_G9N9N", "Onboarding_Step3_PairG9N9N", false),
-            (RemoteModelType.GoogleGY3LE, "Onboarding_Step3_ModelShort_GY3LE", "Onboarding_Step3_PairGY3LE", false),
-            (RemoteModelType.XiaomiRC003, "Onboarding_Step3_ModelShort_Xiaomi", "Onboarding_Step3_PairXiaomi", false),
-            (RemoteModelType.T1Remote, "Onboarding_Step3_ModelShort_T1", "Onboarding_Step3_PairT1", false),
-            (RemoteModelType.G10SProBT, "Onboarding_Step3_ModelShort_G10S", "Onboarding_Step3_PairG10S", false),
-            (RemoteModelType.OnnVoiceRemote, "Onboarding_Step3_ModelShort_Onn", "Onboarding_Step3_PairOnn", true)
-        };
-
         string voiceAndButtonsBadge = AppLocalization.Get("Onboarding_Step3_Cap_VoiceAndButtons");
         string buttonOnlyBadge = AppLocalization.Get("Onboarding_Step3_Cap_ButtonOnly");
 
         PairingGuideModels.Clear();
-        foreach (var (model, shortKey, pairKey, isButtonOnly) in specs)
+        foreach (var (model, shortKey, pairKey, isButtonOnly) in PairingGuideSpecs)
         {
             var def = RemoteCatalog.Get(model);
             PairingGuideModels.Add(new PairingGuideModelItemViewModel(
@@ -456,13 +471,15 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private RemoteDevice? _selectedDevice;
 
     public string SelectedDeviceIllustrationPath =>
-        SelectedDevice is { } d ? RemoteCatalog.GetOrDefault(d.ModelType).IllustrationResourcePath : string.Empty;
+        SelectedDevice is { ModelType: not RemoteModelType.Unknown } d
+            ? RemoteCatalog.Get(d.ModelType).IllustrationResourcePath
+            : string.Empty;
 
     public bool HasSelectedDeviceIllustration => !string.IsNullOrEmpty(SelectedDeviceIllustrationPath);
 
     public string AudioTestVoicePressHint => VerificationVoicePressHint;
 
-    partial void OnSelectedDeviceChanged(RemoteDevice? value)
+    private void ApplySelectedDeviceModelEffects(RemoteDevice? value)
     {
         if (Mode != WizardMode.Integration)
         {
@@ -471,31 +488,21 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 : _standardSteps;
             TotalSteps = _activeSteps.Length;
             CurrentStep = Math.Clamp(CurrentStep, 1, TotalSteps);
-            OnPropertyChanged(nameof(StepProgressText));
             OnPropertyChanged(nameof(HasCompletionVoiceMode));
-            OnPropertyChanged(nameof(ShowFooterLanguageSelector));
-            OnPropertyChanged(nameof(ShowPreviousButton));
-            RebuildStepItems();
+            UpdateStepMetadata();
         }
-        if (value != null && value.ModelType != RemoteModelType.Unknown)
-        {
-            var guideModel = value.ModelType switch
-            {
-                RemoteModelType.XiaomiRC001 => RemoteModelType.XiaomiRC003,
-                RemoteModelType.GoogleZTKAIR57 => RemoteModelType.GoogleG9N9N,
-                _ => value.ModelType
-            };
-            if (PairingGuideModels.Any(m => m.ModelType == guideModel))
-            {
-                SelectedPairingGuideModel = guideModel;
-            }
-        }
-        _pendingSelectedDeviceAlias = ResolveSavedAlias(value);
-        NotifyCompletionRemoteAliasChanged();
+        SyncPairingGuideModelFromDevice(value);
         OnPropertyChanged(nameof(VerificationVoicePressHint));
         OnPropertyChanged(nameof(AudioTestVoicePressHint));
         OnPropertyChanged(nameof(SelectedDeviceIllustrationPath));
         OnPropertyChanged(nameof(HasSelectedDeviceIllustration));
+    }
+
+    partial void OnSelectedDeviceChanged(RemoteDevice? value)
+    {
+        _pendingSelectedDeviceAlias = ResolveSavedAlias(value);
+        ApplySelectedDeviceModelEffects(value);
+        NotifyCompletionRemoteAliasChanged();
     }
 
     [ObservableProperty]
@@ -945,7 +952,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     public bool IsVbCableReady =>
         DriverStatus == DriverReadinessStatus.Ready && CableOutputStatus == CableOutputReadiness.Active;
 
-    public bool IsUsbKeyboardNotReady => UsbKeyboardDriver is { IsReady: false };
+    public bool IsUsbKeyboardNotReady => UsbKeyboardDriver is { NeedsAttention: true };
 
     public bool ShowIntegrationDriverAlert =>
         Mode == WizardMode.Integration && (!IsVbCableReady || IsUsbKeyboardNotReady);
@@ -1674,6 +1681,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 device.IsConnected = true;
                 device.ContainerId = _bt.GetDeviceContainerId(device.BluetoothAddress);
                 device.ApplyHardwareModelRefinement(_bt.GetDeviceInformation(device.BluetoothAddress));
+                ApplySelectedDeviceModelEffects(device);
                 if (device.Mappings == null || device.Mappings.Count == 0)
                 {
                     device.Mappings = RemoteDevice.CreateDefaultMappings(device.ModelType);
@@ -2057,35 +2065,31 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     private void UpdateStepMetadata()
     {
-        StepTitle = Mode switch
+        string? stepNameKey = CurrentWizardStep switch
         {
-            WizardMode.Full => CurrentWizardStep switch
+            WizardStep.DriverCheck => "Onboarding_StepName_DriverCheck",
+            WizardStep.DeviceConnect => "Onboarding_StepName_DeviceConnect",
+            WizardStep.ButtonTest => "Onboarding_StepName_ButtonTest",
+            WizardStep.AudioTest => "Onboarding_StepName_AudioTest",
+            WizardStep.ImeConfig => "Onboarding_StepName_ImeConfig",
+            WizardStep.TranscriptionVerify => "Onboarding_StepName_TranscriptionVerify",
+            WizardStep.Complete => Mode switch
             {
-                WizardStep.DriverCheck => AppLocalization.Get("Onboarding_Step_Full_1"),
-                WizardStep.DeviceConnect => AppLocalization.Get("Onboarding_Step_Full_2"),
-                WizardStep.ButtonTest => AppLocalization.Get("Onboarding_Step_Full_3"),
-                WizardStep.AudioTest => AppLocalization.Get("Onboarding_Step_Full_4"),
-                WizardStep.ImeConfig => AppLocalization.Get("Onboarding_Step_Full_5"),
-                WizardStep.TranscriptionVerify => AppLocalization.Get("Onboarding_Step_Full_6"),
-                WizardStep.Complete => AppLocalization.Get("Onboarding_Step_Full_7"),
-                _ => AppLocalization.Get("Onboarding_Step_Full_Default")
+                WizardMode.DeviceOnly => "Onboarding_StepName_Complete_Dev",
+                WizardMode.Integration => "Onboarding_StepName_Complete_Int",
+                _ => "Onboarding_StepName_Complete_Full"
             },
-            WizardMode.Integration => CurrentWizardStep switch
-            {
-                WizardStep.ImeConfig => AppLocalization.Get("Onboarding_Step_Int_1"),
-                WizardStep.TranscriptionVerify => AppLocalization.Get("Onboarding_Step_Int_2"),
-                WizardStep.Complete => AppLocalization.Get("Onboarding_Step_Int_3"),
-                _ => AppLocalization.Get("Onboarding_Step_Int_Default")
-            },
-            _ => CurrentWizardStep switch
-            {
-                WizardStep.DeviceConnect => AppLocalization.Get("Onboarding_Step_Dev_1"),
-                WizardStep.ButtonTest => AppLocalization.Get("Onboarding_Step_Dev_2"),
-                WizardStep.AudioTest => AppLocalization.Get("Onboarding_Step_Dev_3"),
-                WizardStep.Complete => AppLocalization.Get("Onboarding_Step_Dev_4"),
-                _ => AppLocalization.Get("Onboarding_Step_Dev_Default")
-            }
+            _ => null
         };
+
+        StepTitle = stepNameKey != null
+            ? AppLocalization.Format("Onboarding_StepTitleFmt", CurrentStep, AppLocalization.Get(stepNameKey))
+            : Mode switch
+            {
+                WizardMode.Integration => AppLocalization.Get("Onboarding_Step_Int_Default"),
+                WizardMode.DeviceOnly => AppLocalization.Get("Onboarding_Step_Dev_Default"),
+                _ => AppLocalization.Get("Onboarding_Step_Full_Default")
+            };
 
         OnPropertyChanged(nameof(CurrentWizardStep));
         OnPropertyChanged(nameof(StepProgressText));

@@ -5,6 +5,7 @@ using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Protocols;
 using RemoteBuddy.Platform.Windows.Audio;
 using RemoteBuddy.Platform.Windows.Bluetooth;
 using RemoteBuddy.Platform.Windows.Input;
@@ -442,6 +443,7 @@ public class OnboardingConnectionTests
     private sealed class FakeOnboardingBluetoothManager : IBluetoothManager
     {
         public HashSet<ulong> ReadyAddresses { get; } = [];
+        public Dictionary<ulong, RemoteDeviceInformation> DeviceInfoByAddress { get; } = [];
         public bool IsScanning => false;
         public bool IsConnected => ReadyAddresses.Count > 0;
         public bool IsReady => ReadyAddresses.Count > 0;
@@ -452,6 +454,8 @@ public class OnboardingConnectionTests
         public ulong ConnectedDeviceAddress => ReadyAddresses.FirstOrDefault();
         public Guid? ConnectedDeviceContainerId => null;
         public RemoteDeviceInformation? ConnectedDeviceInformation => null;
+        public RemoteDeviceInformation? GetDeviceInformation(ulong address) =>
+            DeviceInfoByAddress.TryGetValue(address, out var info) ? info : null;
         public G9N9NVoiceButtonMode VoiceButtonMode { get; set; } = G9N9NVoiceButtonMode.SmartToggle;
         public IReadOnlyCollection<ulong> ConnectedDeviceAddresses => ReadyAddresses.ToArray();
         public bool IsDeviceReady(ulong address) => address != 0 && ReadyAddresses.Contains(address);
@@ -801,6 +805,25 @@ public class OnboardingConnectionTests
             Assert.False(intVm.ShowIntegrationDriverAlert);
             Assert.Empty(intVm.IntegrationDriverAlertMessage);
 
+            // Transient Loading state with ready VB-CABLE -> alert stays hidden.
+            using var gate = new ManualResetEventSlim(false);
+            using var loadingUsb = new UsbKeyboardDriverViewModel(
+                () => true,
+                () => { },
+                load: () =>
+                {
+                    gate.Wait(TimeSpan.FromSeconds(5));
+                    return new StubReadyUsbKeyboardSender();
+                },
+                activate: _ => true);
+            intVm.UsbKeyboardDriver = loadingUsb;
+            Assert.False(loadingUsb.NeedsAttention);
+            Assert.False(intVm.ShowIntegrationDriverAlert);
+            gate.Set();
+            for (int i = 0; i < 50 && !loadingUsb.IsReady; i++)
+                await Task.Delay(20);
+            Assert.True(loadingUsb.IsReady);
+
             // USB keyboard needs attention -> alert shown.
             using var needsAdminUsb = new UsbKeyboardDriverViewModel(() => false, () => { });
             for (int i = 0; i < 50 && !needsAdminUsb.NeedsAttention; i++)
@@ -833,6 +856,11 @@ public class OnboardingConnectionTests
         var onnGuide = Assert.Single(vm.PairingGuideModels, m => m.ModelType == RemoteModelType.OnnVoiceRemote);
         Assert.True(onnGuide.IsButtonOnly);
 
+        // Unknown model must not show a fallback Xiaomi illustration.
+        vm.SelectedDevice = new RemoteDevice { Name = "Mystery Remote", ModelType = RemoteModelType.Unknown };
+        Assert.False(vm.HasSelectedDeviceIllustration);
+        Assert.Empty(vm.SelectedDeviceIllustrationPath);
+
         vm.SelectedDevice = new RemoteDevice { Name = "T1 Remote", ModelType = RemoteModelType.T1Remote };
         Assert.Equal(RemoteModelType.T1Remote, vm.SelectedPairingGuideModel);
         Assert.True(vm.HasSelectedDeviceIllustration);
@@ -854,6 +882,71 @@ public class OnboardingConnectionTests
         string smartToggleHint = vm.AudioTestVoicePressHint;
         Assert.NotEqual(t1Hint, smartToggleHint);
         Assert.NotEqual(xiaomiHint, smartToggleHint);
+    }
+
+    [Fact]
+    public void FullWizard_ConstructorSyncsPairingGuideFromConfiguredDevice()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-onb-init-{Guid.NewGuid():N}.json"));
+        config.Current.SelectedDeviceId = "t1";
+        config.Current.Devices.Add(new RemoteDevice
+        {
+            Id = "t1",
+            BluetoothAddress = 0x2222,
+            Name = "T1 Air Mouse",
+            ModelType = RemoteModelType.T1Remote
+        });
+
+        using var manager = new FakeOnboardingBluetoothManager();
+        using var vm = new OnboardingViewModel(config, manager, WizardMode.Full);
+
+        Assert.Equal(RemoteModelType.T1Remote, vm.SelectedPairingGuideModel);
+        Assert.True(vm.SelectedPairingGuide?.ModelType == RemoteModelType.T1Remote);
+    }
+
+    [Fact]
+    public async Task ConnectDeviceAsync_RefiningUnknownToGY3LE_UpdatesGuideAndIllustration_AndOnnUsesDynamicStepTitle()
+    {
+        const ulong addr = 0x3333;
+        var unknown = new RemoteDevice { Id = "u1", BluetoothAddress = addr, Name = "Google Remote", ModelType = RemoteModelType.Unknown };
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-onb-refine-{Guid.NewGuid():N}.json"));
+        using var manager = new FakeOnboardingBluetoothManager();
+        manager.ReadyAddresses.Add(addr);
+        manager.DeviceInfoByAddress[addr] = new RemoteDeviceInformation(addr)
+        {
+            PnpId = (G9N9NProtocol.VendorId, G9N9NProtocol.GoogleStreamerProductId)
+        };
+
+        try
+        {
+            using var vm = new OnboardingViewModel(config, manager, WizardMode.Full) { CurrentStep = 2 };
+            Assert.False(vm.HasSelectedDeviceIllustration);
+
+            await vm.ConnectDeviceAsync(unknown);
+
+            Assert.Equal(RemoteModelType.GoogleGY3LE, unknown.ModelType);
+            Assert.Equal(RemoteModelType.GoogleGY3LE, vm.SelectedPairingGuideModel);
+            Assert.True(vm.HasSelectedDeviceIllustration);
+
+            vm.SelectedDevice = new RemoteDevice { Id = "onn1", Name = "TV BLE Remote", ModelType = RemoteModelType.OnnVoiceRemote };
+            Assert.Equal(4, vm.TotalSteps);
+            Assert.Equal(4, vm.StepItems.Count);
+            Assert.Equal(RemoteModelType.OnnVoiceRemote, vm.SelectedPairingGuideModel);
+            vm.CurrentStep = 4;
+            Assert.Equal(WizardStep.Complete, vm.CurrentWizardStep);
+
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.ChineseCode);
+            vm.RefreshLocalization();
+            Assert.StartsWith("第 4 步：", vm.StepTitle);
+
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.EnglishCode);
+            vm.RefreshLocalization();
+            Assert.StartsWith("Step 4:", vm.StepTitle);
+        }
+        finally
+        {
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.ChineseCode);
+        }
     }
 
 }
