@@ -53,9 +53,8 @@ public static class VbCableInstaller
 
             string installer = RuntimeInformation.OSArchitecture switch
             {
-                Architecture.X64 => Path.Combine(work.FullName, "VBCABLE_Setup_x64.exe"),
+                Architecture.X64 or Architecture.Arm64 => Path.Combine(work.FullName, "VBCABLE_Setup_x64.exe"),
                 Architecture.X86 => Path.Combine(work.FullName, "VBCABLE_Setup.exe"),
-                Architecture.Arm64 => throw new PlatformNotSupportedException(AppLocalization.Get("Platform_VbCable_Arm64Unsupported")),
                 _ => throw new PlatformNotSupportedException("This Windows architecture is unsupported.")
             };
             if (!File.Exists(installer))

@@ -4,12 +4,34 @@
 param(
     [Parameter(Mandatory)] [string]$Package,
     [Parameter(Mandatory)] [string]$ExtractTo,
+    [ValidateSet('x64', 'arm64')] [string]$Arch = 'x64',
     [switch]$TestNormalStartup
 )
 
 $ErrorActionPreference = 'Stop'
 if (Test-Path -LiteralPath $ExtractTo) {
     throw "Smoke tests require a fresh extraction directory: $ExtractTo"
+}
+
+function Get-PeMachine([string]$FilePath) {
+    $stream = [IO.File]::OpenRead($FilePath)
+    try {
+        $reader = New-Object IO.BinaryReader($stream)
+        if ($stream.Length -lt 0x40 -or $reader.ReadUInt16() -ne 0x5A4D) {
+            throw "File is not a valid PE binary: $FilePath"
+        }
+        $stream.Position = 0x3C
+        $peOffset = $reader.ReadInt32()
+        if ($peOffset -lt 0x40 -or $peOffset -gt ($stream.Length - 6)) {
+            throw "Invalid PE header offset in $FilePath"
+        }
+        $stream.Position = $peOffset
+        if ($reader.ReadUInt32() -ne 0x00004550) {
+            throw "Missing PE signature in $FilePath"
+        }
+        return $reader.ReadUInt16()
+    }
+    finally { $stream.Dispose() }
 }
 
 Expand-Archive -LiteralPath $Package -DestinationPath $ExtractTo
@@ -37,11 +59,24 @@ foreach ($notice in $requiredNotices) {
     }
 }
 
-$expectedGadgetSha256 = '6FCA4007B2284C765A6C15C967A741F536B5865BF83867326A54029A3B752748'
+$expectedGadgetSha256 = if ($Arch -eq 'arm64') {
+    '0660635B8B9D0079A4B213D08CED852BCAD0735912BD217ECF3D1520656B74FD'
+} else {
+    '6FCA4007B2284C765A6C15C967A741F536B5865BF83867326A54029A3B752748'
+}
+$expectedPeMachine = if ($Arch -eq 'arm64') { 0xAA64 } else { 0x8664 }
+
 $gadgetPath = Join-Path $ExtractTo 'RemoteBuddyHidTap.dll'
 $actualGadgetSha256 = (Get-FileHash -LiteralPath $gadgetPath -Algorithm SHA256).Hash.ToUpperInvariant()
 if ($actualGadgetSha256 -ne $expectedGadgetSha256) {
-    throw "RemoteBuddyHidTap.dll SHA-256 mismatch: expected $expectedGadgetSha256, got $actualGadgetSha256"
+    throw "RemoteBuddyHidTap.dll ($Arch) SHA-256 mismatch: expected $expectedGadgetSha256, got $actualGadgetSha256"
+}
+
+foreach ($binary in @($exe, $gadgetPath)) {
+    $actualMachine = Get-PeMachine $binary
+    if ($actualMachine -ne $expectedPeMachine) {
+        throw ('{0} PE machine mismatch: expected 0x{1:X4} ({2}), got 0x{3:X4}' -f (Split-Path -Leaf $binary), $expectedPeMachine, $Arch, $actualMachine)
+    }
 }
 
 $process = Start-Process -FilePath $exe -ArgumentList '--release-smoke-test' -WorkingDirectory $ExtractTo -WindowStyle Hidden -PassThru

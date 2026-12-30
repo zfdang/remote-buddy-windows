@@ -281,6 +281,7 @@ public partial class RemoteDevice : ObservableObject
     [NotifyPropertyChangedFor(nameof(PrimaryActionBackground))]
     [NotifyPropertyChangedFor(nameof(PrimaryActionBorderColor))]
     [NotifyPropertyChangedFor(nameof(PrimaryActionForeground))]
+    [NotifyPropertyChangedFor(nameof(ConnectActionText))]
     [NotifyPropertyChangedFor(nameof(ShowConnectionFailedGuidance))]
     [NotifyPropertyChangedFor(nameof(ShowWaitingForWakeGuidance))]
     private RemoteConnectionDisplayState _connectionDisplayState;
@@ -370,6 +371,10 @@ public partial class RemoteDevice : ObservableObject
     };
 
     [JsonIgnore]
+    public string ConnectActionText => AppLocalization.Get(
+        ShowConnectionFailedGuidance ? "Devices_Recovery_RetryBtn" : "Devices_Connect");
+
+    [JsonIgnore]
     public bool ShowConnectionFailedGuidance => ConnectionDisplayState == RemoteConnectionDisplayState.ConnectionFailed;
 
     [JsonIgnore]
@@ -388,10 +393,41 @@ public partial class RemoteDevice : ObservableObject
     [ObservableProperty]
     [property: JsonIgnore]
     [NotifyPropertyChangedFor(nameof(DisplayHardwareInformation))]
+    [NotifyPropertyChangedFor(nameof(SpecificationSummary))]
     private RemoteDeviceInformation? _hardwareInformation;
 
     [JsonIgnore]
     public RemoteDeviceInformation DisplayHardwareInformation => HardwareInformation ?? EmptyHardwareInformation;
+
+    // Device list refreshes recreate the WPF controls. Keep disclosure state for
+    // the lifetime of this device instance, without writing it to configuration.
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _isCardExpanded = true;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _areSpecificationsExpanded;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _isGuideExpanded;
+
+    [JsonIgnore]
+    public string SpecificationSummary
+    {
+        get
+        {
+            var info = DisplayHardwareInformation;
+            static string Field(string key, string? value) =>
+                $"{AppLocalization.Get(key)} {(string.IsNullOrWhiteSpace(value) ? "—" : value)}";
+            return string.Join(" · ",
+                Field("Devices_Details_Manufacturer", info.ManufacturerName),
+                Field("Devices_Details_Model", info.ModelNumber),
+                Field("Devices_Details_Firmware", info.FirmwareRevision),
+                Field("Devices_Details_Hardware", info.HardwareRevision));
+        }
+    }
 
     public const float DefaultMicrophoneGain = 3.1622777f; // +10 dB (20 * log10(3.1622777) = 10.0 dB)
 
@@ -509,10 +545,38 @@ public partial class RemoteDevice : ObservableObject
     public bool SupportsVoiceButtonMode => Definition.Capabilities.SupportsSmartToggleVoiceMode;
 
     [JsonIgnore]
+    public string FixedVoiceTrigger => SupportsVoiceButtonMode ? string.Empty : AppLocalization.Get(ModelType switch
+    {
+        RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003 => "Devices_VoiceMode_HoldToTalk",
+        RemoteModelType.G10SProBT or RemoteModelType.T1Remote => "Devices_VoiceToggle",
+        RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleGY3LE or RemoteModelType.GoogleZTKAIR57 => "Devices_VoiceUnknown",
+        RemoteModelType.Unknown => "Devices_VoiceUnknown",
+        _ => "Devices_VoiceUnknown"
+    });
+
+    [JsonIgnore]
+    public bool HasDeviceIllustration => ModelType != RemoteModelType.Unknown && !string.IsNullOrWhiteSpace(IllustrationSource);
+
+    [JsonIgnore]
+    public bool HasUsageGuide => ModelType != RemoteModelType.Unknown && UsageGuideSteps.Count > 0;
+
+    [JsonIgnore]
+    public string GuideTopics => ModelType switch
+    {
+        RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003 => AppLocalization.Get("Devices_Topics_Xiaomi"),
+        RemoteModelType.GoogleGY3LE => AppLocalization.Get(IsSmartToggleMode ? "Devices_Topics_Streamer" : "Devices_Topics_StreamerHold"),
+        RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleZTKAIR57 =>
+            AppLocalization.Get(IsSmartToggleMode ? "Devices_Topics_Google" : "Devices_Topics_GoogleHold"),
+        RemoteModelType.T1Remote => AppLocalization.Get("Devices_Topics_T1"),
+        RemoteModelType.G10SProBT => AppLocalization.Get("Devices_Topics_G10S"),
+        _ => string.Empty
+    };
+
+    [JsonIgnore]
     public string UsageGuideTitle => Definition.GetUsageGuide().Title;
 
     [JsonIgnore]
-    public IReadOnlyList<string> UsageGuideSteps => Definition.GetUsageGuide().Steps;
+    public IReadOnlyList<string> UsageGuideSteps => Definition.GetUsageGuide(VoiceButtonMode).Steps;
 
     [JsonIgnore]
     public bool IsG9N9N => ModelType is RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleGY3LE or RemoteModelType.GoogleZTKAIR57;
@@ -591,17 +655,21 @@ public partial class RemoteDevice : ObservableObject
         OnPropertyChanged(nameof(CardSubtitle));
         OnPropertyChanged(nameof(CardSubtitleToolTip));
         OnPropertyChanged(nameof(EditAliasAccessibilityName));
+        OnPropertyChanged(nameof(GuideTopics));
+        OnPropertyChanged(nameof(FixedVoiceTrigger));
         OnPropertyChanged(nameof(UsageGuideTitle));
         OnPropertyChanged(nameof(UsageGuideSteps));
         OnPropertyChanged(nameof(VoiceModeHelp));
         OnPropertyChanged(nameof(IsConnected));
         OnPropertyChanged(nameof(ConnectionDisplayState));
         OnPropertyChanged(nameof(ConnectionStatusText));
+        OnPropertyChanged(nameof(ConnectActionText));
         OnPropertyChanged(nameof(ShowConnectionFailedGuidance));
         OnPropertyChanged(nameof(ShowWaitingForWakeGuidance));
         OnPropertyChanged(nameof(BatteryLevel));
         OnPropertyChanged(nameof(HardwareInformation));
         OnPropertyChanged(nameof(DisplayHardwareInformation));
+        OnPropertyChanged(nameof(SpecificationSummary));
     }
 
     [JsonIgnore]
@@ -637,6 +705,8 @@ public partial class RemoteDevice : ObservableObject
     partial void OnVoiceButtonModeChanged(G9N9NVoiceButtonMode value)
     {
         OnPropertyChanged(nameof(VoiceModeHelp));
+        OnPropertyChanged(nameof(GuideTopics));
+        OnPropertyChanged(nameof(UsageGuideSteps));
         OnPropertyChanged(nameof(IsSmartToggleMode));
         OnPropertyChanged(nameof(IsHoldToTalkMode));
     }
@@ -645,6 +715,8 @@ public partial class RemoteDevice : ObservableObject
     {
         OnPropertyChanged(nameof(Definition));
         OnPropertyChanged(nameof(SupportsVoiceButtonMode));
+        OnPropertyChanged(nameof(GuideTopics));
+        OnPropertyChanged(nameof(FixedVoiceTrigger));
         OnPropertyChanged(nameof(UsageGuideTitle));
         OnPropertyChanged(nameof(UsageGuideSteps));
         OnPropertyChanged(nameof(IsG9N9N));
@@ -654,12 +726,68 @@ public partial class RemoteDevice : ObservableObject
         OnPropertyChanged(nameof(IsG10SProBT));
         OnPropertyChanged(nameof(IsXiaomi));
         OnPropertyChanged(nameof(IllustrationSource));
+        OnPropertyChanged(nameof(HasDeviceIllustration));
+        OnPropertyChanged(nameof(HasUsageGuide));
     }
 
     [ObservableProperty]
     private List<ButtonMapping> _mappings = CreateDefaultMappings(RemoteModelType.Unknown);
 
     public List<ApplicationButtonProfile> ApplicationButtonProfiles { get; set; } = [];
+
+    public List<string> SeededDefaultApplicationProfiles { get; set; } = [];
+
+    /// <summary>
+    /// Seeds built-in per-application shortcuts once per device, skipping buttons
+    /// the user has customized and never replacing an existing application profile.
+    /// </summary>
+    public bool SeedDefaultApplicationProfiles()
+    {
+        var defaults = RemoteCatalog.Get(ModelType).CreateDefaultApplicationProfiles();
+        if (defaults.Count == 0) return false;
+
+        SeededDefaultApplicationProfiles ??= [];
+        ApplicationButtonProfiles ??= [];
+        var factoryMappings = CreateDefaultMappings(ModelType);
+        var customizedButtons = (Mappings ?? [])
+            .Where(mapping =>
+            {
+                var factory = factoryMappings.FirstOrDefault(candidate => candidate.Button == mapping.Button);
+                return factory == null ||
+                    !mapping.GetConfiguredAction(ButtonTrigger.SingleClick)
+                        .Equals(factory.GetConfiguredAction(ButtonTrigger.SingleClick)) ||
+                    !mapping.GetConfiguredAction(ButtonTrigger.DoubleClick)
+                        .Equals(factory.GetConfiguredAction(ButtonTrigger.DoubleClick)) ||
+                    !mapping.GetConfiguredAction(ButtonTrigger.LongPress)
+                        .Equals(factory.GetConfiguredAction(ButtonTrigger.LongPress));
+            })
+            .Select(mapping => mapping.Button)
+            .ToHashSet();
+
+        bool changed = false;
+        foreach (var defaultProfile in defaults)
+        {
+            string key = defaultProfile.Preset?.ToString() ?? defaultProfile.ExecutablePath;
+            if (string.IsNullOrEmpty(key) ||
+                SeededDefaultApplicationProfiles.Contains(key, StringComparer.OrdinalIgnoreCase))
+                continue;
+
+            SeededDefaultApplicationProfiles.Add(key);
+            changed = true;
+
+            bool alreadyConfigured = ApplicationButtonProfiles.Any(existing =>
+                existing.Matches(defaultProfile.ExecutablePath, null) ||
+                defaultProfile.Matches(existing.ExecutablePath, existing.PackageFamilyName) ||
+                (defaultProfile.Preset != null && existing.Preset == defaultProfile.Preset));
+            if (alreadyConfigured) continue;
+
+            var seeded = defaultProfile.Clone();
+            seeded.Overrides.RemoveAll(ov => customizedButtons.Contains(ov.Button));
+            if (seeded.Overrides.Count > 0)
+                ApplicationButtonProfiles.Add(seeded);
+        }
+        return changed;
+    }
 
     public IReadOnlyList<VoiceModeShortcut> GetVoiceModeShortcuts()
     {

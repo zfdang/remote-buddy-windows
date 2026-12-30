@@ -42,7 +42,7 @@ public partial class MainViewModel
 
     private static bool IsWudfTapSupportedHost()
     {
-        if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+        if (!OperatingSystem.IsWindows() || !FridaGadgetAssets.IsSupportedArchitecture(RuntimeInformation.ProcessArchitecture))
             return false;
 
         string procName = Process.GetCurrentProcess().ProcessName;

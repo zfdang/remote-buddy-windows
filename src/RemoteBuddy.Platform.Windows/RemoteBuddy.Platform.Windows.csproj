@@ -6,8 +6,17 @@
     <HidMaestroDirectory>$(MSBuildProjectDirectory)/obj/hidmaestro/$(HidMaestroVersion)</HidMaestroDirectory>
     <HidMaestroArchive>HIDMaestro-v$(HidMaestroVersion).zip</HidMaestroArchive>
     <FridaGadgetVersion>17.15.3</FridaGadgetVersion>
-    <FridaGadgetDirectory>$(MSBuildProjectDirectory)/obj/frida-gadget/$(FridaGadgetVersion)</FridaGadgetDirectory>
-    <FridaGadgetArchive>frida-gadget-$(FridaGadgetVersion)-windows-x86_64.dll.xz</FridaGadgetArchive>
+    <FridaGadgetArch Condition="'$(FridaGadgetArch)' == '' And '$(RuntimeIdentifier)' == 'win-arm64'">arm64</FridaGadgetArch>
+    <FridaGadgetArch Condition="'$(FridaGadgetArch)' == '' And '$(RuntimeIdentifier)' == 'win-x64'">x64</FridaGadgetArch>
+    <FridaGadgetArch Condition="'$(FridaGadgetArch)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">arm64</FridaGadgetArch>
+    <FridaGadgetArch Condition="'$(FridaGadgetArch)' == ''">x64</FridaGadgetArch>
+    <FridaGadgetDirectory>$(MSBuildProjectDirectory)/obj/frida-gadget/$(FridaGadgetVersion)/$(FridaGadgetArch)</FridaGadgetDirectory>
+    <FridaGadgetArchive Condition="'$(FridaGadgetArch)' == 'arm64'">frida-gadget-$(FridaGadgetVersion)-windows-arm64.dll.xz</FridaGadgetArchive>
+    <FridaGadgetArchiveSha256 Condition="'$(FridaGadgetArch)' == 'arm64'">17ADE780EA883255ACC1EEDF57924DDAB673C93D8468B5BD539C3264600FA710</FridaGadgetArchiveSha256>
+    <FridaGadgetDllSha256 Condition="'$(FridaGadgetArch)' == 'arm64'">0660635B8B9D0079A4B213D08CED852BCAD0735912BD217ECF3D1520656B74FD</FridaGadgetDllSha256>
+    <FridaGadgetArchive Condition="'$(FridaGadgetArch)' != 'arm64'">frida-gadget-$(FridaGadgetVersion)-windows-x86_64.dll.xz</FridaGadgetArchive>
+    <FridaGadgetArchiveSha256 Condition="'$(FridaGadgetArch)' != 'arm64'">B566D70189B6D551AD8F4E0BEA24DE08A3D4C0F559BB35B2BDB67D45182240C2</FridaGadgetArchiveSha256>
+    <FridaGadgetDllSha256 Condition="'$(FridaGadgetArch)' != 'arm64'">6FCA4007B2284C765A6C15C967A741F536B5865BF83867326A54029A3B752748</FridaGadgetDllSha256>
     <FridaGadgetDll>RemoteBuddyHidTap.dll</FridaGadgetDll>
   </PropertyGroup>
 
@@ -42,22 +51,22 @@
     <DownloadFile SourceUrl="https://github.com/frida/frida/releases/download/$(FridaGadgetVersion)/$(FridaGadgetArchive)"
                   DestinationFolder="$(FridaGadgetDirectory)" Condition="!Exists('$(FridaGadgetDirectory)/$(FridaGadgetArchive)')" />
     <VerifyFileHash File="$(FridaGadgetDirectory)/$(FridaGadgetArchive)" Algorithm="SHA256"
-                    Hash="B566D70189B6D551AD8F4E0BEA24DE08A3D4C0F559BB35B2BDB67D45182240C2" />
+                    Hash="$(FridaGadgetArchiveSha256)" />
     <Exec Condition="'$(OS)' != 'Windows_NT'"
           Command="xz -dc &quot;$(FridaGadgetDirectory)/$(FridaGadgetArchive)&quot; &gt; &quot;$(FridaGadgetDirectory)/$(FridaGadgetDll).tmp&quot; &amp;&amp; mv -f &quot;$(FridaGadgetDirectory)/$(FridaGadgetDll).tmp&quot; &quot;$(FridaGadgetDirectory)/$(FridaGadgetDll)&quot;" />
     <Exec Condition="'$(OS)' == 'Windows_NT'"
           Command="pwsh -NoProfile -NonInteractive -File &quot;$(MSBuildProjectDirectory)/../../scripts/Expand-FridaGadget.ps1&quot; -Archive &quot;$(FridaGadgetDirectory)/$(FridaGadgetArchive)&quot; -Destination &quot;$(FridaGadgetDirectory)/$(FridaGadgetDll)&quot;" />
     <VerifyFileHash File="$(FridaGadgetDirectory)/$(FridaGadgetDll)" Algorithm="SHA256"
-                    Hash="6FCA4007B2284C765A6C15C967A741F536B5865BF83867326A54029A3B752748" />
+                    Hash="$(FridaGadgetDllSha256)" />
     <Touch Files="$(FridaGadgetDirectory)/$(FridaGadgetDll)" />
   </Target>
 
   <Target Name="VerifyFridaGadget" AfterTargets="GetFridaGadget" BeforeTargets="GetCopyToOutputDirectoryItems;PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
     <VerifyFileHash Condition="Exists('$(FridaGadgetDirectory)/$(FridaGadgetArchive)')"
                     File="$(FridaGadgetDirectory)/$(FridaGadgetArchive)" Algorithm="SHA256"
-                    Hash="B566D70189B6D551AD8F4E0BEA24DE08A3D4C0F559BB35B2BDB67D45182240C2" />
+                    Hash="$(FridaGadgetArchiveSha256)" />
     <VerifyFileHash File="$(FridaGadgetDirectory)/$(FridaGadgetDll)" Algorithm="SHA256"
-                    Hash="6FCA4007B2284C765A6C15C967A741F536B5865BF83867326A54029A3B752748" />
+                    Hash="$(FridaGadgetDllSha256)" />
   </Target>
 
   <ItemGroup>

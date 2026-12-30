@@ -1,0 +1,20 @@
+<Window x:Class="RemoteBuddy.App.Views.RemotePhotoWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:resources="clr-namespace:RemoteBuddy.App.Resources"
+        xmlns:converters="clr-namespace:RemoteBuddy.App.Converters"
+        Title="{Binding DisplayName}" Width="340" Height="660"
+        MaxHeight="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False"
+        Background="{DynamicResource PrimaryBackgroundBrush}">
+    <Window.Resources>
+        <converters:RemoteIllustrationConverter x:Key="PreviewImage" DecodePixelHeight="1200"/>
+    </Window.Resources>
+    <DockPanel Margin="20">
+        <Button DockPanel.Dock="Bottom" HorizontalAlignment="Center" IsCancel="True"
+                Margin="0,16,0,0" Padding="20,6" Content="{resources:Loc Common_Close}"/>
+        <Image Source="{Binding IllustrationSource, Converter={StaticResource PreviewImage}}"
+               AutomationProperties.Name="{Binding DisplayName}" Stretch="Uniform"
+               RenderOptions.BitmapScalingMode="HighQuality"/>
+    </DockPanel>
+</Window>

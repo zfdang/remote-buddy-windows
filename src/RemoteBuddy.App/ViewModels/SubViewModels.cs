@@ -5,6 +5,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RemoteBuddy.App.Services;
@@ -801,6 +802,8 @@ public sealed class VoiceInputModeCardViewModel
     public bool CanDelete { get; init; }
     public bool IsInteractive { get; init; } = true;
     public string DisplayName { get; init; } = string.Empty;
+    public string CustomName { get; init; } = string.Empty;
+    public string DefaultName { get; init; } = string.Empty;
     public bool HasCustomName { get; init; }
     public string ToolAndShortcutSummary { get; init; } = string.Empty;
     public string TriggerModeLabel { get; init; } = string.Empty;
@@ -808,7 +811,10 @@ public sealed class VoiceInputModeCardViewModel
     public string UsbKeyboardBadge { get; init; } = string.Empty;
     public string ActivateAutomationId => $"integration.activate-mode.{Index}";
     public string EditAutomationId => $"integration.edit-mode.{Index}";
+    public string RenameAutomationId => $"integration.rename-mode.{Index}";
     public string DeleteAutomationId => $"integration.delete-mode.{Index}";
+    public string ActionsAutomationId => $"integration.mode-actions.{Index}";
+    public string ActionsAccessibilityName => $"{AppLocalization.Get("VoiceMode_Actions")} {DisplayName}";
 
     public override string ToString() => DisplayName;
 }
@@ -891,6 +897,7 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
     private readonly Action<int?>? _openIntegrationWizard;
     private readonly Action<int>? _activateVoiceMode;
     private readonly Action<int>? _deleteVoiceMode;
+    private readonly Func<int, string?, bool>? _renameVoiceMode;
     private readonly Func<bool>? _isVoiceBusy;
     private readonly Func<UsbKeyboardDriverViewModel?>? _getUsbKeyboardDriver;
     private readonly Action<string>? _navigate;
@@ -908,13 +915,15 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         Action<int>? activateVoiceMode = null,
         Action<int>? deleteVoiceMode = null,
         Func<bool>? isVoiceBusy = null,
-        Func<RemoteDevice?>? getSelectedDevice = null)
+        Func<RemoteDevice?>? getSelectedDevice = null,
+        Func<int, string?, bool>? renameVoiceMode = null)
     {
         _config = config;
         _openWizard = openWizard;
         _openIntegrationWizard = openIntegrationWizard;
         _activateVoiceMode = activateVoiceMode;
         _deleteVoiceMode = deleteVoiceMode;
+        _renameVoiceMode = renameVoiceMode;
         _isVoiceBusy = isVoiceBusy;
         _getUsbKeyboardDriver = getUsbKeyboardDriver;
         _navigate = navigate;
@@ -1014,6 +1023,23 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         }
     }
 
+    public bool RenameMode(int index, string? rawName)
+    {
+        if (IsVoiceConfigurationBusy) return false;
+        var modes = _config.Current.VoiceInputModes;
+        if (index < 0 || index >= modes.Entries.Count) return false;
+        if (_renameVoiceMode != null)
+        {
+            return _renameVoiceMode(index, rawName);
+        }
+        bool updated = _config.TryUpdateVoiceInputModeName(index, rawName);
+        if (updated)
+        {
+            Reload();
+        }
+        return updated;
+    }
+
     [RelayCommand]
     public void OpenPermissions() => _navigate?.Invoke("Permissions");
 
@@ -1035,6 +1061,8 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
                 CanDelete = card.CanDelete,
                 IsInteractive = !busy,
                 DisplayName = card.DisplayName,
+                CustomName = card.CustomName,
+                DefaultName = card.DefaultName,
                 HasCustomName = card.HasCustomName,
                 ToolAndShortcutSummary = card.ToolAndShortcutSummary,
                 TriggerModeLabel = card.TriggerModeLabel,
@@ -1061,6 +1089,7 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         {
             var entry = modes.Entries[i];
             bool usesUsb = InputToolConfig.UsesUsbIp(entry.Tool);
+            string defaultName = VoiceInputMode.DefaultName(entry.Tool, entry.Shortcut);
             VoiceModes.Add(new VoiceInputModeCardViewModel
             {
                 Index = i,
@@ -1069,8 +1098,10 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
                 CanDelete = modes.Entries.Count > 1,
                 IsInteractive = !busy,
                 DisplayName = entry.DisplayName,
+                CustomName = entry.Name,
+                DefaultName = defaultName,
                 HasCustomName = !string.IsNullOrEmpty(entry.Name),
-                ToolAndShortcutSummary = VoiceInputMode.DefaultName(entry.Tool, entry.Shortcut),
+                ToolAndShortcutSummary = defaultName,
                 TriggerModeLabel = entry.TriggerMode == VoiceTriggerMode.HoldToTalk ? holdBadge : tapBadge,
                 UsesUsbKeyboard = usesUsb,
                 UsbKeyboardBadge = usesUsb ? usbBadge : string.Empty
@@ -2276,9 +2307,17 @@ public partial class AboutViewModel : ObservableObject
         OnPropertyChanged(nameof(AvailableChangelogUrl));
     }
 
-    public string Architecture => Environment.Is64BitProcess
-        ? AppLocalization.Get("About_Arch_X64")
-        : AppLocalization.Get("About_Arch_X86");
+    public string Architecture => FormatArchitectureDisplay(
+        RuntimeInformation.ProcessArchitecture,
+        RuntimeInformation.OSArchitecture);
+
+    internal static string FormatArchitectureDisplay(Architecture processArch, Architecture osArch) => processArch switch
+    {
+        System.Runtime.InteropServices.Architecture.Arm64 => AppLocalization.Get("About_Arch_Arm64"),
+        System.Runtime.InteropServices.Architecture.X64 when osArch == System.Runtime.InteropServices.Architecture.Arm64 => AppLocalization.Get("About_Arch_X64OnArm64"),
+        System.Runtime.InteropServices.Architecture.X64 => AppLocalization.Get("About_Arch_X64"),
+        _ => AppLocalization.Get("About_Arch_X86")
+    };
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LogDirectoryDisplay))]

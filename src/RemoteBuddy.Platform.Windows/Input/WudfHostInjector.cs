@@ -25,6 +25,11 @@ public readonly record struct WudfInjectResult(
     int Win32Error = 0,
     string? ActualHash = null)
 {
+    internal static WudfInjectResult ArchitectureCheckFailure(int win32Error) =>
+        win32Error == 0
+            ? new(WudfInjectResultKind.Skipped, "target_arch_mismatch")
+            : new(WudfInjectResultKind.Failed, "target_arch_check_failed", win32Error);
+
     public bool Succeeded => Kind is WudfInjectResultKind.Injected or WudfInjectResultKind.AlreadyLoaded;
 }
 
@@ -135,6 +140,9 @@ public static class WudfHostInjector
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern bool Module32NextW(IntPtr hSnapshot, ref MODULEENTRY32W lpme);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool IsWow64Process2(IntPtr hProcess, out ushort processMachine, out ushort nativeMachine);
+
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool OpenProcessToken(IntPtr ProcessHandle, uint DesiredAccess, out IntPtr TokenHandle);
 
@@ -157,7 +165,7 @@ public static class WudfHostInjector
     {
         return Path.Combine(
             GetRuntimeRootDirectory(baseDirectory),
-            $"{FridaGadgetAssets.Version}-x64-{FridaGadgetAssets.DllSha256[..12]}");
+            $"{FridaGadgetAssets.Version}-{FridaGadgetAssets.CurrentArchToken}-{FridaGadgetAssets.DllSha256[..12]}");
     }
 
     /// <summary>
@@ -181,7 +189,7 @@ public static class WudfHostInjector
     {
         if (!OperatingSystem.IsWindows())
             return new(WudfInjectResultKind.Skipped, "not_windows");
-        if (RuntimeInformation.ProcessArchitecture != Architecture.X64)
+        if (!FridaGadgetAssets.IsSupportedArchitecture(RuntimeInformation.ProcessArchitecture))
             return new(WudfInjectResultKind.Skipped, "unsupported_arch");
         if (hostPid <= 0)
             return new(WudfInjectResultKind.Skipped, "invalid_pid");
@@ -207,6 +215,11 @@ public static class WudfHostInjector
             {
                 AppLogger.Warn($"WUDFHostInjector: target PID {hostPid} rejected (image={actualName ?? "unknown"}, err={nameErr})", "WudfHostInjector");
                 return new(WudfInjectResultKind.Failed, "target_validation_failed", nameErr);
+            }
+
+            if (!TryVerifyTargetHostArchitecture(hostPid, out int archErr))
+            {
+                return WudfInjectResult.ArchitectureCheckFailure(archErr);
             }
 
             string expectedRuntimeDir = Path.GetFullPath(GetRuntimeDirectory(hostPid));
@@ -584,6 +597,61 @@ public static class WudfHostInjector
         finally
         {
             CloseHandle(token);
+        }
+    }
+
+    internal static bool IsTargetHostArchitectureCompatible(
+        Architecture currentProcessArch,
+        ushort targetProcessMachine,
+        ushort targetNativeMachine)
+    {
+        ushort expectedMachine = HidOverGattLayouts.ExpectedPeMachine(currentProcessArch);
+        if (expectedMachine == 0)
+            return false;
+
+        ushort effectiveMachine = targetProcessMachine != 0 ? targetProcessMachine : targetNativeMachine;
+        return effectiveMachine == expectedMachine;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool TryVerifyTargetHostArchitecture(int pid, out int win32Error)
+    {
+        win32Error = 0;
+        IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+        if (process == IntPtr.Zero)
+        {
+            win32Error = Marshal.GetLastWin32Error();
+            AppLogger.Warn($"WUDFHostInjector: cannot open PID {pid} for architecture check (err={win32Error})", "WudfHostInjector");
+            return false;
+        }
+
+        try
+        {
+            if (!IsWow64Process2(process, out ushort processMachine, out ushort nativeMachine))
+            {
+                win32Error = Marshal.GetLastWin32Error();
+                AppLogger.Warn($"WUDFHostInjector: IsWow64Process2 failed for PID {pid} (err={win32Error})", "WudfHostInjector");
+                return false;
+            }
+
+            if (!IsTargetHostArchitectureCompatible(RuntimeInformation.ProcessArchitecture, processMachine, nativeMachine))
+            {
+                ushort effective = processMachine != 0 ? processMachine : nativeMachine;
+                AppLogger.Warn(
+                    $"WUDFHostInjector: target WUDFHost PID {pid} architecture mismatch (target={HidOverGattLayouts.FormatPeMachine(effective)}, app={FridaGadgetAssets.CurrentArchToken})",
+                    "WudfHostInjector");
+                return false;
+            }
+            return true;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // Pre-Windows 10 1511 has no ARM64 Windows; allow native x64 hosts.
+            return RuntimeInformation.ProcessArchitecture == Architecture.X64;
+        }
+        finally
+        {
+            CloseHandle(process);
         }
     }
 

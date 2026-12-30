@@ -159,6 +159,19 @@ public sealed class VoiceInputModes : IEquatable<VoiceInputModes>
         return true;
     }
 
+    public bool RenameAt(int index, string? rawName)
+    {
+        if (index < 0 || index >= Entries.Count) return false;
+        var entry = Entries[index];
+        string? normalized = RemoteDeviceNamePolicy.NormalizeAlias(rawName);
+        if (string.Equals(normalized, VoiceInputMode.DefaultName(entry.Tool, entry.Shortcut), StringComparison.Ordinal))
+        {
+            normalized = null;
+        }
+        entry.Name = normalized ?? string.Empty;
+        return true;
+    }
+
     public void Sanitize()
     {
         var original = Entries ?? [];

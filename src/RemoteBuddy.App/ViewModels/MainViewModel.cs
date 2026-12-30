@@ -420,6 +420,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             openIntegrationWizard: index => RequestOpenWizardWithMode?.Invoke(WizardMode.Integration, index),
             activateVoiceMode: index => SwitchVoiceInputMode(index),
             deleteVoiceMode: index => DeleteVoiceInputMode(index),
+            renameVoiceMode: (index, name) => RenameVoiceInputMode(index, name),
             isVoiceBusy: () => IsVoiceConfigurationBusy,
             getSelectedDevice: () => MappingVm.SelectedDevice);
         EnvironmentVm = new EnvironmentViewModel(() => IsAdministratorForTest())

@@ -548,6 +548,7 @@ public static class MappingBackupCodec
 
             var newProfile = new ApplicationButtonProfile
             {
+                Preset = existingProfile?.Preset,
                 ExecutablePath = execPath,
                 PackageFamilyName = pfn,
                 Overrides = pruned

@@ -427,7 +427,8 @@ public sealed class ButtonActionCatalogTests
             var mapping = Assert.Single(device.Mappings);
             Assert.Equal(ButtonAction.Disabled, mapping.SingleClick!.Action);
 
-            var profile = Assert.Single(device.ApplicationButtonProfiles);
+            var profile = Assert.Single(device.ApplicationButtonProfiles,
+                p => p.ExecutablePath.EndsWith("chrome.exe", StringComparison.OrdinalIgnoreCase));
             var ov = Assert.Single(profile.Overrides);
             Assert.Equal(ButtonAction.Disabled, ov.LongPress!.Action);
         }

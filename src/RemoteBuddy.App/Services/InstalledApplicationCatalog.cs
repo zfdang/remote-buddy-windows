@@ -158,12 +158,14 @@ internal static class InstalledApplicationCatalog
         return normalized.ToString();
     }
 
-    private static void Add(Dictionary<string, InstalledApplication> target, InstalledApplication app)
+    internal static void Add(Dictionary<string, InstalledApplication> target, InstalledApplication app)
     {
-        if (string.IsNullOrWhiteSpace(app.ExecutablePath)) return;
+        if (string.IsNullOrWhiteSpace(app.ExecutablePath) || !Path.IsPathRooted(app.ExecutablePath)) return;
         string path;
         try { path = Path.GetFullPath(app.ExecutablePath); }
         catch { return; }
+
+        if (!string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase)) return;
 
         // Sources are enumerated in priority order (MSIX, registry, process):
         // first entry for a path wins, so a real installation is never replaced

@@ -151,4 +151,17 @@ public partial class MainViewModel
         GeneralVm.RefreshState();
         return true;
     }
+
+    public bool RenameVoiceInputMode(int index, string? rawName)
+    {
+        if (IsVoiceConfigurationBusy) return false;
+        if (!_configService.TryUpdateVoiceInputModeName(index, rawName))
+        {
+            return false;
+        }
+
+        IntegrationsVm.Reload();
+        GeneralVm.RefreshState();
+        return true;
+    }
 }

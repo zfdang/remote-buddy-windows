@@ -186,6 +186,27 @@ public partial class MappingViewModel
     private ApplicationButtonProfile? ActiveApplicationProfile => SelectedApplicationScope?.Profile;
     public bool IsApplicationMapping => ActiveApplicationProfile != null;
 
+    public bool ShowEditorOverrideBadge => EditingButton is { } button && ShowsGlobalOverrideBadge(button);
+
+    internal bool ShowsGlobalOverrideBadge(RemoteButton button)
+    {
+        if (IsApplicationMapping || SelectedDevice is not { } device) return false;
+        var inherited = device.Mappings?.FirstOrDefault(mapping => mapping.Button == button)
+            ?? new ButtonMapping { Button = button };
+        foreach (var profile in device.ApplicationButtonProfiles)
+        {
+            var resolved = profile.Resolve(inherited);
+            if (ReferenceEquals(resolved, inherited)) continue;
+            if (Differs(ButtonTrigger.SingleClick) ||
+                (!IsSingleClickOnlyButton(button) && (Differs(ButtonTrigger.DoubleClick) || Differs(ButtonTrigger.LongPress))))
+                return true;
+
+            bool Differs(ButtonTrigger trigger) =>
+                !resolved.GetEffectiveAction(trigger).Equals(inherited.GetEffectiveAction(trigger));
+        }
+        return false;
+    }
+
     internal bool DiffersFromDefaultMapping(RemoteButton button, ButtonTrigger trigger)
     {
         if (SelectedDevice is not { } device || ActiveApplicationProfile is not { } profile) return false;

@@ -11,18 +11,20 @@ namespace RemoteBuddy.App.Converters;
 
 public sealed class RemoteIllustrationConverter : IValueConverter
 {
-    private static readonly ConcurrentDictionary<string, BitmapImage> Images = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<(string Path, int Height), BitmapImage> Images = new();
+
+    public int DecodePixelHeight { get; set; } = 384;
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         if (value is not string path || string.IsNullOrWhiteSpace(path)) return DependencyProperty.UnsetValue;
 
-        return Images.GetOrAdd(path, static resourcePath =>
+        return Images.GetOrAdd((path, DecodePixelHeight), static key =>
         {
             var image = new BitmapImage();
             image.BeginInit();
-            image.UriSource = new Uri("pack://application:,,,/RemoteBuddy.App;component" + resourcePath);
-            image.DecodePixelHeight = 384;
+            image.UriSource = new Uri("pack://application:,,,/RemoteBuddy.App;component" + key.Path);
+            image.DecodePixelHeight = key.Height;
             image.CacheOption = BitmapCacheOption.OnLoad;
             image.EndInit();
             image.Freeze();
