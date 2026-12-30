@@ -143,6 +143,22 @@ public sealed class MappingDetailTests : IDisposable
         Assert.Equal(0, vm.TargetVoiceModeIndex);
         Assert.False(vm.ShowVoiceModePlaceholder);
 
+        // Refresh saved summaries and the current search without discarding a pending target.
+        vm.TargetVoiceModeIndex = 1;
+        vm.ActionSearch = "豆包翻译";
+        Assert.Contains(vm.VisibleActionOptions, item => item.Action == ButtonAction.SelectVoiceMode);
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        Assert.True(config.TryRenameVoiceInputMode(0, config.Current.VoiceInputModes.Entries[0], "New alias"));
+        vm.RefreshVoiceModeDisplay();
+        Assert.Contains(nameof(vm.GestureTabs), changes);
+        Assert.Contains(nameof(vm.RestoreSummary), changes);
+        Assert.Contains(nameof(vm.RetainedGestureSummary), changes);
+        Assert.Contains("New alias", vm.GestureTabs.Single(tab => tab.Selected).Summary);
+        Assert.DoesNotContain(vm.VisibleActionOptions, item => item.Action == ButtonAction.SelectVoiceMode);
+        Assert.Equal(1, vm.TargetVoiceModeIndex);
+        Assert.Equal(0, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).VoiceModeIndex);
+
         // A saved direct mode whose slot no longer exists displays the Unavailable placeholder.
         config.Current.Devices[0].Mappings
             .Single(m => m.Button == RemoteButton.Back)

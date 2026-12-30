@@ -783,6 +783,12 @@ public partial class MappingViewModel : ObservableObject
     {
         foreach (var item in CurrentMappings)
             item.RefreshLocalization();
+        if (IsEditorOpen)
+        {
+            NotifyDetailProperties();
+            NotifyForm();
+            if (Searching) FilterPickerOptions();
+        }
         OnPropertyChanged(nameof(VoiceModeChoices));
         OnPropertyChanged(nameof(HasVoiceModeChoices));
         OnPropertyChanged(nameof(TargetVoiceModeIndex));
