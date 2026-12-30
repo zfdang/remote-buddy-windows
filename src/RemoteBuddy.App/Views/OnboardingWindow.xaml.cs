@@ -120,6 +120,8 @@ public partial class OnboardingWindow : Window
         };
         permissions.SetResourceReference(BackgroundProperty, "PrimaryBackgroundBrush");
         permissions.ShowDialog();
+        if (IsLoaded && DataContext is OnboardingViewModel vm)
+            vm.RefreshDriverStatus();
     }
 
     private void OnOpenNewRemoteProbeClick(object sender, RoutedEventArgs e)
