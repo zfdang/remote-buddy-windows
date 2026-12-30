@@ -499,7 +499,7 @@ public class OnboardingConnectionTests
         Assert.False(vm.IsDeviceConnected);
         vm.NextStep();
         Assert.Equal(2, vm.CurrentStep);
-        Assert.Contains("语音服务", vm.ValidationError);
+        Assert.Equal(AppLocalization.Get("Onboarding_Err_DeviceNotConnected"), vm.ValidationError);
     }
 
     [Fact]
