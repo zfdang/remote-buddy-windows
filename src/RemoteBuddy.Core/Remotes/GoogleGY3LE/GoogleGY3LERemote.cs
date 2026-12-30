@@ -11,8 +11,7 @@ public sealed class GoogleGY3LERemote : RemoteDefinitionBase
     private static readonly string[] GuideSteps =
     [
         "Devices_Guide_GY3LE_1",
-        "Devices_Guide_GY3LE_2",
-        "Devices_Guide_GY3LE_3"
+        "Devices_Guide_GY3LE_2"
     ];
 
     private static readonly RemoteCapabilities SharedGoogleCapabilities = new(
@@ -63,6 +62,7 @@ public sealed class GoogleGY3LERemote : RemoteDefinitionBase
     public override IReadOnlyList<ushort> ProductIds { get; } = [G9N9NProtocol.GoogleStreamerProductId];
     protected override string UsageGuideTitleKey => "Devices_Guide_GY3LE_Title";
     protected override IReadOnlyList<string> UsageGuideStepKeys => GuideSteps;
+    protected override string HandsFreeGuideStepKey => "Devices_Guide_GY3LE_3";
     private static readonly Dictionary<RemoteButton, NativeKeyPolicy> NativePolicies =
         new Dictionary<RemoteButton, NativeKeyPolicy>
         {

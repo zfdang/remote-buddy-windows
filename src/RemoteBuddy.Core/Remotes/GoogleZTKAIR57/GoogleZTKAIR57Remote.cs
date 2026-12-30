@@ -16,8 +16,7 @@ public sealed class GoogleZTKAIR57Remote : RemoteDefinitionBase
     private static readonly string[] GuideSteps =
     [
         "Devices_Guide_G9N9N_1",
-        "Devices_Guide_G9N9N_2",
-        "Devices_Guide_G9N9N_3"
+        "Devices_Guide_G9N9N_2"
     ];
 
     private static readonly RemoteCapabilities SharedCapabilities = new(
@@ -69,6 +68,7 @@ public sealed class GoogleZTKAIR57Remote : RemoteDefinitionBase
     public override IReadOnlyList<ushort> VendorIds { get; } = [G9N9NProtocol.VendorId];
     protected override string UsageGuideTitleKey => "Devices_Guide_G9N9N_Title";
     protected override IReadOnlyList<string> UsageGuideStepKeys => GuideSteps;
+    protected override string HandsFreeGuideStepKey => "Devices_Guide_G9N9N_3";
     private static readonly Dictionary<RemoteButton, NativeKeyPolicy> NativePolicies =
         new Dictionary<RemoteButton, NativeKeyPolicy>
         {
