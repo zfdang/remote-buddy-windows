@@ -884,6 +884,30 @@ public class ConfigService
         return saved;
     }
 
+    public bool TryUpdateVoiceInputModeName(int index, string? rawName)
+    {
+        if (IsReadOnlyDueToFutureVersion) return false;
+
+        bool saved;
+        bool saveFailureChanged;
+        lock (_lock)
+        {
+            var draft = CreateSnapshot(Current);
+            if (!draft.VoiceInputModes.RenameAt(index, rawName))
+            {
+                return false;
+            }
+            saved = SaveLocked(out saveFailureChanged, CreateSnapshot(draft));
+            if (saved)
+            {
+                Current.VoiceInputModes.RenameAt(index, rawName);
+            }
+        }
+
+        if (saveFailureChanged) SaveFailureChanged?.Invoke();
+        return saved;
+    }
+
     public AppConfig GetSnapshot()
     {
         lock (_lock)

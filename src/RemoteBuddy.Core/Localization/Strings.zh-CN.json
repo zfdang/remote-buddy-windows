@@ -87,6 +87,8 @@
   "VoiceMode_Title": "语音集成模式",
   "VoiceMode_Add": "添加模式",
   "VoiceMode_Edit": "通过向导编辑",
+  "VoiceMode_Rename": "重命名",
+  "VoiceMode_Actions": "模式操作",
   "VoiceMode_Activate": "启用",
   "VoiceMode_RemoveTitle": "删除这个语音集成模式？",
   "VoiceMode_RemoveDetail": "将删除「{0}」。如果它正在使用，将自动启用下一项（删除最后一项时回到第一项）。",

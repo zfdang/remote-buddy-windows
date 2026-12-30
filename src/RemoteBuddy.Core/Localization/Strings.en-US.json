@@ -87,6 +87,8 @@
   "VoiceMode_Title": "Voice Integration Modes",
   "VoiceMode_Add": "Add Mode",
   "VoiceMode_Edit": "Edit in Guide",
+  "VoiceMode_Rename": "Rename",
+  "VoiceMode_Actions": "Mode actions",
   "VoiceMode_Activate": "Activate",
   "VoiceMode_RemoveTitle": "Delete this voice integration mode?",
   "VoiceMode_RemoveDetail": "This removes \"{0}\". If it is active, the next mode becomes active (or the first mode if you remove the last one).",

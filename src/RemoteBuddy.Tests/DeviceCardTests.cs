@@ -1,12 +1,16 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using RemoteBuddy.App.Converters;
+using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.App.Views.Pages;
+using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 using Xunit;
@@ -159,6 +163,134 @@ public sealed class DeviceCardTests
         thread.Start();
         thread.Join();
         Assert.Null(failure);
+    }
+
+    [Fact]
+    public void EveryKnownRemoteModelHasExplicitVoiceTriggerOrModeSelector()
+    {
+        string unknownText = AppLocalization.Get("Devices_VoiceUnknown");
+        foreach (var model in Enum.GetValues<RemoteModelType>())
+        {
+            if (model == RemoteModelType.Unknown) continue;
+            var device = new RemoteDevice { ModelType = model };
+            if (device.SupportsVoiceButtonMode)
+            {
+                Assert.Equal(string.Empty, device.FixedVoiceTrigger);
+            }
+            else
+            {
+                Assert.False(string.IsNullOrWhiteSpace(device.FixedVoiceTrigger));
+                Assert.NotEqual(unknownText, device.FixedVoiceTrigger);
+            }
+        }
+    }
+
+    [Fact]
+    public void VoiceModeCardGroupsSecondaryActionsIntoOverflowMenuAndSupportsRename()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-voice-mode-card-{Guid.NewGuid():N}.json");
+        try
+        {
+            foreach (var key in new[] { "VoiceMode_Rename", "VoiceMode_Actions", "VoiceMode_Edit", "VoiceMode_Activate" })
+            {
+                string en = AppLocalization.GetForLanguage("en-US", key);
+                string zh = AppLocalization.GetForLanguage("zh-CN", key);
+                Assert.NotEqual(key, en);
+                Assert.NotEqual(key, zh);
+                Assert.NotEqual(en, zh);
+            }
+
+            var config = new ConfigService(path);
+            Assert.True(config.TrySaveOnboarding(
+                new InputToolConfig { Tool = TargetInputTool.WeChatInput, TriggerMode = VoiceTriggerMode.HoldToTalk, Shortcut = "Ctrl+Shift+R" },
+                null, null, out _, voiceModeIndex: 0));
+            Assert.True(config.TrySaveOnboarding(
+                new InputToolConfig { Tool = TargetInputTool.DoubaoInput, TriggerMode = VoiceTriggerMode.HoldToTalk, Shortcut = "Ctrl+Shift+V" },
+                null, null, out _, voiceModeIndex: 1));
+
+            bool busy = false;
+            using var vm = new IntegrationsViewModel(config, isVoiceBusy: () => busy);
+            string defaultName = VoiceInputMode.DefaultName(TargetInputTool.DoubaoInput, "Ctrl+Shift+V");
+
+            Assert.True(vm.RenameMode(1, "  豆包翻译  "));
+            Assert.Equal("豆包翻译", vm.VoiceModes[1].CustomName);
+            Assert.Equal("豆包翻译", vm.VoiceModes[1].DisplayName);
+            Assert.Equal("豆包翻译", new ConfigService(path).Current.VoiceInputModes.Entries[1].Name);
+
+            Assert.True(vm.RenameMode(1, "   "));
+            Assert.Equal(string.Empty, vm.VoiceModes[1].CustomName);
+            Assert.Equal(defaultName, vm.VoiceModes[1].DisplayName);
+
+            Assert.True(vm.RenameMode(1, defaultName));
+            Assert.Equal(string.Empty, vm.VoiceModes[1].CustomName);
+
+            Assert.False(vm.RenameMode(-1, "Invalid"));
+            Assert.False(vm.RenameMode(99, "Invalid"));
+
+            busy = true;
+            Assert.False(vm.RenameMode(1, "Blocked"));
+            busy = false;
+
+            Exception? failure = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var resources = new ResourceDictionary
+                    {
+                        ["HeaderLinkButtonStyle"] = new Style(typeof(Button)),
+                        ["BoolToVisibilityConverter"] = new BoolToVisibilityConverter()
+                    };
+                    var page = new IntegrationsPage(resources) { DataContext = vm };
+                    page.Measure(new Size(680, 820));
+                    page.Arrange(new Rect(0, 0, 680, 820));
+                    page.UpdateLayout();
+
+                    var buttons = Descendants(page).OfType<Button>().ToList();
+                    Assert.DoesNotContain(buttons, b => Equals(b.Content, AppLocalization.Get("VoiceMode_Edit")));
+                    Assert.DoesNotContain(buttons, b => Equals(b.Content, "🗑"));
+
+                    var activateButtons = buttons.Where(b => AutomationProperties.GetAutomationId(b).StartsWith("integration.activate-mode.")).ToList();
+                    Assert.Equal(2, activateButtons.Count);
+                    Assert.Equal(Visibility.Collapsed, activateButtons[0].Visibility);
+                    Assert.Equal(Visibility.Visible, activateButtons[1].Visibility);
+
+                    var menuButtons = buttons.Where(b => AutomationProperties.GetAutomationId(b).StartsWith("integration.mode-actions.")).ToList();
+                    Assert.Equal(2, menuButtons.Count);
+                    foreach (var menuButton in menuButtons)
+                    {
+                        var menu = Assert.IsType<ContextMenu>(menuButton.ContextMenu);
+                        Assert.Equal(4, menu.Items.Count);
+                        Assert.IsType<MenuItem>(menu.Items[0]);
+                        Assert.IsType<MenuItem>(menu.Items[1]);
+                        var sep = Assert.IsType<Separator>(menu.Items[2]);
+                        var deleteItem = Assert.IsType<MenuItem>(menu.Items[3]);
+                        Assert.Equal(Visibility.Visible, sep.Visibility);
+                        Assert.Equal(Visibility.Visible, deleteItem.Visibility);
+                    }
+
+                    // Single mode hides Delete and its Separator.
+                    Assert.True(config.TryRemoveVoiceInputMode(1, out _, out _));
+                    vm.Reload();
+                    page.UpdateLayout();
+                    var singleMenuButton = Assert.Single(
+                        Descendants(page).OfType<Button>(),
+                        b => AutomationProperties.GetAutomationId(b) == "integration.mode-actions.0");
+                    var singleMenu = Assert.IsType<ContextMenu>(singleMenuButton.ContextMenu);
+                    Assert.Equal(Visibility.Collapsed, Assert.IsType<Separator>(singleMenu.Items[2]).Visibility);
+                    Assert.Equal(Visibility.Collapsed, Assert.IsType<MenuItem>(singleMenu.Items[3]).Visibility);
+                }
+                catch (Exception ex) { failure = ex; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            Assert.Null(failure);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
     }
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)

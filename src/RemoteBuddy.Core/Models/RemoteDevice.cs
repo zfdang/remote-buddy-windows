@@ -549,6 +549,8 @@ public partial class RemoteDevice : ObservableObject
     {
         RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003 => "Devices_VoiceMode_HoldToTalk",
         RemoteModelType.G10SProBT or RemoteModelType.T1Remote => "Devices_VoiceToggle",
+        RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleGY3LE or RemoteModelType.GoogleZTKAIR57 => "Devices_VoiceUnknown",
+        RemoteModelType.Unknown => "Devices_VoiceUnknown",
         _ => "Devices_VoiceUnknown"
     });
 

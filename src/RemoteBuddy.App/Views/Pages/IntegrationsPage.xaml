@@ -162,21 +162,31 @@
                                                         CommandParameter="{Binding Index}"
                                                         Visibility="{Binding ShowActivateButton, Converter={StaticResource BoolToVisibilityConverter}}"
                                                         AutomationProperties.AutomationId="{Binding ActivateAutomationId}"/>
-                                                <Button Content="{resources:Loc VoiceMode_Edit}"
-                                                        Padding="12,5" FontSize="12.5"
-                                                        Command="{Binding DataContext.EditModeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                        CommandParameter="{Binding Index}"
-                                                        AutomationProperties.AutomationId="{Binding EditAutomationId}"/>
-                                                <Button Content="🗑"
-                                                        Padding="8,5" Margin="6,0,0,0" FontSize="12.5"
-                                                        Background="Transparent" BorderThickness="0"
-                                                        Foreground="{DynamicResource Palette_FF6666}"
-                                                        ToolTip="{resources:Loc Button_Delete}"
-                                                        Command="{Binding DataContext.DeleteModeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                        CommandParameter="{Binding Index}"
-                                                        Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                        AutomationProperties.Name="{resources:Loc Button_Delete}"
-                                                        AutomationProperties.AutomationId="{Binding DeleteAutomationId}"/>
+                                                <Button Content="•••" Padding="8,5" FontSize="12.5"
+                                                        Click="OnModeMenuClick"
+                                                        ToolTip="{resources:Loc VoiceMode_Actions}"
+                                                        AutomationProperties.Name="{Binding ActionsAccessibilityName}"
+                                                        AutomationProperties.AutomationId="{Binding ActionsAutomationId}"
+                                                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                                    <Button.ContextMenu>
+                                                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                                            <MenuItem Header="{resources:Loc VoiceMode_Edit}"
+                                                                      Command="{Binding PlacementTarget.Tag.EditModeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                      CommandParameter="{Binding Index}"
+                                                                      AutomationProperties.AutomationId="{Binding EditAutomationId}"/>
+                                                            <MenuItem Header="{resources:Loc VoiceMode_Rename}"
+                                                                      Click="OnRenameModeClick"
+                                                                      AutomationProperties.AutomationId="{Binding RenameAutomationId}"/>
+                                                            <Separator Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                            <MenuItem Header="{resources:Loc Button_Delete}"
+                                                                      Foreground="{DynamicResource Palette_FF6666}"
+                                                                      Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                                      Command="{Binding PlacementTarget.Tag.DeleteModeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                      CommandParameter="{Binding Index}"
+                                                                      AutomationProperties.AutomationId="{Binding DeleteAutomationId}"/>
+                                                        </ContextMenu>
+                                                    </Button.ContextMenu>
+                                                </Button>
                                             </StackPanel>
 
                                             <!-- Mode Info -->
