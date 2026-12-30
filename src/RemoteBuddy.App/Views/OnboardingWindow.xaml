@@ -240,7 +240,7 @@
                                                     <Setter Property="Background" Value="{DynamicResource Palette_1B2B3F}"/>
                                                     <Setter Property="BorderBrush" Value="{DynamicResource Palette_2F5987}"/>
                                                     <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsButtonOnly}" Value="True">
+                                                        <DataTrigger Binding="{Binding IsBasicVoice}" Value="True">
                                                             <Setter Property="Background" Value="{DynamicResource Palette_2B1D00}"/>
                                                             <Setter Property="BorderBrush" Value="{DynamicResource Palette_B87A28}"/>
                                                         </DataTrigger>
@@ -252,7 +252,7 @@
                                                     <Style TargetType="TextBlock">
                                                         <Setter Property="Foreground" Value="{DynamicResource Palette_88CCFF}"/>
                                                         <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsButtonOnly}" Value="True">
+                                                            <DataTrigger Binding="{Binding IsBasicVoice}" Value="True">
                                                                 <Setter Property="Foreground" Value="{DynamicResource Palette_FFB347}"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>

@@ -335,30 +335,24 @@ public class OnboardingConnectionTests
     [Theory]
     [InlineData(WizardMode.Full, 3, 7)]
     [InlineData(WizardMode.DeviceOnly, 2, 4)]
-    public void OnnCompletesAfterButtonTestAndRestoresVoiceStepsWhenSwitchingDevices(
+    public void OnnKeepsAudioTestAndVoiceSetupSteps(
         WizardMode mode, int buttonStep, int standardCount)
     {
         using var bt = new FakeOnboardingBluetoothManager();
         using var vm = new OnboardingViewModel(CreateConfig(), bt, mode);
         vm.CurrentStep = standardCount;
-        var changes = new List<string?>();
-        vm.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
         vm.SelectedDevice = new RemoteDevice { Name = "TV BLE Remote", ModelType = RemoteModelType.OnnVoiceRemote };
-        Assert.Equal(vm.TotalSteps, vm.CurrentStep);
-        Assert.Contains(nameof(vm.CompleteSummaryDescription), changes);
-        Assert.False(vm.HasCompletionVoiceMode);
-        Assert.Equal(buttonStep + 1, vm.TotalSteps);
+        Assert.Equal(mode == WizardMode.Full, vm.HasCompletionVoiceMode);
+        Assert.Equal(standardCount, vm.TotalSteps);
+        Assert.Equal(standardCount, vm.CurrentStep);
+        Assert.Equal(RemoteBuddy.Core.Localization.AppLocalization.Get("Onboarding_Step7_PressCue_TapToggle"),
+            vm.AudioTestVoicePressHint);
         vm.CurrentStep = buttonStep;
         Assert.Equal(WizardStep.ButtonTest, vm.CurrentWizardStep);
         vm.CurrentStep++;
-        Assert.Equal(WizardStep.Complete, vm.CurrentWizardStep);
-        vm.PreviousStep();
-        Assert.Equal(WizardStep.ButtonTest, vm.CurrentWizardStep);
-        vm.PreviousStep();
-        vm.SelectedDevice = new RemoteDevice { ModelType = RemoteModelType.GoogleG9N9N };
-        Assert.Equal(standardCount, vm.TotalSteps);
-        vm.CurrentStep = buttonStep + 1;
         Assert.Equal(WizardStep.AudioTest, vm.CurrentWizardStep);
+        vm.CurrentStep++;
+        Assert.Equal(mode == WizardMode.Full ? WizardStep.ImeConfig : WizardStep.Complete, vm.CurrentWizardStep);
     }
 
     [Fact]
@@ -714,11 +708,10 @@ public class OnboardingConnectionTests
         Assert.Equal("✓", vm.StepItems[0].BadgeText);
         Assert.True(vm.StepItems[1].IsCurrent);
 
-        // Selecting Onn dynamically trims the visual stepper to 4 steps.
         vm.SelectedDevice = new RemoteDevice { Name = "TV BLE Remote", ModelType = RemoteModelType.OnnVoiceRemote };
-        Assert.Equal(4, vm.TotalSteps);
-        Assert.Equal(4, vm.StepItems.Count);
-        Assert.Equal(0.5, vm.StepProgressFraction, precision: 6);
+        Assert.Equal(7, vm.TotalSteps);
+        Assert.Equal(7, vm.StepItems.Count);
+        Assert.Equal(2.0 / 7.0, vm.StepProgressFraction, precision: 6);
     }
 
     [Fact]
@@ -868,7 +861,7 @@ public class OnboardingConnectionTests
             RemoteModelType.OnnVoiceRemote, RemoteModelType.T1Remote, RemoteModelType.GoogleGY3LE
         }, vm.PairingGuideModels.Select(item => item.ModelType));
         var onnGuide = Assert.Single(vm.PairingGuideModels, m => m.ModelType == RemoteModelType.OnnVoiceRemote);
-        Assert.True(onnGuide.IsButtonOnly);
+        Assert.True(onnGuide.IsBasicVoice);
 
         // Unknown model must not show a fallback Xiaomi illustration.
         vm.SelectedDevice = new RemoteDevice { Name = "Mystery Remote", ModelType = RemoteModelType.Unknown };
@@ -943,11 +936,11 @@ public class OnboardingConnectionTests
             Assert.True(vm.HasSelectedDeviceIllustration);
 
             vm.SelectedDevice = new RemoteDevice { Id = "onn1", Name = "TV BLE Remote", ModelType = RemoteModelType.OnnVoiceRemote };
-            Assert.Equal(4, vm.TotalSteps);
-            Assert.Equal(4, vm.StepItems.Count);
+            Assert.Equal(7, vm.TotalSteps);
+            Assert.Equal(7, vm.StepItems.Count);
             Assert.Equal(RemoteModelType.OnnVoiceRemote, vm.SelectedPairingGuideModel);
             vm.CurrentStep = 4;
-            Assert.Equal(WizardStep.Complete, vm.CurrentWizardStep);
+            Assert.Equal(WizardStep.AudioTest, vm.CurrentWizardStep);
 
             RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.ChineseCode);
             vm.RefreshLocalization();

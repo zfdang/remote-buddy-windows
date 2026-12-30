@@ -19,15 +19,15 @@ public sealed class OnnVoiceRemoteDefinition : RemoteDefinitionBase
 
     private static readonly RemoteCapabilities SharedCapabilities = new(
         SupportsSmartToggleVoiceMode: false,
-        SuppressesAcSearchKey: false,
+        SuppressesAcSearchKey: true,
         DropsMultiKeyReleaseFrames: false,
         UsesPreparsedConsumerHid: false,
         RequiresPnpVersionReadBeforeVoice: false,
         SupportsAtvvMicExtendKeepalive: false,
         SuppressesBrowserHomeKey: true,
         RequiresAudioDcBlocker: false,
-        StopsOnSecondPressAudioStart: false,
-        SupportsHidVoiceSearchFallback: false);
+        StopsOnSecondPressAudioStart: true,
+        SupportsHidVoiceSearchFallback: true);
 
     private static readonly RemoteCommonPhraseLayout SharedLayout = new(
         SupportsBaseButtons: true,
@@ -56,20 +56,21 @@ public sealed class OnnVoiceRemoteDefinition : RemoteDefinitionBase
             new(RemoteButton.YouTube, RemoteMappingSide.Left, new NormalizedPoint(0.280, 0.682), 0.862),
             new(RemoteButton.DisneyPlus, RemoteMappingSide.Left, new NormalizedPoint(0.280, 0.741), 0.952),
             new(RemoteButton.Input, RemoteMappingSide.Right, new NormalizedPoint(0.800, 0.056), 0.048),
-            new(RemoteButton.Settings, RemoteMappingSide.Right, new NormalizedPoint(0.780, 0.156), 0.148),
-            new(RemoteButton.Right, RemoteMappingSide.Right, new NormalizedPoint(0.760, 0.285), 0.249),
-            new(RemoteButton.Down, RemoteMappingSide.Right, new NormalizedPoint(0.500, 0.358), 0.349),
-            new(RemoteButton.LiveTv, RemoteMappingSide.Right, new NormalizedPoint(0.785, 0.421), 0.450),
-            new(RemoteButton.ChannelUp, RemoteMappingSide.Right, new NormalizedPoint(0.785, 0.520), 0.550),
-            new(RemoteButton.Mute, RemoteMappingSide.Right, new NormalizedPoint(0.500, 0.558), 0.651),
-            new(RemoteButton.ChannelDown, RemoteMappingSide.Right, new NormalizedPoint(0.785, 0.598), 0.751),
-            new(RemoteButton.Netflix, RemoteMappingSide.Right, new NormalizedPoint(0.720, 0.682), 0.852),
+            new(RemoteButton.Settings, RemoteMappingSide.Right, new NormalizedPoint(0.780, 0.156), 0.229),
+            new(RemoteButton.Right, RemoteMappingSide.Right, new NormalizedPoint(0.760, 0.285), 0.319),
+            new(RemoteButton.Down, RemoteMappingSide.Right, new NormalizedPoint(0.500, 0.358), 0.410),
+            new(RemoteButton.LiveTv, RemoteMappingSide.Right, new NormalizedPoint(0.785, 0.421), 0.500),
+            new(RemoteButton.ChannelUp, RemoteMappingSide.Right, new NormalizedPoint(0.785, 0.520), 0.590),
+            new(RemoteButton.Mute, RemoteMappingSide.Right, new NormalizedPoint(0.500, 0.558), 0.681),
+            new(RemoteButton.ChannelDown, RemoteMappingSide.Right, new NormalizedPoint(0.785, 0.598), 0.771),
+            new(RemoteButton.Netflix, RemoteMappingSide.Right, new NormalizedPoint(0.720, 0.682), 0.862),
             new(RemoteButton.HboMax, RemoteMappingSide.Right, new NormalizedPoint(0.720, 0.741), 0.952)
         ]);
 
     private static readonly Dictionary<RemoteButton, NativeKeyPolicy> NativePolicies =
         new Dictionary<RemoteButton, NativeKeyPolicy>
         {
+            [RemoteButton.Voice] = NativeKeyPolicy.For(NativeKeyBehavior.BrowserSearch),
             [RemoteButton.Home] = NativeKeyPolicy.For(NativeKeyBehavior.BrowserHome),
             [RemoteButton.Back] = NativeKeyPolicy.For(NativeKeyBehavior.BrowserBack),
             [RemoteButton.Mute] = NativeKeyPolicy.For(NativeKeyBehavior.Mute),
@@ -148,11 +149,14 @@ public sealed class OnnVoiceRemoteDefinition : RemoteDefinitionBase
         return report.Length is 2 or 3 ? BinaryPrimitives.ReadUInt16LittleEndian(report) : null;
     }
 
+    public override bool IsSpecialVoiceSearchHidReport(ReadOnlySpan<byte> report) =>
+        ConsumerUsage(report) == 0x0221;
+
     public override RemoteHidDecodeResult DecodeHidReport(ReadOnlySpan<byte> report) =>
         ConsumerUsage(report) switch
         {
             0 => new(true, []),
-            0x0221 => new(true, []), // Clear the previous consumer key without starting voice.
+            0x0221 => new(true, [], true),
             ushort usage when TryMapConsumerUsage(usage, out var button) => new(true, [button]),
             _ => new(false, [])
         };

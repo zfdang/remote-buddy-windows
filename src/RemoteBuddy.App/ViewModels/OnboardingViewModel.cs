@@ -57,7 +57,7 @@ public sealed record PairingGuideModelItemViewModel(
     string IllustrationPath,
     string PairingInstruction,
     string CapabilityBadge,
-    bool IsButtonOnly,
+    bool IsBasicVoice,
     bool IsSelected);
 
 public sealed record VoiceShortcutOption(string Label, string Value, bool IsCustom = false);
@@ -135,8 +135,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private readonly ConfigService _config;
     private readonly IBluetoothManager _bt;
 
-    private readonly WizardStep[] _standardSteps;
-    private WizardStep[] _activeSteps;
+    private readonly WizardStep[] _activeSteps;
 
     private readonly Action<RemoteDevice> _onDeviceDiscovered;
     private readonly Action<ulong, bool, string> _onConnectionChanged;
@@ -180,7 +179,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void SelectPairingGuideModel(RemoteModelType modelType) => SelectedPairingGuideModel = modelType;
 
-    private static readonly (RemoteModelType Model, string ShortKey, string PairKey, bool IsButtonOnly)[] PairingGuideSpecs =
+    private static readonly (RemoteModelType Model, string ShortKey, string PairKey, bool IsBasicVoice)[] PairingGuideSpecs =
     [
         (RemoteModelType.GoogleG9N9N, "Onboarding_Step3_ModelShort_G9N9N", "Onboarding_Step3_PairG9N9N", false),
         (RemoteModelType.G10SProBT, "Onboarding_Step3_ModelShort_G10S", "Onboarding_Step3_PairG10S", false),
@@ -208,10 +207,10 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private void RefreshPairingGuideModels()
     {
         string voiceAndButtonsBadge = AppLocalization.Get("Onboarding_Step3_Cap_VoiceAndButtons");
-        string buttonOnlyBadge = AppLocalization.Get("Onboarding_Step3_Cap_ButtonOnly");
+        string basicVoiceBadge = AppLocalization.Get("Onboarding_Step3_Cap_BasicVoice");
 
         PairingGuideModels.Clear();
-        foreach (var (model, shortKey, pairKey, isButtonOnly) in PairingGuideSpecs)
+        foreach (var (model, shortKey, pairKey, isBasicVoice) in PairingGuideSpecs)
         {
             var def = RemoteCatalog.Get(model);
             PairingGuideModels.Add(new PairingGuideModelItemViewModel(
@@ -220,8 +219,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 DisplayName: def.GetDisplayName(),
                 IllustrationPath: def.IllustrationResourcePath,
                 PairingInstruction: AppLocalization.Get(pairKey),
-                CapabilityBadge: isButtonOnly ? buttonOnlyBadge : voiceAndButtonsBadge,
-                IsButtonOnly: isButtonOnly,
+                CapabilityBadge: isBasicVoice ? basicVoiceBadge : voiceAndButtonsBadge,
+                IsBasicVoice: isBasicVoice,
                 IsSelected: model == SelectedPairingGuideModel));
         }
 
@@ -267,7 +266,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public string CompleteSummaryDescription => Mode switch
     {
-        WizardMode.Full when SelectedDevice?.IsOnn == true => AppLocalization.Get("Devices_Guide_Onn_1"),
         WizardMode.DeviceOnly => SelectedDevice != null
             ? AppLocalization.Format("Onboarding_CompleteDesc_DeviceNamed", CompletionRemoteDisplayName)
             : AppLocalization.Get("Onboarding_CompleteDesc_Device"),
@@ -283,7 +281,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public string CompletionRemoteModelName => SelectedDevice?.ModelDisplayName ?? string.Empty;
 
-    public bool HasCompletionVoiceMode => Mode == WizardMode.Integration || (Mode == WizardMode.Full && SelectedDevice?.IsOnn != true);
+    public bool HasCompletionVoiceMode => Mode != WizardMode.DeviceOnly;
 
     public string CompletionVoiceModeAlias => _pendingVoiceModeName;
 
@@ -483,16 +481,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     private void ApplySelectedDeviceModelEffects(RemoteDevice? value)
     {
-        if (Mode != WizardMode.Integration)
-        {
-            _activeSteps = value?.IsOnn == true
-                ? _standardSteps.Where(step => step is not (WizardStep.AudioTest or WizardStep.ImeConfig or WizardStep.TranscriptionVerify)).ToArray()
-                : _standardSteps;
-            TotalSteps = _activeSteps.Length;
-            CurrentStep = Math.Clamp(CurrentStep, 1, TotalSteps);
-            OnPropertyChanged(nameof(HasCompletionVoiceMode));
-            UpdateStepMetadata();
-        }
         SyncPairingGuideModelFromDevice(value);
         OnPropertyChanged(nameof(VerificationVoicePressHint));
         OnPropertyChanged(nameof(AudioTestVoicePressHint));
@@ -1009,7 +997,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         get
         {
             var device = SelectedDevice ?? _config.Current.Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
-            if (device != null && (device.IsG10SProBT || device.IsT1))
+            if (device != null && (device.IsOnn || device.IsG10SProBT || device.IsT1))
             {
                 return AppLocalization.Get("Onboarding_Step7_PressCue_TapToggle");
             }
@@ -1232,7 +1220,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             LoadInitialVoiceMode();
         }
 
-        _standardSteps = _activeSteps;
         TotalSteps = _activeSteps.Length;
         if (Mode == WizardMode.Full)
         {

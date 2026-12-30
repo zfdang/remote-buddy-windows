@@ -24,7 +24,7 @@ public record ATVVCapabilities(
     public int FrameSize => ReportedFrameSize ?? 120;
 
     /// <summary>
-    /// ZTKA-IR57 reports a 134-byte frame whose first 6 bytes carry the ADPCM
+    /// Onn and ZTKA-IR57 report a 134-byte frame whose first 6 bytes carry the ADPCM
     /// predictor/stepIndex inline. All other known models use raw ADPCM frames.
     /// </summary>
     public ATVVFrameFormat FrameFormat =>
@@ -251,9 +251,11 @@ public static class ATVVProtocol
     /// Mirrors the Google ATVV capability gate: codec 0x01 (8 kHz) and 0x02
     /// (16 kHz) are accepted only when advertised and selected by the remote.
     /// </summary>
-    public static bool AcceptsCapabilities(ATVVCapabilities? caps) =>
+    public static bool AcceptsCapabilities(ATVVCapabilities? caps, RemoteModelType model = RemoteModelType.Unknown) =>
         caps is not null &&
-        caps.Version == 0x0100 &&
+        (caps.Version == 0x0100 ||
+         (model == RemoteModelType.OnnVoiceRemote && caps.Version == 0x0004 &&
+          caps.ReportedFrameSize == ATVVCapabilities.InBandHeaderFrameSize && caps.SelectedCodec == 0x01)) &&
         caps.FrameSize is >= 1 and <= 512 &&
         ((caps.Codecs & 0x02) != 0 && caps.SelectedCodec == 0x02 ||
          (caps.Codecs & 0x01) != 0 && caps.SelectedCodec == 0x01);
