@@ -192,6 +192,7 @@
 
                     <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1"
                             CornerRadius="8" Padding="12,8" Margin="0,0,0,14">
+                        <StackPanel>
                         <WrapPanel VerticalAlignment="Center">
                             <!-- Current Scope Group -->
                             <StackPanel Orientation="Horizontal" Margin="0,2,0,2" VerticalAlignment="Center">
@@ -227,6 +228,11 @@
                                         ToolTip="{resources:Loc Mapping_RefreshTip}"/>
                             </StackPanel>
                         </WrapPanel>
+                        <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"
+                                   Visibility="{Binding IsApplicationMapping, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
+                            <Run Text="{resources:Loc Mapping_GlobalOverrideLegendPrefix}"/><InlineUIContainer BaselineAlignment="Center"><controls:MappingOverrideBadge Width="18" Height="16" Margin="1,0,1,0" IsHitTestVisible="False"/></InlineUIContainer><Run Text="{resources:Loc Mapping_GlobalOverrideLegendSuffix}"/>
+                        </TextBlock>
+                        </StackPanel>
                     </Border>
 
                     <!-- Visual Remote Mapping Canvas -->
@@ -281,19 +287,23 @@
                     </Grid>
                 </Border>
                 <controls:DetailHeaderPanel Grid.Row="1" Margin="0,12">
-                    <ComboBox ItemsSource="{Binding CurrentMappings}" SelectedValuePath="Button" SelectedValue="{Binding EditorKey, Mode=TwoWay}"
-                              MinWidth="122" MaxWidth="210" Height="40" FontSize="18" FontWeight="SemiBold"
-                              AutomationProperties.Name="{resources:Loc Mapping_Key}" VerticalContentAlignment="Center">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate>
-                                <DockPanel>
-                                    <ContentControl Content="{Binding ButtonIcon}" Width="26" Height="22" Margin="0,0,5,0"
-                                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
-                                    <TextBlock Text="{Binding ButtonName}" TextTrimming="CharacterEllipsis"/>
-                                </DockPanel>
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
+                    <DockPanel>
+                        <controls:MappingOverrideBadge DockPanel.Dock="Right" Margin="6,0,0,0"
+                            Visibility="{Binding ShowEditorOverrideBadge, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                        <ComboBox ItemsSource="{Binding CurrentMappings}" SelectedValuePath="Button" SelectedValue="{Binding EditorKey, Mode=TwoWay}"
+                                  MinWidth="122" MaxWidth="210" Height="40" FontSize="18" FontWeight="SemiBold"
+                                  AutomationProperties.Name="{resources:Loc Mapping_Key}" VerticalContentAlignment="Center">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <ContentControl Content="{Binding ButtonIcon}" Width="26" Height="22" Margin="0,0,5,0"
+                                                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
+                                        <TextBlock Text="{Binding ButtonName}" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </DockPanel>
                     <Button x:Name="RestoreButton" HorizontalAlignment="Right"
                             Content="{Binding RestoreSummary}" ToolTip="{Binding RestoreSummary}" ToolTipService.ShowOnDisabled="True"
                             Command="{Binding RestoreDefaultActionCommand}" VerticalAlignment="Center"
