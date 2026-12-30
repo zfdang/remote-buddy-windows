@@ -23,6 +23,20 @@ public class G9N9NHomeVoiceAndBrowserPresetsTests
             xiaomi.Single(m => m.Button == RemoteButton.Home).GetConfiguredAction(ButtonTrigger.LongPress).Action);
     }
 
+    [Fact]
+    public void G9N9NMuteDefault_ReturnKeyWithCommandReturnLongPress()
+    {
+        var mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N);
+        var mute = mappings.Single(m => m.Button == RemoteButton.Mute);
+        Assert.Equal(ButtonAction.ReturnKey, mute.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.CommandReturn, mute.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.Disabled, mute.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+
+        var gy3le = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleGY3LE);
+        Assert.Equal(ButtonAction.VolumeMute,
+            gy3le.Single(m => m.Button == RemoteButton.Mute).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+    }
+
     [Theory]
     [InlineData(PresetApplication.Chrome, @"C:\Program Files\Google\Chrome\Application\chrome.exe")]
     [InlineData(PresetApplication.Chrome, @"C:\Users\me\AppData\Local\Google\Chrome\Application\chrome.exe")]

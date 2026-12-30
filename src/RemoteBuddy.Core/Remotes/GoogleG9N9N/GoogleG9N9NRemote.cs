@@ -111,7 +111,7 @@ public sealed class GoogleG9N9NRemote : RemoteDefinitionBase
         AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView, ButtonAction.CycleVoiceInputMode);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.VolumeDown, ButtonAction.VolumeDown);
-        AddDefaultMapping(list, RemoteButton.Mute, ButtonAction.VolumeMute);
+        AddDefaultMapping(list, RemoteButton.Mute, ButtonAction.ReturnKey, ButtonAction.CommandReturn);
         AddDefaultMapping(list, RemoteButton.YouTube, ButtonAction.PreviousTrack);
         AddDefaultMapping(list, RemoteButton.Netflix, ButtonAction.NextTrack);
         AddDefaultMapping(list, RemoteButton.Input, ButtonAction.PlayPause);
