@@ -15,7 +15,20 @@ public sealed class ApplicationButtonProfile
     /// </summary>
     public string? PackageFamilyName { get; set; }
 
+    /// <summary>
+    /// Optional built-in browser identity that matches by executable name across
+    /// installation locations (system-wide, per-user, or portable).
+    /// </summary>
+    public PresetApplication? Preset { get; set; }
+
     public List<ButtonMapping> Overrides { get; set; } = [];
+
+    public static string? GetPresetExecutableName(PresetApplication preset) => preset switch
+    {
+        PresetApplication.Chrome => "chrome.exe",
+        PresetApplication.Edge => "msedge.exe",
+        _ => null
+    };
 
     /// <summary>
     /// Extracts the package family name (PFN) from a packaged app path.
@@ -71,14 +84,20 @@ public sealed class ApplicationButtonProfile
 
     /// <summary>
     /// Returns why this profile matched a foreground application, for diagnostics.
-    /// "PFN" = stable package identity; "path" = legacy/unpackaged fallback;
-    /// null = no match.
+    /// "PFN" = stable package identity; "preset" = built-in browser executable name;
+    /// "path" = legacy/unpackaged fallback; null = no match.
     /// </summary>
     public string? GetMatchReason(string? path, string? packageFamilyName)
     {
         if (!string.IsNullOrEmpty(PackageFamilyName) && !string.IsNullOrEmpty(packageFamilyName) &&
             string.Equals(PackageFamilyName, packageFamilyName, StringComparison.OrdinalIgnoreCase))
             return "PFN";
+
+        if (Preset is { } preset &&
+            !string.IsNullOrEmpty(path) &&
+            GetPresetExecutableName(preset) is { } presetExecutable &&
+            string.Equals(Path.GetFileName(path), presetExecutable, StringComparison.OrdinalIgnoreCase))
+            return "preset";
 
         // Keep old profiles (and non-packaged apps) working by path.
         return !string.IsNullOrEmpty(path) &&
@@ -145,6 +164,7 @@ public sealed class ApplicationButtonProfile
     {
         ExecutablePath = ExecutablePath,
         PackageFamilyName = PackageFamilyName,
+        Preset = Preset,
         Overrides = Overrides.Select(mapping => new ButtonMapping
         {
             Button = mapping.Button,

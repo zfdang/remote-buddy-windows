@@ -511,6 +511,7 @@ public class ConfigService
                             mapping.MigrateLegacyIfNeeded();
                         }
                     }
+                    dev.SeedDefaultApplicationProfiles();
                 }
                 config = parsed;
                 return upgraded ? LoadOutcome.Upgraded : LoadOutcome.Loaded;
@@ -715,6 +716,8 @@ public class ConfigService
             config.Devices.Add(device);
             canonical = device;
         }
+
+        canonical.SeedDefaultApplicationProfiles();
 
         if (select)
         {

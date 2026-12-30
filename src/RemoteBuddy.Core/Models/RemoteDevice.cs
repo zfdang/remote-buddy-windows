@@ -661,6 +661,54 @@ public partial class RemoteDevice : ObservableObject
 
     public List<ApplicationButtonProfile> ApplicationButtonProfiles { get; set; } = [];
 
+    public List<string> SeededDefaultApplicationProfiles { get; set; } = [];
+
+    /// <summary>
+    /// Seeds built-in per-application shortcuts once per device, skipping buttons
+    /// the user has customized and never replacing an existing application profile.
+    /// </summary>
+    public bool SeedDefaultApplicationProfiles()
+    {
+        var defaults = RemoteCatalog.Get(ModelType).CreateDefaultApplicationProfiles();
+        if (defaults.Count == 0) return false;
+
+        SeededDefaultApplicationProfiles ??= [];
+        ApplicationButtonProfiles ??= [];
+        var factoryMappings = CreateDefaultMappings(ModelType);
+        var customizedButtons = (Mappings ?? [])
+            .Where(mapping =>
+            {
+                var factory = factoryMappings.FirstOrDefault(candidate => candidate.Button == mapping.Button);
+                return factory == null || !mapping.GetConfiguredAction(ButtonTrigger.SingleClick)
+                    .Equals(factory.GetConfiguredAction(ButtonTrigger.SingleClick));
+            })
+            .Select(mapping => mapping.Button)
+            .ToHashSet();
+
+        bool changed = false;
+        foreach (var defaultProfile in defaults)
+        {
+            string key = defaultProfile.Preset?.ToString() ?? defaultProfile.ExecutablePath;
+            if (string.IsNullOrEmpty(key) ||
+                SeededDefaultApplicationProfiles.Contains(key, StringComparer.OrdinalIgnoreCase))
+                continue;
+
+            SeededDefaultApplicationProfiles.Add(key);
+            changed = true;
+
+            bool alreadyConfigured = ApplicationButtonProfiles.Any(existing =>
+                existing.Matches(defaultProfile.ExecutablePath, null) ||
+                (defaultProfile.Preset != null && existing.Preset == defaultProfile.Preset));
+            if (alreadyConfigured) continue;
+
+            var seeded = defaultProfile.Clone();
+            seeded.Overrides.RemoveAll(ov => customizedButtons.Contains(ov.Button));
+            if (seeded.Overrides.Count > 0)
+                ApplicationButtonProfiles.Add(seeded);
+        }
+        return changed;
+    }
+
     public IReadOnlyList<VoiceModeShortcut> GetVoiceModeShortcuts()
     {
         var result = new List<VoiceModeShortcut>();
