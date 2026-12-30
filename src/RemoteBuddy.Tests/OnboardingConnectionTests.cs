@@ -5,6 +5,7 @@ using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Protocols;
 using RemoteBuddy.Platform.Windows.Audio;
 using RemoteBuddy.Platform.Windows.Bluetooth;
@@ -122,6 +123,10 @@ public class OnboardingConnectionTests
             IsAdministratorCheck = () => isAdmin,
             IsWudfTapSupportedCheck = () => isSupportedHost
         };
+
+        isAdmin = true;
+        Assert.Contains(AppLocalization.Get("Onboarding_Step2_FridaUnknown"), wizard.DriverCheckFridaStatusText);
+        isAdmin = false;
 
         // Not on ButtonTest yet -> hidden.
         Assert.False(wizard.ShowButtonTestAdminHint);
@@ -798,8 +803,13 @@ public class OnboardingConnectionTests
             Assert.True(intVm.ShowIntegrationDriverInstallCableButton);
             Assert.False(intVm.ShowIntegrationDriverFixUsbButton);
 
-            // Both ready -> alert hidden.
             VirtualAudioAuditor.StatusOverride = DriverReadinessStatus.Ready;
+            VirtualAudioAuditor.CableOutputOverride = CableOutputReadiness.Unknown;
+            intVm.RefreshDriverStatus();
+            Assert.True(intVm.ShowIntegrationDriverAlert);
+            Assert.Equal(AppLocalization.Get("Onboarding_Driver_OutputUnknown"), intVm.IntegrationDriverAlertMessage);
+
+            // Both ready -> alert hidden.
             VirtualAudioAuditor.CableOutputOverride = CableOutputReadiness.Active;
             intVm.RefreshDriverStatus();
             Assert.False(intVm.ShowIntegrationDriverAlert);

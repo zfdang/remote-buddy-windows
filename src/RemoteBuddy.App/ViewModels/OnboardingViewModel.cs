@@ -434,7 +434,9 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             AppLocalization.Get("Onboarding_Driver_OutputDisabled"),
         DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Missing =>
             AppLocalization.Get("Onboarding_Driver_OutputMissing"),
-        DriverReadinessStatus.Ready => AppLocalization.Get("Onboarding_Driver_Ready"),
+        DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Active =>
+            AppLocalization.Get("Onboarding_Driver_Ready"),
+        DriverReadinessStatus.Ready => AppLocalization.Get("Onboarding_Driver_OutputUnknown"),
         DriverReadinessStatus.NotInstalled => AppLocalization.Get("Onboarding_Driver_NotInstalled"),
         DriverReadinessStatus.Disabled => AppLocalization.Get("Onboarding_Driver_Disabled"),
         DriverReadinessStatus.RebootRequired => AppLocalization.Get("Onboarding_Driver_RebootRequired"),
@@ -584,7 +586,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             }
             else
             {
-                status = AppLocalization.Get(IsAdministrator ? "Onboarding_Step2_FridaReady" : "Env_Wudf_Badge_NeedAdmin");
+                status = AppLocalization.Get(IsAdministrator ? "Onboarding_Step2_FridaUnknown" : "Env_Wudf_Badge_NeedAdmin");
             }
             return AppLocalization.Format("Onboarding_Step2_FridaStatusFmt", status);
         }
