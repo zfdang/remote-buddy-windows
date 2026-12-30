@@ -132,6 +132,9 @@ public sealed class T1RemoteDefinition : RemoteDefinitionBase
         (report.Length == 2 &&
          BinaryPrimitives.ReadUInt16LittleEndian(report) == T1RemoteProtocol.VoiceSearchConsumerUsage);
 
+    public override List<ApplicationButtonProfile> CreateDefaultApplicationProfiles() =>
+        BrowserMappingDefaults.Create(ModelType);
+
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();

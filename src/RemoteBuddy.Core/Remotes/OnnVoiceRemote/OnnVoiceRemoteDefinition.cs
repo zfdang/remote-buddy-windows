@@ -157,6 +157,9 @@ public sealed class OnnVoiceRemoteDefinition : RemoteDefinitionBase
             _ => new(false, [])
         };
 
+    public override List<ApplicationButtonProfile> CreateDefaultApplicationProfiles() =>
+        BrowserMappingDefaults.Create(ModelType);
+
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();

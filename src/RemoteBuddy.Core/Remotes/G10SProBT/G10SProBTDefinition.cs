@@ -132,6 +132,9 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         (report.Length == 2 &&
          BinaryPrimitives.ReadUInt16LittleEndian(report) == G10SProBTProtocol.VoiceSearchConsumerUsage);
 
+    public override List<ApplicationButtonProfile> CreateDefaultApplicationProfiles() =>
+        BrowserMappingDefaults.Create(ModelType);
+
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();

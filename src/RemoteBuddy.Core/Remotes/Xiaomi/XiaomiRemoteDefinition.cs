@@ -67,6 +67,9 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
 
     private bool IsXiaomiRemote => ModelType is RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003;
 
+    public override List<ApplicationButtonProfile> CreateDefaultApplicationProfiles() =>
+        IsXiaomiRemote ? BrowserMappingDefaults.Create(ModelType) : [];
+
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();
