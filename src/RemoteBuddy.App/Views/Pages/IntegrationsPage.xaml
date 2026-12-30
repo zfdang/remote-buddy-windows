@@ -188,6 +188,10 @@
                                                                TextWrapping="Wrap"
                                                                ToolTip="{Binding DisplayName}"
                                                                VerticalAlignment="Center"/>
+                                                    <Button Style="{StaticResource AliasEditIconButtonStyle}" Margin="6,0,0,0"
+                                                            Click="OnEditVoiceModeNameClick" IsEnabled="{Binding IsInteractive}"
+                                                            ToolTip="{resources:Loc VoiceMode_EditName}"
+                                                            AutomationProperties.Name="{resources:Loc VoiceMode_EditName}"/>
                                                     <Border Background="{DynamicResource Palette_007ACC}"
                                                             CornerRadius="9"
                                                             Padding="8,2"

@@ -317,6 +317,17 @@ public class VoiceInputModesTests
             Assert.Equal(expected, vm.VoiceModeShortcuts);
             Assert.Equal(6, vm.VoiceModeShortcutItems.Count);
 
+            var original = Assert.IsType<VoiceInputMode>(vm.ModeForRename(0));
+            Assert.True(vm.RenameMode(0, original, "  Translation  "));
+            Assert.Equal("Translation", vm.VoiceModes[0].DisplayName);
+            Assert.Equal("Translation", vm.VoiceModeShortcutItems[2].TargetTitle);
+            Assert.Equal("Translation", new ConfigService(path).Current.VoiceInputModes.Entries[0].Name);
+            Assert.False(vm.RenameMode(0, original.Clone(), "Stale"));
+            Assert.False(vm.RenameMode(9, original, "Missing"));
+            Assert.True(vm.RenameMode(0, original, "  "));
+            Assert.Equal(string.Empty, original.Name);
+            Assert.Equal(original.DisplayName, vm.VoiceModeShortcutItems[2].TargetTitle);
+
             var modes = config.Current.VoiceInputModes;
             var globalCycle = vm.VoiceModeShortcuts[0];
             var globalExisting = vm.VoiceModeShortcuts[1];

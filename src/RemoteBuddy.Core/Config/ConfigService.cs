@@ -824,6 +824,28 @@ public class ConfigService
         }
     }
 
+    public bool TryRenameVoiceInputMode(int index, VoiceInputMode expected, string? alias)
+    {
+        if (IsReadOnlyDueToFutureVersion) return false;
+        bool saved;
+        bool saveFailureChanged;
+        lock (_lock)
+        {
+            var entries = Current.VoiceInputModes.Entries;
+            if ((uint)index >= (uint)entries.Count || !ReferenceEquals(entries[index], expected)) return false;
+            var name = RemoteDeviceNamePolicy.NormalizeAlias(alias) ?? string.Empty;
+            if (name == VoiceInputMode.DefaultName(expected.Tool, expected.Shortcut)) name = string.Empty;
+            if (expected.Name == name) return true;
+
+            var draft = CreateSnapshot(Current);
+            draft.VoiceInputModes.Entries[index].Name = name;
+            saved = SaveLocked(out saveFailureChanged, draft);
+            if (saved) expected.Name = name;
+        }
+        if (saveFailureChanged) SaveFailureChanged?.Invoke();
+        return saved;
+    }
+
     public bool TrySelectVoiceInputMode(int index, out VoiceInputMode? activeMode)
     {
         activeMode = null;

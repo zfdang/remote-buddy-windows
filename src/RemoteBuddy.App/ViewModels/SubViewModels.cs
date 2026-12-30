@@ -948,6 +948,19 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         _openWizard?.Invoke(WizardMode.Integration);
     }
 
+    internal VoiceInputMode? ModeForRename(int index)
+    {
+        var entries = _config.Current.VoiceInputModes.Entries;
+        return !IsVoiceConfigurationBusy && (uint)index < (uint)entries.Count ? entries[index] : null;
+    }
+
+    internal bool RenameMode(int index, VoiceInputMode expected, string? alias)
+    {
+        if (IsVoiceConfigurationBusy || !_config.TryRenameVoiceInputMode(index, expected, alias)) return false;
+        Reload();
+        return true;
+    }
+
     [RelayCommand]
     public void EditMode(int index)
     {
