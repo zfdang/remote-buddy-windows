@@ -263,6 +263,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (_activeOnboardingVm != null)
             {
                 _activeOnboardingVm.UsbKeyboardDriver = null;
+                _activeOnboardingVm.EnvironmentVm = null;
                 _activeOnboardingVm.IsAdministratorCheck = BluetoothAdapterHelper.IsAdministrator;
                 _activeOnboardingVm.RestartAsAdministratorRequested = null;
                 _activeOnboardingVm.PropertyChanged -= OnOnboardingPropertyChanged;
@@ -272,6 +273,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (_activeOnboardingVm != null)
             {
                 _activeOnboardingVm.UsbKeyboardDriver = _usbKeyboardDriver;
+                _activeOnboardingVm.EnvironmentVm = EnvironmentVm;
                 _activeOnboardingVm.IsAdministratorCheck = () => IsAdministratorForTest();
                 _activeOnboardingVm.RestartAsAdministratorRequested = RestartAsAdministrator;
                 _activeOnboardingVm.NotifyAdminStatusChanged();
@@ -611,7 +613,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void RestartAsAdministrator()
     {
         var onboarding = ActiveOnboardingVm;
-        bool restarted = onboarding is { CurrentWizardStep: WizardStep.ButtonTest } ||
+        bool restarted = onboarding is { CurrentWizardStep: WizardStep.DriverCheck or WizardStep.DeviceConnect or WizardStep.ButtonTest } ||
                          onboarding is { UsesUsbKeyboard: true, CurrentWizardStep: WizardStep.ImeConfig or WizardStep.TranscriptionVerify }
             ? RestartOnboardingAsAdministrator(onboarding)
             : RestartAsAdministratorForTest();

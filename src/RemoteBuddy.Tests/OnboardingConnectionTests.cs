@@ -5,7 +5,9 @@ using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Models;
+using RemoteBuddy.Platform.Windows.Audio;
 using RemoteBuddy.Platform.Windows.Bluetooth;
+using RemoteBuddy.Platform.Windows.Input;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
@@ -78,7 +80,7 @@ public class OnboardingConnectionTests
             using var sourceWizard = new OnboardingViewModel(config, manager, mode)
             {
                 SelectedDevice = remote,
-                CurrentStep = mode == WizardMode.DeviceOnly ? 2 : 4
+                CurrentStep = mode == WizardMode.DeviceOnly ? 2 : 3
             };
             var draft = sourceWizard.CreateElevationDraft();
             Assert.Equal(WizardStep.ButtonTest, draft.Step);
@@ -124,7 +126,7 @@ public class OnboardingConnectionTests
         Assert.False(wizard.ShowButtonTestAdminHint);
 
         // Move to ButtonTest step while non-admin and untested -> visible.
-        wizard.CurrentStep = 4;
+        wizard.CurrentStep = 3;
         Assert.Equal(WizardStep.ButtonTest, wizard.CurrentWizardStep);
         Assert.True(wizard.ShowButtonTestAdminHint);
 
@@ -243,19 +245,19 @@ public class OnboardingConnectionTests
         var config = CreateConfig();
         using var vm = new OnboardingViewModel(config, manager)
         {
-            CurrentStep = 6,
+            CurrentStep = 5,
             ShortcutText = shortcut
         };
 
         vm.NextStep();
 
-        Assert.Equal(6, vm.CurrentStep);
+        Assert.Equal(5, vm.CurrentStep);
         Assert.Equal("Ctrl+F5", config.Current.InputTool.Shortcut);
         Assert.Contains("快捷键", vm.ValidationError);
         vm.ApplyPreset("WeChatInput");
         Assert.Equal("Ctrl+F5", vm.ShortcutText);
         vm.NextStep();
-        Assert.Equal(7, vm.CurrentStep);
+        Assert.Equal(6, vm.CurrentStep);
         Assert.Empty(vm.ValidationError);
     }
 
@@ -265,13 +267,13 @@ public class OnboardingConnectionTests
         using var manager = new FakeOnboardingBluetoothManager();
         manager.ReadyAddresses.Add(0x1234);
         var config = CreateConfig();
-        using var vm = new OnboardingViewModel(config, manager) { CurrentStep = 3 };
+        using var vm = new OnboardingViewModel(config, manager) { CurrentStep = 2 };
 
         Assert.Same(config.Current.Devices[0], vm.SelectedDevice);
         Assert.Single(vm.DiscoveredDevices);
         Assert.True(vm.IsDeviceConnected);
         vm.NextStep();
-        Assert.Equal(4, vm.CurrentStep);
+        Assert.Equal(3, vm.CurrentStep);
         Assert.Empty(vm.ValidationError);
     }
 
@@ -325,7 +327,7 @@ public class OnboardingConnectionTests
     }
 
     [Theory]
-    [InlineData(WizardMode.Full, 4, 8)]
+    [InlineData(WizardMode.Full, 3, 7)]
     [InlineData(WizardMode.DeviceOnly, 2, 4)]
     public void OnnCompletesAfterButtonTestAndRestoresVoiceStepsWhenSwitchingDevices(
         WizardMode mode, int buttonStep, int standardCount)
@@ -411,7 +413,7 @@ public class OnboardingConnectionTests
         using var vm = new OnboardingViewModel(config, bt, WizardMode.Full);
 
         Assert.False(vm.IsDeviceConnected);
-        vm.CurrentStep = 3;
+        vm.CurrentStep = 2;
         vm.NextStep();
         Assert.Equal(WizardStep.DeviceConnect, vm.CurrentWizardStep);
     }
@@ -483,11 +485,11 @@ public class OnboardingConnectionTests
     public void SavedConnectedFlag_WithoutReadyService_DoesNotPassConnectionStep()
     {
         using var manager = new WinRtBluetoothManager();
-        var vm = new OnboardingViewModel(CreateConfig(), manager) { CurrentStep = 3 };
+        var vm = new OnboardingViewModel(CreateConfig(), manager) { CurrentStep = 2 };
 
         Assert.False(vm.IsDeviceConnected);
         vm.NextStep();
-        Assert.Equal(3, vm.CurrentStep);
+        Assert.Equal(2, vm.CurrentStep);
         Assert.Contains("语音服务", vm.ValidationError);
     }
 
@@ -507,7 +509,7 @@ public class OnboardingConnectionTests
         using var manager = new WinRtBluetoothManager();
         var config = CreateConfig();
         config.Current.Devices[0].ModelType = RemoteModelType.GoogleG9N9N;
-        using var vm = new OnboardingViewModel(config, manager) { CurrentStep = 4, IsDeviceConnected = true };
+        using var vm = new OnboardingViewModel(config, manager) { CurrentStep = 3, IsDeviceConnected = true };
 
         vm.NotifyButtonPressed(RemoteButton.Voice, 0x1234);
         Assert.Contains("已识别语音键", vm.LastPressedButtonName);
@@ -568,9 +570,9 @@ public class OnboardingConnectionTests
         using var vm = new OnboardingViewModel(CreateConfig(), manager) { IsDeviceConnected = true };
         vm.NotifyButtonPressed(RemoteButton.Up, 0x1234);
         Assert.False(vm.HasButtonTested);
-        vm.CurrentStep = 4;
+        vm.CurrentStep = 3;
         vm.NextStep();
-        Assert.Equal(4, vm.CurrentStep);
+        Assert.Equal(3, vm.CurrentStep);
         vm.NotifyButtonPressed(RemoteButton.Ok, 0);
         vm.NotifyButtonPressed(RemoteButton.Ok, 0x5678);
         Assert.False(vm.HasButtonTested);
@@ -580,7 +582,7 @@ public class OnboardingConnectionTests
         vm.IsDeviceConnected = true;
         vm.NotifyButtonPressed(RemoteButton.Ok, 0x1234);
         vm.NextStep();
-        Assert.Equal(5, vm.CurrentStep);
+        Assert.Equal(4, vm.CurrentStep);
         vm.PreviousStep();
         Assert.False(vm.HasButtonTested);
     }
@@ -660,7 +662,7 @@ public class OnboardingConnectionTests
         using var manager = new WinRtBluetoothManager();
         var config = CreateConfig();
         config.Current.Devices[0].ModelType = RemoteModelType.GoogleGY3LE;
-        using var vm = new OnboardingViewModel(config, manager) { CurrentStep = 4, IsDeviceConnected = true };
+        using var vm = new OnboardingViewModel(config, manager) { CurrentStep = 3, IsDeviceConnected = true };
 
         try
         {
@@ -677,6 +679,181 @@ public class OnboardingConnectionTests
         {
             RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.ChineseCode);
         }
+    }
+
+    [Fact]
+    public void FullWizard_StartsAtDriverCheckWithVisualStepperAndFooterLanguage()
+    {
+        using var manager = new FakeOnboardingBluetoothManager();
+        using var vm = new OnboardingViewModel(CreateConfig(), manager, WizardMode.Full);
+
+        Assert.Equal(7, vm.TotalSteps);
+        Assert.Equal(1, vm.CurrentStep);
+        Assert.Equal(WizardStep.DriverCheck, vm.CurrentWizardStep);
+        Assert.Equal(7, vm.StepItems.Count);
+        Assert.True(vm.StepItems[0].IsCurrent);
+        Assert.False(vm.StepItems[0].IsCompleted);
+        Assert.Equal("1", vm.StepItems[0].BadgeText);
+        Assert.Equal(1.0 / 7.0, vm.StepProgressFraction, precision: 6);
+        Assert.True(vm.ShowFooterLanguageSelector);
+        Assert.False(vm.ShowPreviousButton);
+
+        vm.CurrentStep = 2;
+        Assert.False(vm.ShowFooterLanguageSelector);
+        Assert.True(vm.ShowPreviousButton);
+        Assert.True(vm.StepItems[0].IsCompleted);
+        Assert.Equal("✓", vm.StepItems[0].BadgeText);
+        Assert.True(vm.StepItems[1].IsCurrent);
+
+        // Selecting Onn dynamically trims the visual stepper to 4 steps.
+        vm.SelectedDevice = new RemoteDevice { Name = "TV BLE Remote", ModelType = RemoteModelType.OnnVoiceRemote };
+        Assert.Equal(4, vm.TotalSteps);
+        Assert.Equal(4, vm.StepItems.Count);
+        Assert.Equal(0.5, vm.StepProgressFraction, precision: 6);
+    }
+
+    [Fact]
+    public void ElevationRelaunchResumesDriverCheckAndDeviceConnect()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-elevation-early-{Guid.NewGuid():N}.json");
+        Guid driverId = Guid.NewGuid();
+        Guid connectId = Guid.NewGuid();
+        Guid invalidId = Guid.NewGuid();
+        try
+        {
+            var config = new ConfigService(path);
+            using var manager = new WinRtBluetoothManager();
+
+            var driverDraft = new OnboardingElevationDraft(WizardMode.Full, WizardStep.DriverCheck,
+                TargetInputTool.WeChatInput, VoiceTriggerMode.HoldToTalk, "Ctrl+F5", null);
+            Assert.True(driverDraft.TrySave(path, driverId));
+            var restoredDriver = Assert.IsType<OnboardingElevationDraft>(OnboardingElevationDraft.Consume(path, driverId));
+            using var fullVm = new OnboardingViewModel(config, manager, restoredDriver.Mode);
+            fullVm.CurrentStep = 3;
+            fullVm.ResumeAfterElevation(restoredDriver);
+            Assert.Equal(WizardStep.DriverCheck, fullVm.CurrentWizardStep);
+            Assert.Equal(1, fullVm.CurrentStep);
+
+            var connectDraft = new OnboardingElevationDraft(WizardMode.DeviceOnly, WizardStep.DeviceConnect,
+                TargetInputTool.WeChatInput, VoiceTriggerMode.HoldToTalk, string.Empty, null);
+            Assert.True(connectDraft.TrySave(path, connectId));
+            var restoredConnect = Assert.IsType<OnboardingElevationDraft>(OnboardingElevationDraft.Consume(path, connectId));
+            using var devVm = new OnboardingViewModel(config, manager, restoredConnect.Mode);
+            devVm.CurrentStep = 3;
+            devVm.ResumeAfterElevation(restoredConnect);
+            Assert.Equal(WizardStep.DeviceConnect, devVm.CurrentWizardStep);
+            Assert.Equal(1, devVm.CurrentStep);
+
+            var invalidDraft = new OnboardingElevationDraft(WizardMode.Integration, WizardStep.DriverCheck,
+                TargetInputTool.WeChatInput, VoiceTriggerMode.HoldToTalk, "Ctrl+F5", null);
+            Assert.True(invalidDraft.TrySave(path, invalidId));
+            Assert.Null(OnboardingElevationDraft.Consume(path, invalidId));
+        }
+        finally
+        {
+            OnboardingElevationDraft.Delete(path, driverId);
+            OnboardingElevationDraft.Delete(path, connectId);
+            OnboardingElevationDraft.Delete(path, invalidId);
+        }
+    }
+
+    private sealed class StubReadyUsbKeyboardSender : IUsbKeyboardSender
+    {
+        public bool IsReady => true;
+        public UsbShortcutResult SendShortcut(string shortcut, bool hold) => UsbShortcutResult.Sent;
+        public bool SendUp(string shortcut) => true;
+        public bool Release() => true;
+        public bool SendClick(string shortcut) => true;
+        public bool SendKey(ushort virtualKey, bool isKeyUp) => true;
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task IntegrationMode_ShowsDriverAlertOnlyWhenVbCableOrUsbKeyboardNotReady()
+    {
+        var prevDriver = VirtualAudioAuditor.StatusOverride;
+        var prevOutput = VirtualAudioAuditor.CableOutputOverride;
+        try
+        {
+            VirtualAudioAuditor.StatusOverride = DriverReadinessStatus.NotInstalled;
+            VirtualAudioAuditor.CableOutputOverride = CableOutputReadiness.Missing;
+
+            using var manager = new FakeOnboardingBluetoothManager();
+            using var readyUsb = new UsbKeyboardDriverViewModel(() => true, () => { },
+                load: () => new StubReadyUsbKeyboardSender(), activate: _ => true);
+            for (int i = 0; i < 50 && !readyUsb.IsReady; i++)
+                await Task.Delay(20);
+            Assert.True(readyUsb.IsReady);
+
+            using var intVm = new OnboardingViewModel(CreateConfig(), manager, WizardMode.Integration)
+            {
+                UsbKeyboardDriver = readyUsb
+            };
+            // VB-CABLE missing -> alert shown.
+            Assert.True(intVm.ShowIntegrationDriverAlert);
+            Assert.True(intVm.ShowIntegrationDriverInstallCableButton);
+            Assert.False(intVm.ShowIntegrationDriverFixUsbButton);
+
+            // Both ready -> alert hidden.
+            VirtualAudioAuditor.StatusOverride = DriverReadinessStatus.Ready;
+            VirtualAudioAuditor.CableOutputOverride = CableOutputReadiness.Active;
+            intVm.RefreshDriverStatus();
+            Assert.False(intVm.ShowIntegrationDriverAlert);
+            Assert.Empty(intVm.IntegrationDriverAlertMessage);
+
+            // USB keyboard needs attention -> alert shown.
+            using var needsAdminUsb = new UsbKeyboardDriverViewModel(() => false, () => { });
+            for (int i = 0; i < 50 && !needsAdminUsb.NeedsAttention; i++)
+                await Task.Delay(20);
+            intVm.UsbKeyboardDriver = needsAdminUsb;
+            Assert.True(intVm.ShowIntegrationDriverAlert);
+            Assert.True(intVm.ShowIntegrationDriverFixUsbButton);
+
+            // Full mode never shows the integration-only banner.
+            using var fullVm = new OnboardingViewModel(CreateConfig(), manager, WizardMode.Full)
+            {
+                UsbKeyboardDriver = needsAdminUsb
+            };
+            Assert.False(fullVm.ShowIntegrationDriverAlert);
+        }
+        finally
+        {
+            VirtualAudioAuditor.StatusOverride = prevDriver;
+            VirtualAudioAuditor.CableOutputOverride = prevOutput;
+        }
+    }
+
+    [Fact]
+    public void PairingGuideAndAudioTestPressHint_AdaptToRemoteModel()
+    {
+        using var manager = new FakeOnboardingBluetoothManager();
+        using var vm = new OnboardingViewModel(CreateConfig(), manager, WizardMode.Full);
+
+        Assert.Equal(6, vm.PairingGuideModels.Count);
+        var onnGuide = Assert.Single(vm.PairingGuideModels, m => m.ModelType == RemoteModelType.OnnVoiceRemote);
+        Assert.True(onnGuide.IsButtonOnly);
+
+        vm.SelectedDevice = new RemoteDevice { Name = "T1 Remote", ModelType = RemoteModelType.T1Remote };
+        Assert.Equal(RemoteModelType.T1Remote, vm.SelectedPairingGuideModel);
+        Assert.True(vm.HasSelectedDeviceIllustration);
+        Assert.Equal(vm.VerificationVoicePressHint, vm.AudioTestVoicePressHint);
+        string t1Hint = vm.AudioTestVoicePressHint;
+
+        vm.SelectedDevice = new RemoteDevice { Name = "Xiaomi Remote", ModelType = RemoteModelType.XiaomiRC001 };
+        Assert.Equal(RemoteModelType.XiaomiRC003, vm.SelectedPairingGuideModel);
+        string xiaomiHint = vm.AudioTestVoicePressHint;
+        Assert.NotEqual(t1Hint, xiaomiHint);
+
+        vm.SelectedDevice = new RemoteDevice
+        {
+            Name = "Chromecast Remote",
+            ModelType = RemoteModelType.GoogleG9N9N,
+            VoiceButtonMode = G9N9NVoiceButtonMode.SmartToggle
+        };
+        Assert.Equal(RemoteModelType.GoogleG9N9N, vm.SelectedPairingGuideModel);
+        string smartToggleHint = vm.AudioTestVoicePressHint;
+        Assert.NotEqual(t1Hint, smartToggleHint);
+        Assert.NotEqual(xiaomiHint, smartToggleHint);
     }
 
 }
