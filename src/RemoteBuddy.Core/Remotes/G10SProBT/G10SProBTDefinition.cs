@@ -88,7 +88,7 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
     // so bare VID/PID inference continues to resolve to T1Remote while G10S is matched by
     // Bluetooth name or HID path keywords.
     public override IReadOnlyList<ushort> ProductIds { get; } = [];
-    public override IReadOnlyList<string> HidPathKeywords { get; } = ["G10_REMOTE", "G10-REMOTE", "G10S"];
+    public override IReadOnlyList<string> HidPathKeywords { get; } = ["G10_REMOTE", "G10-REMOTE", "G10S", "G10"];
     protected override string UsageGuideTitleKey => "Devices_Guide_G10S_Title";
     protected override IReadOnlyList<string> UsageGuideStepKeys => GuideSteps;
 
