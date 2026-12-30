@@ -998,6 +998,43 @@ public static class CustomIntegrationUiaMatcher
         return true;
     }
 
+    private static bool HasRecordedPrompt(CustomIntegrationUiaTarget target) =>
+        AppIntegrationCatalog.Normalize(target.Name ?? string.Empty).Length > 0 ||
+        AppIntegrationCatalog.Normalize(target.HelpText ?? string.Empty).Length > 0;
+
+    // Cached bounds can rule out a changed prompt before the live ancestor walk.
+    private static bool CanMatchChangedPrompt(
+        CustomIntegrationUiaTarget target, NormalizedAccessibilityFrame? current,
+        string? automationId, string? name, string? helpText, string? className, string? ariaRole)
+    {
+        if (!HasRecordedPrompt(target) || !string.IsNullOrWhiteSpace(target.AutomationId) ||
+            target.ControlType is not (ControlTypeEdit or ControlTypeDocument) ||
+            target.AncestorControlTypes.Count < 2 ||
+            (!string.IsNullOrWhiteSpace(target.AriaRole) && !string.IsNullOrWhiteSpace(ariaRole) &&
+                !ExactTrimmedEquals(target.AriaRole, ariaRole)) ||
+            target.NormalizedFrame is not { IsValid: true } recorded || current is not { IsValid: true } ||
+            AppIntegrationCatalog.IsExcluded(AppIntegrationCatalog.Normalize($"{automationId} {name} {helpText} {ariaRole}")))
+            return false;
+
+        double horizontal = Math.Abs(recorded.X - current.X) + Math.Abs(recorded.Width - current.Width);
+        double centerX = Math.Abs((recorded.X + recorded.Width / 2) - (current.X + current.Width / 2));
+        if (centerX >= Math.Min(recorded.Width, current.Width) / 2)
+            return false;
+
+        double smallHeight = Math.Min(recorded.Height, current.Height);
+        double centerY = Math.Abs((recorded.Y + recorded.Height / 2) - (current.Y + current.Height / 2));
+        if (recorded.ManhattanDistance(current) < 0.12 && centerY < smallHeight / 2)
+            return true;
+
+        // An exact class match can support a sidebar resize, but never identify a field alone.
+        // Require the same bottom edge and a bounded change in height for growing drafts.
+        double bottomDrift = Math.Abs((recorded.Y + recorded.Height) - (current.Y + current.Height));
+        double horizontalLimit = ExactTrimmedEquals(target.ClassName, className) ? 0.30 : 0.06;
+        return horizontal < horizontalLimit && bottomDrift < Math.Min(0.015, smallHeight / 4) &&
+            Math.Max(recorded.Height, current.Height) <= 4 * smallHeight &&
+            Math.Abs(recorded.Height - current.Height) <= 0.18;
+    }
+
     /// <summary>
     /// Fast pre-filter using only cached element properties (no live ancestor COM walk).
     /// Returns false if <see cref="ScoreCandidate"/> is guaranteed to return null.
@@ -1039,9 +1076,9 @@ public static class CustomIntegrationUiaMatcher
                 (!string.IsNullOrEmpty(targetAutoId) && string.Equals(targetAutoId, candidateAutoId, StringComparison.Ordinal)) ||
                 NormalizedEquals(target.HelpText, helpText) ||
                 NormalizedEquals(target.Name, name) ||
-                ExactTrimmedEquals(target.ClassName, className) ||
-                ExactTrimmedEquals(target.AriaRole, ariaRole);
-            return hasOwnMatch;
+                (!HasRecordedPrompt(target) && (ExactTrimmedEquals(target.ClassName, className) ||
+                    ExactTrimmedEquals(target.AriaRole, ariaRole)));
+            return hasOwnMatch || CanMatchChangedPrompt(target, normalizedFrame, automationId, name, helpText, className, ariaRole);
         }
 
         if (AppIntegrationCatalog.IsExcluded(candidateAutoId) ||
@@ -1109,6 +1146,18 @@ public static class CustomIntegrationUiaMatcher
                 ownStrongMatches++;
             }
 
+            // A shared textbox class or ARIA role alone cannot identify a changed prompt.
+            if (ownStrongMatches == 0 && HasRecordedPrompt(target))
+            {
+                if (!CanMatchChangedPrompt(target, candidate.NormalizedFrame, candidate.AutomationId,
+                        candidate.Name, candidate.HelpText, candidate.ClassName, candidate.AriaRole) ||
+                    ComputeAncestorSimilarity(target.AncestorControlTypes, candidate.AncestorControlTypes) < 0.75)
+                    return null;
+
+                // Semantic matches always win. Multiple structural matches tie and are rejected.
+                return SemanticMatchThreshold - AmbiguityMargin;
+            }
+
             if (ExactTrimmedEquals(target.ClassName, candidate.ClassName))
             {
                 score += 100;
@@ -1170,8 +1219,10 @@ public static class CustomIntegrationUiaMatcher
     public static int SelectBestCandidateIndex(
         CustomIntegrationUiaTarget target,
         IReadOnlyList<CustomIntegrationUiaCandidate> candidates,
-        out int bestScore)
+        out int bestScore,
+        out bool ambiguous)
     {
+        ambiguous = false;
         bestScore = -1;
         int bestIndex = -1;
         int secondBestScore = -1;
@@ -1201,6 +1252,7 @@ public static class CustomIntegrationUiaMatcher
 
         if (qualifyingCount >= 2 && bestScore < secondBestScore + AmbiguityMargin)
         {
+            ambiguous = true;
             bestScore = -1;
             return -1;
         }
