@@ -929,8 +929,9 @@ public class MappingDeviceTests
 
         vm.AddApplicationMapping(@"C://Program Files//Google//Chrome//Application//chrome.exe");
 
-        Assert.Equal(2, vm.ApplicationScopes.Count);
-        Assert.Equal("chrome", vm.ApplicationScopes[1].Label);
+        Assert.Equal(3, vm.ApplicationScopes.Count);
+        Assert.Contains(vm.ApplicationScopes, s => s.Label == "chrome");
+        Assert.Contains(vm.ApplicationScopes, s => s.Label == "msedge");
         Assert.Equal("chrome", vm.SelectedApplicationScope?.Label);
     }
 
@@ -1617,7 +1618,7 @@ public class MappingDeviceTests
             Assert.Null(reloadedYoutube.ApplicationProfileId);
             Assert.Null(reloadedYoutube.Arguments);
             // Redundant per-app override was pruned because global Home SingleClick is also unset OpenCustomApplication
-            Assert.Empty(reloadedSelected.ApplicationButtonProfiles.Single().Overrides);
+            Assert.Empty(reloadedSelected.ApplicationButtonProfiles.Single(p => p.ExecutablePath.EndsWith("chrome.exe", StringComparison.OrdinalIgnoreCase)).Overrides);
 
             var reloadedOther = reloaded.Devices.Single(d => d.Id == otherDev.Id);
             var otherPower = reloadedOther.Mappings.Single(m => m.Button == RemoteButton.Power).GetConfiguredAction(ButtonTrigger.SingleClick);
@@ -2010,7 +2011,8 @@ public class MappingDeviceTests
             vm.SnippetInput = "second";
             vm.ApplyForm();
 
-            var profile = Assert.Single(new ConfigService(path).Current.Devices.Single().ApplicationButtonProfiles);
+            var profile = Assert.Single(new ConfigService(path).Current.Devices.Single().ApplicationButtonProfiles,
+                p => p.ExecutablePath.EndsWith("chrome.exe", StringComparison.OrdinalIgnoreCase));
             Assert.Equal("first", Assert.Single(profile.Overrides, o => o.Button == RemoteButton.Ok)
                 .GetConfiguredAction(ButtonTrigger.SingleClick).Text);
             Assert.Equal("second", Assert.Single(profile.Overrides, o => o.Button == RemoteButton.Up)

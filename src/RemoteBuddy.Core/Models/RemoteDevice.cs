@@ -679,8 +679,13 @@ public partial class RemoteDevice : ObservableObject
             .Where(mapping =>
             {
                 var factory = factoryMappings.FirstOrDefault(candidate => candidate.Button == mapping.Button);
-                return factory == null || !mapping.GetConfiguredAction(ButtonTrigger.SingleClick)
-                    .Equals(factory.GetConfiguredAction(ButtonTrigger.SingleClick));
+                return factory == null ||
+                    !mapping.GetConfiguredAction(ButtonTrigger.SingleClick)
+                        .Equals(factory.GetConfiguredAction(ButtonTrigger.SingleClick)) ||
+                    !mapping.GetConfiguredAction(ButtonTrigger.DoubleClick)
+                        .Equals(factory.GetConfiguredAction(ButtonTrigger.DoubleClick)) ||
+                    !mapping.GetConfiguredAction(ButtonTrigger.LongPress)
+                        .Equals(factory.GetConfiguredAction(ButtonTrigger.LongPress));
             })
             .Select(mapping => mapping.Button)
             .ToHashSet();
@@ -698,6 +703,7 @@ public partial class RemoteDevice : ObservableObject
 
             bool alreadyConfigured = ApplicationButtonProfiles.Any(existing =>
                 existing.Matches(defaultProfile.ExecutablePath, null) ||
+                defaultProfile.Matches(existing.ExecutablePath, existing.PackageFamilyName) ||
                 (defaultProfile.Preset != null && existing.Preset == defaultProfile.Preset));
             if (alreadyConfigured) continue;
 

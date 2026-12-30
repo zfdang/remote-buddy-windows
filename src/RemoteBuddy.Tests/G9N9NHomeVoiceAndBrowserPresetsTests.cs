@@ -126,4 +126,127 @@ public class G9N9NHomeVoiceAndBrowserPresetsTests
             File.Delete(file + ".bak");
         }
     }
+
+    [Fact]
+    public void ConfigServiceLoad_PersistsSeededMarkersAndDoesNotReseedDeletedProfile()
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"rb-g9n9n-reseed-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(file, """
+            {
+              "Version": 2,
+              "Devices": [
+                {
+                  "Id": "g9n9n",
+                  "ModelType": "GoogleG9N9N"
+                }
+              ]
+            }
+            """);
+
+            var config = new ConfigService(file);
+            Assert.False(File.Exists(file + ".v1.bak"));
+            Assert.Contains("Chrome", File.ReadAllText(file));
+            Assert.Contains("SeededDefaultApplicationProfiles", File.ReadAllText(file));
+
+            config.Update(settings =>
+            {
+                var dev = settings.Devices.Single();
+                dev.ApplicationButtonProfiles.RemoveAll(p => p.Preset == PresetApplication.Chrome);
+            }, save: true);
+
+            var reloaded = new ConfigService(file).Current.Devices.Single();
+            Assert.Contains("Chrome", reloaded.SeededDefaultApplicationProfiles);
+            Assert.DoesNotContain(reloaded.ApplicationButtonProfiles, p => p.Preset == PresetApplication.Chrome);
+            Assert.Single(reloaded.ApplicationButtonProfiles, p => p.Preset == PresetApplication.Edge);
+        }
+        finally
+        {
+            File.Delete(file);
+            File.Delete(file + ".bak");
+            File.Delete(file + ".v1.bak");
+        }
+    }
+
+    [Fact]
+    public void SeedDefaultApplicationProfiles_RespectsCustomizedLongPressAndDoubleClick()
+    {
+        var device = new RemoteDevice
+        {
+            ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+        };
+        device.Mappings.Single(m => m.Button == RemoteButton.YouTube).LongPress =
+            new ConfiguredButtonAction { Action = ButtonAction.Copy };
+        device.Mappings.Single(m => m.Button == RemoteButton.Netflix).DoubleClick =
+            new ConfiguredButtonAction { Action = ButtonAction.Paste };
+
+        Assert.True(device.SeedDefaultApplicationProfiles());
+        var chrome = device.ApplicationButtonProfiles.Single(p => p.Preset == PresetApplication.Chrome);
+        Assert.DoesNotContain(chrome.Overrides, o => o.Button == RemoteButton.YouTube);
+        Assert.DoesNotContain(chrome.Overrides, o => o.Button == RemoteButton.Netflix);
+        Assert.Contains(chrome.Overrides, o => o.Button == RemoteButton.Up);
+    }
+
+    [Fact]
+    public void SeedDefaultApplicationProfiles_DoesNotDuplicateExistingCustomPathBrowserProfile()
+    {
+        var device = new RemoteDevice
+        {
+            ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N),
+            ApplicationButtonProfiles =
+            [
+                new ApplicationButtonProfile
+                {
+                    ExecutablePath = @"C:\Apps\chrome.exe",
+                    Overrides =
+                    [
+                        new ButtonMapping
+                        {
+                            Button = RemoteButton.Home,
+                            SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Copy }
+                        }
+                    ]
+                }
+            ]
+        };
+
+        Assert.True(device.SeedDefaultApplicationProfiles());
+        Assert.Equal(2, device.ApplicationButtonProfiles.Count);
+        var chrome = Assert.Single(device.ApplicationButtonProfiles,
+            p => p.ExecutablePath.EndsWith("chrome.exe", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(@"C:\Apps\chrome.exe", chrome.ExecutablePath);
+        Assert.Single(chrome.Overrides, o => o.Button == RemoteButton.Home);
+        Assert.Single(device.ApplicationButtonProfiles, p => p.Preset == PresetApplication.Edge);
+    }
+
+    [Fact]
+    public void MappingBackupPlanImport_PreservesPresetOnExistingSeededBrowserProfile()
+    {
+        var source = new RemoteDevice
+        {
+            Id = "g9n9n-src",
+            ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+        };
+        source.SeedDefaultApplicationProfiles();
+
+        var export = MappingBackupCodec.Export(source, customApplications: null);
+        var decoded = SettingsBackupCodec.Decode(export.Data, BackupKind.Mappings, RemoteModelType.GoogleG9N9N);
+
+        var target = new RemoteDevice
+        {
+            Id = "g9n9n-dst",
+            ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+        };
+        target.SeedDefaultApplicationProfiles();
+
+        var plan = MappingBackupCodec.PlanImport(target, existingCustomApplications: null, decoded, installedApplications: null);
+        var importedChrome = Assert.Single(plan.SelectedApplicationProfiles,
+            p => p.ExecutablePath.EndsWith("chrome.exe", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(PresetApplication.Chrome, importedChrome.Preset);
+    }
 }

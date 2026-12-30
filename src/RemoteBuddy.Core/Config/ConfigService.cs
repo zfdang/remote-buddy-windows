@@ -186,7 +186,7 @@ public class ConfigService
         bool hasMain = File.Exists(_configFilePath);
         if (hasMain)
         {
-            var outcome = TryLoadFile(_configFilePath, out var config, out bool upgraded);
+            var outcome = TryLoadFile(_configFilePath, out var config, out bool upgraded, out bool seeded);
             if (outcome == LoadOutcome.FutureVersion)
             {
                 Volatile.Write(ref _isReadBlocked, false);
@@ -200,7 +200,7 @@ public class ConfigService
                 // Load backup read-only if available so the session stays usable without data loss.
                 if (File.Exists(_backupFilePath))
                 {
-                    var backupReadOutcome = TryLoadFile(_backupFilePath, out var backupReadConfig, out _);
+                    var backupReadOutcome = TryLoadFile(_backupFilePath, out var backupReadConfig, out _, out _);
                     if (backupReadOutcome == LoadOutcome.FutureVersion)
                     {
                         Volatile.Write(ref _isReadBlocked, false);
@@ -235,7 +235,7 @@ public class ConfigService
                     config!,
                     upgraded,
                     _configFilePath,
-                    persistAfterLoad: upgraded,
+                    persistAfterLoad: upgraded || seeded,
                     out saveFailureChanged);
                 AppLogger.Info($"Configuration loaded from {_configFilePath}. Devices: {Current.Devices.Count}, Selected: {Current.SelectedDeviceId ?? "none"}", "ConfigService");
                 return loadedConfig;
@@ -261,7 +261,7 @@ public class ConfigService
         // Fallback to backup if main file was corrupt or missing
         if (File.Exists(_backupFilePath))
         {
-            var backupOutcome = TryLoadFile(_backupFilePath, out var backupConfig, out bool backupUpgraded);
+            var backupOutcome = TryLoadFile(_backupFilePath, out var backupConfig, out bool backupUpgraded, out _);
             if (backupOutcome == LoadOutcome.FutureVersion)
             {
                 Volatile.Write(ref _isReadBlocked, false);
@@ -372,9 +372,10 @@ public class ConfigService
             "ConfigService");
     }
 
-    private static LoadOutcome TryLoadFile(string path, out AppConfig? config, out bool upgraded)
+    private static LoadOutcome TryLoadFile(string path, out AppConfig? config, out bool upgraded, out bool seeded)
     {
         upgraded = false;
+        seeded = false;
         config = null;
         string json;
         try
@@ -455,6 +456,7 @@ public class ConfigService
                     {
                         dev.Mappings = RemoteDevice.CreateDefaultMappings(dev.ModelType);
                         dev.ApplicationButtonProfiles = [];
+                        dev.SeededDefaultApplicationProfiles = [];
                         dev.PreferredButtonChannels = [];
                     }
                     parsed.Version = AppConfig.CurrentVersion;
@@ -466,6 +468,7 @@ public class ConfigService
                     dev.CustomName = RemoteDeviceNamePolicy.NormalizeAlias(dev.CustomName) ?? string.Empty;
                     dev.PreferredButtonChannels ??= [];
                     dev.ApplicationButtonProfiles ??= [];
+                    dev.SeededDefaultApplicationProfiles ??= [];
                     foreach (var profile in dev.ApplicationButtonProfiles)
                     {
                         profile.Overrides ??= [];
@@ -511,7 +514,10 @@ public class ConfigService
                             mapping.MigrateLegacyIfNeeded();
                         }
                     }
-                    dev.SeedDefaultApplicationProfiles();
+                    if (dev.SeedDefaultApplicationProfiles())
+                    {
+                        seeded = true;
+                    }
                 }
                 config = parsed;
                 return upgraded ? LoadOutcome.Upgraded : LoadOutcome.Loaded;
@@ -1063,6 +1069,7 @@ public class ConfigService
         VoiceButtonMode = d.VoiceButtonMode,
         PreferredButtonChannels = new(d.PreferredButtonChannels.ToArray()),
         ApplicationButtonProfiles = d.ApplicationButtonProfiles.Select(profile => profile.Clone()).ToList(),
+        SeededDefaultApplicationProfiles = [.. (d.SeededDefaultApplicationProfiles ?? [])],
         Mappings = (d.Mappings ?? [])
             .Select(m => m.Clone())
             .ToList()
