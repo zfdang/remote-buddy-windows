@@ -667,7 +667,7 @@ public class ConfigService
     private IReadOnlyList<string> NewBrowserPaths(RemoteDevice? device)
     {
         if (_browserPaths == null ||
-            device?.ModelType is not (RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleGY3LE) ||
+            device?.ModelType != RemoteModelType.GoogleG9N9N ||
             device.ApplicationButtonProfiles.Count != 0 ||
             Current.Devices.Any(existing => existing.MatchesPhysicalDevice(device))) return [];
         return _browserPaths();

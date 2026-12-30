@@ -14,11 +14,10 @@ public sealed class GoogleBrowserPresetTests : IDisposable
     private const string Edge = @"C:\Apps\Edge\msedge.exe";
     private ConfigService Open() => new(Path.Combine(_dir, "config.json"), () => [Chrome, Edge]);
 
-    [Theory]
-    [InlineData(RemoteModelType.GoogleG9N9N)]
-    [InlineData(RemoteModelType.GoogleGY3LE)]
-    public void WizardSeedsBrowserMappingsWithoutChangingGlobalDefaults(RemoteModelType model)
+    [Fact]
+    public void WizardSeedsG9N9NBrowserMappingsWithoutChangingGlobalDefaults()
     {
+        const RemoteModelType model = RemoteModelType.GoogleG9N9N;
         var config = Open();
         var device = new RemoteDevice { Id = "google", ModelType = model, Mappings = RemoteDevice.CreateDefaultMappings(model) };
         Assert.True(config.TrySaveOnboarding(null, device, true, out var saved));
@@ -45,8 +44,21 @@ public sealed class GoogleBrowserPresetTests : IDisposable
         Assert.Equal(ButtonAction.CommandReturn, global.GetEffectiveAction(ButtonTrigger.LongPress).Action);
     }
 
+    [Theory]
+    [InlineData(RemoteModelType.GoogleGY3LE)]
+    [InlineData(RemoteModelType.GoogleZTKAIR57)]
+    [InlineData(RemoteModelType.G10SProBT)]
+    public void OtherModelsKeepGlobalMappings(RemoteModelType model)
+    {
+        var config = Open();
+        var device = new RemoteDevice { Id = "other", ModelType = model, Mappings = RemoteDevice.CreateDefaultMappings(model) };
+        Assert.True(config.TrySaveOnboarding(null, device, true, out var saved));
+        Assert.Empty(saved!.ApplicationButtonProfiles);
+        Assert.Empty(Assert.Single(Open().Current.Devices).ApplicationButtonProfiles);
+    }
+
     [Fact]
-    public void ReconnectDoesNotRecreateDeletedProfilesOrSeedOtherDevices()
+    public void ReconnectDoesNotRecreateDeletedProfiles()
     {
         var config = Open();
         var device = config.UpsertDevice(new RemoteDevice { Id = "google", ModelType = RemoteModelType.GoogleG9N9N });
@@ -55,7 +67,6 @@ public sealed class GoogleBrowserPresetTests : IDisposable
         var reloaded = Open();
         var again = reloaded.UpsertDevice(new RemoteDevice { Id = "google", ModelType = RemoteModelType.GoogleG9N9N });
         Assert.Empty(again.ApplicationButtonProfiles);
-        Assert.Empty(reloaded.UpsertDevice(new RemoteDevice { Id = "other", ModelType = RemoteModelType.G10SProBT }).ApplicationButtonProfiles);
     }
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
