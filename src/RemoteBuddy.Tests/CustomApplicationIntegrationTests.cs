@@ -127,7 +127,7 @@ public class CustomApplicationIntegrationTests
         int idx = CustomIntegrationUiaMatcher.SelectBestCandidateIndex(
             target,
             [wrongAutoIdCandidate, exactCandidate],
-            out int score);
+            out int score, out _);
         Assert.Equal(1, idx);
         Assert.True(score >= CustomIntegrationUiaMatcher.SemanticMatchThreshold);
 
@@ -135,7 +135,8 @@ public class CustomApplicationIntegrationTests
         int ambiguousIdx = CustomIntegrationUiaMatcher.SelectBestCandidateIndex(
             target,
             [exactCandidate, exactCandidate],
-            out int ambiguousScore);
+            out int ambiguousScore, out bool ambiguous);
+        Assert.True(ambiguous);
         Assert.Equal(-1, ambiguousIdx);
         Assert.Equal(-1, ambiguousScore);
     }

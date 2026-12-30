@@ -998,6 +998,27 @@ public static class CustomIntegrationUiaMatcher
         return true;
     }
 
+    private static bool HasRecordedPrompt(CustomIntegrationUiaTarget target) =>
+        !string.IsNullOrWhiteSpace(target.Name) || !string.IsNullOrWhiteSpace(target.HelpText);
+
+    // Cached bounds can rule out a changed prompt before the live ancestor walk.
+    private static bool CanMatchChangedPrompt(
+        CustomIntegrationUiaTarget target, NormalizedAccessibilityFrame? current,
+        string? automationId, string? name, string? helpText, string? ariaRole)
+    {
+        if (!HasRecordedPrompt(target) || !string.IsNullOrWhiteSpace(target.AutomationId) ||
+            target.ControlType is not (ControlTypeEdit or ControlTypeDocument) ||
+            target.AncestorControlTypes.Count < 2 ||
+            target.NormalizedFrame is not { IsValid: true } recorded || current is not { IsValid: true } ||
+            AppIntegrationCatalog.IsExcluded(AppIntegrationCatalog.Normalize($"{automationId} {name} {helpText} {ariaRole}")))
+            return false;
+
+        // Require overlapping centers to distinguish adjacent small fields.
+        return recorded.ManhattanDistance(current) < 0.12 &&
+            Math.Abs(recorded.X + recorded.Width / 2 - current.X - current.Width / 2) < Math.Min(recorded.Width, current.Width) / 2 &&
+            Math.Abs(recorded.Y + recorded.Height / 2 - current.Y - current.Height / 2) < Math.Min(recorded.Height, current.Height) / 2;
+    }
+
     /// <summary>
     /// Fast pre-filter using only cached element properties (no live ancestor COM walk).
     /// Returns false if <see cref="ScoreCandidate"/> is guaranteed to return null.
@@ -1039,9 +1060,9 @@ public static class CustomIntegrationUiaMatcher
                 (!string.IsNullOrEmpty(targetAutoId) && string.Equals(targetAutoId, candidateAutoId, StringComparison.Ordinal)) ||
                 NormalizedEquals(target.HelpText, helpText) ||
                 NormalizedEquals(target.Name, name) ||
-                ExactTrimmedEquals(target.ClassName, className) ||
-                ExactTrimmedEquals(target.AriaRole, ariaRole);
-            return hasOwnMatch;
+                (!HasRecordedPrompt(target) && (ExactTrimmedEquals(target.ClassName, className) ||
+                    ExactTrimmedEquals(target.AriaRole, ariaRole)));
+            return hasOwnMatch || CanMatchChangedPrompt(target, normalizedFrame, automationId, name, helpText, ariaRole);
         }
 
         if (AppIntegrationCatalog.IsExcluded(candidateAutoId) ||
@@ -1109,6 +1130,18 @@ public static class CustomIntegrationUiaMatcher
                 ownStrongMatches++;
             }
 
+            // A shared textbox class or ARIA role alone cannot identify a changed prompt.
+            if (ownStrongMatches == 0 && HasRecordedPrompt(target))
+            {
+                if (!CanMatchChangedPrompt(target, candidate.NormalizedFrame, candidate.AutomationId,
+                        candidate.Name, candidate.HelpText, candidate.AriaRole) ||
+                    ComputeAncestorSimilarity(target.AncestorControlTypes, candidate.AncestorControlTypes) < 0.75)
+                    return null;
+
+                // Semantic matches always win. Multiple structural matches tie and are rejected.
+                return SemanticMatchThreshold - AmbiguityMargin;
+            }
+
             if (ExactTrimmedEquals(target.ClassName, candidate.ClassName))
             {
                 score += 100;
@@ -1170,8 +1203,10 @@ public static class CustomIntegrationUiaMatcher
     public static int SelectBestCandidateIndex(
         CustomIntegrationUiaTarget target,
         IReadOnlyList<CustomIntegrationUiaCandidate> candidates,
-        out int bestScore)
+        out int bestScore,
+        out bool ambiguous)
     {
+        ambiguous = false;
         bestScore = -1;
         int bestIndex = -1;
         int secondBestScore = -1;
@@ -1201,6 +1236,7 @@ public static class CustomIntegrationUiaMatcher
 
         if (qualifyingCount >= 2 && bestScore < secondBestScore + AmbiguityMargin)
         {
+            ambiguous = true;
             bestScore = -1;
             return -1;
         }

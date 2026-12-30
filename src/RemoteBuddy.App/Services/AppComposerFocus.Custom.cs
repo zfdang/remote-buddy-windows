@@ -106,7 +106,12 @@ internal sealed partial class AppComposerFocus
                 uiaTarget,
                 checkTarget,
                 elapsed,
+                out bool ambiguous,
                 skipExistingInputCheck);
+
+            // A saved coordinate cannot disambiguate overlapping UIA candidates.
+            if (ambiguous)
+                return AppFocusResult.ComposerUnavailable;
 
             if (uiaResult is AppFocusResult.ComposerFocused or AppFocusResult.ExistingInput or
                 AppFocusResult.ForegroundChanged or AppFocusResult.TimedOut)
@@ -158,8 +163,10 @@ internal sealed partial class AppComposerFocus
         CustomIntegrationUiaTarget uiaTarget,
         Func<AppFocusResult?> checkTarget,
         Stopwatch elapsed,
+        out bool ambiguous,
         bool skipExistingInputCheck = false)
     {
+        ambiguous = false;
         if (!GetWindowRect(target.Window, out var windowRect))
             return AppFocusResult.ComposerUnavailable;
 
@@ -236,11 +243,11 @@ internal sealed partial class AppComposerFocus
         if (checkTarget() is { } afterScan)
             return afterScan;
 
-        int bestIndex = CustomIntegrationUiaMatcher.SelectBestCandidateIndex(uiaTarget, candidates, out int bestScore);
+        int bestIndex = CustomIntegrationUiaMatcher.SelectBestCandidateIndex(uiaTarget, candidates, out int bestScore, out ambiguous);
         if (bestIndex < 0)
         {
             AppLogger.Info(
-                $"Custom integration UIA search unmatched: app={displayName}, scanned={indices.Count}, total={total}, prefiltered={ancestorWalks}, targetType={uiaTarget.ControlType}, elapsedMs={elapsed.ElapsedMilliseconds}",
+                $"Custom integration UIA search unmatched: app={displayName}, ambiguous={ambiguous}, scanned={indices.Count}, total={total}, prefiltered={ancestorWalks}, targetType={uiaTarget.ControlType}, elapsedMs={elapsed.ElapsedMilliseconds}",
                 "AppComposerFocus");
             return AppFocusResult.ComposerUnavailable;
         }
