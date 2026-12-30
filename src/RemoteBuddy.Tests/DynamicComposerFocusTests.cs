@@ -43,10 +43,37 @@ public class DynamicComposerFocusTests
         var adjacent = changed with { NormalizedFrame = frame with { Y = 0.82 } };
         Assert.False(Passes(adjacent));
         Assert.Equal(-1, Best(adjacent));
+        var expanded = changed with { NormalizedFrame = frame with { Y = 0.66, Height = 0.15 } };
+        Assert.True(Passes(expanded));
+        Assert.Equal(0, Best(expanded));
+        Assert.Equal(-1, Best(expanded with { NormalizedFrame = frame with { Y = 0.60, Height = 0.15 } }));
+        Assert.Equal(-1, Best(expanded with { NormalizedFrame = frame with { Y = 0.51, Height = 0.30 } }));
+
         target.AriaRole = "textbox";
+        var conflictingRole = expanded with { AriaRole = "combobox" };
+        Assert.False(Passes(conflictingRole));
+        Assert.Equal(-1, Best(conflictingRole));
+        var resized = changed with
+        {
+            NormalizedFrame = frame with { X = 0.22, Width = 0.58 },
+            AriaRole = "textbox", ClassName = "OrcaComposer"
+        };
+        Assert.False(Passes(resized));
+        target.ClassName = "OrcaComposer";
+        Assert.True(Passes(resized));
+        Assert.Equal(0, Best(resized));
+        Assert.Equal(-1, Best(resized, resized));
+        Assert.Equal(-1, Best(resized with { Name = "Search" }));
+        Assert.Equal(-1, Best(resized with { ClassName = "Other" }));
         var search = changed with { Name = "Search", AriaRole = "textbox" };
         Assert.False(Passes(search));
         Assert.Equal(-1, Best(search));
+        target.Name = "…";
+        target.HelpText = "!?";
+        var classOnly = resized with { NormalizedFrame = null };
+        Assert.True(Passes(classOnly));
+        Assert.Equal(0, Best(classOnly));
+        target.Name = "Ask anything";
         target.AutomationId = "composer";
         Assert.False(Passes(changed));
         Assert.Equal(-1, Best(changed));

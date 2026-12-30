@@ -999,24 +999,40 @@ public static class CustomIntegrationUiaMatcher
     }
 
     private static bool HasRecordedPrompt(CustomIntegrationUiaTarget target) =>
-        !string.IsNullOrWhiteSpace(target.Name) || !string.IsNullOrWhiteSpace(target.HelpText);
+        AppIntegrationCatalog.Normalize(target.Name ?? string.Empty).Length > 0 ||
+        AppIntegrationCatalog.Normalize(target.HelpText ?? string.Empty).Length > 0;
 
     // Cached bounds can rule out a changed prompt before the live ancestor walk.
     private static bool CanMatchChangedPrompt(
         CustomIntegrationUiaTarget target, NormalizedAccessibilityFrame? current,
-        string? automationId, string? name, string? helpText, string? ariaRole)
+        string? automationId, string? name, string? helpText, string? className, string? ariaRole)
     {
         if (!HasRecordedPrompt(target) || !string.IsNullOrWhiteSpace(target.AutomationId) ||
             target.ControlType is not (ControlTypeEdit or ControlTypeDocument) ||
             target.AncestorControlTypes.Count < 2 ||
+            (!string.IsNullOrWhiteSpace(target.AriaRole) && !string.IsNullOrWhiteSpace(ariaRole) &&
+                !ExactTrimmedEquals(target.AriaRole, ariaRole)) ||
             target.NormalizedFrame is not { IsValid: true } recorded || current is not { IsValid: true } ||
             AppIntegrationCatalog.IsExcluded(AppIntegrationCatalog.Normalize($"{automationId} {name} {helpText} {ariaRole}")))
             return false;
 
-        // Require overlapping centers to distinguish adjacent small fields.
-        return recorded.ManhattanDistance(current) < 0.12 &&
-            Math.Abs(recorded.X + recorded.Width / 2 - current.X - current.Width / 2) < Math.Min(recorded.Width, current.Width) / 2 &&
-            Math.Abs(recorded.Y + recorded.Height / 2 - current.Y - current.Height / 2) < Math.Min(recorded.Height, current.Height) / 2;
+        double horizontal = Math.Abs(recorded.X - current.X) + Math.Abs(recorded.Width - current.Width);
+        double centerX = Math.Abs((recorded.X + recorded.Width / 2) - (current.X + current.Width / 2));
+        if (centerX >= Math.Min(recorded.Width, current.Width) / 2)
+            return false;
+
+        double smallHeight = Math.Min(recorded.Height, current.Height);
+        double centerY = Math.Abs((recorded.Y + recorded.Height / 2) - (current.Y + current.Height / 2));
+        if (recorded.ManhattanDistance(current) < 0.12 && centerY < smallHeight / 2)
+            return true;
+
+        // An exact class match can support a sidebar resize, but never identify a field alone.
+        // Require the same bottom edge and a bounded change in height for growing drafts.
+        double bottomDrift = Math.Abs((recorded.Y + recorded.Height) - (current.Y + current.Height));
+        double horizontalLimit = ExactTrimmedEquals(target.ClassName, className) ? 0.30 : 0.06;
+        return horizontal < horizontalLimit && bottomDrift < Math.Min(0.015, smallHeight / 4) &&
+            Math.Max(recorded.Height, current.Height) <= 4 * smallHeight &&
+            Math.Abs(recorded.Height - current.Height) <= 0.18;
     }
 
     /// <summary>
@@ -1062,7 +1078,7 @@ public static class CustomIntegrationUiaMatcher
                 NormalizedEquals(target.Name, name) ||
                 (!HasRecordedPrompt(target) && (ExactTrimmedEquals(target.ClassName, className) ||
                     ExactTrimmedEquals(target.AriaRole, ariaRole)));
-            return hasOwnMatch || CanMatchChangedPrompt(target, normalizedFrame, automationId, name, helpText, ariaRole);
+            return hasOwnMatch || CanMatchChangedPrompt(target, normalizedFrame, automationId, name, helpText, className, ariaRole);
         }
 
         if (AppIntegrationCatalog.IsExcluded(candidateAutoId) ||
@@ -1134,7 +1150,7 @@ public static class CustomIntegrationUiaMatcher
             if (ownStrongMatches == 0 && HasRecordedPrompt(target))
             {
                 if (!CanMatchChangedPrompt(target, candidate.NormalizedFrame, candidate.AutomationId,
-                        candidate.Name, candidate.HelpText, candidate.AriaRole) ||
+                        candidate.Name, candidate.HelpText, candidate.ClassName, candidate.AriaRole) ||
                     ComputeAncestorSimilarity(target.AncestorControlTypes, candidate.AncestorControlTypes) < 0.75)
                     return null;
 
