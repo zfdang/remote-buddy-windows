@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using RemoteBuddy.App.Converters;
+using RemoteBuddy.App.Views.Controls;
 using RemoteBuddy.App.Views.Pages;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Config;
@@ -30,6 +32,34 @@ public sealed class MappingDetailTests : IDisposable
         config.Current.SelectedDeviceId = config.Current.Devices[0].Id;
         _vm = new MappingViewModel(config);
         _vm.SetInstalledApplicationsForTest(new HashSet<PresetApplication>());
+    }
+
+    [Fact]
+    public void OverrideBadgeRefreshesTooltipAndAccessibleNameOnLanguageChange()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            var previous = AppLocalization.LanguageSetting;
+            try
+            {
+                AppLocalization.SetLanguage(AppLocalization.EnglishCode);
+                var badge = new MappingOverrideBadge();
+                foreach (var language in new[] { AppLocalization.EnglishCode, AppLocalization.ChineseCode, AppLocalization.EnglishCode })
+                {
+                    AppLocalization.SetLanguage(language);
+                    var expected = AppLocalization.Get("Canvas_GlobalOverrideTip");
+                    Assert.Equal(expected, badge.ToolTip);
+                    Assert.Equal(expected, AutomationProperties.GetName(badge));
+                }
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { AppLocalization.SetLanguage(previous); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
     }
 
     [Fact]

@@ -4,9 +4,9 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 using RemoteBuddy.App.Resources;
-using RemoteBuddy.Core.Localization;
 
 namespace RemoteBuddy.App.Views.Controls;
 
@@ -18,9 +18,13 @@ public sealed class MappingOverrideBadge : Border
         Height = 16;
         VerticalAlignment = VerticalAlignment.Center;
         Background = Brushes.Transparent;
-        var hint = AppLocalization.Get("Canvas_GlobalOverrideTip");
-        ToolTip = hint;
-        AutomationProperties.SetName(this, hint);
+        var hint = new Binding("[Canvas_GlobalOverrideTip]")
+        {
+            Source = LocalizationProxy.Instance,
+            Mode = BindingMode.OneWay
+        };
+        SetBinding(ToolTipProperty, hint);
+        SetBinding(AutomationProperties.NameProperty, hint);
         Child = new System.Windows.Shapes.Path
         {
             Data = Geometry.Parse("M 2,6 L 9,2 16,6 9,10 Z M 2,10 L 9,14 16,10"),
