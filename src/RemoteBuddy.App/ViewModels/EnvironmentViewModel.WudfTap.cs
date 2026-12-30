@@ -187,6 +187,7 @@ public partial class EnvironmentViewModel
     private WudfGadgetAssetState _wudfGadgetAssetState = WudfGadgetAssetState.Unknown;
     private string? _wudfGadgetActualSha256;
     private string? _wudfHidOverGattSha256;
+    private ushort _wudfHidOverGattPeMachine;
     private bool _wudfHidOverGattMatched;
     private HidOverGattLayout? _wudfHidOverGattLayout;
 
@@ -299,10 +300,18 @@ public partial class EnvironmentViewModel
                     layout.BuildVersion ?? "unknown",
                     layout.OnReportValueChangedRva);
             }
+            if (_wudfHidOverGattPeMachine != 0 &&
+                _wudfHidOverGattPeMachine != HidOverGattLayouts.ExpectedPeMachine(RuntimeInformation.ProcessArchitecture))
+            {
+                return AppLocalization.Format(
+                    "Env_Wudf_Hogp_ArchMismatch",
+                    HidOverGattLayouts.FormatPeMachine(_wudfHidOverGattPeMachine),
+                    FridaGadgetAssets.CurrentArchToken);
+            }
             return AppLocalization.Format(
                 "Env_Wudf_Hogp_Unmatched",
                 _wudfHidOverGattSha256,
-                HidOverGattLayouts.Count);
+                HidOverGattLayouts.GetCountFor(RuntimeInformation.ProcessArchitecture));
         }
     }
 
@@ -473,6 +482,8 @@ public partial class EnvironmentViewModel
             AppLocalization.Get("Env_Wudf_Hint_NoMatchingHost"),
         "stale_gadget_loaded" =>
             AppLocalization.Get("Env_Wudf_Hint_StaleGadget"),
+        "target_arch_mismatch" =>
+            AppLocalization.Get("Env_Wudf_Hint_ArchMismatch"),
         "gadget_connect_timeout" or "loaded_gadget_config_write_failed" or "module_enumeration_failed" =>
             AppLocalization.Get("Env_Wudf_Hint_ConnectTimeout"),
         _ => string.Empty
@@ -483,7 +494,7 @@ public partial class EnvironmentViewModel
         if (!OperatingSystem.IsWindows())
             return;
 
-        if (RuntimeInformation.ProcessArchitecture != Architecture.X64)
+        if (!FridaGadgetAssets.IsSupportedArchitecture(RuntimeInformation.ProcessArchitecture))
         {
             UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.UnsupportedArch, null);
         }
@@ -507,9 +518,12 @@ public partial class EnvironmentViewModel
         bool matched = HidOverGattLayouts.TryResolveFromFile(
             HidOverGattLayouts.DefaultModulePath,
             out var layout,
-            out string hogpSha256);
-        UpdateUnknownHogpDllInfo(matched ? null : UnknownHogpDllReporter.Inspect());
-        UpdateWudfHidOverGattInfo(matched, hogpSha256, matched ? layout : null);
+            out string hogpSha256,
+            out ushort peMachine);
+        bool archMismatch = peMachine != 0 &&
+            peMachine != HidOverGattLayouts.ExpectedPeMachine(RuntimeInformation.ProcessArchitecture);
+        UpdateUnknownHogpDllInfo(matched || archMismatch ? null : UnknownHogpDllReporter.Inspect());
+        UpdateWudfHidOverGattInfo(matched, hogpSha256, matched ? layout : null, peMachine);
     }
 
     internal void UpdateUnknownHogpDllInfo(UnknownHogpDllInfo? info)
@@ -527,10 +541,11 @@ public partial class EnvironmentViewModel
         NotifyWudfSummaryChanged();
     }
 
-    internal void UpdateWudfHidOverGattInfo(bool matched, string? dllSha256, HidOverGattLayout? layout)
+    internal void UpdateWudfHidOverGattInfo(bool matched, string? dllSha256, HidOverGattLayout? layout, ushort peMachine = 0)
     {
         _wudfHidOverGattMatched = matched;
         _wudfHidOverGattSha256 = string.IsNullOrWhiteSpace(dllSha256) ? null : dllSha256;
+        _wudfHidOverGattPeMachine = peMachine;
         _wudfHidOverGattLayout = matched ? layout : null;
         OnPropertyChanged(nameof(WudfHidOverGattSummaryText));
     }

@@ -68,12 +68,42 @@ jobs:
             release-changes.txt
           if-no-files-found: error
 
-  build:
-    runs-on: windows-2025
-    timeout-minutes: 30
+  metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       tag: ${{ steps.version.outputs.RELEASE_TAG }}
       package_version: ${{ steps.version.outputs.RELEASE_PACKAGE_VERSION }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Compute deterministic release version
+        id: version
+        shell: bash
+        run: |
+          scripts/release-metadata.sh | tee "$RUNNER_TEMP/release-version"
+          cat "$RUNNER_TEMP/release-version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: [metadata]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            rid: win-x64
+            runner: windows-2025
+          - arch: arm64
+            rid: win-arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
+      RELEASE_PACKAGE_VERSION: ${{ needs.metadata.outputs.package_version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,14 +115,6 @@ jobs:
         with:
           dotnet-version: '10.0.404'
 
-      - name: Compute deterministic release version
-        id: version
-        shell: bash
-        run: |
-          scripts/release-metadata.sh | tee "$RUNNER_TEMP/release-version"
-          cat "$RUNNER_TEMP/release-version" >> "$GITHUB_ENV"
-          cat "$RUNNER_TEMP/release-version" >> "$GITHUB_OUTPUT"
-
       - name: Restore solution
         run: dotnet restore RemoteBuddy.sln
 
@@ -100,6 +122,7 @@ jobs:
         run: dotnet build RemoteBuddy.sln -c Release -p:Version="${{ env.RELEASE_PACKAGE_VERSION }}"
 
       - name: Test release notes generator
+        if: matrix.arch == 'x64'
         run: python scripts/test-release-notes.py
 
       - name: Test update signing script
@@ -121,7 +144,7 @@ jobs:
           }
           dotnet publish src/RemoteBuddy.App/RemoteBuddy.App.csproj `
             -c Release `
-            -r win-x64 `
+            -r ${{ matrix.rid }} `
             --self-contained true `
             -p:PublishSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true `
@@ -132,27 +155,28 @@ jobs:
             -p:UpdateSigningKeyId="$env:UPDATE_SIGNING_KEY_ID" `
             -p:UpdateSigningPublicKeyPrevious="$env:UPDATE_SIGNING_PUBLIC_KEY_PREVIOUS" `
             -p:UpdateSigningKeyIdPrevious="$env:UPDATE_SIGNING_KEY_ID_PREVIOUS" `
-            -o dist/publish/win-x64
+            -o dist/publish/${{ matrix.rid }}
 
       - name: Archive publication artifacts
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path dist/release
-          Copy-Item LICENSE dist/publish/win-x64/
-          Copy-Item THIRD_PARTY_NOTICES.md dist/publish/win-x64/
-          foreach ($req in @("dist/publish/win-x64/RemoteBuddy.App.exe", "dist/publish/win-x64/LICENSE", "dist/publish/win-x64/THIRD_PARTY_NOTICES.md")) {
+          $publishRel = "dist/publish/${{ matrix.rid }}"
+          Copy-Item LICENSE "$publishRel/"
+          Copy-Item THIRD_PARTY_NOTICES.md "$publishRel/"
+          foreach ($req in @("$publishRel/RemoteBuddy.App.exe", "$publishRel/LICENSE", "$publishRel/THIRD_PARTY_NOTICES.md")) {
             if (-not (Test-Path $req)) {
               throw "Missing required release file: $req"
             }
           }
-          $zipName = "Remote_Buddy_Windows_${{ env.RELEASE_TAG }}_x64.zip"
+          $zipName = "Remote_Buddy_Windows_${{ env.RELEASE_TAG }}_${{ matrix.arch }}.zip"
           $zipPath = "dist/release/$zipName"
-          $publishDirectory = (Resolve-Path dist/publish/win-x64).Path
+          $publishDirectory = (Resolve-Path $publishRel).Path
           [ordered]@{
             commit = "${{ github.sha }}"
             sdk = (dotnet --version)
-            runtimeIdentifier = "win-x64"
+            runtimeIdentifier = "${{ matrix.rid }}"
             runnerImage = $env:ImageVersion
           } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $publishDirectory 'BUILD_INFO.json') -Encoding utf8
           $zip = [IO.Compression.ZipFile]::Open((Join-Path $PWD $zipPath), 'Create')
@@ -171,14 +195,7 @@ jobs:
             }
           }
           finally { $zip.Dispose() }
-          scripts/Test-WindowsReleasePackage.ps1 -Package $zipPath -ExtractTo (Join-Path $env:RUNNER_TEMP 'windows-release-smoke') -TestNormalStartup
-          $sourceZip = "dist/release/Remote_Buddy_Windows_${{ env.RELEASE_TAG }}_source.zip"
-          scripts/New-WindowsSourcePackage.ps1 -ReleaseTag "${{ env.RELEASE_TAG }}" -BinaryPackage $zipPath -Destination $sourceZip
-          @($zipPath, $sourceZip) | ForEach-Object {
-            $file = $_
-            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $(Split-Path -Leaf $file)"
-          } | Set-Content -Path dist/release/SHA256SUMS.txt -Encoding ascii
+          scripts/Test-WindowsReleasePackage.ps1 -Package $zipPath -Arch ${{ matrix.arch }} -ExtractTo (Join-Path $env:RUNNER_TEMP 'windows-release-smoke-${{ matrix.arch }}') -TestNormalStartup
 
       - name: Sign and verify Windows update package
         if: github.repository == 'zfdang/remote-buddy-windows' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -194,37 +211,46 @@ jobs:
             exit 1
           fi
           key_id="${WINDOWS_UPDATE_SIGNING_KEY_ID:-v1}"
-          zip_path="dist/release/Remote_Buddy_Windows_${RELEASE_TAG}_x64.zip"
-          sig_path="dist/release/Remote_Buddy_Windows_${RELEASE_TAG}_x64.sig.json"
+          zip_path="dist/release/Remote_Buddy_Windows_${RELEASE_TAG}_${{ matrix.arch }}.zip"
+          sig_path="dist/release/Remote_Buddy_Windows_${RELEASE_TAG}_${{ matrix.arch }}.sig.json"
           printf '%s' "${WINDOWS_UPDATE_SIGNING_PRIVATE_KEY}" | python scripts/sign-windows-update.py sign \
             --zip "$zip_path" --tag "$RELEASE_TAG" --key-id "$key_id" --output "$sig_path" --private-key-stdin
           python scripts/sign-windows-update.py verify \
             --zip "$zip_path" --sig "$sig_path" --tag "$RELEASE_TAG"
-          sig_sha=$(sha256sum "$sig_path" | awk '{print $1}')
-          printf '%s  %s\n' "$sig_sha" "$(basename "$sig_path")" >> dist/release/SHA256SUMS.txt
 
       - name: Upload Windows build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Windows-release-x64
+          name: Windows-release-${{ matrix.arch }}
           path: dist/release/*
           if-no-files-found: error
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [changelog, build]
+    needs: [changelog, metadata, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
     steps:
-      - name: Download build artifact
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Download x64 build artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Windows-release-x64
+          path: release
+
+      - name: Download arm64 build artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Windows-release-arm64
           path: release
 
       - name: Download release changelog artifact
@@ -232,6 +258,21 @@ jobs:
         with:
           name: release-changelog
           path: .
+
+      - name: Package combined source archive and SHA256SUMS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $x64Zip = "release/Remote_Buddy_Windows_${env:RELEASE_TAG}_x64.zip"
+          $arm64Zip = "release/Remote_Buddy_Windows_${env:RELEASE_TAG}_arm64.zip"
+          $x64Sig = "release/Remote_Buddy_Windows_${env:RELEASE_TAG}_x64.sig.json"
+          $arm64Sig = "release/Remote_Buddy_Windows_${env:RELEASE_TAG}_arm64.sig.json"
+          $sourceZip = "release/Remote_Buddy_Windows_${env:RELEASE_TAG}_source.zip"
+          scripts/New-WindowsSourcePackage.ps1 -ReleaseTag $env:RELEASE_TAG -BinaryPackages @($x64Zip, $arm64Zip) -Destination $sourceZip
+          @($x64Zip, $arm64Zip, $sourceZip, $x64Sig, $arm64Sig) | Sort-Object { Split-Path -Leaf $_ } | ForEach-Object {
+            $hash = (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path -Leaf $_)"
+          } | Set-Content -Path release/SHA256SUMS.txt -Encoding ascii
 
       - name: Publish verified GitHub Release
         shell: bash
@@ -304,12 +345,12 @@ jobs:
 
   sync-website:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [build, publish]
+    needs: [metadata, publish]
     runs-on: ubuntu-latest
     permissions: {}
     env:
       GH_TOKEN: ${{ secrets.TOKEN_TO_CALL_REMOTE_BUDDY }}
-      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
     steps:
       - name: Trigger website rebuild after publication
         shell: bash

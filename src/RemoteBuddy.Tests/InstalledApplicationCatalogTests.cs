@@ -43,6 +43,37 @@ public class InstalledApplicationCatalogTests
         }
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData(@"C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent")]
+    [InlineData(@"C:\Apps\Helper.dll")]
+    [InlineData(@"relative\app.exe")]
+    public void Add_RejectsInvalidOrNonExecutablePaths(string path)
+    {
+        var apps = new Dictionary<string, InstalledApplication>(StringComparer.OrdinalIgnoreCase);
+
+        InstalledApplicationCatalog.Add(apps, new InstalledApplication("Invalid", path, "进程"));
+
+        Assert.Empty(apps);
+    }
+
+    [Fact]
+    public void Add_AcceptsNormalizedExePaths_AndPreservesFirstEntry()
+    {
+        var apps = new Dictionary<string, InstalledApplication>(StringComparer.OrdinalIgnoreCase);
+        string rawPath = @"C:\Apps\Sub\..\Sample.EXE";
+        string expectedPath = Path.GetFullPath(rawPath);
+
+        InstalledApplicationCatalog.Add(apps, new InstalledApplication("Installed App", rawPath, "MSIX"));
+        InstalledApplicationCatalog.Add(apps, new InstalledApplication("Running App", expectedPath.ToLowerInvariant(), "进程"));
+
+        var entry = Assert.Single(apps).Value;
+        Assert.Equal("Installed App", entry.DisplayName);
+        Assert.Equal("MSIX", entry.Source);
+        Assert.Equal(expectedPath, entry.ExecutablePath);
+    }
+
     [Fact]
     public void MergeApplicationFamilies_KeepsRunningExeAndDropsRegistryLauncher()
     {

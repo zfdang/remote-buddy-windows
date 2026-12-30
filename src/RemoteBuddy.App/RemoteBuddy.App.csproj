@@ -9,7 +9,7 @@
     <!-- .NET 10 marks the apphost (including the single-file host) CET-compatible by
          default. Older Windows 10 builds without CET kernel support terminate at
          startup with exit code 0x80131506 before managed code can run. -->
-    <CETCompat>false</CETCompat>
+    <CETCompat Condition="'$(RuntimeIdentifier)' != 'win-arm64'">false</CETCompat>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,7 +23,14 @@
     <Resource Include="Resources\T1RemoteIllustration.png" />
     <Resource Include="Resources\G10SProBTIllustration.png" />
     <ProjectReference Include="..\RemoteBuddy.Core\RemoteBuddy.Core.csproj" />
-    <ProjectReference Include="..\RemoteBuddy.Platform.Windows\RemoteBuddy.Platform.Windows.csproj" />
+    <ProjectReference Include="..\RemoteBuddy.Platform.Windows\RemoteBuddy.Platform.Windows.csproj"
+                      AdditionalProperties="FridaGadgetArch=arm64"
+                      Condition="'$(RuntimeIdentifier)' == 'win-arm64'" />
+    <ProjectReference Include="..\RemoteBuddy.Platform.Windows\RemoteBuddy.Platform.Windows.csproj"
+                      AdditionalProperties="FridaGadgetArch=x64"
+                      Condition="'$(RuntimeIdentifier)' == 'win-x64'" />
+    <ProjectReference Include="..\RemoteBuddy.Platform.Windows\RemoteBuddy.Platform.Windows.csproj"
+                      Condition="'$(RuntimeIdentifier)' != 'win-arm64' And '$(RuntimeIdentifier)' != 'win-x64'" />
   </ItemGroup>
 
   <ItemGroup>

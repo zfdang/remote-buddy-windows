@@ -41,8 +41,12 @@ WINBINDEX = "https://winbindex.m417z.com/data/by_filename_compressed/microsoft.b
 WINBINDEX_INSIDER = "https://m417z.com/winbindex-data-insider/by_filename_compressed"
 TARGET_FILE = "microsoft.bluetooth.profiles.hidovergatt.dll"
 IMAGE_FILE_MACHINE_AMD64 = 0x8664
+IMAGE_FILE_MACHINE_ARM64 = 0xAA64
 MSF_MAGIC = b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\x00\x00\x00"
 SYMBOL_NAME_NEEDLE = b"OnReportValueChanged@HogpGattAdapter@"
+GET_ADDR_SYMBOL_NEEDLE = b"GetRemoteDeviceAddress@HogpGattAdapter@"
+ARCH_MACHINES = {"x64": IMAGE_FILE_MACHINE_AMD64, "arm64": IMAGE_FILE_MACHINE_ARM64}
+MACHINE_ARCHES = {v: k for k, v in ARCH_MACHINES.items()}
 LAYOUT_FILE = "src/RemoteBuddy.Platform.Windows/Input/HidOverGattLayouts.cs"
 LAYOUT_LINE = re.compile(
     r'^\s*\["([0-9a-fA-F]{64})"\]\s*=\s*new\(0x([0-9A-Fa-f]+),\s*(\d+),\s*("[^"]*"|null)\),?\s*(?://.*)?$',
@@ -154,13 +158,15 @@ class MsfPdb:
         return b"".join(self.data[b * bs:(b + 1) * bs] for b in self.blocks[index])[:self.sizes[index]]
 
 
-def resolve_on_report_value_changed_rva(pdb_data: bytes, secs: list[dict]) -> int | None:
+def resolve_pdb_symbols(pdb_data: bytes, secs: list[dict]) -> tuple[int | None, int | None]:
     pdb = MsfPdb(pdb_data)
     dbi = pdb.stream(3)
     if len(dbi) < 64:
         raise ValueError("PDB DBI stream missing")
     symrec_index = struct.unpack_from("<H", dbi, 20)[0]
     syms = pdb.stream(symrec_index)
+    on_report = None
+    get_addr = None
     i = 0
     while i + 4 <= len(syms):
         rec_len, kind = struct.unpack_from("<HH", syms, i)
@@ -169,17 +175,68 @@ def resolve_on_report_value_changed_rva(pdb_data: bytes, secs: list[dict]) -> in
         if kind == 0x110E:  # S_PUB32
             _, offset, segment = struct.unpack_from("<IIH", syms, i + 4)
             name = syms[i + 14:i + 2 + rec_len].split(b"\0")[0]
-            if SYMBOL_NAME_NEEDLE in name and 0 < segment <= len(secs):
-                return secs[segment - 1]["vaddr"] + offset
+            if 0 < segment <= len(secs):
+                if SYMBOL_NAME_NEEDLE in name:
+                    on_report = secs[segment - 1]["vaddr"] + offset
+                elif GET_ADDR_SYMBOL_NEEDLE in name:
+                    get_addr = secs[segment - 1]["vaddr"] + offset
         i += rec_len + 2
-    return None
+    return on_report, get_addr
+
+
+def resolve_on_report_value_changed_rva(pdb_data: bytes, secs: list[dict]) -> int | None:
+    on_report, _ = resolve_pdb_symbols(pdb_data, secs)
+    return on_report
+
+
+def infer_arm64_mac_offset(data: bytes, secs: list[dict], on_report_rva: int, get_addr_rva: int | None) -> dict:
+    if get_addr_rva is not None:
+        off = rva_to_offset(secs, get_addr_rva)
+        if off is not None and off + 24 <= len(data):
+            words = struct.unpack_from("<6I", data, off)
+            for w in words:
+                # LDR X0, [X0, #imm] (64-bit unsigned scaled offset)
+                if (w & 0xFFC003FF) == 0xF9400000:
+                    disp = ((w >> 10) & 0xFFF) * 8
+                    return {
+                        "mac_offset_source": "GetRemoteDeviceAddress",
+                        "mac_offset_suggested": disp,
+                    }
+                if w in (0xD65F03C0, 0xD65F0BFF):  # RET / RETAA
+                    break
+
+    off = rva_to_offset(secs, on_report_rva)
+    counts: Counter[int] = Counter()
+    if off is not None and off + 1024 <= len(data):
+        words = struct.unpack_from("<256I", data, off)
+        this_regs = {0}
+        for idx, w in enumerate(words):
+            if (w & 0xFFE0FFE0) == 0xAA0003E0:  # MOV Xd, Xm
+                xm, xd = (w >> 16) & 31, w & 31
+                if xm in this_regs and idx < 25:
+                    this_regs.add(xd)
+            if (w & 0xFFC00000) == 0xF9400000:  # LDR Xt, [Xn, #imm]
+                rn = (w >> 5) & 31
+                disp = ((w >> 10) & 0xFFF) * 8
+                if rn in this_regs and disp > 0:
+                    counts[disp] += 1
+            if w in (0xD65F03C0, 0xD65F0BFF) and idx > 10:
+                break
+    candidates = {d: n for d, n in counts.items() if d in (8, 24)}
+    suggested = max(candidates, key=candidates.get) if candidates else None
+    return {
+        "mac_offset_source": "OnReportValueChanged_disasm",
+        "mac_offset_candidates": {str(k): v for k, v in sorted(counts.items())},
+        "mac_offset_suggested": suggested,
+    }
 
 
 def resolve_from_pdb(dll_path: Path, pdb_path: Path | None) -> dict:
     data = dll_path.read_bytes()
     machine = pe_machine(data)
-    if machine != IMAGE_FILE_MACHINE_AMD64:
-        raise ValueError(f"unsupported PE machine 0x{machine:04X}; HidOverGattLayouts.cs covers x64 (0x8664) only")
+    arch = MACHINE_ARCHES.get(machine)
+    if arch is None:
+        raise ValueError(f"unsupported PE machine 0x{machine:04X}; expected x64 (0x8664) or arm64 (0xAA64)")
     sha = hashlib.sha256(data).hexdigest()
     secs, cv = parse_pe(data)
     if cv is None:
@@ -194,21 +251,25 @@ def resolve_from_pdb(dll_path: Path, pdb_path: Path | None) -> dict:
         if not pdb_path.exists() or pdb_path.stat().st_size == 0:
             download(url, pdb_path)
 
-    rva = resolve_on_report_value_changed_rva(pdb_path.read_bytes(), secs)
+    rva, get_addr_rva = resolve_pdb_symbols(pdb_path.read_bytes(), secs)
     if rva is None:
         raise ValueError("HogpGattAdapter::OnReportValueChanged symbol not found in PDB")
 
     result = {
         "sha256": sha,
+        "arch": arch,
         "rva": f"0x{rva:X}",
         "pdb_guid": str(cv["guid"]),
         "pdb_age": cv["age"],
         "pdb_name": cv["pdb_name"],
         "pdb_source": "downloaded" if own_pdb else str(pdb_path),
     }
-    evidence = infer_mac_offset(data, secs, rva)
-    if evidence:
-        result.update(evidence)
+    if arch == "arm64":
+        result.update(infer_arm64_mac_offset(data, secs, rva, get_addr_rva))
+    else:
+        evidence = infer_mac_offset(data, secs, rva)
+        if evidence:
+            result.update(evidence)
     return result
 
 
@@ -300,20 +361,21 @@ def msdl_candidate_urls(fi: dict, name: str = TARGET_FILE, limit: int = 256) -> 
     return candidates[:limit]
 
 
-def resolve_by_sha256(index: dict, sha: str, source: str = "Winbindex x64") -> dict:
+def resolve_by_sha256(index: dict, sha: str, source: str = "Winbindex") -> dict:
     entry = index.get(sha.lower())
     if entry is None:
         raise KeyError(f"SHA-256 {sha} not found in {source} index")
     fi = entry["fileInfo"]
     machine = fi.get("machineType")
-    if machine is not None and machine != IMAGE_FILE_MACHINE_AMD64:
-        raise ValueError(f"SHA-256 {sha} is PE machine 0x{machine:04X}, not x64 (0x8664)")
+    if machine is not None and machine not in MACHINE_ARCHES:
+        raise ValueError(f"SHA-256 {sha} is PE machine 0x{machine:04X}, not x64 (0x8664) or arm64 (0xAA64)")
     urls = msdl_candidate_urls(fi)
     if not urls:
         raise ValueError(f"SHA-256 {sha} has no MSDL URL candidates in {source} index")
     return {
         "url": urls[0],
         "candidate_urls": urls,
+        "arch": MACHINE_ARCHES.get(machine, "x64"),
         "version": fi.get("version"),
         "size": fi.get("size"),
         "windows": entry.get("windowsVersions", {}),
@@ -422,15 +484,17 @@ def cmd_fetch(args: argparse.Namespace) -> int:
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
-    label = "Winbindex Insider" if args.insider else "Winbindex x64"
+    label = "Winbindex Insider" if args.insider else "Winbindex"
+    arch = args.arch
+    target_machine = ARCH_MACHINES[arch]
     index = load_winbindex(Path(args.cache), insider=args.insider)
     known = read_layouts(repo_root() / LAYOUT_FILE)
-    x64 = {h: e for h, e in index.items()
-           if e["fileInfo"].get("machineType", IMAGE_FILE_MACHINE_AMD64) == IMAGE_FILE_MACHINE_AMD64}
-    missing = sorted(set(x64) - set(known))
+    filtered = {h: e for h, e in index.items()
+                if e["fileInfo"].get("machineType", IMAGE_FILE_MACHINE_AMD64) == target_machine}
+    missing = sorted(set(filtered) - set(known))
     if args.branch:
-        missing = [h for h in missing if (x64[h]["fileInfo"].get("version") or "").startswith(f"10.0.{args.branch}.")]
-    print(f"{label}: {len(index)} total, {len(x64)} x64 | repo: {len(known)} | overlap: {len(set(x64) & set(known))}")
+        missing = [h for h in missing if (filtered[h]["fileInfo"].get("version") or "").startswith(f"10.0.{args.branch}.")]
+    print(f"{label}: {len(index)} total, {len(filtered)} {arch} | repo: {len(known)} | overlap: {len(set(filtered) & set(known))}")
     print(f"Missing ({len(missing)}):")
     for sha in missing:
         fi = index[sha]["fileInfo"]
@@ -481,6 +545,7 @@ def main() -> int:
     p = sub.add_parser("sync", help="compare a Winbindex dataset with the built-in layout table")
     p.add_argument("--cache", default=str(Path(tempfile.gettempdir()) / "hogp-layout-cache"))
     p.add_argument("--branch", help="limit to a Windows branch, e.g. 19041 or 22621")
+    p.add_argument("--arch", choices=("x64", "arm64"), default="x64", help="target PE architecture")
     p.add_argument("--insider", action="store_true", help="use the Winbindex Insider dataset")
     p.set_defaults(func=cmd_sync)
 

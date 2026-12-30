@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -37,7 +38,8 @@ internal sealed record WindowsRelease(
     string? ReleasesUrl = null,
     WindowsUpdateSignature? Signature = null,
     string? SignatureUrl = null,
-    IReadOnlyDictionary<string, string>? TrustedPublicKeys = null)
+    IReadOnlyDictionary<string, string>? TrustedPublicKeys = null,
+    string PackageArch = "x64")
 {
     internal const string DownloadsBaseUrl = "https://remote.zfdang.com/downloads";
     internal const string DownloadsUrl = DownloadsBaseUrl + "/#platform-windows";
@@ -47,6 +49,26 @@ internal sealed record WindowsRelease(
     private const long MaxDownloadBytes = 512L * 1024 * 1024;
     private const int MaxRecentReleases = 10;
     private const int MaxReleaseNotesChars = 4000;
+
+    internal static string CurrentPackageArch =>
+        RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64";
+
+    internal static string NormalizePackageArch(string? arch)
+    {
+        if (string.IsNullOrWhiteSpace(arch))
+            return "x64";
+
+        string normalized = arch.Trim().ToLowerInvariant();
+        return normalized is "x64" or "arm64"
+            ? normalized
+            : throw new InvalidDataException($"Unsupported Windows package architecture: {arch}");
+    }
+
+    internal static string GetPackageFileName(string tag, string packageArch = "x64") =>
+        $"Remote_Buddy_Windows_{tag}_{NormalizePackageArch(packageArch)}.zip";
+
+    internal static string GetSignatureFileName(string tag, string packageArch = "x64") =>
+        $"Remote_Buddy_Windows_{tag}_{NormalizePackageArch(packageArch)}.sig.json";
     private static readonly Regex StandaloneCompareLinkRegex = new(
         @"^\[查看完整变化\]\(https?://[^)\s]+\)$",
         RegexOptions.Compiled);
@@ -73,7 +95,7 @@ internal sealed record WindowsRelease(
         IsSha256Hex(Sha256) &&
         UpdateSignatureVerifier.VerifySignatureMetadata(
             Tag,
-            $"Remote_Buddy_Windows_{Tag}_x64.zip",
+            GetPackageFileName(Tag, PackageArch),
             PackageSize,
             Sha256!,
             Signature,
@@ -145,13 +167,14 @@ internal sealed record WindowsRelease(
         ? $"https://github.com/zfdang/remote-buddy-windows/releases/tag/{Tag}"
         : DownloadsUrl;
 
-    public string PackageDescription => $"Windows x64 · {PackageSize / 1048576.0:0.0} MB";
+    public string PackageDescription =>
+        $"Windows {(string.Equals(PackageArch, "arm64", StringComparison.OrdinalIgnoreCase) ? "ARM64" : "x64")} · {PackageSize / 1048576.0:0.0} MB";
 
     internal static string FormatTag(Version version) =>
         $"v{version.Major:D2}-{version.Minor:D2}-{version.Build:D2}.{version.Revision:D3}";
 
-    internal static string GetGitHubPackageDownloadUrl(string tag) =>
-        $"https://github.com/zfdang/remote-buddy-windows/releases/download/{tag}/Remote_Buddy_Windows_{tag}_x64.zip";
+    internal static string GetGitHubPackageDownloadUrl(string tag, string packageArch = "x64") =>
+        $"https://github.com/zfdang/remote-buddy-windows/releases/download/{tag}/{GetPackageFileName(tag, packageArch)}";
 
     internal IReadOnlyList<WindowsReleaseNoteSection> GetReleaseNotesSections(string? installedVersion)
     {
@@ -209,7 +232,9 @@ internal sealed record WindowsRelease(
         if (site is null) return github;
         if (site.HasDigestConflict) return site;
 
-        if (github is not null && string.Equals(github.Tag, site.Tag, StringComparison.OrdinalIgnoreCase))
+        if (github is not null &&
+            string.Equals(github.PackageArch, site.PackageArch, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(github.Tag, site.Tag, StringComparison.OrdinalIgnoreCase))
         {
             if (site.Sha256 is not null && github.Sha256 is not null &&
                 !string.Equals(site.Sha256, github.Sha256, StringComparison.OrdinalIgnoreCase))
@@ -234,7 +259,7 @@ internal sealed record WindowsRelease(
         {
             return site with
             {
-                BackupDownloadUrl = TrustedDownloadUrl(GetGitHubPackageDownloadUrl(site.Tag))
+                BackupDownloadUrl = TrustedDownloadUrl(GetGitHubPackageDownloadUrl(site.Tag, site.PackageArch))
             };
         }
 
@@ -243,13 +268,14 @@ internal sealed record WindowsRelease(
 
     internal static async Task<WindowsRelease> FetchAsync(CancellationToken cancellationToken)
     {
-        var site = await FetchSourceAsync(ManifestUrl, Parse, cancellationToken).ConfigureAwait(false);
+        string packageArch = CurrentPackageArch;
+        var site = await FetchSourceAsync(ManifestUrl, el => Parse(el, packageArch), cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
         WindowsRelease? github = null;
         if (site is null || (!site.HasDigestConflict && (site.Sha256 is null || site.Signature is null)))
         {
-            github = await FetchSourceAsync(GitHubReleaseUrl, ParseGitHubRelease, cancellationToken).ConfigureAwait(false);
+            github = await FetchSourceAsync(GitHubReleaseUrl, el => ParseGitHubRelease(el, packageArch), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
         }
 
@@ -261,7 +287,7 @@ internal sealed record WindowsRelease(
             var fetchedSig = await FetchSignatureAssetAsync(
                 merged.SignatureUrl,
                 merged.Tag,
-                $"Remote_Buddy_Windows_{merged.Tag}_x64.zip",
+                GetPackageFileName(merged.Tag, merged.PackageArch),
                 merged.PackageSize,
                 merged.Sha256,
                 cancellationToken).ConfigureAwait(false);
@@ -529,8 +555,9 @@ internal sealed record WindowsRelease(
         }
     }
 
-    internal static WindowsRelease ParseGitHubRelease(JsonElement release)
+    internal static WindowsRelease ParseGitHubRelease(JsonElement release, string packageArch = "x64")
     {
+        string arch = NormalizePackageArch(packageArch);
         string? tag = release.GetProperty("tag_name").GetString();
         Version version = RequireCanonicalTag(tag);
         if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean())
@@ -540,8 +567,8 @@ internal sealed record WindowsRelease(
         string? notes = NormalizeReleaseNotes(ReadString(release, "body"));
         string? releasesUrl = TrustedReleasesUrl(ReadString(release, "html_url"));
 
-        string name = $"Remote_Buddy_Windows_{tag}_x64.zip";
-        string sigName = $"Remote_Buddy_Windows_{tag}_x64.sig.json";
+        string name = GetPackageFileName(tag!, arch);
+        string sigName = GetSignatureFileName(tag!, arch);
         long matchedSize = 0;
         string? matchedUrl = null;
         string? matchedSha = null;
@@ -567,27 +594,31 @@ internal sealed record WindowsRelease(
             }
         }
         if (matchedSize <= 0)
-            throw new InvalidDataException("The GitHub release has no matching Windows x64 package.");
+            throw new InvalidDataException($"The GitHub release has no matching Windows {arch} package.");
 
         return new WindowsRelease(
             tag!, matchedSize, version, FromGitHub: true, matchedUrl, matchedSha,
             PublishedAt: publishedAt,
             ReleaseNotes: notes,
             ReleasesUrl: releasesUrl,
-            SignatureUrl: signatureUrl);
+            SignatureUrl: signatureUrl,
+            PackageArch: arch);
     }
 
-    internal static WindowsRelease Parse(JsonElement manifest)
+    internal static WindowsRelease Parse(JsonElement manifest, string packageArch = "x64")
     {
+        string arch = NormalizePackageArch(packageArch);
         string? tag = manifest.GetProperty("tag").GetString();
         Version version = RequireCanonicalTag(tag);
 
-        var package = manifest.GetProperty("packages").GetProperty("x64");
+        if (!manifest.GetProperty("packages").TryGetProperty(arch, out var package))
+            throw new InvalidDataException($"The Windows manifest has no matching {arch} package.");
+
         string? name = package.GetProperty("name").GetString();
         long size = package.GetProperty("size").GetInt64();
-        if (name != $"Remote_Buddy_Windows_{tag}_x64.zip" || size <= 0)
+        if (name != GetPackageFileName(tag!, arch) || size <= 0)
         {
-            throw new InvalidDataException("Invalid Windows x64 package metadata.");
+            throw new InvalidDataException($"Invalid Windows {arch} package metadata.");
         }
 
         // The website mirrors the zip at /downloads/<name>; derive that official URL
@@ -622,7 +653,8 @@ internal sealed record WindowsRelease(
             ReleaseNotes: notes,
             RecentReleases: recentReleases,
             ReleasesUrl: releasesUrl,
-            Signature: signature);
+            Signature: signature,
+            PackageArch: arch);
     }
 
     internal static string? NormalizeReleaseNotes(string? raw, int maxChars = MaxReleaseNotesChars)

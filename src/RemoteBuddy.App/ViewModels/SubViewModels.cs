@@ -5,6 +5,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RemoteBuddy.App.Services;
@@ -2276,9 +2277,17 @@ public partial class AboutViewModel : ObservableObject
         OnPropertyChanged(nameof(AvailableChangelogUrl));
     }
 
-    public string Architecture => Environment.Is64BitProcess
-        ? AppLocalization.Get("About_Arch_X64")
-        : AppLocalization.Get("About_Arch_X86");
+    public string Architecture => FormatArchitectureDisplay(
+        RuntimeInformation.ProcessArchitecture,
+        RuntimeInformation.OSArchitecture);
+
+    internal static string FormatArchitectureDisplay(Architecture processArch, Architecture osArch) => processArch switch
+    {
+        System.Runtime.InteropServices.Architecture.Arm64 => AppLocalization.Get("About_Arch_Arm64"),
+        System.Runtime.InteropServices.Architecture.X64 when osArch == System.Runtime.InteropServices.Architecture.Arm64 => AppLocalization.Get("About_Arch_X64OnArm64"),
+        System.Runtime.InteropServices.Architecture.X64 => AppLocalization.Get("About_Arch_X64"),
+        _ => AppLocalization.Get("About_Arch_X86")
+    };
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LogDirectoryDisplay))]
