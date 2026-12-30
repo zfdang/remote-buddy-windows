@@ -142,7 +142,7 @@
                                         </Button>
                                     </StackPanel>
                                     <DockPanel MinHeight="70">
-                                        <ToggleButton x:Name="DeviceToggle" Style="{StaticResource Disclosure}" IsChecked="True"
+                                        <ToggleButton x:Name="DeviceToggle" Style="{StaticResource Disclosure}" IsChecked="{Binding IsCardExpanded, Mode=TwoWay}"
                                                       DockPanel.Dock="Left" Width="24" Height="36" VerticalAlignment="Center"
                                                       AutomationProperties.Name="{Binding DisplayName}"/>
                                         <Button DockPanel.Dock="Left" Margin="0,0,12,0" Width="44" Height="70"
@@ -263,7 +263,7 @@
                                         <TextBlock Text="{Binding OrdinaryButtonCaptureSummary}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextBrush}"/>
                                     </DockPanel>
                                     <Border Style="{StaticResource DeviceDivider}"/>
-                                    <ToggleButton x:Name="SpecificationsToggle" Style="{StaticResource Disclosure}"
+                                    <ToggleButton x:Name="SpecificationsToggle" IsChecked="{Binding AreSpecificationsExpanded, Mode=TwoWay}" Style="{StaticResource Disclosure}"
                                                   AutomationProperties.Name="{resources:Loc Devices_Details_Title}">
                                         <DockPanel>
                                             <TextBlock Text="{resources:Loc Devices_Details_Title}" Style="{StaticResource DeviceLabel}" Width="140"/>
@@ -303,7 +303,7 @@
                                     </UniformGrid>
                                     <StackPanel Visibility="{Binding HasUsageGuide, Converter={StaticResource BoolToVisibilityConverter}}">
                                         <Border Style="{StaticResource DeviceDivider}"/>
-                                        <ToggleButton x:Name="GuideToggle" Style="{StaticResource Disclosure}" AutomationProperties.Name="{resources:Loc Devices_GuideLabel}">
+                                        <ToggleButton x:Name="GuideToggle" IsChecked="{Binding IsGuideExpanded, Mode=TwoWay}" Style="{StaticResource Disclosure}" AutomationProperties.Name="{resources:Loc Devices_GuideLabel}">
                                             <DockPanel>
                                                 <TextBlock Text="{resources:Loc Devices_GuideLabel}" Style="{StaticResource DeviceLabel}" Width="140"/>
                                                 <TextBlock Text="{Binding GuideTopics}" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}"/>

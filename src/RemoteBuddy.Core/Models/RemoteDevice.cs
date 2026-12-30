@@ -399,6 +399,20 @@ public partial class RemoteDevice : ObservableObject
     [JsonIgnore]
     public RemoteDeviceInformation DisplayHardwareInformation => HardwareInformation ?? EmptyHardwareInformation;
 
+    // Device list refreshes recreate the WPF controls. Keep disclosure state for
+    // the lifetime of this device instance, without writing it to configuration.
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _isCardExpanded = true;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _areSpecificationsExpanded;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private bool _isGuideExpanded;
+
     [JsonIgnore]
     public string SpecificationSummary
     {

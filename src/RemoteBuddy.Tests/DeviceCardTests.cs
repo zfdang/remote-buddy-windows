@@ -137,6 +137,21 @@ public sealed class DeviceCardTests
                 var guides = controls.Where(b => b.Name == "GuideToggle").ToList();
                 Assert.Equal(2, guides.Count);
                 Assert.All(guides, b => Assert.False(b.IsChecked));
+
+                // Reload recreates item containers and puts connected devices first.
+                guides[1].IsChecked = true;
+                arrows[0].IsChecked = false;
+                page.DataContext = new { HasDevices = true, DiscoveredDevices = devices.Reverse().ToArray() };
+                page.UpdateLayout();
+                var refreshed = Descendants(page).OfType<ToggleButton>().ToList();
+                foreach (var device in devices)
+                {
+                    bool? Checked(string name) => refreshed.Single(
+                        b => b.Name == name && b.DataContext == device).IsChecked;
+                    Assert.Equal(device == devices[1], Checked("DeviceToggle"));
+                    Assert.Equal(device == devices[0], Checked("SpecificationsToggle"));
+                    Assert.Equal(device == devices[1], Checked("GuideToggle"));
+                }
             }
             catch (Exception ex) { failure = ex; }
         });
