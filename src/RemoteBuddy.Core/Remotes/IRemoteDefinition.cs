@@ -55,6 +55,7 @@ public interface IRemoteDefinition
     bool IsSpecialVoiceSearchHidReport(ReadOnlySpan<byte> report);
 
     List<ButtonMapping> CreateDefaultMappings();
+    List<ApplicationButtonProfile> CreateDefaultApplicationProfiles();
 
     bool TryMigrateMappingsOnRefinement(
         RemoteModelType previousModel,
@@ -162,6 +163,8 @@ public abstract class RemoteDefinitionBase : IRemoteDefinition
     public virtual bool IsSpecialVoiceSearchHidReport(ReadOnlySpan<byte> report) => false;
 
     public abstract List<ButtonMapping> CreateDefaultMappings();
+
+    public virtual List<ApplicationButtonProfile> CreateDefaultApplicationProfiles() => [];
 
     public virtual bool TryMigrateMappingsOnRefinement(
         RemoteModelType previousModel,

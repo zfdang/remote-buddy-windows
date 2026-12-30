@@ -416,7 +416,7 @@ public class ConfigServiceTests : IDisposable
         Assert.Equal(2, service.Current.Version);
         Assert.Equal(ButtonAction.TaskView, home.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.Disabled, home.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
-        Assert.Equal(ButtonAction.Disabled, home.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.CycleVoiceInputMode, home.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
         var power = dev.Mappings.Single(m => m.Button == RemoteButton.Power);
         Assert.Equal(ButtonAction.DeleteBackward, power.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
@@ -597,7 +597,7 @@ public class ConfigServiceTests : IDisposable
         Assert.Equal(ShortcutDeliveryMode.Standard, home.GetConfiguredAction(ButtonTrigger.DoubleClick).DeliveryMode);
         Assert.Equal(ShortcutDeliveryMode.Standard, home.GetConfiguredAction(ButtonTrigger.LongPress).DeliveryMode);
         Assert.Equal(ShortcutDeliveryMode.Standard,
-            dev.ApplicationButtonProfiles.Single().Overrides.Single().SingleClick!.DeliveryMode);
+            dev.ApplicationButtonProfiles.Single(p => p.ExecutablePath.EndsWith("demo.exe", StringComparison.OrdinalIgnoreCase)).Overrides.Single().SingleClick!.DeliveryMode);
     }
 
     [Fact]
@@ -671,7 +671,7 @@ public class ConfigServiceTests : IDisposable
         Assert.Null(dbl.SecondaryShortcutDelayMs);
         Assert.Equal(0, dbl.EffectiveSecondaryShortcutDelayMs);
 
-        var appOverride = reloaded.Devices.Single().ApplicationButtonProfiles.Single().Overrides.Single().SingleClick!;
+        var appOverride = reloaded.Devices.Single().ApplicationButtonProfiles.Single(p => p.ExecutablePath.EndsWith("editor.exe", StringComparison.OrdinalIgnoreCase)).Overrides.Single().SingleClick!;
         Assert.Equal(120, appOverride.SecondaryShortcutDelayMs);
 
         string dirtyPath = Path.Combine(_tempDir, "shortcut-sequence-dirty.json");
