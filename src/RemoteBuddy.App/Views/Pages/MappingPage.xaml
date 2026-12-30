@@ -192,6 +192,7 @@
 
                     <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1"
                             CornerRadius="8" Padding="12,8" Margin="0,0,0,14">
+                        <StackPanel>
                         <WrapPanel VerticalAlignment="Center">
                             <!-- Current Scope Group -->
                             <StackPanel Orientation="Horizontal" Margin="0,2,0,2" VerticalAlignment="Center">
@@ -227,6 +228,11 @@
                                         ToolTip="{resources:Loc Mapping_RefreshTip}"/>
                             </StackPanel>
                         </WrapPanel>
+                        <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"
+                                   Visibility="{Binding IsApplicationMapping, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
+                            <Run Text="{resources:Loc Mapping_GlobalOverrideLegendPrefix}"/><InlineUIContainer BaselineAlignment="Center"><controls:MappingOverrideBadge Margin="1,0,1,0" IsHitTestVisible="False"/></InlineUIContainer><Run Text="{resources:Loc Mapping_GlobalOverrideLegendSuffix}"/>
+                        </TextBlock>
+                        </StackPanel>
                     </Border>
 
                     <!-- Visual Remote Mapping Canvas -->
