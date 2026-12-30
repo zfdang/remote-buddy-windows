@@ -650,11 +650,12 @@ public class ConfigService
     {
         ArgumentNullException.ThrowIfNull(device);
         if (IsReadOnlyDueToFutureVersion) return device;
+        var browserPaths = ResolveBrowserPathsForNewDevice(device);
         RemoteDevice canonical;
         bool saveFailureChanged = false;
         lock (_lock)
         {
-            canonical = UpsertDeviceLocked(Current, device, select, NewBrowserPaths(device));
+            canonical = UpsertDeviceLocked(Current, device, select, browserPaths);
             if (save)
             {
                 SaveLocked(out saveFailureChanged);
@@ -664,12 +665,15 @@ public class ConfigService
         return canonical;
     }
 
-    private IReadOnlyList<string> NewBrowserPaths(RemoteDevice? device)
+    private IReadOnlyList<string> ResolveBrowserPathsForNewDevice(RemoteDevice? device)
     {
         if (_browserPaths == null ||
             device?.ModelType != RemoteModelType.GoogleG9N9N ||
-            device.ApplicationButtonProfiles.Count != 0 ||
-            Current.Devices.Any(existing => existing.MatchesPhysicalDevice(device))) return [];
+            device.ApplicationButtonProfiles.Count != 0) return [];
+        lock (_lock)
+        {
+            if (Current.Devices.Any(existing => existing.MatchesPhysicalDevice(device))) return [];
+        }
         return _browserPaths();
     }
 
@@ -788,11 +792,10 @@ public class ConfigService
         bool saveFailureChanged;
         savedDevice = null;
         if (IsReadOnlyDueToFutureVersion) return false;
-        IReadOnlyList<string> browserPaths;
+        // Detect installed browsers outside _lock; reuse the same paths for draft and live device.
+        var browserPaths = ResolveBrowserPathsForNewDevice(device);
         lock (_lock)
         {
-            // Use the same detected applications for the saved snapshot and live device.
-            browserPaths = NewBrowserPaths(device);
             var draft = CreateSnapshot(Current);
             if (tool != null)
             {

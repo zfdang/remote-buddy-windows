@@ -896,6 +896,7 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
     private readonly Func<UsbKeyboardDriverViewModel?>? _getUsbKeyboardDriver;
     private readonly Action<string>? _navigate;
     private readonly Func<RemoteDevice?>? _getSelectedDevice;
+    private readonly Action? _onVoiceModeRenamed;
     private UsbKeyboardDriverViewModel? _observedUsbKeyboardDriver;
 
     internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
@@ -909,7 +910,8 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         Action<int>? activateVoiceMode = null,
         Action<int>? deleteVoiceMode = null,
         Func<bool>? isVoiceBusy = null,
-        Func<RemoteDevice?>? getSelectedDevice = null)
+        Func<RemoteDevice?>? getSelectedDevice = null,
+        Action? onVoiceModeRenamed = null)
     {
         _config = config;
         _openWizard = openWizard;
@@ -920,6 +922,7 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         _getUsbKeyboardDriver = getUsbKeyboardDriver;
         _navigate = navigate;
         _getSelectedDevice = getSelectedDevice;
+        _onVoiceModeRenamed = onVoiceModeRenamed;
         Reload();
     }
 
@@ -958,6 +961,7 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
     {
         if (IsVoiceConfigurationBusy || !_config.TryRenameVoiceInputMode(index, expected, alias)) return false;
         Reload();
+        _onVoiceModeRenamed?.Invoke();
         return true;
     }
 

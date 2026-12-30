@@ -304,7 +304,11 @@ public class VoiceInputModesTests
                 Shortcut = "Ctrl+F5"
             }, 0));
 
-            using var vm = new IntegrationsViewModel(config, getSelectedDevice: () => device);
+            int renamedNotifications = 0;
+            using var vm = new IntegrationsViewModel(
+                config,
+                getSelectedDevice: () => device,
+                onVoiceModeRenamed: () => renamedNotifications++);
             var expected = new[]
             {
                 new VoiceModeShortcut(null, RemoteButton.Home, ButtonTrigger.LongPress, ButtonAction.CycleVoiceInputMode, null),
@@ -317,14 +321,25 @@ public class VoiceInputModesTests
             Assert.Equal(expected, vm.VoiceModeShortcuts);
             Assert.Equal(6, vm.VoiceModeShortcutItems.Count);
 
+            var mappingVm = new MappingViewModel(config);
+            int canvasRefreshes = 0;
+            mappingVm.CanvasStateChanged += () => canvasRefreshes++;
+
             var original = Assert.IsType<VoiceInputMode>(vm.ModeForRename(0));
             Assert.True(vm.RenameMode(0, original, "  Translation  "));
+            Assert.Equal(1, renamedNotifications);
             Assert.Equal("Translation", vm.VoiceModes[0].DisplayName);
             Assert.Equal("Translation", vm.VoiceModeShortcutItems[2].TargetTitle);
             Assert.Equal("Translation", new ConfigService(path).Current.VoiceInputModes.Entries[0].Name);
+            mappingVm.RefreshVoiceModeDisplay();
+            Assert.Equal(1, canvasRefreshes);
+            Assert.Contains("Translation", mappingVm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress));
+            Assert.Contains("Translation", mappingVm.VoiceModeChoices[0]);
             Assert.False(vm.RenameMode(0, original.Clone(), "Stale"));
             Assert.False(vm.RenameMode(9, original, "Missing"));
+            Assert.Equal(1, renamedNotifications);
             Assert.True(vm.RenameMode(0, original, "  "));
+            Assert.Equal(2, renamedNotifications);
             Assert.Equal(string.Empty, original.Name);
             Assert.Equal(original.DisplayName, vm.VoiceModeShortcutItems[2].TargetTitle);
 

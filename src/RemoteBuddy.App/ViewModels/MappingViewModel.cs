@@ -779,6 +779,18 @@ public partial class MappingViewModel : ObservableObject
         CanvasStateChanged?.Invoke();
     }
 
+    internal void RefreshVoiceModeDisplay()
+    {
+        foreach (var item in CurrentMappings)
+            item.RefreshLocalization();
+        OnPropertyChanged(nameof(VoiceModeChoices));
+        OnPropertyChanged(nameof(HasVoiceModeChoices));
+        OnPropertyChanged(nameof(TargetVoiceModeIndex));
+        OnPropertyChanged(nameof(ShowVoiceModePlaceholder));
+        OnPropertyChanged(nameof(VoiceModePlaceholder));
+        CanvasStateChanged?.Invoke();
+    }
+
     public MappingViewModel(ConfigService config) : this(config, null, null, null)
     {
     }

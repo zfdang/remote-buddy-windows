@@ -149,6 +149,13 @@ public partial class MainViewModel
 
         IntegrationsVm.Reload();
         GeneralVm.RefreshState();
+        MappingVm.RefreshVoiceModeDisplay();
         return true;
+    }
+
+    private void OnVoiceModeRenamed()
+    {
+        GeneralVm.RefreshState();
+        MappingVm.RefreshVoiceModeDisplay();
     }
 }

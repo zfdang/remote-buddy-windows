@@ -69,5 +69,29 @@ public sealed class GoogleBrowserPresetTests : IDisposable
         Assert.Empty(again.ApplicationButtonProfiles);
     }
 
+    [Fact]
+    public void BrowserPathDetectionRunsOutsideConfigLock()
+    {
+        ConfigService? config = null;
+        int callbackCalls = 0;
+        config = new ConfigService(Path.Combine(_dir, "lock-test.json"), () =>
+        {
+            callbackCalls++;
+            bool acquiredOnOtherThread = Task.Run(() => config!.Update(_ => { }))
+                .Wait(TimeSpan.FromSeconds(2));
+            Assert.True(acquiredOnOtherThread);
+            return [Chrome];
+        });
+
+        var upserted = config.UpsertDevice(new RemoteDevice { Id = "g1", ModelType = RemoteModelType.GoogleG9N9N });
+        Assert.Equal(1, callbackCalls);
+        Assert.Single(upserted.ApplicationButtonProfiles);
+
+        var onboarded = new RemoteDevice { Id = "g2", ModelType = RemoteModelType.GoogleG9N9N };
+        Assert.True(config.TrySaveOnboarding(null, onboarded, true, out var saved));
+        Assert.Equal(2, callbackCalls);
+        Assert.Single(saved!.ApplicationButtonProfiles);
+    }
+
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 }
