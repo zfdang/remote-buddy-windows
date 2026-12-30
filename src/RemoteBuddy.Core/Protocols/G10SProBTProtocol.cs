@@ -26,22 +26,12 @@ public static class G10SProBTProtocol
     public const ushort VoiceSearchConsumerUsage = 0x0221;
     public const byte SystemPowerDownUsage = 0x81;
 
-    private static readonly HashSet<string> KnownNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "g10_remote",
-        "g10-remote",
-        "g10 remote",
-        "g10s pro bt",
-        "g10s pro",
-        "g10s-pro-bt",
-        "g10s_pro_bt"
-    };
-
+    // BLE broadcast names vary across batches (e.g. G10, G10_REMOTE, G10S Pro BT).
+    // Accept any name containing "g10" so compatible hardware is never rejected by name.
     public static bool IsCandidate(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
-        string trimmed = name.Trim();
-        return KnownNames.Contains(trimmed);
+        return name.Trim().Contains("g10", StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool TryParseReport(ReadOnlySpan<byte> report, out List<RemoteButton> buttons, out bool voiceHoldPressed)
