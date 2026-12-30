@@ -665,14 +665,16 @@ public class ConfigService
         return canonical;
     }
 
+    private static bool CanSeedBrowserProfiles(RemoteDevice device) =>
+        device.ModelType == RemoteModelType.GoogleG9N9N && device.ApplicationButtonProfiles.Count == 0;
+
     private IReadOnlyList<string> ResolveBrowserPathsForNewDevice(RemoteDevice? device)
     {
-        if (_browserPaths == null ||
-            device?.ModelType != RemoteModelType.GoogleG9N9N ||
-            device.ApplicationButtonProfiles.Count != 0) return [];
+        if (_browserPaths == null || device == null) return [];
         lock (_lock)
         {
-            if (Current.Devices.Any(existing => existing.MatchesPhysicalDevice(device))) return [];
+            if (!CanSeedBrowserProfiles(device) ||
+                Current.Devices.Any(existing => existing.MatchesPhysicalDevice(device))) return [];
         }
         return _browserPaths();
     }
@@ -729,8 +731,12 @@ public class ConfigService
             {
                 device.Mappings = RemoteDevice.CreateDefaultMappings(device.ModelType);
             }
-            foreach (var path in browserPaths)
-                device.ApplicationButtonProfiles.Add(ApplicationButtonProfile.GoogleBrowserPreset(path));
+            // Discovery ran outside the lock. The device may now have a refined model or custom profiles.
+            if (CanSeedBrowserProfiles(device))
+            {
+                foreach (var path in browserPaths)
+                    device.ApplicationButtonProfiles.Add(ApplicationButtonProfile.GoogleBrowserPreset(path));
+            }
             config.Devices.Add(device);
             canonical = device;
         }

@@ -70,6 +70,37 @@ public sealed class GoogleBrowserPresetTests : IDisposable
     }
 
     [Fact]
+    public void ModelRefinedDuringBrowserDiscoveryDoesNotReceiveG9N9NPresets()
+    {
+        var device = new RemoteDevice { Id = "google", ModelType = RemoteModelType.GoogleG9N9N };
+        var config = new ConfigService(Path.Combine(_dir, "config.json"), () =>
+        {
+            device.ApplyModelTypeChange(RemoteModelType.GoogleGY3LE);
+            return [Chrome];
+        });
+
+        Assert.True(config.TrySaveOnboarding(null, device, true, out var saved));
+        Assert.Equal(RemoteModelType.GoogleGY3LE, saved!.ModelType);
+        Assert.Empty(saved.ApplicationButtonProfiles);
+        Assert.Empty(Assert.Single(Open().Current.Devices).ApplicationButtonProfiles);
+    }
+
+    [Fact]
+    public void ProfileAddedDuringBrowserDiscoveryIsPreservedWithoutDuplicates()
+    {
+        var device = new RemoteDevice { Id = "google", ModelType = RemoteModelType.GoogleG9N9N };
+        var custom = new ApplicationButtonProfile { ExecutablePath = Chrome };
+        var config = new ConfigService(Path.Combine(_dir, "config.json"), () =>
+        {
+            device.ApplicationButtonProfiles.Add(custom);
+            return [Chrome, Edge];
+        });
+
+        Assert.Same(custom, Assert.Single(config.UpsertDevice(device).ApplicationButtonProfiles));
+        Assert.Empty(Assert.Single(Assert.Single(Open().Current.Devices).ApplicationButtonProfiles).Overrides);
+    }
+
+    [Fact]
     public void BrowserPathDetectionRunsOutsideConfigLock()
     {
         ConfigService? config = null;
