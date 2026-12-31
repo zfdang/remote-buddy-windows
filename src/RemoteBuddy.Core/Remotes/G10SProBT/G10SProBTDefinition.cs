@@ -132,6 +132,9 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         (report.Length == 2 &&
          BinaryPrimitives.ReadUInt16LittleEndian(report) == G10SProBTProtocol.VoiceSearchConsumerUsage);
 
+    public override List<ApplicationButtonProfile> CreateDefaultApplicationProfiles() =>
+        BrowserMappingDefaults.Create(ModelType);
+
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();
@@ -159,7 +162,7 @@ public sealed class G10SProBTDefinition : RemoteDefinitionBase
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.VolumeDown, ButtonAction.VolumeDown);
         AddDefaultMapping(list, RemoteButton.Delete, ButtonAction.DeleteBackward, longPressOverride: ButtonAction.RepeatSingleClick);
-        AddDefaultMapping(list, RemoteButton.Mute, ButtonAction.VolumeMute);
+        AddDefaultMapping(list, RemoteButton.Mute, ButtonAction.VolumeMute, ButtonAction.CycleVoiceInputMode);
         return list;
     }
 }

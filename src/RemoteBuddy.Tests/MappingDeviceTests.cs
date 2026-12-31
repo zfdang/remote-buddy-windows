@@ -1629,7 +1629,9 @@ public class MappingDeviceTests
             Assert.Equal(ButtonAction.OpenCustomApplication, otherBackLong.Action);
             Assert.Null(otherBackLong.ApplicationProfileId);
             // Non-selected device's per-app override had its target app and arguments cleared
-            var otherOverride = Assert.Single(reloadedOther.ApplicationButtonProfiles.Single().Overrides);
+            var code = Assert.Single(reloadedOther.ApplicationButtonProfiles,
+                profile => profile.ExecutablePath.EndsWith("Code.exe", StringComparison.OrdinalIgnoreCase));
+            var otherOverride = Assert.Single(code.Overrides);
             Assert.Equal(RemoteButton.LiveTv, otherOverride.Button);
             Assert.Equal(ButtonAction.OpenCustomApplication, otherOverride.SingleClick!.Action);
             Assert.Null(otherOverride.SingleClick.ApplicationProfileId);

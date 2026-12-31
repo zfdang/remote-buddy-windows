@@ -65,6 +65,11 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
         return new RemoteHidDecodeResult(ok, buttons);
     }
 
+    private bool IsXiaomiRemote => ModelType is RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003;
+
+    public override List<ApplicationButtonProfile> CreateDefaultApplicationProfiles() =>
+        IsXiaomiRemote ? BrowserMappingDefaults.Create(ModelType) : [];
+
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();
@@ -73,12 +78,14 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
         AddDefaultMapping(list, RemoteButton.Power, ButtonAction.DeleteBackward);
         AddDefaultMapping(list, RemoteButton.Up, ButtonAction.ArrowUp);
         AddDefaultMapping(list, RemoteButton.Left, ButtonAction.ArrowLeft);
-        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.ReturnKey);
+        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.ReturnKey,
+            IsXiaomiRemote ? ButtonAction.CommandReturn : ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.Right, ButtonAction.ArrowRight);
         AddDefaultMapping(list, RemoteButton.Down, ButtonAction.ArrowDown);
         AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, ButtonAction.DeleteLine);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
-        AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView);
+        AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView,
+            IsXiaomiRemote ? ButtonAction.CycleVoiceInputMode : ButtonAction.Disabled);
         AddDefaultMapping(list, RemoteButton.VolumeDown, ButtonAction.VolumeDown);
         AddDefaultMapping(list, RemoteButton.Menu, ButtonAction.ContextMenu);
         AddDefaultMapping(list, RemoteButton.LiveTv, ButtonAction.PlayPause);
