@@ -5,18 +5,19 @@
     <HidMaestroVersion>2.3.0</HidMaestroVersion>
     <HidMaestroDirectory>$(MSBuildProjectDirectory)/obj/hidmaestro/$(HidMaestroVersion)</HidMaestroDirectory>
     <HidMaestroArchive>HIDMaestro-v$(HidMaestroVersion).zip</HidMaestroArchive>
-    <FridaGadgetVersion>17.15.3</FridaGadgetVersion>
+    <FridaGadgetVersion>17.32.3</FridaGadgetVersion>
+    <FridaGadgetReleaseTag>frida-gadget-$(FridaGadgetVersion)-qjs</FridaGadgetReleaseTag>
     <FridaGadgetArch Condition="'$(FridaGadgetArch)' == '' And '$(RuntimeIdentifier)' == 'win-arm64'">arm64</FridaGadgetArch>
     <FridaGadgetArch Condition="'$(FridaGadgetArch)' == '' And '$(RuntimeIdentifier)' == 'win-x64'">x64</FridaGadgetArch>
     <FridaGadgetArch Condition="'$(FridaGadgetArch)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">arm64</FridaGadgetArch>
     <FridaGadgetArch Condition="'$(FridaGadgetArch)' == ''">x64</FridaGadgetArch>
     <FridaGadgetDirectory>$(MSBuildProjectDirectory)/obj/frida-gadget/$(FridaGadgetVersion)/$(FridaGadgetArch)</FridaGadgetDirectory>
-    <FridaGadgetArchive Condition="'$(FridaGadgetArch)' == 'arm64'">frida-gadget-$(FridaGadgetVersion)-windows-arm64.dll.xz</FridaGadgetArchive>
-    <FridaGadgetArchiveSha256 Condition="'$(FridaGadgetArch)' == 'arm64'">17ADE780EA883255ACC1EEDF57924DDAB673C93D8468B5BD539C3264600FA710</FridaGadgetArchiveSha256>
-    <FridaGadgetDllSha256 Condition="'$(FridaGadgetArch)' == 'arm64'">0660635B8B9D0079A4B213D08CED852BCAD0735912BD217ECF3D1520656B74FD</FridaGadgetDllSha256>
-    <FridaGadgetArchive Condition="'$(FridaGadgetArch)' != 'arm64'">frida-gadget-$(FridaGadgetVersion)-windows-x86_64.dll.xz</FridaGadgetArchive>
-    <FridaGadgetArchiveSha256 Condition="'$(FridaGadgetArch)' != 'arm64'">B566D70189B6D551AD8F4E0BEA24DE08A3D4C0F559BB35B2BDB67D45182240C2</FridaGadgetArchiveSha256>
-    <FridaGadgetDllSha256 Condition="'$(FridaGadgetArch)' != 'arm64'">6FCA4007B2284C765A6C15C967A741F536B5865BF83867326A54029A3B752748</FridaGadgetDllSha256>
+    <FridaGadgetArchive Condition="'$(FridaGadgetArch)' == 'arm64'">frida-gadget-$(FridaGadgetVersion)-qjs-windows-arm64.dll.xz</FridaGadgetArchive>
+    <FridaGadgetArchiveSha256 Condition="'$(FridaGadgetArch)' == 'arm64'">245031FC16B9EA2F20DAF5F10CB8628C8B4647831A082245F507D5FF75085072</FridaGadgetArchiveSha256>
+    <FridaGadgetDllSha256 Condition="'$(FridaGadgetArch)' == 'arm64'">EBF16C91B07D8D5457FA28B86E00CD16480CA884ECCA73491184BC1D9E21C02E</FridaGadgetDllSha256>
+    <FridaGadgetArchive Condition="'$(FridaGadgetArch)' != 'arm64'">frida-gadget-$(FridaGadgetVersion)-qjs-windows-x86_64.dll.xz</FridaGadgetArchive>
+    <FridaGadgetArchiveSha256 Condition="'$(FridaGadgetArch)' != 'arm64'">79CEF9A3E446B234CAA88A2A5B65464E1EE8F3EE9E4540BE09A210212D2F2FE9</FridaGadgetArchiveSha256>
+    <FridaGadgetDllSha256 Condition="'$(FridaGadgetArch)' != 'arm64'">EE48FF97E478A08EDA8805FE702B721A40EB245FBC279AA881693B389C125390</FridaGadgetDllSha256>
     <FridaGadgetDll>RemoteBuddyHidTap.dll</FridaGadgetDll>
   </PropertyGroup>
 
@@ -31,7 +32,7 @@
     <None Include="$(HidMaestroDirectory)/LICENSE" Link="licenses/HIDMaestro-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="$(HidMaestroDirectory)/THIRD-PARTY-NOTICES.txt" Link="licenses/HIDMaestro-THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="$(FridaGadgetDirectory)/$(FridaGadgetDll)" Link="$(FridaGadgetDll)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <None Include="$(MSBuildProjectDirectory)/../../licenses/Frida-17.15.3-COPYING.txt" Link="licenses/Frida-17.15.3-COPYING.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(MSBuildProjectDirectory)/../../licenses/Frida-17.32.3-COPYING.txt" Link="licenses/Frida-17.32.3-COPYING.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="GetHidMaestro" BeforeTargets="ResolveAssemblyReferences;GetCopyToOutputDirectoryItems" Condition="'$(DesignTimeBuild)' != 'true'"
@@ -48,7 +49,7 @@
   <Target Name="GetFridaGadget" BeforeTargets="GetCopyToOutputDirectoryItems;PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'"
           Inputs="$(MSBuildProjectFullPath)" Outputs="$(FridaGadgetDirectory)/$(FridaGadgetDll)">
     <MakeDir Directories="$(FridaGadgetDirectory)" />
-    <DownloadFile SourceUrl="https://github.com/frida/frida/releases/download/$(FridaGadgetVersion)/$(FridaGadgetArchive)"
+    <DownloadFile SourceUrl="https://github.com/zfdang/remote-buddy-windows/releases/download/$(FridaGadgetReleaseTag)/$(FridaGadgetArchive)"
                   DestinationFolder="$(FridaGadgetDirectory)" Condition="!Exists('$(FridaGadgetDirectory)/$(FridaGadgetArchive)')" />
     <VerifyFileHash File="$(FridaGadgetDirectory)/$(FridaGadgetArchive)" Algorithm="SHA256"
                     Hash="$(FridaGadgetArchiveSha256)" />

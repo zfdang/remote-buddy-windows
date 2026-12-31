@@ -7,17 +7,17 @@ using System.Security.Cryptography;
 namespace RemoteBuddy.Platform.Windows.Input;
 
 /// <summary>
-/// Pinned official Frida Gadget 17.15.3 metadata (Windows x86_64 and ARM64) and lookup helpers.
+/// Pinned QuickJS-only Frida Gadget 17.32.3 metadata (Windows x86_64 and ARM64) and lookup helpers.
 /// </summary>
 public static class FridaGadgetAssets
 {
-    public const string Version = "17.15.3";
-    public const string X64ArchiveName = "frida-gadget-17.15.3-windows-x86_64.dll.xz";
-    public const string X64ArchiveSha256 = "b566d70189b6d551ad8f4e0bea24de08a3d4c0f559bb35b2bdb67d45182240c2";
-    public const string X64DllSha256 = "6fca4007b2284c765a6c15c967a741f536b5865bf83867326a54029a3b752748";
-    public const string Arm64ArchiveName = "frida-gadget-17.15.3-windows-arm64.dll.xz";
-    public const string Arm64ArchiveSha256 = "17ade780ea883255acc1eedf57924ddab673c93d8468b5bd539c3264600fa710";
-    public const string Arm64DllSha256 = "0660635b8b9d0079a4b213d08ced852bcad0735912bd217ecf3d1520656b74fd";
+    public const string Version = "17.32.3";
+    public const string X64ArchiveName = "frida-gadget-17.32.3-qjs-windows-x86_64.dll.xz";
+    public const string X64ArchiveSha256 = "79cef9a3e446b234caa88a2a5b65464e1ee8f3ee9e4540be09a210212d2f2fe9";
+    public const string X64DllSha256 = "ee48ff97e478a08eda8805fe702b721a40eb245fbc279aa881693b389c125390";
+    public const string Arm64ArchiveName = "frida-gadget-17.32.3-qjs-windows-arm64.dll.xz";
+    public const string Arm64ArchiveSha256 = "245031fc16b9ea2f20daf5f10cb8628c8b4647831a082245f507d5ff75085072";
+    public const string Arm64DllSha256 = "ebf16c91b07d8d5457fa28b86e00cd16480ca884ecca73491184bc1d9e21c02e";
     public const string DllFileName = "RemoteBuddyHidTap.dll";
     public const string ConfigFileName = "RemoteBuddyHidTap.config";
     public const string ScriptFileName = "remote_buddy_hid_tap.js";

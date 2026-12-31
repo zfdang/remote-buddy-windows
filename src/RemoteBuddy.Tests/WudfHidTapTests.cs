@@ -703,11 +703,11 @@ public class WudfHidTapTests
     [Fact]
     public void FridaGadgetAssets_UsesPinnedHashesAndRejectsTampering()
     {
-        Assert.Equal("17.15.3", FridaGadgetAssets.Version);
-        Assert.Equal("b566d70189b6d551ad8f4e0bea24de08a3d4c0f559bb35b2bdb67d45182240c2", FridaGadgetAssets.X64ArchiveSha256);
-        Assert.Equal("6fca4007b2284c765a6c15c967a741f536b5865bf83867326a54029a3b752748", FridaGadgetAssets.X64DllSha256);
-        Assert.Equal("17ade780ea883255acc1eedf57924ddab673c93d8468b5bd539c3264600fa710", FridaGadgetAssets.Arm64ArchiveSha256);
-        Assert.Equal("0660635b8b9d0079a4b213d08ced852bcad0735912bd217ecf3d1520656b74fd", FridaGadgetAssets.Arm64DllSha256);
+        Assert.Equal("17.32.3", FridaGadgetAssets.Version);
+        Assert.Equal("79cef9a3e446b234caa88a2a5b65464e1ee8f3ee9e4540be09a210212d2f2fe9", FridaGadgetAssets.X64ArchiveSha256);
+        Assert.Equal("ee48ff97e478a08eda8805fe702b721a40eb245fbc279aa881693b389c125390", FridaGadgetAssets.X64DllSha256);
+        Assert.Equal("245031fc16b9ea2f20daf5f10cb8628c8b4647831a082245f507d5ff75085072", FridaGadgetAssets.Arm64ArchiveSha256);
+        Assert.Equal("ebf16c91b07d8d5457fa28b86e00cd16480ca884ecca73491184bc1d9e21c02e", FridaGadgetAssets.Arm64DllSha256);
         Assert.Equal(FridaGadgetAssets.GetArchiveSha256(System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture), FridaGadgetAssets.ArchiveSha256);
         Assert.Equal(FridaGadgetAssets.GetDllSha256(System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture), FridaGadgetAssets.DllSha256);
         Assert.True(FridaGadgetAssets.IsSupportedArchitecture(System.Runtime.InteropServices.Architecture.X64));
@@ -1123,7 +1123,7 @@ public class WudfHidTapTests
             AppLocalization.SetLanguage("zh-CN");
             var vm = new EnvironmentViewModel(() => true);
 
-            Assert.Equal("17.15.3", vm.WudfGadgetVersion);
+            Assert.Equal("17.32.3", vm.WudfGadgetVersion);
             Assert.Equal(FridaGadgetAssets.DllSha256[..12], vm.WudfGadgetExpectedSha256Prefix);
 
             // Matched hidovergatt.dll layout preserves raw SHA-256, build, and RVA.
