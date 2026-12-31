@@ -233,6 +233,11 @@ public class G10SProBTProtocolTests
             Assert.Equal(expected, mapping.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         }
 
+        var pageUpMapping = Assert.Single(mappings, m => m.Button == RemoteButton.PageUp);
+        Assert.Equal(ButtonAction.RepeatSingleClick, pageUpMapping.GetEffectiveAction(ButtonTrigger.LongPress).Action);
+        var pageDownMapping = Assert.Single(mappings, m => m.Button == RemoteButton.PageDown);
+        Assert.Equal(ButtonAction.RepeatSingleClick, pageDownMapping.GetEffectiveAction(ButtonTrigger.LongPress).Action);
+
         var deleteMapping = Assert.Single(mappings, m => m.Button == RemoteButton.Delete);
         Assert.Equal(ButtonAction.RepeatSingleClick, deleteMapping.GetEffectiveAction(ButtonTrigger.LongPress).Action);
 

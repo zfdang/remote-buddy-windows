@@ -77,6 +77,25 @@ public sealed class RemoteButtonGesturesTests
         Assert.Equal([ButtonAction.DeleteBackward, ButtonAction.DeleteBackward, ButtonAction.DeleteBackward], fixture.Fired);
     }
 
+    [Theory]
+    [InlineData(RemoteButton.PageUp, ButtonAction.PageUp)]
+    [InlineData(RemoteButton.PageDown, ButtonAction.PageDown)]
+    public void G10SPageDefaultRepeatsWhileHeldAndStopsOnRelease(RemoteButton button, ButtonAction expectedAction)
+    {
+        var fixture = new Fixture
+        {
+            Mapping = RemoteDevice.CreateDefaultMappings(RemoteModelType.G10SProBT)
+                .Single(mapping => mapping.Button == button)
+        };
+
+        fixture.Down();
+        fixture.Advance(450);
+        fixture.Up();
+        fixture.Advance(1000);
+
+        Assert.Equal([expectedAction, expectedAction, expectedAction], fixture.Fired);
+    }
+
     [Fact]
     public void HoldingCycleVoiceInputModeDoesNotRepeatIt()
     {
