@@ -920,10 +920,11 @@ public static class ButtonActionCatalog
             ButtonAction.ArrowRight => "→",
             ButtonAction.PageUp => "PgUp",
             ButtonAction.PageDown => "PgDn",
-            ButtonAction.DeleteBackward => "⌫",
+            ButtonAction.DeleteBackward => AppLocalization.Get("Action_DeleteBackward"),
             ButtonAction.VolumeUp => "Vol+",
             ButtonAction.VolumeDown => "Vol-",
             ButtonAction.VolumeMute => AppLocalization.Get("Action_VolumeMute_Short"),
+            ButtonAction.CycleVoiceInputMode => AppLocalization.Get("Action_CycleVoiceInputMode_Short"),
             _ => GetDisplayName(configured.Action)
         };
     }

@@ -2462,6 +2462,7 @@ public partial class AboutViewModel : ObservableObject
         OnPropertyChanged(nameof(Architecture));
         OnPropertyChanged(nameof(LogDirectoryDisplay));
         OnPropertyChanged(nameof(UpdateBadgeDescription));
+        OnPropertyChanged(nameof(CheckUpdatesButtonText));
         OnPropertyChanged(nameof(AvailableVersionText));
         OnPropertyChanged(nameof(AvailablePackageText));
         OnPropertyChanged(nameof(AvailableReleaseNotes));

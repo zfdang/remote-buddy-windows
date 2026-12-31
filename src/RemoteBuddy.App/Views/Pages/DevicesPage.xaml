@@ -65,8 +65,14 @@
                             Command="{Binding OpenDeviceGuideCommand}"
                             ToolTip="{Binding DevicesFaqUrl}"
                             AutomationProperties.Name="{resources:Loc Devices_FaqName}"/>
-                    <Button Foreground="White" Content="{resources:Loc Devices_AddNew}" Padding="14,8" Background="{DynamicResource Palette_007ACC}" VerticalAlignment="Center"
-                            Command="{Binding AddDeviceCommand}"/>
+                    <Button Foreground="White" Padding="14,8" Background="{DynamicResource Palette_007ACC}" VerticalAlignment="Center"
+                            AutomationProperties.Name="{resources:Loc Devices_AddNew}"
+                            Command="{Binding AddDeviceCommand}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="+" FontWeight="Bold" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{resources:Loc Devices_AddNew}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </Grid>
 
@@ -91,8 +97,14 @@
                     <TextBlock Text="🎮" FontSize="36" HorizontalAlignment="Center" Margin="0,0,0,12"/>
                     <TextBlock Text="{resources:Loc Devices_EmptyTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" HorizontalAlignment="Center" Margin="0,0,0,6"/>
                     <TextBlock Text="{resources:Loc Devices_EmptyDesc}" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center" Margin="0,0,0,18" TextAlignment="Center"/>
-                    <Button Foreground="White" Content="{resources:Loc Devices_EmptyBtn}" Padding="16,8" Background="{DynamicResource Palette_007ACC}" HorizontalAlignment="Center"
-                            Command="{Binding AddDeviceCommand}"/>
+                    <Button Foreground="White" Padding="16,8" Background="{DynamicResource Palette_007ACC}" HorizontalAlignment="Center"
+                            AutomationProperties.Name="{resources:Loc Devices_EmptyBtn}"
+                            Command="{Binding AddDeviceCommand}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="+" FontWeight="Bold" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{resources:Loc Devices_EmptyBtn}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </Border>
 
@@ -106,16 +118,22 @@
                 </ItemsControl.ItemContainerStyle>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" Margin="0,0,0,12" Padding="16,12" CornerRadius="10">
+                        <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" Margin="0,0,0,10" Padding="16,10" CornerRadius="10">
                             <StackPanel>
                                 <DockPanel>
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                                        <Button Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisibilityConverter}}" Content="{resources:Loc Devices_Reconnect}" FontSize="12" Padding="6,6"
+                                        <Button Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisibilityConverter}}" FontSize="12" Padding="8,6"
                                                 Background="{DynamicResource Palette_333842}" BorderBrush="{DynamicResource Palette_4A5260}"
                                                 Foreground="{DynamicResource PrimaryTextBrush}"
                                                 ToolTip="{resources:Loc Devices_ReconnectTip}"
+                                                AutomationProperties.Name="{resources:Loc Devices_Reconnect}"
                                                 Command="{Binding DataContext.ReconnectDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                CommandParameter="{Binding}"/>
+                                                CommandParameter="{Binding}">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{resources:Loc Devices_Reconnect}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
                                         <Button Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}" x:Name="ConnectButton" Content="{Binding ConnectActionText}" FontSize="12" FontWeight="Medium" Padding="10,7"
                                                 Background="{Binding PrimaryActionBackground, Converter={StaticResource ThemeBrushConverter}}"
                                                 BorderBrush="{Binding PrimaryActionBorderColor, Converter={StaticResource ThemeBrushConverter}}"
@@ -142,7 +160,7 @@
                                             </Button.ContextMenu>
                                         </Button>
                                     </StackPanel>
-                                    <DockPanel MinHeight="70">
+                                    <DockPanel MinHeight="62">
                                         <ToggleButton x:Name="DeviceToggle" Style="{StaticResource Disclosure}" IsChecked="{Binding IsCardExpanded, Mode=TwoWay}"
                                                       DockPanel.Dock="Left" Width="24" Height="36" VerticalAlignment="Center"
                                                       AutomationProperties.Name="{Binding DisplayName}"/>
@@ -330,8 +348,14 @@
             <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,4,0,0"
                     Visibility="{Binding CanOpenNewRemoteProbe, Converter={StaticResource BoolToVisibilityConverter}}">
                 <DockPanel LastChildFill="True">
-                    <Button DockPanel.Dock="Right" Content="{resources:Loc About_ProbeBtn}" Padding="14,7" Margin="16,0,0,0" VerticalAlignment="Center"
-                            Command="{Binding OpenNewRemoteProbeCommand}"/>
+                    <Button DockPanel.Dock="Right" Padding="14,7" Margin="16,0,0,0" VerticalAlignment="Center"
+                            AutomationProperties.Name="{resources:Loc About_ProbeBtn}"
+                            Command="{Binding OpenNewRemoteProbeCommand}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE701;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{resources:Loc About_ProbeBtn}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                     <TextBlock Text="{resources:Loc Devices_ProbeHint}" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 </DockPanel>
             </Border>

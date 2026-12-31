@@ -865,4 +865,23 @@ public class AboutUpdateTests
         var (signature, publicKeys) = CreateTestSignature(release.Tag, release.PackageSize, release.Sha256!);
         return release with { Signature = signature, TrustedPublicKeys = publicKeys };
     }
+
+    [Fact]
+    public async Task CheckUpdatesButtonText_ShowsCheckingStateWhileRequestIsInFlight()
+    {
+        var pending = new TaskCompletionSource<WindowsRelease>();
+        var vm = new AboutViewModel(null, _ => pending.Task) { AppVersion = "v26.11.24.117" };
+
+        Assert.Equal(RemoteBuddy.Core.Localization.AppLocalization.Get("About_CheckUpdates"), vm.CheckUpdatesButtonText);
+
+        Task checkTask = vm.CheckForUpdatesCommand.ExecuteAsync(null);
+        Assert.True(vm.IsCheckingForUpdates);
+        Assert.Equal(RemoteBuddy.Core.Localization.AppLocalization.Get("About_Update_Checking"), vm.CheckUpdatesButtonText);
+
+        pending.SetResult(Published);
+        await checkTask;
+
+        Assert.False(vm.IsCheckingForUpdates);
+        Assert.Equal(RemoteBuddy.Core.Localization.AppLocalization.Get("About_CheckUpdates"), vm.CheckUpdatesButtonText);
+    }
 }

@@ -2873,4 +2873,29 @@ public class WudfHidTapTests
             File.Delete(temp);
         }
     }
+
+    [Fact]
+    public void EnvironmentViewModel_TechnicalDetailsDefaultCollapsedWhenHealthyAndAutoExpandOnAttention()
+    {
+        var vm = new EnvironmentViewModel(() => true);
+        Assert.False(vm.IsWudfTechnicalDetailsExpanded);
+
+        vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Verified, FridaGadgetAssets.DllSha256);
+        vm.UpdateWudfHidOverGattInfo(
+            matched: true,
+            dllSha256: "63633289822aa0157adb32e0ec062bf0f3cb31db25bdfc92eb8e39cea0a5475a",
+            layout: new HidOverGattLayout(0x18DAC, 8, "10.0.26100.9818"));
+        vm.ReportWudfTapDeviceState(0x111111111111, "G10_REMOTE", 3636, WudfTapStatus.Connected, "ready", sourceEntryStatus: "verified");
+
+        Assert.False(vm.WudfInjectionNeedsAttention);
+        Assert.False(vm.IsWudfTechnicalDetailsExpanded);
+        Assert.Contains("17.32.3", vm.WudfFriendlySummaryText);
+        Assert.Contains("PID=3636", vm.WudfDevices[0].DiagnosticLine);
+        Assert.Contains("驱动宿主已验证", vm.WudfDevices[0].FriendlySummaryLine);
+
+        vm.ReportWudfTapDeviceState(0x111111111111, "G10_REMOTE", 3636, WudfTapStatus.Failed, "connect_timeout");
+        Assert.True(vm.WudfInjectionNeedsAttention);
+        Assert.True(vm.IsWudfTechnicalDetailsExpanded);
+        Assert.Contains("connect_timeout", vm.WudfDevices[0].DiagnosticLine);
+    }
 }

@@ -30,8 +30,8 @@ public static class RemoteButtonMetadata
         new(RemoteButton.Home, "Button_Home", "Onboarding_Key_Home", "⌂", "home", IsPhraseExtraButton: true),
         new(RemoteButton.Menu, "Button_Menu", "Onboarding_Key_Menu", "≡", "menu", IsPhraseExtraButton: true),
         new(RemoteButton.Power, "Button_Power", "Onboarding_Key_Power", "⏻", "power", IsPhraseExtraButton: true),
-        new(RemoteButton.VolumeUp, "Button_VolumeUp", "Onboarding_Key_VolumeUp", "🔊+", "volume_up", IsPhraseExtraButton: true),
-        new(RemoteButton.VolumeDown, "Button_VolumeDown", "Onboarding_Key_VolumeDown", "🔉−", "volume_down", IsPhraseExtraButton: true),
+        new(RemoteButton.VolumeUp, "Button_VolumeUp", "Onboarding_Key_VolumeUp", "Vol+", "volume_up", IsPhraseExtraButton: true),
+        new(RemoteButton.VolumeDown, "Button_VolumeDown", "Onboarding_Key_VolumeDown", "Vol−", "volume_down", IsPhraseExtraButton: true),
         new(RemoteButton.Mute, "Button_Mute", "Onboarding_Key_Mute", "🔇", "mute", IsPhraseExtraButton: true),
         new(RemoteButton.Voice, "Button_Voice", "Onboarding_Key_Voice", null, null),
         new(RemoteButton.YouTube, "Button_YouTube", "Onboarding_Key_YouTube", "Y", "youtube", IsPhraseExtraButton: true),
@@ -40,15 +40,15 @@ public static class RemoteButtonMetadata
         new(RemoteButton.PlayPause, "Button_PlayPause", "Onboarding_Key_PlayPause", "⏯", "play_pause", IsPhraseExtraButton: true),
         new(RemoteButton.LiveTv, "Button_LiveTv", "Onboarding_Key_LiveTv", "TV", "tv", IsPhraseExtraButton: true),
         new(RemoteButton.Custom, "Button_Custom", "Onboarding_Key_Custom", "★", "custom", IsPhraseExtraButton: true),
-        new(RemoteButton.PageUp, "Button_PageUp", "Onboarding_Key_PageUp", "⇞", "page_up", IsPhraseExtraButton: true),
-        new(RemoteButton.PageDown, "Button_PageDown", "Onboarding_Key_PageDown", "⇟", "page_down", IsPhraseExtraButton: true),
+        new(RemoteButton.PageUp, "Button_PageUp", "Onboarding_Key_PageUp", "PgUp", "page_up", IsPhraseExtraButton: true),
+        new(RemoteButton.PageDown, "Button_PageDown", "Onboarding_Key_PageDown", "PgDn", "page_down", IsPhraseExtraButton: true),
         new(RemoteButton.Bookmark, "Button_Bookmark", "Onboarding_Key_Bookmark", "☆", "bookmark", IsPhraseExtraButton: true),
         new(RemoteButton.Settings, "Button_Settings", "Onboarding_Key_Settings", "⚙", "settings", IsPhraseExtraButton: true),
         new(RemoteButton.ChannelUp, "Button_ChannelUp", "Onboarding_Key_ChannelUp", "CH+", "channel_up", IsPhraseExtraButton: true),
         new(RemoteButton.ChannelDown, "Button_ChannelDown", "Onboarding_Key_ChannelDown", "CH−", "channel_down", IsPhraseExtraButton: true),
         new(RemoteButton.DisneyPlus, "Button_DisneyPlus", "Onboarding_Key_DisneyPlus", "D+", "disney_plus", IsPhraseExtraButton: true),
         new(RemoteButton.HboMax, "Button_HboMax", "Onboarding_Key_HboMax", "MAX", "hbo_max", IsPhraseExtraButton: true),
-        new(RemoteButton.Delete, "Button_Delete", "Onboarding_Key_Delete", "⌫", "delete", IsPhraseExtraButton: true)
+        new(RemoteButton.Delete, "Button_Delete", "Onboarding_Key_Delete", "DEL", "delete", IsPhraseExtraButton: true)
     ];
 
     private static readonly IReadOnlyDictionary<RemoteButton, RemoteButtonInfo> ByButton =

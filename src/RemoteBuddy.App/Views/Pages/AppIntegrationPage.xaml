@@ -123,11 +123,16 @@
                 <TextBlock Text="{resources:Loc AppIntegration_SupportedApps}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" DockPanel.Dock="Left"/>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
                     <Button x:Name="AddCustomAppButton"
-                            Content="{resources:Loc AppInt_Custom_AddAppBtn}"
                             Margin="0,0,8,0"
                             Padding="12,5"
                             FontSize="12"
-                            Click="OnAddCustomAppClick"/>
+                            AutomationProperties.Name="{resources:Loc AppInt_Custom_AddAppBtn}"
+                            Click="OnAddCustomAppClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="+" FontWeight="Bold" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{resources:Loc AppInt_Custom_AddAppBtn}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                     <Button Content="{resources:Loc AppIntegration_EnableAll}" Margin="0,0,8,0" Padding="12,5" FontSize="12"
                             Command="{Binding EnableAllCommand}"/>
                     <Button Content="{resources:Loc AppIntegration_DisableAll}" Padding="12,5" FontSize="12"
@@ -212,7 +217,11 @@
                                             </TextBlock>
                                         </Grid>
                                     </ToggleButton>
-                                    <Border Background="#10007ACC" Padding="14,12" IsVisibleChanged="OnDetailsVisibilityChanged"
+                                    <Border Background="#10007ACC"
+                                            BorderBrush="{DynamicResource Palette_007ACC}"
+                                            BorderThickness="3,0,0,0"
+                                            Padding="18,12,14,12"
+                                            IsVisibleChanged="OnDetailsVisibilityChanged"
                                             Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisibilityConverter}}">
                                         <StackPanel>
                                             <!-- Section 1: Focus Settings -->

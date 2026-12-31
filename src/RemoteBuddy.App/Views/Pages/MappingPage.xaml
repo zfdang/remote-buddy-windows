@@ -176,8 +176,14 @@
                     <TextBlock Text="{resources:Loc Mapping_EmptyTitle}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" HorizontalAlignment="Center" Margin="0,0,0,8"/>
                     <TextBlock Text="{resources:Loc Mapping_EmptyDesc}"
                                FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,20"/>
-                    <Button Foreground="White" Content="{resources:Loc Mapping_EmptyBtn}" Padding="18,9" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}" HorizontalAlignment="Center"
-                            Command="{Binding AddDeviceCommand}"/>
+                    <Button Foreground="White" Padding="18,9" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}" HorizontalAlignment="Center"
+                            AutomationProperties.Name="{resources:Loc Mapping_EmptyBtn}"
+                            Command="{Binding AddDeviceCommand}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="+" FontWeight="Bold" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{resources:Loc Mapping_EmptyBtn}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </Border>
 

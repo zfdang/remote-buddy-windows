@@ -131,6 +131,19 @@ public sealed class WudfTapDeviceStatusItem : ObservableObject
         }
     }
 
+    public string FriendlySummaryLine
+    {
+        get
+        {
+            string time = UpdatedAt.ToLocalTime().ToString("HH:mm:ss");
+            if (Status == WudfTapStatus.Connected && string.Equals(SourceEntryStatus, "verified", StringComparison.OrdinalIgnoreCase))
+            {
+                return AppLocalization.Format("Env_Wudf_DevSummary_Verified", time);
+            }
+            return AppLocalization.Format("Env_Wudf_DevSummary_Updated", StatusBadgeText, time);
+        }
+    }
+
     public string GuidanceText => EnvironmentViewModel.ResolveWudfReasonGuidance(LastReason);
 
     public bool HasGuidance => !string.IsNullOrEmpty(GuidanceText);
@@ -182,6 +195,7 @@ public sealed class WudfTapDeviceStatusItem : ObservableObject
     internal void RefreshLocalization()
     {
         OnPropertyChanged(nameof(StatusBadgeText));
+        OnPropertyChanged(nameof(FriendlySummaryLine));
         OnPropertyChanged(nameof(GuidanceText));
         OnPropertyChanged(nameof(HasGuidance));
     }
@@ -193,6 +207,7 @@ public sealed class WudfTapDeviceStatusItem : ObservableObject
         OnPropertyChanged(nameof(StatusBadgeColor));
         OnPropertyChanged(nameof(StatusBadgeBgColor));
         OnPropertyChanged(nameof(StatusBadgeBorderColor));
+        OnPropertyChanged(nameof(FriendlySummaryLine));
         OnPropertyChanged(nameof(DiagnosticLine));
         OnPropertyChanged(nameof(GuidanceText));
         OnPropertyChanged(nameof(HasGuidance));
@@ -273,6 +288,13 @@ public partial class EnvironmentViewModel
             return "#385373";
         }
     }
+
+    [ObservableProperty]
+    private bool _isWudfTechnicalDetailsExpanded;
+
+    public string WudfFriendlySummaryText => WudfInjectionNeedsAttention || !_wudfHidOverGattMatched
+        ? AppLocalization.Format("Env_Wudf_Summary_NeedsAttention", WudfGadgetVersion)
+        : AppLocalization.Format("Env_Wudf_Summary_Ready", WudfGadgetVersion);
 
     public string WudfGadgetSummaryText => _wudfGadgetAssetState switch
     {
@@ -641,6 +663,7 @@ public partial class EnvironmentViewModel
         OnPropertyChanged(nameof(WudfStatusBadgeColor));
         OnPropertyChanged(nameof(WudfStatusBadgeBgColor));
         OnPropertyChanged(nameof(WudfStatusBadgeBorderColor));
+        OnPropertyChanged(nameof(WudfFriendlySummaryText));
         OnPropertyChanged(nameof(WudfGadgetSummaryText));
         OnPropertyChanged(nameof(WudfHidOverGattSummaryText));
         OnPropertyChanged(nameof(WudfAssetGuidanceText));
@@ -652,6 +675,11 @@ public partial class EnvironmentViewModel
         OnPropertyChanged(nameof(CanReportUnknownHogpDll));
         OnPropertyChanged(nameof(UnknownHogpDllUploadStatusText));
         OnPropertyChanged(nameof(HasUnknownHogpDllUploadStatus));
+        bool needsAttention = WudfInjectionNeedsAttention;
+        if (needsAttention && !IsWudfTechnicalDetailsExpanded)
+        {
+            IsWudfTechnicalDetailsExpanded = true;
+        }
         OnPropertyChanged(nameof(WudfInjectionNeedsAttention));
         ReportUnknownHogpDllCommand.NotifyCanExecuteChanged();
     }

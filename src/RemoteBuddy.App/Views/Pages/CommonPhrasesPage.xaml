@@ -298,6 +298,7 @@
                     </StackPanel>
 
                     <ListBox ItemsSource="{Binding FilteredPhrases}"
+                             AutomationProperties.Name="{resources:Loc CommonPhrases_LibraryTitle}"
                              Background="Transparent" BorderThickness="0"
                              VirtualizingStackPanel.IsVirtualizing="True"
                              VirtualizingStackPanel.VirtualizationMode="Recycling"
@@ -400,9 +401,15 @@
                             <Button Foreground="White" Content="{resources:Loc CommonPhrases_SaveBtn}" Padding="16,8" Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}" Margin="0,0,8,6"
                                     IsEnabled="{Binding CanSave}" Command="{Binding SavePhraseCommand}"/>
                             <Button Style="{StaticResource DangerOutlineButtonStyle}"
-                                    Content="{resources:Loc CommonPhrases_DeleteBtn}" Padding="12,8" Margin="0,0,0,6"
+                                    Padding="12,8" Margin="0,0,0,6"
+                                    AutomationProperties.Name="{resources:Loc CommonPhrases_DeleteBtn}"
                                     Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibilityConverter}}"
-                                    Click="OnDeletePhraseClick"/>
+                                    Click="OnDeletePhraseClick">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{resources:Loc CommonPhrases_DeleteBtn}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
                         </WrapPanel>
 
                         <TextBlock Text="{resources:Loc CommonPhrases_LocalNote}"

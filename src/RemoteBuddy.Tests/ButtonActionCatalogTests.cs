@@ -437,4 +437,31 @@ public sealed class ButtonActionCatalogTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void FormatActionSummary_AvoidsDuplicatePageAbbreviationAndUsesCompactLabels()
+    {
+        string previous = RemoteBuddy.Core.Localization.AppLocalization.LanguageSetting;
+        try
+        {
+            var pageUp = new ConfiguredButtonAction { Action = ButtonAction.PageUp };
+            var pageDown = new ConfiguredButtonAction { Action = ButtonAction.PageDown };
+            var delete = new ConfiguredButtonAction { Action = ButtonAction.DeleteBackward };
+            var cycle = new ConfiguredButtonAction { Action = ButtonAction.CycleVoiceInputMode };
+
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.ChineseCode);
+            Assert.Equal("上一页 (PgUp)", ButtonActionCatalog.FormatActionSummary(RemoteButton.PageUp, ButtonTrigger.SingleClick, pageUp, pageUp, detailed: true));
+            Assert.Equal("下一页 (PgDn)", ButtonActionCatalog.FormatActionSummary(RemoteButton.PageDown, ButtonTrigger.SingleClick, pageDown, pageDown, detailed: true));
+            Assert.Equal("退格", ButtonActionCatalog.FormatActionSummary(RemoteButton.Delete, ButtonTrigger.SingleClick, delete, delete));
+            Assert.Equal("切换语音模式", ButtonActionCatalog.FormatActionSummary(RemoteButton.Mute, ButtonTrigger.LongPress, cycle, cycle));
+
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.EnglishCode);
+            Assert.Equal("Backspace", ButtonActionCatalog.FormatActionSummary(RemoteButton.Delete, ButtonTrigger.SingleClick, delete, delete));
+            Assert.Equal("Cycle Modes", ButtonActionCatalog.FormatActionSummary(RemoteButton.Mute, ButtonTrigger.LongPress, cycle, cycle));
+        }
+        finally
+        {
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(previous);
+        }
+    }
 }
