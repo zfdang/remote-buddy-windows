@@ -135,6 +135,7 @@
                                                               CommandParameter="{Binding}"/>
                                                     <Separator/>
                                                     <MenuItem Header="{resources:Loc Devices_Remove}"
+                                                              Foreground="{DynamicResource Palette_FF6666}"
                                                               Command="{Binding PlacementTarget.Tag.RemoveDeviceCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                               CommandParameter="{Binding}"/>
                                                 </ContextMenu>

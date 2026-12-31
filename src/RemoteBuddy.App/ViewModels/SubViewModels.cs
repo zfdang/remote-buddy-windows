@@ -860,6 +860,7 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
     public bool UsesUsbKeyboard => InputToolConfig.UsesUsbIp(SelectedTool);
 
     public bool HasModeCompatibilityWarning =>
+        (HasVoiceModes || !string.IsNullOrWhiteSpace(_config.Current.InputTool.Shortcut)) &&
         !VoiceInputToolCatalog.Get(SelectedTool).SupportsTriggerMode(EffectiveInputTool.TriggerMode);
 
     public string ModeCompatibilityWarningText => !HasModeCompatibilityWarning
@@ -990,7 +991,7 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
     {
         if (IsVoiceConfigurationBusy) return;
         var modes = _config.Current.VoiceInputModes;
-        if (modes.Entries.Count <= 1 || index < 0 || index >= modes.Entries.Count) return;
+        if (index < 0 || index >= modes.Entries.Count) return;
         var target = modes.Entries[index];
 
         bool confirmed;
@@ -1004,9 +1005,10 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         }
         else
         {
+            string messageKey = modes.Entries.Count == 1 ? "VoiceMode_RemoveDetail_Last" : "VoiceMode_RemoveDetail";
             confirmed = ModalConfirmationDialog.ConfirmWarning(
                 null,
-                AppLocalization.Format("VoiceMode_RemoveDetail", target.DisplayName),
+                AppLocalization.Format(messageKey, target.DisplayName),
                 AppLocalization.Get("VoiceMode_RemoveTitle"));
         }
 
@@ -1095,7 +1097,7 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
                 Index = i,
                 NumberBadgeText = (i + 1).ToString(),
                 IsActive = i == modes.ActiveIndex,
-                CanDelete = modes.Entries.Count > 1,
+                CanDelete = true,
                 IsInteractive = !busy,
                 DisplayName = entry.DisplayName,
                 CustomName = entry.Name,
@@ -1109,9 +1111,10 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         }
 
         var selected = SelectedTool;
+        bool hasConfiguredTool = HasVoiceModes || !string.IsNullOrWhiteSpace(_config.Current.InputTool.Shortcut);
         foreach (var definition in VoiceInputToolCatalog.All)
         {
-            bool isSelected = definition.Tool == selected;
+            bool isSelected = hasConfiguredTool && definition.Tool == selected;
             bool usesUsb = definition.Transport == VoiceShortcutTransport.UsbIpKeyboard;
             var card = new IntegrationToolCardViewModel
             {
@@ -1135,6 +1138,7 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
         RefreshVoiceModeShortcuts();
 
         OnPropertyChanged(nameof(HasVoiceModes));
+        OnPropertyChanged(nameof(VoiceModesHintText));
         OnPropertyChanged(nameof(IsVoiceConfigurationBusy));
         OnPropertyChanged(nameof(CanAddMode));
         OnPropertyChanged(nameof(SelectedTool));
@@ -1953,6 +1957,8 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             TargetInputTool effectiveTool = active?.Tool ?? tool.Tool;
             VoiceTriggerMode effectiveTrigger = active?.TriggerMode ?? tool.TriggerMode;
             string effectiveShortcut = active?.Shortcut ?? tool.Shortcut;
+            if (string.IsNullOrWhiteSpace(effectiveShortcut))
+                return AppLocalization.Get("VoiceMode_Empty");
             string toolName = effectiveTool switch
             {
                 TargetInputTool.WeChatInput => AppLocalization.Get("Integrations_WeChat_Title"),

@@ -472,6 +472,7 @@ public class OnboardingConnectionTests
         public void RaiseConnectionChanged(ulong address, bool connected, string name) =>
             ConnectionStatusChanged?.Invoke(address, connected, name);
         public void RaiseAudioLevel(ulong address, float level) => AudioLevelChanged?.Invoke(address, level);
+        public void RaiseVoiceSessionEnded(ulong address) => VoiceSessionEnded?.Invoke(address);
         public void StartScanning() { }
         public void StopScanning() { }
         public Task DiscoverPairedRemotesAsync() => Task.CompletedTask;
@@ -953,6 +954,301 @@ public class OnboardingConnectionTests
         finally
         {
             RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.ChineseCode);
+        }
+    }
+
+    [Fact]
+    public void DriverCheck_ReadinessIndicatorsAndRefreshHighlight_ReflectActualState()
+    {
+        var prevDriver = VirtualAudioAuditor.StatusOverride;
+        var prevOutput = VirtualAudioAuditor.CableOutputOverride;
+        try
+        {
+            VirtualAudioAuditor.StatusOverride = DriverReadinessStatus.Ready;
+            VirtualAudioAuditor.CableOutputOverride = CableOutputReadiness.Active;
+
+            using var manager = new FakeOnboardingBluetoothManager();
+            using var vm = new OnboardingViewModel(CreateConfig(), manager, WizardMode.Full)
+            {
+                IsAdministratorCheck = () => true
+            };
+            vm.NotifyAdminStatusChanged();
+
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.ChineseCode);
+            vm.RefreshLocalization();
+            Assert.True(vm.IsDriverCheckAdminReady);
+            Assert.True(vm.IsVbCableReady);
+            Assert.False(vm.HighlightDriverRefreshButton);
+            Assert.Equal(AppLocalization.Get("Env_Badge_Ready"), vm.DriverCheckAdminBadgeText);
+            Assert.Equal(AppLocalization.Get("Env_Badge_Ready"), vm.DriverCheckVbCableBadgeText);
+            Assert.Equal(AppLocalization.Get("Env_Driver_Desc_Ready"), vm.DriverCheckVbCableDescription);
+            Assert.DoesNotContain("✅", vm.DriverCheckVbCableDescription);
+            Assert.DoesNotContain("⚠️", vm.DriverCheckVbCableDescription);
+
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.EnglishCode);
+            vm.RefreshLocalization();
+            Assert.Equal(AppLocalization.Get("Env_Badge_Ready"), vm.DriverCheckAdminBadgeText);
+            Assert.Equal(AppLocalization.Get("Env_Badge_Ready"), vm.DriverCheckVbCableBadgeText);
+
+            // NotInstalled -> install button shown, refresh not highlighted.
+            vm.DriverStatus = DriverReadinessStatus.NotInstalled;
+            Assert.True(vm.CanInstallCable);
+            Assert.False(vm.HighlightDriverRefreshButton);
+            Assert.Equal(AppLocalization.Get("Env_Badge_NotInstalled"), vm.DriverCheckVbCableBadgeText);
+
+            // Ready + Disabled output -> refresh highlighted.
+            vm.DriverStatus = DriverReadinessStatus.Ready;
+            vm.CableOutputStatus = CableOutputReadiness.Disabled;
+            Assert.False(vm.IsVbCableReady);
+            Assert.False(vm.CanInstallCable);
+            Assert.True(vm.HighlightDriverRefreshButton);
+
+            // Ready + Unknown output -> refresh highlighted.
+            vm.CableOutputStatus = CableOutputReadiness.Unknown;
+            Assert.False(vm.IsVbCableReady);
+            Assert.False(vm.CanInstallCable);
+            Assert.True(vm.HighlightDriverRefreshButton);
+
+            // Non-admin -> admin card not ready.
+            vm.IsAdministratorCheck = () => false;
+            vm.NotifyAdminStatusChanged();
+            Assert.False(vm.IsDriverCheckAdminReady);
+            Assert.Equal(AppLocalization.Get("Env_Admin_Badge_User"), vm.DriverCheckAdminBadgeText);
+        }
+        finally
+        {
+            VirtualAudioAuditor.StatusOverride = prevDriver;
+            VirtualAudioAuditor.CableOutputOverride = prevOutput;
+            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.ChineseCode);
+        }
+    }
+
+    [Fact]
+    public async Task CanProceedToNextStep_MatchesValidationGatesAcrossAllSteps()
+    {
+        var prevDriver = VirtualAudioAuditor.StatusOverride;
+        var prevOutput = VirtualAudioAuditor.CableOutputOverride;
+        try
+        {
+            VirtualAudioAuditor.StatusOverride = DriverReadinessStatus.NotInstalled;
+            VirtualAudioAuditor.CableOutputOverride = CableOutputReadiness.Missing;
+
+            using var manager = new FakeOnboardingBluetoothManager();
+            using var vm = new OnboardingViewModel(CreateConfig(), manager, WizardMode.Full);
+            var changedProps = new List<string>();
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName != null) changedProps.Add(e.PropertyName);
+            };
+
+            // Step 1: DriverCheck
+            Assert.Equal(WizardStep.DriverCheck, vm.CurrentWizardStep);
+            Assert.False(vm.CanProceedToNextStep);
+
+            changedProps.Clear();
+            vm.DriverStatus = DriverReadinessStatus.Ready;
+            Assert.True(vm.CanProceedToNextStep);
+            Assert.Contains(nameof(OnboardingViewModel.CanProceedToNextStep), changedProps);
+
+            using var notReadyUsb = new UsbKeyboardDriverViewModel(() => false, () => { });
+            for (int i = 0; i < 50 && !notReadyUsb.NeedsAttention; i++)
+                await Task.Delay(20);
+            vm.UsbKeyboardDriver = notReadyUsb;
+            Assert.False(vm.CanProceedToNextStep);
+
+            using var readyUsb = new UsbKeyboardDriverViewModel(() => true, () => { },
+                load: () => new StubReadyUsbKeyboardSender(), activate: _ => true);
+            for (int i = 0; i < 50 && !readyUsb.IsReady; i++)
+                await Task.Delay(20);
+            Assert.True(readyUsb.IsReady);
+            vm.UsbKeyboardDriver = readyUsb;
+            Assert.True(vm.CanProceedToNextStep);
+
+            // Step 2: DeviceConnect
+            vm.CurrentStep = 2;
+            Assert.Equal(WizardStep.DeviceConnect, vm.CurrentWizardStep);
+            Assert.False(vm.CanProceedToNextStep);
+            vm.IsDeviceConnected = true;
+            Assert.True(vm.CanProceedToNextStep);
+
+            // Step 3: ButtonTest
+            vm.CurrentStep = 3;
+            Assert.Equal(WizardStep.ButtonTest, vm.CurrentWizardStep);
+            Assert.False(vm.CanProceedToNextStep);
+            vm.HasButtonTested = true;
+            Assert.True(vm.CanProceedToNextStep);
+
+            // Step 4: AudioTest
+            vm.CurrentStep = 4;
+            Assert.Equal(WizardStep.AudioTest, vm.CurrentWizardStep);
+            Assert.False(vm.CanProceedToNextStep);
+            vm.HasAudioTested = true;
+            Assert.True(vm.CanProceedToNextStep);
+
+            // Step 5: ImeConfig
+            vm.CurrentStep = 5;
+            Assert.Equal(WizardStep.ImeConfig, vm.CurrentWizardStep);
+            vm.SelectedTool = TargetInputTool.WeChatInput;
+            vm.TriggerMode = VoiceTriggerMode.HoldToTalk;
+            vm.ShortcutText = "Ctrl+F5";
+            Assert.True(vm.CanProceedToNextStep);
+
+            vm.ShortcutText = string.Empty;
+            Assert.False(vm.CanProceedToNextStep);
+            vm.ShortcutText = "Ctrl+F5";
+            Assert.True(vm.CanProceedToNextStep);
+
+            vm.SelectedTool = TargetInputTool.Typeless;
+            vm.TriggerMode = VoiceTriggerMode.HoldToTalk;
+            Assert.True(vm.IsTriggerModeIncompatible);
+            Assert.False(vm.CanProceedToNextStep);
+            vm.FixIncompatibleTriggerMode();
+            Assert.True(vm.CanProceedToNextStep);
+
+            // Step 6: TranscriptionVerify
+            vm.CurrentStep = 6;
+            Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
+            Assert.False(vm.CanProceedToNextStep);
+
+            var dev = new RemoteDevice { Id = "d1", BluetoothAddress = 0x1111, Name = "Test" };
+            vm.SelectedDevice = dev;
+            manager.ReadyAddresses.Add(dev.BluetoothAddress);
+
+            vm.BeginTranscriptionTrial();
+            vm.RecordVoiceShortcutDispatch(true);
+            manager.RaiseAudioLevel(dev.BluetoothAddress, 0.5f);
+            Assert.False(vm.CanProceedToNextStep);
+
+            manager.RaiseVoiceSessionEnded(dev.BluetoothAddress);
+            Assert.False(vm.CanProceedToNextStep);
+
+            vm.TranscriptionTestText = "hello";
+            Assert.False(vm.CanProceedToNextStep);
+
+            vm.IsTranscriptionVerified = true;
+            Assert.True(vm.CanProceedToNextStep);
+
+            // External confirmation path
+            vm.SelectedTool = TargetInputTool.Typeless;
+            vm.TranscriptionTestText = string.Empty;
+            vm.ConfirmExternalTranscription = true;
+            Assert.False(vm.CanProceedToNextStep);
+            vm.IsTranscriptionVerified = true;
+            Assert.True(vm.CanProceedToNextStep);
+
+            // Step 7: Complete
+            vm.CurrentStep = 7;
+            Assert.Equal(WizardStep.Complete, vm.CurrentWizardStep);
+            Assert.True(vm.CanProceedToNextStep);
+        }
+        finally
+        {
+            VirtualAudioAuditor.StatusOverride = prevDriver;
+            VirtualAudioAuditor.CableOutputOverride = prevOutput;
+        }
+    }
+
+    [Fact]
+    public void FullWizard_AppendsVoiceModeWhenUnderLimit_AndReplacesFifthWithFreshNameAndNotice()
+    {
+        var prevDriver = VirtualAudioAuditor.StatusOverride;
+        var prevOutput = VirtualAudioAuditor.CableOutputOverride;
+        string path = Path.Combine(Path.GetTempPath(), $"rb-full-wizard-modes-{Guid.NewGuid():N}.json");
+        try
+        {
+            VirtualAudioAuditor.StatusOverride = DriverReadinessStatus.Ready;
+            VirtualAudioAuditor.CableOutputOverride = CableOutputReadiness.Active;
+
+            var config = new ConfigService(path);
+            var device = new RemoteDevice { Id = "d1", BluetoothAddress = 0x1122, Name = "Test Remote" };
+            config.Update(cfg =>
+            {
+                cfg.Devices.Add(device);
+                cfg.SelectedDeviceId = device.Id;
+                cfg.VoiceInputModes.Save(new VoiceInputMode
+                {
+                    Tool = TargetInputTool.WeChatInput,
+                    TriggerMode = VoiceTriggerMode.HoldToTalk,
+                    Shortcut = "Ctrl+F5",
+                    Name = "模式一"
+                }, 0);
+                cfg.VoiceInputModes.Select(0);
+                cfg.SyncInputToolFromActiveVoiceMode();
+            });
+
+            using var manager = new FakeOnboardingBluetoothManager();
+            manager.ReadyAddresses.Add(device.BluetoothAddress);
+
+            // Under limit (1 mode) -> appends index 1 with no overwrite notice.
+            using (var appendVm = new OnboardingViewModel(config, manager, WizardMode.Full))
+            {
+                Assert.Equal(1, appendVm.TargetVoiceModeIndex);
+                Assert.False(appendVm.ShowFullWizardReplaceVoiceModeNotice);
+                Assert.Equal(string.Empty, appendVm.FullWizardReplaceVoiceModeNoticeText);
+                Assert.Equal(string.Empty, appendVm.CompletionVoiceModeAlias);
+                Assert.Equal(TargetInputTool.WeChatInput, appendVm.SelectedTool);
+
+                appendVm.ApplyPreset(nameof(TargetInputTool.DoubaoInput));
+                appendVm.Complete();
+                Assert.True(appendVm.IsCompleted);
+            }
+
+            Assert.Equal(2, config.Current.VoiceInputModes.Entries.Count);
+            Assert.Equal("模式一", config.Current.VoiceInputModes.Entries[0].Name);
+            Assert.Equal(TargetInputTool.DoubaoInput, config.Current.VoiceInputModes.Entries[1].Tool);
+            Assert.Equal(1, config.Current.VoiceInputModes.ActiveIndex);
+            Assert.Equal(TargetInputTool.DoubaoInput, config.Current.InputTool.Tool);
+
+            // Fill to limit (5 modes) where slot 5 has a custom name.
+            config.Update(cfg =>
+            {
+                cfg.VoiceInputModes.Save(new VoiceInputMode { Tool = TargetInputTool.WindowsDictation, TriggerMode = VoiceTriggerMode.ClickToToggle, Shortcut = "Win+H", Name = "模式三" }, 2);
+                cfg.VoiceInputModes.Save(new VoiceInputMode { Tool = TargetInputTool.WisprFlow, TriggerMode = VoiceTriggerMode.HoldToTalk, Shortcut = "Ctrl+Win", Name = "模式四" }, 3);
+                cfg.VoiceInputModes.Save(new VoiceInputMode { Tool = TargetInputTool.Typeless, TriggerMode = VoiceTriggerMode.ClickToToggle, Shortcut = "Ctrl+Alt+V", Name = "旧模式五" }, 4);
+                cfg.VoiceInputModes.Select(0);
+                cfg.SyncInputToolFromActiveVoiceMode();
+            });
+
+            using (var replaceVm = new OnboardingViewModel(config, manager, WizardMode.Full))
+            {
+                Assert.Equal(4, replaceVm.TargetVoiceModeIndex);
+                Assert.Equal(TargetInputTool.WeChatInput, replaceVm.SelectedTool);
+                Assert.Equal(string.Empty, replaceVm.CompletionVoiceModeAlias);
+                Assert.Equal(
+                    VoiceInputMode.DefaultName(TargetInputTool.WeChatInput, InputToolConfig.DefaultWeChatShortcut),
+                    replaceVm.CompletionVoiceModeDisplayName);
+                Assert.True(replaceVm.ShowFullWizardReplaceVoiceModeNotice);
+
+                AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+                replaceVm.RefreshLocalization();
+                Assert.Contains("旧模式五", replaceVm.FullWizardReplaceVoiceModeNoticeText);
+
+                AppLocalization.SetLanguage(AppLocalization.EnglishCode);
+                replaceVm.RefreshLocalization();
+                Assert.Contains("旧模式五", replaceVm.FullWizardReplaceVoiceModeNoticeText);
+
+                replaceVm.ApplyPreset(nameof(TargetInputTool.DoubaoInput));
+                replaceVm.Complete();
+                Assert.True(replaceVm.IsCompleted);
+            }
+
+            Assert.Equal(5, config.Current.VoiceInputModes.Entries.Count);
+            Assert.Equal("模式一", config.Current.VoiceInputModes.Entries[0].Name);
+            Assert.Equal(TargetInputTool.DoubaoInput, config.Current.VoiceInputModes.Entries[1].Tool);
+            Assert.Equal("模式三", config.Current.VoiceInputModes.Entries[2].Name);
+            Assert.Equal("模式四", config.Current.VoiceInputModes.Entries[3].Name);
+            Assert.Equal(TargetInputTool.DoubaoInput, config.Current.VoiceInputModes.Entries[4].Tool);
+            Assert.Equal(string.Empty, config.Current.VoiceInputModes.Entries[4].Name);
+            Assert.Equal(4, config.Current.VoiceInputModes.ActiveIndex);
+            Assert.Equal(TargetInputTool.DoubaoInput, config.Current.InputTool.Tool);
+        }
+        finally
+        {
+            VirtualAudioAuditor.StatusOverride = prevDriver;
+            VirtualAudioAuditor.CableOutputOverride = prevOutput;
+            AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }
     }
 

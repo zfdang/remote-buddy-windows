@@ -290,7 +290,7 @@ public sealed class DeviceCardTests
                         });
                     }
 
-                    // Single mode hides Delete and its Separator.
+                    // Single remaining mode remains deletable and keeps Delete and its Separator visible.
                     Assert.True(config.TryRemoveVoiceInputMode(1, out _, out _));
                     vm.Reload();
                     page.UpdateLayout();
@@ -300,9 +300,9 @@ public sealed class DeviceCardTests
                     InspectMenu(singleMenuButton, singleMenu =>
                     {
                         Assert.Same(singleMenuButton.DataContext, singleMenu.DataContext);
-                        Assert.False(Assert.IsType<VoiceInputModeCardViewModel>(singleMenu.DataContext).CanDelete);
-                        Assert.Equal(Visibility.Collapsed, Assert.IsType<Separator>(singleMenu.Items[2]).Visibility);
-                        Assert.Equal(Visibility.Collapsed, Assert.IsType<MenuItem>(singleMenu.Items[3]).Visibility);
+                        Assert.True(Assert.IsType<VoiceInputModeCardViewModel>(singleMenu.DataContext).CanDelete);
+                        Assert.Equal(Visibility.Visible, Assert.IsType<Separator>(singleMenu.Items[2]).Visibility);
+                        Assert.Equal(Visibility.Visible, Assert.IsType<MenuItem>(singleMenu.Items[3]).Visibility);
                     });
                 }
                 catch (Exception ex) { failure = ex; }

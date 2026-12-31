@@ -61,6 +61,15 @@ internal interface IAppComposerFocus
         Task.FromResult(AppFocusResult.ComposerUnavailable);
 }
 
+internal sealed class NoOpAppComposerFocus : IAppComposerFocus
+{
+    public static NoOpAppComposerFocus Instance { get; } = new();
+    public AppFocusTarget? Capture(RemoteBuddy.Core.Models.AppConfig config) => null;
+    public bool IsForeground(AppFocusTarget target) => false;
+    public Task<AppFocusResult> FocusAsync(AppFocusTarget target, Func<bool> isVoiceLive, CancellationToken cancellationToken) =>
+        Task.FromResult(AppFocusResult.ComposerUnavailable);
+}
+
 internal sealed partial class AppComposerFocus : IAppComposerFocus
 {
     internal static readonly TimeSpan FocusTimeout = TimeSpan.FromMilliseconds(350);

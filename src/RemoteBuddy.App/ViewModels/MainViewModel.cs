@@ -48,7 +48,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal const long SystemResumeCoalesceWindowMs = 2000;
     private const int DeviceArrivalDebounceMs = 60;
     private long _lastSystemResumeTickMs = long.MinValue / 2;
-    internal IAppComposerFocus AppComposerFocusForTest { get; set; } = new AppComposerFocus();
+    // Only the desktop host inspects live foreground windows; headless tests inject a fake IAppComposerFocus.
+    internal IAppComposerFocus AppComposerFocusForTest { get; set; } =
+        System.Windows.Application.Current is App ? new AppComposerFocus() : NoOpAppComposerFocus.Instance;
     private CancellationTokenSource? _pendingAppFocus;
     private readonly UsbKeyboardDriverViewModel _usbKeyboardDriver;
     private readonly SemaphoreSlim _usbIpCustomShortcutGate = new(1, 1);
@@ -1930,6 +1932,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private (bool Sent, string? FailureReason) SendVoiceShortcut(ActiveVoiceSession session)
     {
+        if (string.IsNullOrWhiteSpace(session.Shortcut))
+        {
+            string reason = AppLocalization.Get("VoiceMode_Empty");
+            AppLogger.Info($"Voice shortcut skipped: no shortcut configured (AppNative={session.IsAppNative}, addr=0x{session.DeviceAddress:X12})", "MainViewModel");
+            ActionFeedbackCenter.RecordFailure("voice_shortcut", AppLocalization.Get("Feedback_VoiceInput"), reason);
+            return (false, reason);
+        }
         bool hold = session.TriggerMode == VoiceTriggerMode.HoldToTalk;
         bool administrator = IsAdministratorForTest();
         var usbKeyboard = session.UsesUsbIp && administrator ? session.Keyboard : null;

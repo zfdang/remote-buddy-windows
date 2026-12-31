@@ -152,7 +152,7 @@ public sealed class VoiceInputModes : IEquatable<VoiceInputModes>
 
     public bool RemoveAt(int index)
     {
-        if (Entries.Count <= 1 || index < 0 || index >= Entries.Count) return false;
+        if (index < 0 || index >= Entries.Count) return false;
         Entries.RemoveAt(index);
         if (index < ActiveIndex) ActiveIndex--;
         if (ActiveIndex < 0 || ActiveIndex >= Entries.Count) ActiveIndex = 0;

@@ -117,6 +117,35 @@
                                 Visibility="{Binding ShowDriverCheckAdminRestart, Converter={StaticResource BoolToVisibilityConverter}}"/>
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <Border Width="20" Height="20" CornerRadius="10" Margin="0,0,8,0" VerticalAlignment="Center">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="{Binding DriverCheckAdminBadgeBgColor, Converter={StaticResource ThemeBrushConverter}}"/>
+                                            <Setter Property="BorderBrush" Value="{Binding DriverCheckAdminBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}"/>
+                                            <Setter Property="BorderThickness" Value="1.2"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsDriverCheckAdminReady}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource Palette_00CC66}"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_00CC66}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="!"/>
+                                                <Setter Property="Foreground" Value="{Binding DriverCheckAdminBadgeColor, Converter={StaticResource ThemeBrushConverter}}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsDriverCheckAdminReady}" Value="True">
+                                                        <Setter Property="Text" Value="✓"/>
+                                                        <Setter Property="Foreground" Value="White"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Border>
                                 <TextBlock Text="{resources:Loc Onboarding_Step2_AdminCardTitle}" FontWeight="SemiBold" FontSize="14"
                                            Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
                                 <Border Background="{Binding DriverCheckAdminBadgeBgColor, Converter={StaticResource ThemeBrushConverter}}"
@@ -127,29 +156,95 @@
                                                FontSize="11" FontWeight="SemiBold"/>
                                 </Border>
                             </StackPanel>
-                            <TextBlock Text="{Binding DriverCheckAdminDescription}" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                            <TextBlock Text="{Binding DriverCheckFridaStatusText}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding DriverCheckAdminDescription}" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="28,0,0,4"/>
+                            <TextBlock Text="{Binding DriverCheckFridaStatusText}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="28,0,0,0"/>
                         </StackPanel>
                     </DockPanel>
                 </Border>
 
                 <keyboard:UsbKeyboardStatus DataContext="{Binding UsbKeyboardDriver}"/>
-                <TextBlock Text="{resources:Loc Onboarding_Step2_Desc}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,16"/>
-                
-                <Border Background="{DynamicResource CardBackgroundBrush}" Padding="16" CornerRadius="6" Margin="0,0,0,16">
+
+                <!-- VB-CABLE Virtual Microphone Card -->
+                <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" Padding="16" CornerRadius="6" Margin="0,0,0,14">
                     <StackPanel>
-                        <TextBlock Text="{Binding DriverStatusMessage}" FontSize="14" Foreground="{DynamicResource Palette_FFF}" TextWrapping="Wrap" Margin="0,0,0,14"/>
-                        <StackPanel Orientation="Horizontal">
-                            <Button Foreground="White" Content="{resources:Loc Onboarding_Step2_Refresh}" Margin="0,0,10,0" Padding="14,6" Background="{DynamicResource Palette_007ACC}" Command="{Binding RefreshDriverStatusCommand}"/>
-                            <Button Content="{resources:Loc Env_Driver_Install}" Margin="0,0,10,0" Padding="14,6" Command="{Binding InstallCableCommand}"
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <Border Width="20" Height="20" CornerRadius="10" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{Binding DriverCheckVbCableBadgeBgColor, Converter={StaticResource ThemeBrushConverter}}"/>
+                                        <Setter Property="BorderBrush" Value="{Binding DriverCheckVbCableBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}"/>
+                                        <Setter Property="BorderThickness" Value="1.2"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsVbCableReady}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource Palette_00CC66}"/>
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Palette_00CC66}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Text" Value="!"/>
+                                            <Setter Property="Foreground" Value="{Binding DriverCheckVbCableBadgeColor, Converter={StaticResource ThemeBrushConverter}}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsVbCableReady}" Value="True">
+                                                    <Setter Property="Text" Value="✓"/>
+                                                    <Setter Property="Foreground" Value="White"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Border>
+                            <TextBlock Text="{resources:Loc Env_Driver_Title}" FontWeight="SemiBold" FontSize="14"
+                                       Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                            <Border Background="{Binding DriverCheckVbCableBadgeBgColor, Converter={StaticResource ThemeBrushConverter}}"
+                                    BorderBrush="{Binding DriverCheckVbCableBadgeBorderColor, Converter={StaticResource ThemeBrushConverter}}"
+                                    BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding DriverCheckVbCableBadgeText}"
+                                           Foreground="{Binding DriverCheckVbCableBadgeColor, Converter={StaticResource ThemeBrushConverter}}"
+                                           FontSize="11" FontWeight="SemiBold"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="{Binding DriverCheckVbCableDescription}" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="28,0,0,4"/>
+                        <TextBlock Text="{resources:Loc Onboarding_Step2_Desc}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="28,0,0,12"/>
+                        <StackPanel Orientation="Horizontal" Margin="28,0,0,0">
+                            <Button Content="{resources:Loc Onboarding_Step2_Refresh}" Margin="0,0,10,0" Padding="14,6" Command="{Binding RefreshDriverStatusCommand}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HighlightDriverRefreshButton}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource Palette_007ACC}"/>
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Palette_0098FF}"/>
+                                                <Setter Property="Foreground" Value="White"/>
+                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                            </DataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding HighlightDriverRefreshButton}" Value="True"/>
+                                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Background" Value="{DynamicResource Palette_0098FF}"/>
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Palette_0098FF}"/>
+                                                <Setter Property="Foreground" Value="White"/>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="{resources:Loc Env_Driver_Install}" Margin="0,0,10,0" Padding="14,6"
+                                    Background="{DynamicResource Palette_007ACC}" BorderBrush="{DynamicResource Palette_0098FF}"
+                                    Foreground="White" FontWeight="SemiBold"
+                                    Command="{Binding InstallCableCommand}"
                                     Visibility="{Binding CanInstallCable, Converter={StaticResource BoolToVisibilityConverter}}"/>
                             <Button Content="{resources:Loc Onboarding_Step2_TestLoopback}" Padding="14,6"
                                     Command="{Binding TestCableLoopbackCommand}"/>
                         </StackPanel>
-                        <TextBlock Text="{Binding CableInstallMessage}" Margin="0,10,0,0" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding CableInstallMessage}" Margin="28,10,0,0" TextWrapping="Wrap"
                                    Foreground="{DynamicResource SecondaryTextBrush}"
                                    Visibility="{Binding CableInstallMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
-                        <TextBlock Text="{Binding CableLoopbackMessage}" Margin="0,10,0,0" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding CableLoopbackMessage}" Margin="28,10,0,0" TextWrapping="Wrap"
                                    Foreground="{DynamicResource SecondaryTextBrush}" AutomationProperties.LiveSetting="Polite"
                                    Visibility="{Binding CableLoopbackMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
                     </StackPanel>
@@ -893,6 +988,19 @@
                             <TextBlock Grid.Row="2" Text="{resources:Loc Onboarding_Step_Int_1}" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,16,0"/>
                             <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedToolDisplayName}" FontSize="13" Foreground="{DynamicResource PrimaryTextBrush}" HorizontalAlignment="Right"/>
                         </Grid>
+                        <Border Background="{DynamicResource Palette_2B1D00}"
+                                BorderBrush="{DynamicResource Palette_B87A28}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="12,8"
+                                Margin="0,12,0,0"
+                                Visibility="{Binding ShowFullWizardReplaceVoiceModeNotice, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="{Binding FullWizardReplaceVoiceModeNoticeText}"
+                                       FontSize="12.5"
+                                       Foreground="{DynamicResource Palette_FFB347}"
+                                       TextWrapping="Wrap"
+                                       LineHeight="17"/>
+                        </Border>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
@@ -920,7 +1028,44 @@
                             <ComboBoxItem Content="{resources:Loc Language_EnUS}" Tag="en-US"/>
                         </ComboBox>
                     </StackPanel>
-                    <Button Foreground="White" Content="{Binding NextButtonText}" DockPanel.Dock="Right" MinWidth="120" Padding="14,6" Background="{DynamicResource Palette_007ACC}" Command="{Binding NextStepCommand}"/>
+                    <Button Content="{Binding NextButtonText}" DockPanel.Dock="Right" MinWidth="120" Padding="14,6" Command="{Binding NextStepCommand}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                <Setter Property="Background" Value="{DynamicResource Palette_3E3E42}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource BorderColorBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                <Setter Property="Opacity" Value="0.65"/>
+                                <Style.Triggers>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding CanProceedToNextStep}" Value="False"/>
+                                            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Background" Value="{DynamicResource Palette_3E3E42}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Palette_555555}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                        <Setter Property="Opacity" Value="0.85"/>
+                                    </MultiDataTrigger>
+                                    <DataTrigger Binding="{Binding CanProceedToNextStep}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource Palette_007ACC}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Palette_0098FF}"/>
+                                        <Setter Property="Foreground" Value="White"/>
+                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                        <Setter Property="Opacity" Value="1"/>
+                                    </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding CanProceedToNextStep}" Value="True"/>
+                                            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Background" Value="{DynamicResource Palette_0098FF}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Palette_0098FF}"/>
+                                        <Setter Property="Foreground" Value="White"/>
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                     <Button Content="{resources:Loc Onboarding_SkipSetup}" DockPanel.Dock="Right" Margin="0,0,8,0" Padding="12,6"
                             Command="{Binding SkipSetupCommand}"
                             Visibility="{Binding CanSkipSetup, Converter={StaticResource BoolToVisibilityConverter}}"/>
