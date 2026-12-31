@@ -438,11 +438,11 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             AppLogger.Info($"Device object obtained: '{device.Name}' ({device.DeviceId}), status: {device.ConnectionStatus}", "BluetoothManager");
 
             var detectedDefinition = RemoteCatalog.Get(RemoteCatalog.DetectModelTypeByName(device.Name));
-            // "TV BLE Remote" is generic. Verify the paired HID identity before
-            // publishing a button-only connection, without opening an ATVV session.
+            var information = new RemoteDeviceInformation(bluetoothAddress);
+            // "TV BLE Remote" is generic. Verify identity before starting ATVV.
             if (detectedDefinition.ModelType == RemoteModelType.OnnVoiceRemote)
             {
-                var info = await ReadDeviceInformationAsync(device, new RemoteDeviceInformation(bluetoothAddress),
+                var info = await ReadDeviceInformationAsync(device, information,
                     pnpOnly: true, cancellationToken: handshakeToken, cacheMode: BluetoothCacheMode.Uncached).ConfigureAwait(false);
                 if (info.PnpId == null && Input.HidDeviceReader.FindBestDevice(bluetoothAddress) is
                     { VendorId: ushort vid, ProductId: ushort pid })
@@ -461,7 +461,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     Disconnect(AppLocalization.Get(error), expectedConnectionGeneration: targetConnGen, reportAttemptFailure: true);
                     return false;
                 }
-                return await FinishConnectionAsync(device, detectedDefinition.ModelType, info).ConfigureAwait(false);
+                information = info;
             }
 
             // Discover Service
@@ -588,7 +588,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 control.ValueChanged += OnControlValueChanged;
             }
 
-            var information = new RemoteDeviceInformation(bluetoothAddress);
             if (requiresPnpVersion)
             {
                 // Read the protocol-critical version before accepting voice events. Other
@@ -748,7 +747,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 capabilities = negotiation.Capabilities;
                 if (capabilities == null)
                 {
-                    AppLogger.Warn($"ATVV capabilities negotiation timed out or failed 16kHz validation after {negotiation.RetryAttemptsSent} retries", "BluetoothManager");
+                    AppLogger.Warn($"ATVV capabilities negotiation timed out or failed codec validation after {negotiation.RetryAttemptsSent} retries", "BluetoothManager");
                     CleanupAttempt();
                     ConnectionStatusChanged?.Invoke(bluetoothAddress, false, AppLocalization.Get("Platform_Ble_CapsTimeout"));
                     return false;
@@ -3086,8 +3085,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 lock (_stateLock)
                 {
                     if (capturedConnGen != _connectionGeneration) return;
-                    // 8 kHz codec 0x01 is valid for ZTKA-IR57; the pipeline upsamples to 16 kHz.
-                    if (caps is not null && ATVVProtocol.AcceptsCapabilities(caps))
+                    // 8 kHz codec 0x01 is valid for Onn and ZTKA-IR57; the pipeline upsamples to 16 kHz.
+                    if (caps is not null && ATVVProtocol.AcceptsCapabilities(caps, _cachedConnectedDefinition.ModelType))
                     {
                         _capabilities = caps;
                         _frameSize = caps.FrameSize;

@@ -776,7 +776,8 @@ public class ConfigService
         out RemoteDevice? savedDevice,
         string? customNameOverride = null,
         int? voiceModeIndex = null,
-        string? voiceModeName = null)
+        string? voiceModeName = null,
+        bool activateSavedVoiceMode = false)
     {
         bool saved;
         bool saveFailureChanged;
@@ -800,6 +801,11 @@ public class ConfigService
                     Shortcut = tool.Shortcut,
                     Name = name ?? string.Empty
                 }, targetIndex)) return false;
+
+                if (activateSavedVoiceMode)
+                {
+                    modes.Select(targetIndex);
+                }
 
                 draft.SyncInputToolFromActiveVoiceMode();
             }
@@ -876,11 +882,19 @@ public class ConfigService
                 return false;
             }
             draft.SyncInputToolFromActiveVoiceMode();
+            if (draft.VoiceInputModes.Active == null)
+            {
+                draft.InputTool.Shortcut = string.Empty;
+            }
             saved = SaveLocked(out saveFailureChanged, CreateSnapshot(draft));
             if (saved)
             {
                 Current.VoiceInputModes.RemoveAt(index);
                 Current.SyncInputToolFromActiveVoiceMode();
+                if (Current.VoiceInputModes.Active == null)
+                {
+                    Current.InputTool.Shortcut = string.Empty;
+                }
                 activeMode = Current.VoiceInputModes.Active?.Clone();
             }
             else

@@ -51,9 +51,12 @@ public class VoiceInputModesTests
         Assert.Equal(0, modes.ActiveIndex);
         Assert.Equal(TargetInputTool.DoubaoInput, modes.Active?.Tool);
 
-        // The final remaining mode cannot be removed.
+        // The final remaining mode can also be removed.
+        Assert.True(modes.RemoveAt(0));
+        Assert.Empty(modes.Entries);
+        Assert.Null(modes.Active);
+        Assert.Equal(0, modes.ActiveIndex);
         Assert.False(modes.RemoveAt(0));
-        Assert.Single(modes.Entries);
     }
 
     [Fact]

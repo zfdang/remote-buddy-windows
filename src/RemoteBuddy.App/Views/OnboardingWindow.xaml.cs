@@ -120,6 +120,8 @@ public partial class OnboardingWindow : Window
         };
         permissions.SetResourceReference(BackgroundProperty, "PrimaryBackgroundBrush");
         permissions.ShowDialog();
+        if (IsLoaded && DataContext is OnboardingViewModel vm)
+            vm.RefreshDriverStatus();
     }
 
     private void OnOpenNewRemoteProbeClick(object sender, RoutedEventArgs e)
@@ -249,7 +251,8 @@ public partial class OnboardingWindow : Window
 
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(OnboardingViewModel.CurrentStep) && sender is OnboardingViewModel vm)
+        if (e.PropertyName is nameof(OnboardingViewModel.CurrentStep) or nameof(OnboardingViewModel.CurrentWizardStep) &&
+            sender is OnboardingViewModel vm)
         {
             UpdatePanels(vm.CurrentWizardStep);
         }
@@ -260,7 +263,6 @@ public partial class OnboardingWindow : Window
 
     private void UpdatePanels(WizardStep step)
     {
-        Step1Panel.Visibility = step == WizardStep.Welcome ? Visibility.Visible : Visibility.Collapsed;
         Step2Panel.Visibility = step == WizardStep.DriverCheck ? Visibility.Visible : Visibility.Collapsed;
         Step3Panel.Visibility = step == WizardStep.DeviceConnect ? Visibility.Visible : Visibility.Collapsed;
         Step4Panel.Visibility = step == WizardStep.ButtonTest ? Visibility.Visible : Visibility.Collapsed;

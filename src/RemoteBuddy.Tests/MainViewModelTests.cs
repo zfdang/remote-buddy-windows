@@ -2617,28 +2617,30 @@ public class MainViewModelTests
     }
 
     [Fact]
-    public void VoiceSession_WhenSendInputFails_StopsOnlyThatSession()
+    public async Task VoiceSession_WhenSendInputFails_StopsOnlyThatSession()
     {
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-voice-failure-{Guid.NewGuid():N}.json"));
         var bluetooth = new TestBluetoothManager();
         var fakeUsb = new FakeUsbKeyboardSender { NextResult = false };
-        using var vm = new MainViewModel(config, bluetooth)
+        using var vm = new MainViewModel(config, bluetooth, executeMapping: null,
+            loadUsbKeyboard: () => fakeUsb, activateUsbKeyboard: _ => true, isAdministrator: () => true)
         {
-            IsAdministratorForTest = () => true,
-            UsbKeyboardForTest = fakeUsb
+            AppComposerFocusForTest = new FakeAppComposerFocus { FocusEnabled = false }
         };
+        await vm.EnvironmentVm.UsbKeyboardDriver!.PendingOperation;
 
         bluetooth.RaiseVoiceSessionStarted(1);
-        Assert.Equal(1, bluetooth.StopVoiceSessionCount);
+        Assert.True(SpinWait.SpinUntil(() => bluetooth.StopVoiceSessionCount == 1, TimeSpan.FromSeconds(2)));
         Assert.False(bluetooth.IsStreaming);
         bluetooth.RaiseVoiceSessionEnded(1);
         Assert.Empty(fakeUsb.UpCalls);
 
         fakeUsb.NextResult = true;
         bluetooth.RaiseVoiceSessionStarted(2);
+        Assert.True(SpinWait.SpinUntil(() => fakeUsb.DownCalls.Count == 2, TimeSpan.FromSeconds(2)));
         Assert.Equal(1, bluetooth.StopVoiceSessionCount);
         bluetooth.RaiseVoiceSessionEnded(2);
-        Assert.Single(fakeUsb.UpCalls);
+        Assert.True(SpinWait.SpinUntil(() => fakeUsb.UpCalls.Count == 1, TimeSpan.FromSeconds(2)));
     }
 
     [Fact]

@@ -147,12 +147,8 @@ public class HidDeviceReaderTests
         Assert.True(vmDeviceOnly.HasButtonTested);
         Assert.Contains("确认键", vmDeviceOnly.LastPressedButtonName);
 
-        // 2. Full mode: ButtonTest is Step 4
+        // 2. Full mode: DriverCheck is Step 1, ButtonTest is Step 3
         var vmFull = new OnboardingViewModel(config, mockBt, WizardMode.Full);
-        Assert.Equal(WizardStep.Welcome, vmFull.CurrentWizardStep);
-
-        // Advance to Step 4
-        vmFull.NextStep(); // Step 2: DriverCheck
         Assert.Equal(WizardStep.DriverCheck, vmFull.CurrentWizardStep);
 
         try
@@ -164,10 +160,10 @@ public class HidDeviceReaderTests
             Assert.Equal(WizardStep.DriverCheck, vmFull.CurrentWizardStep);
             Assert.False(string.IsNullOrEmpty(vmFull.ValidationError));
 
-            // When driver becomes ready, NextStep() advances to Step 3 (DeviceConnect)
+            // When driver becomes ready, NextStep() advances to Step 2 (DeviceConnect)
             VirtualAudioAuditor.StatusOverride = DriverReadinessStatus.Ready;
             vmFull.DriverStatus = DriverReadinessStatus.Ready;
-            vmFull.NextStep(); // Step 3: DeviceConnect
+            vmFull.NextStep(); // Step 2: DeviceConnect
             Assert.Equal(WizardStep.DeviceConnect, vmFull.CurrentWizardStep);
             Assert.Empty(vmFull.ValidationError);
         }
@@ -180,10 +176,10 @@ public class HidDeviceReaderTests
         mockBt.IsConnected = true;
         vmFull.SelectedDevice = new RemoteDevice { Id = "TEST2", Name = "Test Remote 2", BluetoothAddress = 0xCCDD };
         mockBt.RaiseConnectionStatusChanged(true, "Test Remote 2", 0xCCDD);
-        vmFull.NextStep(); // Step 4: ButtonTest
+        vmFull.NextStep(); // Step 3: ButtonTest
 
         Assert.Equal(WizardStep.ButtonTest, vmFull.CurrentWizardStep);
-        Assert.Equal(4, vmFull.CurrentStep);
+        Assert.Equal(3, vmFull.CurrentStep);
         Assert.False(vmFull.HasButtonTested);
 
         vmFull.NotifyButtonPressed(RemoteButton.Up, 0xCCDD);

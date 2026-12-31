@@ -4,6 +4,7 @@
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Remotes;
+using RemoteBuddy.Core.Protocols;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
@@ -55,12 +56,28 @@ public class OnnVoiceRemoteTests
     }
 
     [Fact]
+    public void BasicVoiceUsesSharedAtvvCodecAndVersionedCommands()
+    {
+        var caps = Assert.IsType<ATVVCapabilities>(ATVVProtocol.ParseCapabilities([0x0B, 0, 4, 0, 1, 0, 0x86, 0, 0x14]));
+        Assert.True(ATVVProtocol.AcceptsCapabilities(caps, Model));
+        Assert.False(ATVVProtocol.AcceptsCapabilities(caps));
+        Assert.False(ATVVProtocol.AcceptsCapabilities(caps with { ReportedFrameSize = 120 }, Model));
+        Assert.True(ATVVProtocol.AcceptsCapabilities(caps with { Version = 0x0100 }, Model));
+        Assert.Equal(8000.0, caps.SampleRate);
+        Assert.Equal(ATVVFrameFormat.InBandSixByteHeader, caps.FrameFormat);
+        Assert.True(ATVVProtocol.ParseAudioStart([4], out _, out byte codec, out _, caps.SelectedCodec));
+        Assert.Equal(new byte[] { 0x0C, 0, 1 }, ATVVProtocol.BuildMicrophoneOpen(caps.Version, codec));
+        Assert.Equal(new byte[] { 0x0D }, ATVVProtocol.BuildMicrophoneClose(0, caps.Version));
+        Assert.True(Remote.Capabilities.StopsOnSecondPressAudioStart);
+    }
+
+    [Fact]
     public void VoiceReplacesHeldButtonAndNonConsumerPacketsDoNotReleaseIt()
     {
         var voice = Remote.DecodeHidReport([1, 0x21, 2, 0]);
-        Assert.False(voice.VoiceHoldPressed);
+        Assert.True(voice.VoiceHoldPressed);
         Assert.Empty(voice.Buttons);
-        Assert.False(Remote.IsSpecialVoiceSearchHidReport([0x21, 2, 0]));
+        Assert.True(Remote.IsSpecialVoiceSearchHidReport([0x21, 2, 0]));
         var released = Remote.DecodeHidReport([1, 0, 0, 0]);
         Assert.True(released.Recognized);
         Assert.False(released.VoiceHoldPressed);

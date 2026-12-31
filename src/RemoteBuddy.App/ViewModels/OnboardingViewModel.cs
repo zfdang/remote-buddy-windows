@@ -31,7 +31,6 @@ public enum WizardMode
 
 public enum WizardStep
 {
-    Welcome,
     DriverCheck,
     DeviceConnect,
     ButtonTest,
@@ -40,6 +39,26 @@ public enum WizardStep
     TranscriptionVerify,
     Complete
 }
+
+public sealed record WizardStepIndicatorViewModel(
+    int Number,
+    string Label,
+    bool IsCurrent,
+    bool IsCompleted,
+    bool IsLast)
+{
+    public string BadgeText => IsCompleted ? "✓" : Number.ToString();
+}
+
+public sealed record PairingGuideModelItemViewModel(
+    RemoteModelType ModelType,
+    string ShortName,
+    string DisplayName,
+    string IllustrationPath,
+    string PairingInstruction,
+    string CapabilityBadge,
+    bool IsBasicVoice,
+    bool IsSelected);
 
 public sealed record VoiceShortcutOption(string Label, string Value, bool IsCustom = false);
 
@@ -116,8 +135,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private readonly ConfigService _config;
     private readonly IBluetoothManager _bt;
 
-    private readonly WizardStep[] _standardSteps;
-    private WizardStep[] _activeSteps;
+    private readonly WizardStep[] _activeSteps;
 
     private readonly Action<RemoteDevice> _onDeviceDiscovered;
     private readonly Action<ulong, bool, string> _onConnectionChanged;
@@ -138,6 +156,105 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public string StepProgressText => AppLocalization.Format("Onboarding_Progress", CurrentStep, TotalSteps);
 
+    public IReadOnlyList<WizardStepIndicatorViewModel> StepItems { get; private set; } = [];
+
+    public double StepProgressFraction => TotalSteps <= 0 ? 0 : (double)CurrentStep / TotalSteps;
+
+    public bool ShowFooterLanguageSelector => Mode == WizardMode.Full && CurrentStep == 1;
+
+    public bool ShowPreviousButton => !ShowFooterLanguageSelector;
+
+    public ObservableCollection<PairingGuideModelItemViewModel> PairingGuideModels { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedPairingGuide))]
+    private RemoteModelType _selectedPairingGuideModel = RemoteModelType.GoogleG9N9N;
+
+    public PairingGuideModelItemViewModel? SelectedPairingGuide =>
+        PairingGuideModels.FirstOrDefault(m => m.ModelType == SelectedPairingGuideModel) ??
+        PairingGuideModels.FirstOrDefault();
+
+    partial void OnSelectedPairingGuideModelChanged(RemoteModelType value) => RefreshPairingGuideModels();
+
+    [RelayCommand]
+    private void SelectPairingGuideModel(RemoteModelType modelType) => SelectedPairingGuideModel = modelType;
+
+    private static readonly (RemoteModelType Model, string ShortKey, string PairKey, bool IsBasicVoice)[] PairingGuideSpecs =
+    [
+        (RemoteModelType.GoogleG9N9N, "Onboarding_Step3_ModelShort_G9N9N", "Onboarding_Step3_PairG9N9N", false),
+        (RemoteModelType.G10SProBT, "Onboarding_Step3_ModelShort_G10S", "Onboarding_Step3_PairG10S", false),
+        (RemoteModelType.XiaomiRC003, "Onboarding_Step3_ModelShort_Xiaomi", "Onboarding_Step3_PairXiaomi", false),
+        (RemoteModelType.OnnVoiceRemote, "Onboarding_Step3_ModelShort_Onn", "Onboarding_Step3_PairOnn", true),
+        (RemoteModelType.T1Remote, "Onboarding_Step3_ModelShort_T1", "Onboarding_Step3_PairT1", false),
+        (RemoteModelType.GoogleGY3LE, "Onboarding_Step3_ModelShort_GY3LE", "Onboarding_Step3_PairGY3LE", false)
+    ];
+
+    private void SyncPairingGuideModelFromDevice(RemoteDevice? value)
+    {
+        if (value == null || value.ModelType == RemoteModelType.Unknown) return;
+        var guideModel = value.ModelType switch
+        {
+            RemoteModelType.XiaomiRC001 => RemoteModelType.XiaomiRC003,
+            RemoteModelType.GoogleZTKAIR57 => RemoteModelType.GoogleG9N9N,
+            _ => value.ModelType
+        };
+        if (PairingGuideSpecs.Any(s => s.Model == guideModel))
+        {
+            SelectedPairingGuideModel = guideModel;
+        }
+    }
+
+    private void RefreshPairingGuideModels()
+    {
+        string voiceAndButtonsBadge = AppLocalization.Get("Onboarding_Step3_Cap_VoiceAndButtons");
+        string basicVoiceBadge = AppLocalization.Get("Onboarding_Step3_Cap_BasicVoice");
+
+        PairingGuideModels.Clear();
+        foreach (var (model, shortKey, pairKey, isBasicVoice) in PairingGuideSpecs)
+        {
+            var def = RemoteCatalog.Get(model);
+            PairingGuideModels.Add(new PairingGuideModelItemViewModel(
+                ModelType: model,
+                ShortName: AppLocalization.Get(shortKey),
+                DisplayName: def.GetDisplayName(),
+                IllustrationPath: def.IllustrationResourcePath,
+                PairingInstruction: AppLocalization.Get(pairKey),
+                CapabilityBadge: isBasicVoice ? basicVoiceBadge : voiceAndButtonsBadge,
+                IsBasicVoice: isBasicVoice,
+                IsSelected: model == SelectedPairingGuideModel));
+        }
+
+        OnPropertyChanged(nameof(SelectedPairingGuide));
+    }
+
+    private void RebuildStepItems()
+    {
+        var items = new WizardStepIndicatorViewModel[_activeSteps.Length];
+        int currentIndex = Math.Clamp(CurrentStep - 1, 0, _activeSteps.Length - 1);
+        for (int i = 0; i < _activeSteps.Length; i++)
+        {
+            string labelKey = _activeSteps[i] switch
+            {
+                WizardStep.DriverCheck => "Onboarding_Stepper_DriverCheck",
+                WizardStep.DeviceConnect => "Onboarding_Stepper_DeviceConnect",
+                WizardStep.ButtonTest => "Onboarding_Stepper_ButtonTest",
+                WizardStep.AudioTest => "Onboarding_Stepper_AudioTest",
+                WizardStep.ImeConfig => "Onboarding_Stepper_ImeConfig",
+                WizardStep.TranscriptionVerify => "Onboarding_Stepper_TranscriptionVerify",
+                _ => "Onboarding_Stepper_Complete"
+            };
+            items[i] = new WizardStepIndicatorViewModel(
+                Number: i + 1,
+                Label: AppLocalization.Get(labelKey),
+                IsCurrent: i == currentIndex,
+                IsCompleted: i < currentIndex,
+                IsLast: i == _activeSteps.Length - 1);
+        }
+        StepItems = items;
+        OnPropertyChanged(nameof(StepItems));
+        OnPropertyChanged(nameof(StepProgressFraction));
+    }
+
     public bool IsCompleted { get; private set; } = false;
 
     public string CompleteSummaryTitle => Mode switch
@@ -149,7 +266,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public string CompleteSummaryDescription => Mode switch
     {
-        WizardMode.Full when SelectedDevice?.IsOnn == true => AppLocalization.Get("Devices_Guide_Onn_1"),
         WizardMode.DeviceOnly => SelectedDevice != null
             ? AppLocalization.Format("Onboarding_CompleteDesc_DeviceNamed", CompletionRemoteDisplayName)
             : AppLocalization.Get("Onboarding_CompleteDesc_Device"),
@@ -165,7 +281,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public string CompletionRemoteModelName => SelectedDevice?.ModelDisplayName ?? string.Empty;
 
-    public bool HasCompletionVoiceMode => Mode == WizardMode.Integration || (Mode == WizardMode.Full && SelectedDevice?.IsOnn != true);
+    public bool HasCompletionVoiceMode => Mode != WizardMode.DeviceOnly;
 
     public string CompletionVoiceModeAlias => _pendingVoiceModeName;
 
@@ -173,6 +289,19 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public string CompletionVoiceModeDisplayName =>
         RemoteDeviceNamePolicy.NormalizeAlias(_pendingVoiceModeName) ?? CompletionVoiceModeDefaultName;
+
+    public bool ShowFullWizardReplaceVoiceModeNotice =>
+        Mode == WizardMode.Full &&
+        TargetVoiceModeIndex == VoiceInputModes.Limit - 1 &&
+        _config.Current.VoiceInputModes.Entries.Count >= VoiceInputModes.Limit;
+
+    public string FullWizardReplaceVoiceModeNoticeText =>
+        ShowFullWizardReplaceVoiceModeNotice
+            ? AppLocalization.Format(
+                "Onboarding_Complete_ReplaceLastVoiceModeNotice",
+                VoiceInputModes.Limit,
+                _config.Current.VoiceInputModes.Entries[VoiceInputModes.Limit - 1].DisplayName)
+            : string.Empty;
 
     public string EditCompletionVoiceModeNameAccessibilityName =>
         AppLocalization.Get("VoiceMode_EditName");
@@ -204,6 +333,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CompletionVoiceModeDefaultName));
         OnPropertyChanged(nameof(CompletionVoiceModeDisplayName));
         OnPropertyChanged(nameof(EditCompletionVoiceModeNameAccessibilityName));
+        OnPropertyChanged(nameof(ShowFullWizardReplaceVoiceModeNotice));
+        OnPropertyChanged(nameof(FullWizardReplaceVoiceModeNoticeText));
     }
 
     public string CompletionRemoteAlias => _pendingSelectedDeviceAlias;
@@ -275,7 +406,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private int _currentStep = 1;
 
     [ObservableProperty]
-    private int _totalSteps = 8;
+    private int _totalSteps = 7;
 
     [ObservableProperty]
     private string _stepTitle = string.Empty;
@@ -283,12 +414,36 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DriverStatusMessage))]
     [NotifyPropertyChangedFor(nameof(CanInstallCable))]
+    [NotifyPropertyChangedFor(nameof(IsVbCableReady))]
+    [NotifyPropertyChangedFor(nameof(HighlightDriverRefreshButton))]
+    [NotifyPropertyChangedFor(nameof(DriverCheckVbCableBadgeText))]
+    [NotifyPropertyChangedFor(nameof(DriverCheckVbCableBadgeColor))]
+    [NotifyPropertyChangedFor(nameof(DriverCheckVbCableBadgeBgColor))]
+    [NotifyPropertyChangedFor(nameof(DriverCheckVbCableBadgeBorderColor))]
+    [NotifyPropertyChangedFor(nameof(DriverCheckVbCableDescription))]
+    [NotifyPropertyChangedFor(nameof(CanProceedToNextStep))]
+    [NotifyPropertyChangedFor(nameof(ShowIntegrationDriverAlert))]
+    [NotifyPropertyChangedFor(nameof(ShowIntegrationDriverFixUsbButton))]
+    [NotifyPropertyChangedFor(nameof(ShowIntegrationDriverInstallCableButton))]
+    [NotifyPropertyChangedFor(nameof(IntegrationDriverAlertMessage))]
     [NotifyCanExecuteChangedFor(nameof(InstallCableCommand))]
     [NotifyCanExecuteChangedFor(nameof(TestCableLoopbackCommand))]
     private DriverReadinessStatus _driverStatus = DriverReadinessStatus.NotInstalled;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DriverStatusMessage))]
+    [NotifyPropertyChangedFor(nameof(IsVbCableReady))]
+    [NotifyPropertyChangedFor(nameof(HighlightDriverRefreshButton))]
+    [NotifyPropertyChangedFor(nameof(DriverCheckVbCableBadgeText))]
+    [NotifyPropertyChangedFor(nameof(DriverCheckVbCableBadgeColor))]
+    [NotifyPropertyChangedFor(nameof(DriverCheckVbCableBadgeBgColor))]
+    [NotifyPropertyChangedFor(nameof(DriverCheckVbCableBadgeBorderColor))]
+    [NotifyPropertyChangedFor(nameof(DriverCheckVbCableDescription))]
+    [NotifyPropertyChangedFor(nameof(CanProceedToNextStep))]
+    [NotifyPropertyChangedFor(nameof(ShowIntegrationDriverAlert))]
+    [NotifyPropertyChangedFor(nameof(ShowIntegrationDriverFixUsbButton))]
+    [NotifyPropertyChangedFor(nameof(ShowIntegrationDriverInstallCableButton))]
+    [NotifyPropertyChangedFor(nameof(IntegrationDriverAlertMessage))]
     [NotifyCanExecuteChangedFor(nameof(TestCableLoopbackCommand))]
     private CableOutputReadiness _cableOutputStatus = CableOutputReadiness.Unknown;
 
@@ -306,11 +461,63 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             AppLocalization.Get("Onboarding_Driver_OutputDisabled"),
         DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Missing =>
             AppLocalization.Get("Onboarding_Driver_OutputMissing"),
-        DriverReadinessStatus.Ready => AppLocalization.Get("Onboarding_Driver_Ready"),
+        DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Active =>
+            AppLocalization.Get("Onboarding_Driver_Ready"),
+        DriverReadinessStatus.Ready => AppLocalization.Get("Onboarding_Driver_OutputUnknown"),
         DriverReadinessStatus.NotInstalled => AppLocalization.Get("Onboarding_Driver_NotInstalled"),
         DriverReadinessStatus.Disabled => AppLocalization.Get("Onboarding_Driver_Disabled"),
         DriverReadinessStatus.RebootRequired => AppLocalization.Get("Onboarding_Driver_RebootRequired"),
         _ => AppLocalization.Get("Onboarding_Driver_Error")
+    };
+
+    public bool HighlightDriverRefreshButton => !IsVbCableReady && !CanInstallCable;
+
+    public string DriverCheckVbCableBadgeText => DriverStatus switch
+    {
+        DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Active =>
+            AppLocalization.Get("Env_Badge_Ready"),
+        DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Disabled =>
+            AppLocalization.Get("Env_Badge_OutputDisabled"),
+        DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Missing =>
+            AppLocalization.Get("Env_Badge_OutputMissing"),
+        DriverReadinessStatus.Ready => AppLocalization.Get("General_Perm_Pending"),
+        DriverReadinessStatus.NotInstalled => AppLocalization.Get("Env_Badge_NotInstalled"),
+        DriverReadinessStatus.Disabled => AppLocalization.Get("Env_Badge_Disabled"),
+        DriverReadinessStatus.RebootRequired => AppLocalization.Get("Env_Badge_RebootRequired"),
+        _ => AppLocalization.Get("Env_Badge_InitFailed")
+    };
+
+    public string DriverCheckVbCableBadgeColor => IsVbCableReady
+        ? "#44FF88"
+        : DriverStatus is DriverReadinessStatus.Ready or DriverReadinessStatus.Disabled or DriverReadinessStatus.RebootRequired
+            ? "#FFB347"
+            : "#FF6666";
+
+    public string DriverCheckVbCableBadgeBgColor => IsVbCableReady
+        ? "#1C3827"
+        : DriverStatus is DriverReadinessStatus.Ready or DriverReadinessStatus.Disabled or DriverReadinessStatus.RebootRequired
+            ? "#3D2E18"
+            : "#3D1818";
+
+    public string DriverCheckVbCableBadgeBorderColor => IsVbCableReady
+        ? "#2D6A42"
+        : DriverStatus is DriverReadinessStatus.Ready or DriverReadinessStatus.Disabled or DriverReadinessStatus.RebootRequired
+            ? "#8A5A1A"
+            : "#8A2D2D";
+
+    public string DriverCheckVbCableDescription => DriverStatus switch
+    {
+        DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Disabled =>
+            AppLocalization.Get("Env_Driver_Desc_OutputDisabled"),
+        DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Missing =>
+            AppLocalization.Get("Env_Driver_Desc_OutputMissing"),
+        DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Active =>
+            AppLocalization.Get("Env_Driver_Desc_Ready"),
+        DriverReadinessStatus.Ready => AppLocalization.Get("Onboarding_Driver_OutputUnknown"),
+        DriverReadinessStatus.NotInstalled => AppLocalization.Get("Env_Driver_Desc_NotInstalled"),
+        DriverReadinessStatus.Disabled => AppLocalization.Get("Env_Driver_Desc_Disabled"),
+        DriverReadinessStatus.RebootRequired => AppLocalization.Get("Env_Driver_Desc_RebootRequired"),
+        _ => AppLocalization.Get("Env_Driver_Desc_Error")
     };
 
     private enum ConnectionStatusState
@@ -342,25 +549,34 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private RemoteDevice? _selectedDevice;
 
+    public string SelectedDeviceIllustrationPath =>
+        SelectedDevice is { ModelType: not RemoteModelType.Unknown } d
+            ? RemoteCatalog.Get(d.ModelType).IllustrationResourcePath
+            : string.Empty;
+
+    public bool HasSelectedDeviceIllustration => !string.IsNullOrEmpty(SelectedDeviceIllustrationPath);
+
+    public string AudioTestVoicePressHint => VerificationVoicePressHint;
+
+    private void ApplySelectedDeviceModelEffects(RemoteDevice? value)
+    {
+        SyncPairingGuideModelFromDevice(value);
+        OnPropertyChanged(nameof(VerificationVoicePressHint));
+        OnPropertyChanged(nameof(AudioTestVoicePressHint));
+        OnPropertyChanged(nameof(SelectedDeviceIllustrationPath));
+        OnPropertyChanged(nameof(HasSelectedDeviceIllustration));
+    }
+
     partial void OnSelectedDeviceChanged(RemoteDevice? value)
     {
-        if (Mode != WizardMode.Integration)
-        {
-            _activeSteps = value?.IsOnn == true
-                ? _standardSteps.Where(step => step is not (WizardStep.AudioTest or WizardStep.ImeConfig or WizardStep.TranscriptionVerify)).ToArray()
-                : _standardSteps;
-            TotalSteps = _activeSteps.Length;
-            CurrentStep = Math.Clamp(CurrentStep, 1, TotalSteps);
-            OnPropertyChanged(nameof(StepProgressText));
-            OnPropertyChanged(nameof(HasCompletionVoiceMode));
-        }
         _pendingSelectedDeviceAlias = ResolveSavedAlias(value);
+        ApplySelectedDeviceModelEffects(value);
         NotifyCompletionRemoteAliasChanged();
-        OnPropertyChanged(nameof(VerificationVoicePressHint));
     }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SkipOrdinaryButtonTestCommand))]
+    [NotifyPropertyChangedFor(nameof(CanProceedToNextStep))]
     private bool _isDeviceConnected = false;
 
     [ObservableProperty]
@@ -372,12 +588,104 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SkipOrdinaryButtonTestCommand))]
     [NotifyPropertyChangedFor(nameof(ShowButtonTestAdminHint))]
+    [NotifyPropertyChangedFor(nameof(CanProceedToNextStep))]
     private bool _hasButtonTested = false;
+
+    private EnvironmentViewModel? _environmentVm;
+
+    internal EnvironmentViewModel? EnvironmentVm
+    {
+        get => _environmentVm;
+        set
+        {
+            if (ReferenceEquals(_environmentVm, value)) return;
+            if (_environmentVm != null) _environmentVm.PropertyChanged -= OnEnvironmentPropertyChanged;
+            _environmentVm = value;
+            if (_environmentVm != null) _environmentVm.PropertyChanged += OnEnvironmentPropertyChanged;
+            NotifyAdminStatusChanged();
+        }
+    }
+
+    private void OnEnvironmentPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(EnvironmentViewModel.WudfStatusBadgeText)
+            or nameof(EnvironmentViewModel.WudfInjectionNeedsAttention)
+            or nameof(EnvironmentViewModel.WudfStatusBadgeColor)
+            or nameof(EnvironmentViewModel.WudfStatusBadgeBgColor)
+            or nameof(EnvironmentViewModel.WudfStatusBadgeBorderColor)
+            or nameof(EnvironmentViewModel.WudfAssetGuidanceText)
+            or nameof(EnvironmentViewModel.HasWudfAssetGuidance)
+            or nameof(EnvironmentViewModel.IsAdministrator))
+        {
+            NotifyAdminStatusChanged();
+        }
+    }
 
     internal Func<bool> IsAdministratorCheck { get; set; } = BluetoothAdapterHelper.IsAdministrator;
     internal Func<bool> IsWudfTapSupportedCheck { get; set; } =
         () => OperatingSystem.IsWindows() && FridaGadgetAssets.IsSupportedArchitecture(RuntimeInformation.ProcessArchitecture);
     internal Action? RestartAsAdministratorRequested { get; set; }
+
+    public bool IsAdministrator => IsAdministratorCheck();
+
+    public bool IsDriverCheckAdminReady =>
+        IsAdministrator && (EnvironmentVm == null || !EnvironmentVm.WudfInjectionNeedsAttention);
+
+    public bool ShowDriverCheckAdminRestart => !IsAdministrator;
+
+    public string DriverCheckAdminBadgeText =>
+        !IsAdministrator
+            ? AppLocalization.Get("Env_Admin_Badge_User")
+            : EnvironmentVm?.WudfInjectionNeedsAttention == true
+                ? EnvironmentVm.WudfStatusBadgeText
+                : AppLocalization.Get("Env_Badge_Ready");
+
+    public string DriverCheckAdminBadgeColor =>
+        !IsAdministrator
+            ? "#FFB347"
+            : EnvironmentVm?.WudfInjectionNeedsAttention == true
+                ? EnvironmentVm.WudfStatusBadgeColor
+                : "#44FF88";
+
+    public string DriverCheckAdminBadgeBgColor =>
+        !IsAdministrator
+            ? "#3D2E18"
+            : EnvironmentVm?.WudfInjectionNeedsAttention == true
+                ? EnvironmentVm.WudfStatusBadgeBgColor
+                : "#1C3827";
+
+    public string DriverCheckAdminBadgeBorderColor =>
+        !IsAdministrator
+            ? "#8A5A1A"
+            : EnvironmentVm?.WudfInjectionNeedsAttention == true
+                ? EnvironmentVm.WudfStatusBadgeBorderColor
+                : "#2D6A42";
+
+    public string DriverCheckAdminDescription =>
+        AppLocalization.Get(IsAdministrator ? "Onboarding_Step2_AdminReadyDesc" : "Onboarding_Step2_AdminNeededDesc");
+
+    public string DriverCheckFridaStatusText
+    {
+        get
+        {
+            string status;
+            if (!IsWudfTapSupportedCheck())
+            {
+                status = AppLocalization.Get("Env_Wudf_Badge_UnsupportedArch");
+            }
+            else if (EnvironmentVm != null)
+            {
+                status = EnvironmentVm.HasWudfAssetGuidance
+                    ? $"{EnvironmentVm.WudfStatusBadgeText} · {EnvironmentVm.WudfAssetGuidanceText}"
+                    : EnvironmentVm.WudfStatusBadgeText;
+            }
+            else
+            {
+                status = AppLocalization.Get(IsAdministrator ? "Onboarding_Step2_FridaUnknown" : "Env_Wudf_Badge_NeedAdmin");
+            }
+            return AppLocalization.Format("Onboarding_Step2_FridaStatusFmt", status);
+        }
+    }
 
     public bool ShowButtonTestAdminHint =>
         CurrentWizardStep == WizardStep.ButtonTest &&
@@ -385,7 +693,22 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         !IsAdministratorCheck() &&
         !HasButtonTested;
 
-    internal void NotifyAdminStatusChanged() => OnPropertyChanged(nameof(ShowButtonTestAdminHint));
+    internal void NotifyAdminStatusChanged()
+    {
+        OnPropertyChanged(nameof(ShowButtonTestAdminHint));
+        OnPropertyChanged(nameof(IsAdministrator));
+        OnPropertyChanged(nameof(IsDriverCheckAdminReady));
+        OnPropertyChanged(nameof(ShowDriverCheckAdminRestart));
+        OnPropertyChanged(nameof(DriverCheckAdminBadgeText));
+        OnPropertyChanged(nameof(DriverCheckAdminBadgeColor));
+        OnPropertyChanged(nameof(DriverCheckAdminBadgeBgColor));
+        OnPropertyChanged(nameof(DriverCheckAdminBadgeBorderColor));
+        OnPropertyChanged(nameof(DriverCheckAdminDescription));
+        OnPropertyChanged(nameof(DriverCheckFridaStatusText));
+    }
+
+    [RelayCommand]
+    private void RestartAsAdministrator() => RestartAsAdministratorRequested?.Invoke();
 
     [RelayCommand]
     private void RestartAsAdministratorFromButtonTest() => RestartAsAdministratorRequested?.Invoke();
@@ -454,6 +777,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private float _liveAudioLevel = 0f;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanProceedToNextStep))]
     private bool _hasAudioTested = false;
 
     [ObservableProperty]
@@ -475,6 +799,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(VerificationConfigSummary))]
     [NotifyPropertyChangedFor(nameof(CompletionVoiceModeDefaultName))]
     [NotifyPropertyChangedFor(nameof(CompletionVoiceModeDisplayName))]
+    [NotifyPropertyChangedFor(nameof(CanProceedToNextStep))]
     private TargetInputTool _selectedTool;
 
     public string SelectedToolDisplayName => VoiceInputToolCatalog.Get(SelectedTool).GetDisplayName();
@@ -582,6 +907,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(TriggerModeConflictMessage))]
     [NotifyPropertyChangedFor(nameof(SetupStepItems))]
     [NotifyPropertyChangedFor(nameof(VerificationConfigSummary))]
+    [NotifyPropertyChangedFor(nameof(CanProceedToNextStep))]
     private VoiceTriggerMode _triggerMode;
 
     public bool IsHoldToTalk
@@ -633,6 +959,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(VerificationConfigSummary))]
     [NotifyPropertyChangedFor(nameof(CompletionVoiceModeDefaultName))]
     [NotifyPropertyChangedFor(nameof(CompletionVoiceModeDisplayName))]
+    [NotifyPropertyChangedFor(nameof(CanProceedToNextStep))]
     private string _shortcutText = string.Empty;
 
     [ObservableProperty]
@@ -691,6 +1018,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private string _transcriptionTestText = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanProceedToNextStep))]
     private bool _isTranscriptionVerified = false;
 
     public bool CanConfirmExternalTranscription =>
@@ -704,6 +1032,64 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private UsbKeyboardDriverViewModel? _usbKeyboardDriver;
+
+    partial void OnUsbKeyboardDriverChanged(UsbKeyboardDriverViewModel? oldValue, UsbKeyboardDriverViewModel? newValue)
+    {
+        if (oldValue != null) oldValue.PropertyChanged -= OnUsbKeyboardDriverPropertyChanged;
+        if (newValue != null) newValue.PropertyChanged += OnUsbKeyboardDriverPropertyChanged;
+        NotifyIntegrationDriverAlertChanged();
+    }
+
+    private void OnUsbKeyboardDriverPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(UsbKeyboardDriverViewModel.IsReady)
+            or nameof(UsbKeyboardDriverViewModel.NeedsAttention)
+            or nameof(UsbKeyboardDriverViewModel.NeedsElevation)
+            or nameof(UsbKeyboardDriverViewModel.StatusMessage)
+            or nameof(UsbKeyboardDriverViewModel.RetryLabel))
+        {
+            NotifyIntegrationDriverAlertChanged();
+        }
+    }
+
+    public bool IsVbCableReady =>
+        DriverStatus == DriverReadinessStatus.Ready && CableOutputStatus == CableOutputReadiness.Active;
+
+    public bool IsUsbKeyboardNotReady => UsbKeyboardDriver is { NeedsAttention: true };
+
+    public bool ShowIntegrationDriverAlert =>
+        Mode == WizardMode.Integration && (!IsVbCableReady || IsUsbKeyboardNotReady);
+
+    public bool ShowIntegrationDriverFixUsbButton =>
+        ShowIntegrationDriverAlert && UsbKeyboardDriver is { NeedsAttention: true };
+
+    public bool ShowIntegrationDriverInstallCableButton =>
+        ShowIntegrationDriverAlert && CanInstallCable;
+
+    public string IntegrationDriverAlertMessage
+    {
+        get
+        {
+            if (!IsVbCableReady && IsUsbKeyboardNotReady)
+                return string.Join("\n", DriverStatusMessage, UsbKeyboardDriver!.StatusMessage);
+            if (!IsVbCableReady)
+                return DriverStatusMessage;
+            if (IsUsbKeyboardNotReady)
+                return UsbKeyboardDriver!.StatusMessage;
+            return string.Empty;
+        }
+    }
+
+    private void NotifyIntegrationDriverAlertChanged()
+    {
+        OnPropertyChanged(nameof(IsVbCableReady));
+        OnPropertyChanged(nameof(IsUsbKeyboardNotReady));
+        OnPropertyChanged(nameof(ShowIntegrationDriverAlert));
+        OnPropertyChanged(nameof(ShowIntegrationDriverFixUsbButton));
+        OnPropertyChanged(nameof(ShowIntegrationDriverInstallCableButton));
+        OnPropertyChanged(nameof(IntegrationDriverAlertMessage));
+        OnPropertyChanged(nameof(CanProceedToNextStep));
+    }
 
     [ObservableProperty]
     private bool _confirmExternalTranscription;
@@ -725,7 +1111,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         get
         {
             var device = SelectedDevice ?? _config.Current.Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
-            if (device != null && (device.IsG10SProBT || device.IsT1))
+            if (device != null && (device.IsOnn || device.IsG10SProBT || device.IsT1))
             {
                 return AppLocalization.Get("Onboarding_Step7_PressCue_TapToggle");
             }
@@ -756,6 +1142,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsAudioCheckPassed));
         OnPropertyChanged(nameof(IsTranscriptCheckPassed));
         OnPropertyChanged(nameof(ShowNoTranscriptTroubleshootHint));
+        OnPropertyChanged(nameof(CanProceedToNextStep));
     }
 
     [ObservableProperty]
@@ -874,12 +1261,26 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         _config = config;
         _bt = bt;
         Mode = mode;
-        TargetVoiceModeIndex = mode == WizardMode.DeviceOnly ? null : voiceModeIndex;
+        TargetVoiceModeIndex = mode switch
+        {
+            WizardMode.DeviceOnly => null,
+            WizardMode.Full when voiceModeIndex == null =>
+                Math.Min(_config.Current.VoiceInputModes.Entries.Count, VoiceInputModes.Limit - 1),
+            _ => voiceModeIndex
+        };
 
         void LoadInitialVoiceMode()
         {
             var modes = _config.Current.VoiceInputModes;
-            if (TargetVoiceModeIndex is { } idx && idx >= 0 && idx < modes.Entries.Count)
+            if (Mode == WizardMode.Full)
+            {
+                var definition = VoiceInputToolCatalog.Get(TargetInputTool.WeChatInput);
+                SelectedTool = definition.Tool;
+                TriggerMode = definition.DefaultTriggerMode;
+                ShortcutText = definition.DefaultShortcut;
+                _pendingVoiceModeName = string.Empty;
+            }
+            else if (TargetVoiceModeIndex is { } idx && idx >= 0 && idx < modes.Entries.Count)
             {
                 var entry = modes.Entries[idx];
                 SelectedTool = entry.Tool;
@@ -937,7 +1338,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         {
             _activeSteps =
             [
-                WizardStep.Welcome,
                 WizardStep.DriverCheck,
                 WizardStep.DeviceConnect,
                 WizardStep.ButtonTest,
@@ -949,7 +1349,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             LoadInitialVoiceMode();
         }
 
-        _standardSteps = _activeSteps;
         TotalSteps = _activeSteps.Length;
         if (Mode == WizardMode.Full)
         {
@@ -1159,6 +1558,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
         RefreshDriverStatus();
         RefreshInputToolPresets();
+        RefreshPairingGuideModels();
         UpdateStepMetadata();
     }
 
@@ -1181,6 +1581,12 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(AppLanguage));
         OnPropertyChanged(nameof(WindowTitle));
         OnPropertyChanged(nameof(DriverStatusMessage));
+        OnPropertyChanged(nameof(HighlightDriverRefreshButton));
+        OnPropertyChanged(nameof(DriverCheckVbCableBadgeText));
+        OnPropertyChanged(nameof(DriverCheckVbCableBadgeColor));
+        OnPropertyChanged(nameof(DriverCheckVbCableBadgeBgColor));
+        OnPropertyChanged(nameof(DriverCheckVbCableBadgeBorderColor));
+        OnPropertyChanged(nameof(DriverCheckVbCableDescription));
         OnPropertyChanged(nameof(VoiceVerificationReadiness));
         OnPropertyChanged(nameof(InputToolSetupInstructions));
         OnPropertyChanged(nameof(TranscriptionInstructions));
@@ -1196,8 +1602,12 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SetupStepItems));
         OnPropertyChanged(nameof(VerificationConfigSummary));
         OnPropertyChanged(nameof(VerificationVoicePressHint));
+        OnPropertyChanged(nameof(AudioTestVoicePressHint));
         OnPropertyChanged(nameof(ExternalConfirmLabel));
         RefreshInputToolPresets();
+        RefreshPairingGuideModels();
+        NotifyAdminStatusChanged();
+        NotifyIntegrationDriverAlertChanged();
         SyncShortcutOptionFromText(ShortcutText);
         UpdateConnectionStatusText();
         UpdateLastPressedButtonName();
@@ -1266,7 +1676,9 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             else DiscoveredDevices[DiscoveredDevices.IndexOf(candidate)] = device;
             _ = ConnectDeviceAsync(device);
         }
-        CurrentStep = Array.IndexOf(_activeSteps, draft.Step) + 1;
+        int stepIndex = Array.IndexOf(_activeSteps, draft.Step);
+        CurrentStep = stepIndex >= 0 ? stepIndex + 1 : 1;
+        UpdateStepMetadata();
     }
 
     private bool _isDisposed = false;
@@ -1290,6 +1702,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         _bt.VoiceSessionEnded -= _onVoiceSessionEnded;
         _bt.VoiceSessionStarted -= _onVoiceSessionStarted;
         AppLocalization.LanguageChanged -= OnAppLanguageChanged;
+        if (UsbKeyboardDriver != null) UsbKeyboardDriver.PropertyChanged -= OnUsbKeyboardDriverPropertyChanged;
+        if (_environmentVm != null) _environmentVm.PropertyChanged -= OnEnvironmentPropertyChanged;
 
         if (!IsCompleted && Mode is WizardMode.Full or WizardMode.DeviceOnly)
         {
@@ -1316,8 +1730,18 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         CableLoopbackMessage = string.Empty;
         DriverStatus = VirtualAudioAuditor.AuditCableInputDevice(forceRefresh: true);
         CableOutputStatus = VirtualAudioAuditor.GetCableOutputStatus();
+        _environmentVm?.RefreshWudfTapAssetStatus();
         OnPropertyChanged(nameof(DriverStatusMessage));
+        OnPropertyChanged(nameof(HighlightDriverRefreshButton));
+        OnPropertyChanged(nameof(DriverCheckVbCableBadgeText));
+        OnPropertyChanged(nameof(DriverCheckVbCableBadgeColor));
+        OnPropertyChanged(nameof(DriverCheckVbCableBadgeBgColor));
+        OnPropertyChanged(nameof(DriverCheckVbCableBadgeBorderColor));
+        OnPropertyChanged(nameof(DriverCheckVbCableDescription));
         OnPropertyChanged(nameof(VoiceVerificationReadiness));
+        NotifyAdminStatusChanged();
+        NotifyIntegrationDriverAlertChanged();
+        OnPropertyChanged(nameof(CanProceedToNextStep));
     }
 
     private bool CanTestCableLoopback() =>
@@ -1388,6 +1812,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 device.IsConnected = true;
                 device.ContainerId = _bt.GetDeviceContainerId(device.BluetoothAddress);
                 device.ApplyHardwareModelRefinement(_bt.GetDeviceInformation(device.BluetoothAddress));
+                ApplySelectedDeviceModelEffects(device);
                 if (device.Mappings == null || device.Mappings.Count == 0)
                 {
                     device.Mappings = RemoteDevice.CreateDefaultMappings(device.ModelType);
@@ -1527,6 +1952,31 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         return true;
     }
 
+    public bool CanProceedToNextStep => CurrentWizardStep switch
+    {
+        WizardStep.DriverCheck =>
+            IsVbCableReady &&
+            UsbKeyboardDriver is not { IsReady: false },
+        WizardStep.DeviceConnect => IsDeviceConnected,
+        WizardStep.ButtonTest => HasButtonTested,
+        WizardStep.AudioTest => HasAudioTested,
+        WizardStep.ImeConfig =>
+            !IsTriggerModeIncompatible &&
+            UsbKeyboardDriver?.NeedsElevation != true &&
+            UsbKeyboardDriver is not { IsReady: false } &&
+            NativeInputSender.TryParseShortcut(ShortcutText, out _, out _),
+        WizardStep.TranscriptionVerify =>
+            string.IsNullOrEmpty(_lastShortcutDispatchError) &&
+            _hasVoiceTranscriptionSessionOccurred &&
+            _verificationSessionHadShortcut &&
+            _verificationSessionHadAudio &&
+            ((CanConfirmExternalTranscription && ConfirmExternalTranscription) ||
+             (!string.IsNullOrWhiteSpace(TranscriptionTestText) && _hasTranscriptionTextChangedThisRound)) &&
+            IsTranscriptionVerified,
+        WizardStep.Complete => true,
+        _ => true
+    };
+
     public string NextButtonText => AppLocalization.Get(CurrentStep == TotalSteps ? "Common_Done" : "Common_Next");
     public bool CanGoPrevious => CurrentStep > 1;
 
@@ -1551,7 +2001,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         switch (CurrentWizardStep)
         {
             case WizardStep.DriverCheck:
-                if (DriverStatus != DriverReadinessStatus.Ready)
+                if (!IsVbCableReady)
                 {
                     RefreshDriverStatus();
                 }
@@ -1560,6 +2010,11 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     ValidationError = AppLocalization.Get(DriverStatus == DriverReadinessStatus.Disabled
                         ? "Onboarding_Err_DriverDisabled"
                         : "Onboarding_Err_DriverNotReady");
+                    return;
+                }
+                if (CableOutputStatus != CableOutputReadiness.Active)
+                {
+                    ValidationError = DriverCheckVbCableDescription;
                     return;
                 }
                 if (UsbKeyboardDriver is { IsReady: false } keyboard)
@@ -1758,7 +2213,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 out var savedDevice,
                 customNameOverride: SelectedDevice != null ? _pendingSelectedDeviceAlias : null,
                 voiceModeIndex: TargetVoiceModeIndex,
-                voiceModeName: HasCompletionVoiceMode ? _pendingVoiceModeName : null))
+                voiceModeName: HasCompletionVoiceMode ? _pendingVoiceModeName : null,
+                activateSavedVoiceMode: Mode == WizardMode.Full))
         {
             ValidationError = AppLocalization.Get("Onboarding_Err_SaveFailed");
             return;
@@ -1771,42 +2227,41 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     private void UpdateStepMetadata()
     {
-        StepTitle = Mode switch
+        string? stepNameKey = CurrentWizardStep switch
         {
-            WizardMode.Full => CurrentWizardStep switch
+            WizardStep.DriverCheck => "Onboarding_StepName_DriverCheck",
+            WizardStep.DeviceConnect => "Onboarding_StepName_DeviceConnect",
+            WizardStep.ButtonTest => "Onboarding_StepName_ButtonTest",
+            WizardStep.AudioTest => "Onboarding_StepName_AudioTest",
+            WizardStep.ImeConfig => "Onboarding_StepName_ImeConfig",
+            WizardStep.TranscriptionVerify => "Onboarding_StepName_TranscriptionVerify",
+            WizardStep.Complete => Mode switch
             {
-                WizardStep.Welcome => AppLocalization.Get("Onboarding_Step_Full_1"),
-                WizardStep.DriverCheck => AppLocalization.Get("Onboarding_Step_Full_2"),
-                WizardStep.DeviceConnect => AppLocalization.Get("Onboarding_Step_Full_3"),
-                WizardStep.ButtonTest => AppLocalization.Get("Onboarding_Step_Full_4"),
-                WizardStep.AudioTest => AppLocalization.Get("Onboarding_Step_Full_5"),
-                WizardStep.ImeConfig => AppLocalization.Get("Onboarding_Step_Full_6"),
-                WizardStep.TranscriptionVerify => AppLocalization.Get("Onboarding_Step_Full_7"),
-                WizardStep.Complete => AppLocalization.Get("Onboarding_Step_Full_8"),
-                _ => AppLocalization.Get("Onboarding_Step_Full_Default")
+                WizardMode.DeviceOnly => "Onboarding_StepName_Complete_Dev",
+                WizardMode.Integration => "Onboarding_StepName_Complete_Int",
+                _ => "Onboarding_StepName_Complete_Full"
             },
-            WizardMode.Integration => CurrentWizardStep switch
-            {
-                WizardStep.ImeConfig => AppLocalization.Get("Onboarding_Step_Int_1"),
-                WizardStep.TranscriptionVerify => AppLocalization.Get("Onboarding_Step_Int_2"),
-                WizardStep.Complete => AppLocalization.Get("Onboarding_Step_Int_3"),
-                _ => AppLocalization.Get("Onboarding_Step_Int_Default")
-            },
-            _ => CurrentWizardStep switch
-            {
-                WizardStep.DeviceConnect => AppLocalization.Get("Onboarding_Step_Dev_1"),
-                WizardStep.ButtonTest => AppLocalization.Get("Onboarding_Step_Dev_2"),
-                WizardStep.AudioTest => AppLocalization.Get("Onboarding_Step_Dev_3"),
-                WizardStep.Complete => AppLocalization.Get("Onboarding_Step_Dev_4"),
-                _ => AppLocalization.Get("Onboarding_Step_Dev_Default")
-            }
+            _ => null
         };
+
+        StepTitle = stepNameKey != null
+            ? AppLocalization.Format("Onboarding_StepTitleFmt", CurrentStep, AppLocalization.Get(stepNameKey))
+            : Mode switch
+            {
+                WizardMode.Integration => AppLocalization.Get("Onboarding_Step_Int_Default"),
+                WizardMode.DeviceOnly => AppLocalization.Get("Onboarding_Step_Dev_Default"),
+                _ => AppLocalization.Get("Onboarding_Step_Full_Default")
+            };
 
         OnPropertyChanged(nameof(CurrentWizardStep));
         OnPropertyChanged(nameof(StepProgressText));
+        OnPropertyChanged(nameof(ShowFooterLanguageSelector));
+        OnPropertyChanged(nameof(ShowPreviousButton));
+        RebuildStepItems();
         OnPropertyChanged(nameof(CompleteSummaryTitle));
         OnPropertyChanged(nameof(CompleteSummaryDescription));
         OnPropertyChanged(nameof(NextButtonText));
         OnPropertyChanged(nameof(CanGoPrevious));
+        OnPropertyChanged(nameof(CanProceedToNextStep));
     }
 }

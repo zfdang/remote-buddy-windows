@@ -48,7 +48,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal const long SystemResumeCoalesceWindowMs = 2000;
     private const int DeviceArrivalDebounceMs = 60;
     private long _lastSystemResumeTickMs = long.MinValue / 2;
-    internal IAppComposerFocus AppComposerFocusForTest { get; set; } = new AppComposerFocus();
+    // Only the desktop host inspects live foreground windows; headless tests inject a fake IAppComposerFocus.
+    internal IAppComposerFocus AppComposerFocusForTest { get; set; } =
+        System.Windows.Application.Current is App ? new AppComposerFocus() : NoOpAppComposerFocus.Instance;
     private CancellationTokenSource? _pendingAppFocus;
     private readonly UsbKeyboardDriverViewModel _usbKeyboardDriver;
     private readonly SemaphoreSlim _usbIpCustomShortcutGate = new(1, 1);
@@ -263,6 +265,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (_activeOnboardingVm != null)
             {
                 _activeOnboardingVm.UsbKeyboardDriver = null;
+                _activeOnboardingVm.EnvironmentVm = null;
                 _activeOnboardingVm.IsAdministratorCheck = BluetoothAdapterHelper.IsAdministrator;
                 _activeOnboardingVm.RestartAsAdministratorRequested = null;
                 _activeOnboardingVm.PropertyChanged -= OnOnboardingPropertyChanged;
@@ -272,6 +275,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (_activeOnboardingVm != null)
             {
                 _activeOnboardingVm.UsbKeyboardDriver = _usbKeyboardDriver;
+                _activeOnboardingVm.EnvironmentVm = EnvironmentVm;
                 _activeOnboardingVm.IsAdministratorCheck = () => IsAdministratorForTest();
                 _activeOnboardingVm.RestartAsAdministratorRequested = RestartAsAdministrator;
                 _activeOnboardingVm.NotifyAdminStatusChanged();
@@ -611,7 +615,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void RestartAsAdministrator()
     {
         var onboarding = ActiveOnboardingVm;
-        bool restarted = onboarding is { CurrentWizardStep: WizardStep.ButtonTest } ||
+        bool restarted = onboarding is { CurrentWizardStep: WizardStep.DriverCheck or WizardStep.DeviceConnect or WizardStep.ButtonTest } ||
                          onboarding is { UsesUsbKeyboard: true, CurrentWizardStep: WizardStep.ImeConfig or WizardStep.TranscriptionVerify }
             ? RestartOnboardingAsAdministrator(onboarding)
             : RestartAsAdministratorForTest();
@@ -1616,7 +1620,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     private static bool IsClickToToggleVoiceDevice(RemoteDevice device) =>
-        device.IsT1 || device.IsG10SProBT ||
+        device.IsOnn || device.IsT1 || device.IsG10SProBT ||
         (device.IsG9N9N && device.VoiceButtonMode == G9N9NVoiceButtonMode.SmartToggle);
 
     private void StopHoldToTalkVoiceSessionOnForcedRelease(RemoteDevice device)
@@ -1928,6 +1932,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private (bool Sent, string? FailureReason) SendVoiceShortcut(ActiveVoiceSession session)
     {
+        if (string.IsNullOrWhiteSpace(session.Shortcut))
+        {
+            string reason = AppLocalization.Get("VoiceMode_Empty");
+            AppLogger.Info($"Voice shortcut skipped: no shortcut configured (AppNative={session.IsAppNative}, addr=0x{session.DeviceAddress:X12})", "MainViewModel");
+            ActionFeedbackCenter.RecordFailure("voice_shortcut", AppLocalization.Get("Feedback_VoiceInput"), reason);
+            return (false, reason);
+        }
         bool hold = session.TriggerMode == VoiceTriggerMode.HoldToTalk;
         bool administrator = IsAdministratorForTest();
         var usbKeyboard = session.UsesUsbIp && administrator ? session.Keyboard : null;

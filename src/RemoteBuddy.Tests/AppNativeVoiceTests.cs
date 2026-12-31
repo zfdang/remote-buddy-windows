@@ -358,7 +358,7 @@ public class AppNativeVoiceTests
 
             var sorted = AppIntegrationPolicy.GetSortedEntries(config.Current);
             Assert.Equal(AppIntegrationCatalog.All.Count + 2, sorted.Count);
-            Assert.Equal(["微信 (WeChat)", "飞书"], sorted.Take(2).Select(e => e.DisplayName).OrderBy(x => x).ToArray());
+            Assert.Equal(["微信 (WeChat)", "飞书"], sorted.Take(2).Select(e => e.DisplayName).OrderBy(x => x, StringComparer.Ordinal).ToArray());
             Assert.Contains(sorted, e => e.DisplayName == "Slack");
             Assert.Equal(1, sorted.Count(e => e.CatalogDefinition?.Id == "chatgpt"));
         }

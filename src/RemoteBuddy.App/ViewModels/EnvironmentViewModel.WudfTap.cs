@@ -348,7 +348,7 @@ public partial class EnvironmentViewModel
                 return true;
             if (WudfDevices.Any(d => d.Status == WudfTapStatus.Connected))
                 return false;
-            if (WudfDevices.All(d => d.Status == WudfTapStatus.Starting))
+            if (WudfDevices.All(d => d.Status is WudfTapStatus.Starting or WudfTapStatus.Idle))
                 return false;
             return true;
         }

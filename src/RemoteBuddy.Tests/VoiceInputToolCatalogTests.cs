@@ -395,7 +395,14 @@ public class VoiceInputToolCatalogTests
             vm.DeleteModeCommand.Execute(1);
             Assert.Single(vm.VoiceModes);
             Assert.Equal(0, config.Current.VoiceInputModes.ActiveIndex);
-            Assert.False(vm.VoiceModes[0].CanDelete);
+            Assert.True(vm.VoiceModes[0].CanDelete);
+
+            vm.DeleteModeCommand.Execute(0);
+            Assert.Empty(vm.VoiceModes);
+            Assert.False(vm.HasVoiceModes);
+            Assert.Equal(AppLocalization.Get("VoiceMode_Empty"), vm.VoiceModesHintText);
+            Assert.Equal(string.Empty, config.Current.InputTool.Shortcut);
+            Assert.Empty(new ConfigService(path).Current.VoiceInputModes.Entries);
         }
         finally
         {

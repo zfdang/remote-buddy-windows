@@ -77,13 +77,13 @@ For troubleshooting (pairing issues, IME configuration, button capture details),
 
 | Model | Ordinary Button Capture on Windows | Voice & Hardware Verification Status |
 | :--- | :--- | :--- |
-| **Google Chromecast Remote (G9N9N)** | `WUDFHost.exe` driver-host hook claims HOGP reports by MAC, zeroes them, and forwards raw bytes to the app for model-specific decoding | ATVV (Smart Toggle hands-free default, 5-minute auto-stop configurable from General). Verified on Windows 11 for voice and ordinary buttons |
+| **Google Chromecast Remote (G9N9N)** | `WUDFHost.exe` driver-host hook claims HOGP reports by MAC, zeroes them, and forwards raw bytes to the app for model-specific decoding | ATVV (Smart Toggle default, 5-minute auto-stop configurable from General). Verified on Windows 11 for voice and ordinary buttons |
 | **Xiaomi Bluetooth Remote 2 Pro (`RC003`)** | `WUDFHost.exe` driver-host hook takes over D-pad, OK, Home, Back, Volume+/-, and voice F5 (without affecting physical PC keyboards) | ATVV (Hold-to-talk; firmware limits each session to ~60s). Verified on Windows 11 for voice and ordinary buttons |
-| **Onn Voice Remote (TV BLE Remote)** | 21 mappable buttons. TV opens common phrases and channel buttons scroll. | Buttons only. Voice input is unavailable. Pending Windows hardware verification. |
-| **G10S Pro BT (`G10_REMOTE`)** | Power is intercepted and defaults to Disabled (prevents accidental sleep; can be remapped to Sleep or other actions); OK tap sends Enter and hold sends `Ctrl+Enter`. Windows handles air-mouse input, with OK acting as a left click when the air mouse is on. | ATVV (Tap-to-toggle hands-free). Verified on Windows 11 for setup wizard and ordinary buttons |
+| **Onn Voice Remote (TV BLE Remote)** | 21 mappable buttons. TV opens common phrases and channel buttons scroll. | Basic Tap Mode voice. Pending Windows hardware verification. |
+| **G10S Pro BT (`G10_REMOTE`)** | Power is intercepted and defaults to Disabled (prevents accidental sleep; can be remapped to Sleep or other actions); OK tap sends Enter and hold sends `Ctrl+Enter`. Windows handles air-mouse input, with OK acting as a left click when the air mouse is on. | ATVV (Tap Mode). Verified on Windows 11 for setup wizard and ordinary buttons |
 | **Xiaomi Bluetooth Remote 2 (`RC001`)** | Shares the Xiaomi handler path; specific key reports pending independent validation | ATVV. Windows hardware acceptance pending |
 | **Google TV Streamer Remote (`GY3LE`)** | Includes model detection and hook decoding paths; full coverage pending independent validation | ATVV compatible. Windows hardware acceptance pending |
-| **T1 Air-Mouse & Keyboard Voice Remote (`T1-Remote`)** | Includes `T1RemoteProtocol` decoding and hook capture paths; air mouse stays OS-owned | ATVV (Tap-to-toggle hands-free). Windows hardware acceptance pending |
+| **T1 Air-Mouse & Keyboard Voice Remote (`T1-Remote`)** | Includes `T1RemoteProtocol` decoding and hook capture paths; air mouse stays OS-owned | ATVV (Tap Mode). Windows hardware acceptance pending |
 
 Multi-remote coexistence with Xiaomi `RC003`, Google `G9N9N`, and `G10S Pro BT` connected under the same WUDFHost has been verified on Windows 11: ordinary buttons follow each remote's independent mapping while the voice channel operates on a first-come occupancy rule. See [Windows Remote Input Implementation](docs/windows-remote-input.md) (Chinese) for detailed logs and troubleshooting order.
 
