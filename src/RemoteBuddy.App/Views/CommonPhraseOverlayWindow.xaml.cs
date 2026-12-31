@@ -133,13 +133,12 @@ public partial class CommonPhraseOverlayWindow : Window
     private void BuildG10SExtraLayout(RemoteModelType? model, CommonPhraseStore store, string unassigned)
     {
         var secondaryBrush = UiTheme.Brush("#A6ADB9");
-        var labelBrush = UiTheme.Brush("#D9FFFFFF");
         var capsuleBackground = UiTheme.Brush("#FF24272D");
         var borderBrush = UiTheme.Brush("#38FFFFFF");
 
-        // Row 1: Menu tucked inward under the right side of the D-Pad (x ≈ 0.67).
+        // Row 0: Menu in the right column (same 2-column alignment as every other row).
         // Left side is intentionally empty because Home/Back shares one key whose short press cancels.
-        var topRow = new Grid { Margin = new Thickness(26, 2, 26, 4) };
+        var topRow = new Grid { Margin = new Thickness(0, 3, 0, 3) };
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -148,63 +147,97 @@ public partial class CommonPhraseOverlayWindow : Window
         topRow.Children.Add(menuButton);
         ExtraRowsPanel.Children.Add(topRow);
 
-        // Row 2: PAGE rocker | non-interactive center mic landmark | VOL rocker.
-        var middleRow = new Grid { Margin = new Thickness(4, 2, 4, 4) };
-        middleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        middleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
-        middleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        // Middle block: uniform 2-column circular keycaps with a delicate PAGE / Mic / VOL band.
+        var middleGrid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+        middleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        middleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        middleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        middleGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        middleGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        middleGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var pageRocker = CreateRockerCapsule(
-            RemoteButton.PageUp,
-            RemoteButtonIcons.CreateShape("up", 14, secondaryBrush),
-            "PAGE",
-            RemoteButton.PageDown,
-            RemoteButtonIcons.CreateShape("down", 14, secondaryBrush),
-            store,
-            unassigned,
-            capsuleBackground,
-            borderBrush,
-            secondaryBrush,
-            labelBrush);
-        Grid.SetColumn(pageRocker, 0);
-        middleRow.Children.Add(pageRocker);
+        var pageUpButton = CreateCircleExtraButton(
+            model, RemoteButton.PageUp, store, unassigned,
+            RemoteButtonIcons.CreateShape("up", 16, Brushes.White));
+        Grid.SetRow(pageUpButton, 0);
+        Grid.SetColumn(pageUpButton, 0);
+        middleGrid.Children.Add(pageUpButton);
+
+        var volUpButton = CreateCircleExtraButton(
+            model, RemoteButton.VolumeUp, store, unassigned,
+            RemoteButtonIcons.CreateShape("plus", 16, Brushes.White));
+        Grid.SetRow(volUpButton, 0);
+        Grid.SetColumn(volUpButton, 2);
+        middleGrid.Children.Add(volUpButton);
+
+        var pageLabel = new TextBlock
+        {
+            Text = "PAGE",
+            FontSize = 9.5,
+            FontWeight = FontWeights.Medium,
+            Foreground = secondaryBrush,
+            Opacity = 0.58,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        Grid.SetRow(pageLabel, 1);
+        Grid.SetColumn(pageLabel, 0);
+        middleGrid.Children.Add(pageLabel);
 
         var micLandmark = new Border
         {
-            Width = 36,
-            Height = 36,
-            CornerRadius = new CornerRadius(18),
+            Width = 34,
+            Height = 34,
+            CornerRadius = new CornerRadius(17),
             Background = capsuleBackground,
             BorderBrush = borderBrush,
             BorderThickness = new Thickness(1),
-            Opacity = 0.72,
+            Opacity = 0.62,
             IsHitTestVisible = false,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            Child = RemoteButtonIcons.Create(model, RemoteButton.Voice, 17, secondaryBrush)
+            Margin = new Thickness(0, 2, 0, 2),
+            Child = RemoteButtonIcons.Create(model, RemoteButton.Voice, 15, secondaryBrush)
         };
-        Grid.SetColumn(micLandmark, 1);
-        middleRow.Children.Add(micLandmark);
+        Grid.SetRow(micLandmark, 1);
+        Grid.SetColumn(micLandmark, 0);
+        Grid.SetColumnSpan(micLandmark, 3);
+        middleGrid.Children.Add(micLandmark);
 
-        var volRocker = CreateRockerCapsule(
-            RemoteButton.VolumeUp,
-            RemoteButtonIcons.CreateShape("plus", 14, secondaryBrush),
-            "VOL",
-            RemoteButton.VolumeDown,
-            RemoteButtonIcons.CreateShape("minus", 14, secondaryBrush),
-            store,
-            unassigned,
-            capsuleBackground,
-            borderBrush,
-            secondaryBrush,
-            labelBrush);
-        Grid.SetColumn(volRocker, 2);
-        middleRow.Children.Add(volRocker);
+        var volLabel = new TextBlock
+        {
+            Text = "VOL",
+            FontSize = 9.5,
+            FontWeight = FontWeights.Medium,
+            Foreground = secondaryBrush,
+            Opacity = 0.58,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        Grid.SetRow(volLabel, 1);
+        Grid.SetColumn(volLabel, 2);
+        middleGrid.Children.Add(volLabel);
 
-        ExtraRowsPanel.Children.Add(middleRow);
+        var pageDownButton = CreateCircleExtraButton(
+            model, RemoteButton.PageDown, store, unassigned,
+            RemoteButtonIcons.CreateShape("down", 16, Brushes.White));
+        Grid.SetRow(pageDownButton, 2);
+        Grid.SetColumn(pageDownButton, 0);
+        middleGrid.Children.Add(pageDownButton);
 
-        // Row 3: Tapered bottom DEL and Mute buttons (x ≈ 0.376 and 0.630).
-        var bottomRow = new Grid { Margin = new Thickness(40, 4, 40, 2) };
+        var volDownButton = CreateCircleExtraButton(
+            model, RemoteButton.VolumeDown, store, unassigned,
+            RemoteButtonIcons.CreateShape("minus", 16, Brushes.White));
+        Grid.SetRow(volDownButton, 2);
+        Grid.SetColumn(volDownButton, 2);
+        middleGrid.Children.Add(volDownButton);
+
+        ExtraRowsPanel.Children.Add(middleGrid);
+
+        // Bottom row: DEL and Mute aligned to the same spacious 2-column grid (no horizontal pinching).
+        var bottomRow = new Grid { Margin = new Thickness(0, 6, 0, 3) };
         bottomRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bottomRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
         bottomRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -221,7 +254,8 @@ public partial class CommonPhraseOverlayWindow : Window
         RemoteModelType? model,
         RemoteButton btn,
         CommonPhraseStore store,
-        string unassigned)
+        string unassigned,
+        FrameworkElement? iconOverride = null)
     {
         var button = new Button
         {
@@ -241,7 +275,7 @@ public partial class CommonPhraseOverlayWindow : Window
             Background = UiTheme.Brush("#FF2E323B"),
             BorderBrush = UiTheme.Brush("#38FFFFFF"),
             BorderThickness = new Thickness(1),
-            Child = RemoteButtonIcons.Create(model, btn, 20, Brushes.White)
+            Child = iconOverride ?? RemoteButtonIcons.Create(model, btn, 20, Brushes.White)
         };
 
         string label = SetButtonAutomationName(button, btn, store, unassigned);
@@ -259,104 +293,6 @@ public partial class CommonPhraseOverlayWindow : Window
         });
         button.Content = stack;
         return button;
-    }
-
-    private Border CreateRockerCapsule(
-        RemoteButton topButton,
-        FrameworkElement topIcon,
-        string centerTitle,
-        RemoteButton bottomButton,
-        FrameworkElement bottomIcon,
-        CommonPhraseStore store,
-        string unassigned,
-        Brush capsuleBackground,
-        Brush borderBrush,
-        Brush secondaryBrush,
-        Brush labelBrush)
-    {
-        var grid = new Grid();
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-        var top = new Button
-        {
-            Tag = topButton,
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
-            Padding = new Thickness(2, 4, 2, 4),
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center
-        };
-        top.Click += OnButtonClick;
-        string topLabel = SetButtonAutomationName(top, topButton, store, unassigned);
-        var topStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        topStack.Children.Add(topIcon);
-        topStack.Children.Add(new TextBlock
-        {
-            Text = topLabel,
-            FontSize = 11.5,
-            Foreground = labelBrush,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            TextAlignment = TextAlignment.Center,
-            MaxWidth = 98,
-            Margin = new Thickness(0, 3, 0, 0)
-        });
-        top.Content = topStack;
-        Grid.SetRow(top, 0);
-        grid.Children.Add(top);
-
-        var title = new TextBlock
-        {
-            Text = centerTitle,
-            FontSize = 10,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = secondaryBrush,
-            Opacity = 0.85,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 4, 0, 4),
-            IsHitTestVisible = false
-        };
-        Grid.SetRow(title, 1);
-        grid.Children.Add(title);
-
-        var bottom = new Button
-        {
-            Tag = bottomButton,
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
-            Padding = new Thickness(2, 4, 2, 4),
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center
-        };
-        bottom.Click += OnButtonClick;
-        string bottomLabel = SetButtonAutomationName(bottom, bottomButton, store, unassigned);
-        var bottomStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        bottomStack.Children.Add(new TextBlock
-        {
-            Text = bottomLabel,
-            FontSize = 11.5,
-            Foreground = labelBrush,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            TextAlignment = TextAlignment.Center,
-            MaxWidth = 98,
-            Margin = new Thickness(0, 0, 0, 3)
-        });
-        bottomStack.Children.Add(bottomIcon);
-        bottom.Content = bottomStack;
-        Grid.SetRow(bottom, 2);
-        grid.Children.Add(bottom);
-
-        return new Border
-        {
-            CornerRadius = new CornerRadius(22),
-            Background = capsuleBackground,
-            BorderBrush = borderBrush,
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(6),
-            VerticalAlignment = VerticalAlignment.Stretch,
-            Child = grid
-        };
     }
 
     private static string SetButtonAutomationName(

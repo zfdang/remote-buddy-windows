@@ -901,16 +901,31 @@ public class G10SProBTProtocolTests
                         window.FindName("ExtraRowsPanel"));
                     Assert.Equal(3, extraPanel.Children.Count);
 
-                    var middleRow = Assert.IsType<System.Windows.Controls.Grid>(extraPanel.Children[1]);
-                    Assert.Equal(3, middleRow.ColumnDefinitions.Count);
+                    var topRow = Assert.IsType<System.Windows.Controls.Grid>(extraPanel.Children[0]);
+                    var middleGrid = Assert.IsType<System.Windows.Controls.Grid>(extraPanel.Children[1]);
+                    var bottomRow = Assert.IsType<System.Windows.Controls.Grid>(extraPanel.Children[2]);
 
-                    var middleElements = EnumerateLogicalTree(middleRow).ToList();
-                    Assert.Contains(middleElements.OfType<System.Windows.Controls.TextBlock>(),
-                        tb => tb.Text == "PAGE" && !tb.IsHitTestVisible);
-                    Assert.Contains(middleElements.OfType<System.Windows.Controls.TextBlock>(),
-                        tb => tb.Text == "VOL" && !tb.IsHitTestVisible);
-                    Assert.Contains(middleElements.OfType<System.Windows.Controls.Border>(),
-                        border => System.Windows.Controls.Grid.GetColumn(border) == 1 && !border.IsHitTestVisible);
+                    // Uniform 2-column horizontal alignment across all rows (no inward pinching).
+                    foreach (var row in new[] { topRow, middleGrid, bottomRow })
+                    {
+                        Assert.Equal(0, row.Margin.Left);
+                        Assert.Equal(0, row.Margin.Right);
+                        Assert.Equal(3, row.ColumnDefinitions.Count);
+                    }
+
+                    Assert.Equal(3, middleGrid.RowDefinitions.Count);
+                    Assert.Contains(middleGrid.Children.OfType<System.Windows.Controls.TextBlock>(),
+                        tb => tb.Text == "PAGE" && !tb.IsHitTestVisible &&
+                              System.Windows.Controls.Grid.GetRow(tb) == 1 &&
+                              System.Windows.Controls.Grid.GetColumn(tb) == 0);
+                    Assert.Contains(middleGrid.Children.OfType<System.Windows.Controls.TextBlock>(),
+                        tb => tb.Text == "VOL" && !tb.IsHitTestVisible &&
+                              System.Windows.Controls.Grid.GetRow(tb) == 1 &&
+                              System.Windows.Controls.Grid.GetColumn(tb) == 2);
+                    Assert.Contains(middleGrid.Children.OfType<System.Windows.Controls.Border>(),
+                        border => !border.IsHitTestVisible &&
+                                  System.Windows.Controls.Grid.GetRow(border) == 1 &&
+                                  System.Windows.Controls.Grid.GetColumnSpan(border) == 3);
 
                     var extraButtons = EnumerateLogicalTree(extraPanel)
                         .OfType<System.Windows.Controls.Button>()
@@ -945,14 +960,7 @@ public class G10SProBTProtocolTests
 
                     Assert.Equal([RemoteButton.PageUp, RemoteButton.VolumeDown], inserted);
 
-                    middleRow.Measure(new System.Windows.Size(316, double.PositiveInfinity));
-                    var pageCapsule = middleRow.Children.OfType<System.Windows.Controls.Border>()
-                        .Single(b => System.Windows.Controls.Grid.GetColumn(b) == 0);
-                    var volCapsule = middleRow.Children.OfType<System.Windows.Controls.Border>()
-                        .Single(b => System.Windows.Controls.Grid.GetColumn(b) == 2);
-                    Assert.Equal(pageCapsule.DesiredSize.Height, volCapsule.DesiredSize.Height, precision: 2);
-
-                    // Rebinding to another remote model replaces the G10S rocker layout cleanly.
+                    // Rebinding to another remote model replaces the G10S layout cleanly.
                     window.BindContent(RemoteModelType.GoogleG9N9N, store, targetWindowHandle: 0);
                     Assert.Equal(3, extraPanel.Children.Count);
                     var reboundElements = EnumerateLogicalTree(extraPanel).ToList();
