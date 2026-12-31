@@ -83,6 +83,11 @@ public class RemoteCatalogTests
         Assert.Equal("Y", RemoteButtonMetadata.GetShortGlyph(RemoteButton.YouTube));
         Assert.Equal("N", RemoteButtonMetadata.GetShortGlyph(RemoteButton.Netflix));
         Assert.NotEqual("⏏", RemoteButtonMetadata.GetShortGlyph(RemoteButton.Input));
+        Assert.Equal("PgUp", RemoteButtonMetadata.GetShortGlyph(RemoteButton.PageUp));
+        Assert.Equal("PgDn", RemoteButtonMetadata.GetShortGlyph(RemoteButton.PageDown));
+        Assert.Equal("Vol+", RemoteButtonMetadata.GetShortGlyph(RemoteButton.VolumeUp));
+        Assert.Equal("Vol−", RemoteButtonMetadata.GetShortGlyph(RemoteButton.VolumeDown));
+        Assert.Equal("DEL", RemoteButtonMetadata.GetShortGlyph(RemoteButton.Delete));
     }
 
     [Theory]

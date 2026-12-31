@@ -43,6 +43,7 @@
                             <TextBlock Text="{Binding PermissionsSummary}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14" MinHeight="36"/>
                         </StackPanel>
                         <Button DockPanel.Dock="Bottom" Content="{resources:Loc General_Card_Permissions_Btn}" HorizontalAlignment="Left" Padding="12,5" FontSize="12"
+                                Style="{StaticResource SubtleCardButtonStyle}"
                                 Command="{Binding GoToPermissionsCommand}"/>
                     </DockPanel>
                 </Border>
@@ -68,6 +69,7 @@
                             <TextBlock Text="{Binding RemoteSummary}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14" MinHeight="36"/>
                         </StackPanel>
                         <Button DockPanel.Dock="Bottom" Content="{resources:Loc General_Card_Remote_Btn}" HorizontalAlignment="Left" Padding="12,5" FontSize="12"
+                                Style="{StaticResource SubtleCardButtonStyle}"
                                 Command="{Binding GoToDevicesCommand}"/>
                     </DockPanel>
                 </Border>
@@ -93,6 +95,7 @@
                             <TextBlock Text="{Binding IntegrationSummary}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14" MinHeight="36"/>
                         </StackPanel>
                         <Button DockPanel.Dock="Bottom" Content="{resources:Loc General_Card_Integration_Btn}" HorizontalAlignment="Left" Padding="12,5" FontSize="12"
+                                Style="{StaticResource SubtleCardButtonStyle}"
                                 Command="{Binding GoToIntegrationsCommand}"/>
                     </DockPanel>
                 </Border>
@@ -110,8 +113,14 @@
                         <TextBlock Text="{resources:Loc General_Wizard_Desc}"
                                    FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                     </StackPanel>
-                    <Button Foreground="White" Grid.Column="1" Content="{resources:Loc General_Wizard_Btn}" VerticalAlignment="Center" Padding="16,9" Background="{DynamicResource Palette_007ACC}"
-                            Command="{Binding RerunWizardCommand}"/>
+                    <Button Foreground="White" Grid.Column="1" VerticalAlignment="Center" Padding="16,9" Background="{DynamicResource Palette_007ACC}"
+                            AutomationProperties.Name="{resources:Loc General_Wizard_Btn}"
+                            Command="{Binding RerunWizardCommand}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE895;" FontFamily="Segoe MDL2 Assets" FontSize="12.5" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{resources:Loc General_Wizard_Btn}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </Grid>
             </Border>
 

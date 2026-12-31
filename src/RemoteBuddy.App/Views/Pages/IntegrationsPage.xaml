@@ -84,6 +84,7 @@
                             FontSize="13"
                             Command="{Binding AddModeCommand}"
                             IsEnabled="{Binding CanAddMode}"
+                            AutomationProperties.Name="{resources:Loc VoiceMode_Add}"
                             AutomationProperties.AutomationId="integration.add-mode">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="+" FontWeight="Bold" Margin="0,0,6,0" VerticalAlignment="Center"/>

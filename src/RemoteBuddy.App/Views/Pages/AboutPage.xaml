@@ -79,7 +79,7 @@
                     </StackPanel>
 
                     <!-- Vertical Divider -->
-                    <Border Grid.Column="1" Width="1" Height="156"
+                    <Border Grid.Column="1" Width="1" Height="170"
                             Background="{DynamicResource BorderColorBrush}"
                             VerticalAlignment="Center" Margin="20,0"/>
 
@@ -178,7 +178,8 @@
             <Border x:Name="UpdatesCard" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,18">
                 <StackPanel>
                     <DockPanel LastChildFill="True">
-                        <Button DockPanel.Dock="Right" Content="{resources:Loc About_CheckUpdates}" Command="{Binding CheckForUpdatesCommand}"
+                        <Button DockPanel.Dock="Right" Content="{Binding CheckUpdatesButtonText}" Command="{Binding CheckForUpdatesCommand}"
+                                AutomationProperties.Name="{Binding CheckUpdatesButtonText}"
                                 Margin="12,0,0,0" Padding="14,7" VerticalAlignment="Center"/>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="{resources:Loc About_UpdatesSection}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
@@ -293,10 +294,22 @@
                     <CheckBox Content="{resources:Loc About_DiagToggle}" IsChecked="{Binding DiagnosticLoggingEnabled, Mode=TwoWay}" Foreground="{DynamicResource Palette_FFF}" Margin="0,0,0,8"/>
                     <TextBlock Text="{Binding LogDirectoryDisplay}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                        <Button x:Name="OpenLogFolderButton" Content="{resources:Loc About_OpenLogs}" MinWidth="150" Padding="14,8" Margin="0,0,10,0"
-                                Command="{Binding OpenLogFolderCommand}"/>
-                        <Button Foreground="White" x:Name="CopyDiagnosticSummaryButton" Content="{resources:Loc About_CopyDiag}" MinWidth="150" Padding="14,8" Background="{DynamicResource Palette_007ACC}"
-                                Command="{Binding CopyDiagnosticSummaryCommand}"/>
+                        <Button x:Name="OpenLogFolderButton" MinWidth="150" Padding="14,8" Margin="0,0,10,0"
+                                AutomationProperties.Name="{resources:Loc About_OpenLogs}"
+                                Command="{Binding OpenLogFolderCommand}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="12.5" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{resources:Loc About_OpenLogs}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Foreground="White" x:Name="CopyDiagnosticSummaryButton" MinWidth="150" Padding="14,8" Background="{DynamicResource Palette_007ACC}"
+                                AutomationProperties.Name="{resources:Loc About_CopyDiag}"
+                                Command="{Binding CopyDiagnosticSummaryCommand}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="12.5" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{resources:Loc About_CopyDiag}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                     <TextBlock Text="{Binding DiagnosticCopyStatus}" Foreground="{Binding DiagnosticCopyStatusColor}"
                                FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap"
@@ -319,8 +332,14 @@
                                    FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" MinWidth="168" Margin="16,0,0,0">
-                        <Button x:Name="OpenNewRemoteProbeButton" Content="{resources:Loc About_ProbeBtn}" Padding="14,8"
-                                Command="{Binding OpenNewRemoteProbeCommand}"/>
+                        <Button x:Name="OpenNewRemoteProbeButton" Padding="14,8"
+                                AutomationProperties.Name="{resources:Loc About_ProbeBtn}"
+                                Command="{Binding OpenNewRemoteProbeCommand}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE701;" FontFamily="Segoe MDL2 Assets" FontSize="12.5" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{resources:Loc About_ProbeBtn}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -337,11 +356,23 @@
                         <TextBlock Text="{resources:Loc About_LicenseDesc}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                        <Button Content="{resources:Loc About_OpenWebsite}" Margin="0,0,10,0" Padding="12,7"
+                        <Button Margin="0,0,10,0" Padding="12,7"
                                 ToolTip="{Binding WebsiteUrl}"
-                                Command="{Binding OpenWebsiteCommand}"/>
-                        <Button Content="{resources:Loc About_OpenGitHub}" Padding="12,7"
-                                Command="{Binding OpenGitHubCommand}"/>
+                                AutomationProperties.Name="{resources:Loc About_OpenWebsite}"
+                                Command="{Binding OpenWebsiteCommand}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{resources:Loc About_OpenWebsite}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Padding="12,7"
+                                AutomationProperties.Name="{resources:Loc About_OpenGitHub}"
+                                Command="{Binding OpenGitHubCommand}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE943;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{resources:Loc About_OpenGitHub}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Grid>
             </Border>

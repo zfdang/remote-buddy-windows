@@ -55,8 +55,13 @@ public partial class AboutViewModel
     }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CheckUpdatesButtonText))]
     [NotifyCanExecuteChangedFor(nameof(CheckForUpdatesCommand))]
     private bool _isCheckingForUpdates;
+
+    public string CheckUpdatesButtonText => IsCheckingForUpdates
+        ? AppLocalization.Get("About_Update_Checking")
+        : AppLocalization.Get("About_CheckUpdates");
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanInstallUpdate))]

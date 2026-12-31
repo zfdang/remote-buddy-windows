@@ -2873,4 +2873,98 @@ public class WudfHidTapTests
             File.Delete(temp);
         }
     }
+
+    [Fact]
+    public void EnvironmentViewModel_TechnicalDetailsDefaultCollapsedWhenHealthyAndAutoExpandOnAttention()
+    {
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+            var vm = new EnvironmentViewModel(() => true);
+            var changedProperties = new List<string?>();
+            vm.PropertyChanged += (_, e) => changedProperties.Add(e.PropertyName);
+
+            vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Verified, FridaGadgetAssets.DllSha256);
+            // Normalize away host hidovergatt.dll state so the transition test is deterministic across machines.
+            vm.UpdateWudfHidOverGattInfo(matched: false, dllSha256: null, layout: null);
+            vm.IsWudfTechnicalDetailsExpanded = false;
+            Assert.False(vm.IsWudfTechnicalDetailsExpanded);
+            Assert.Equal(
+                AppLocalization.Format("Env_Wudf_Summary_NeedsAttention", FridaGadgetAssets.Version),
+                vm.WudfFriendlySummaryText);
+
+            changedProperties.Clear();
+            vm.UpdateWudfHidOverGattInfo(
+                matched: true,
+                dllSha256: "63633289822aa0157adb32e0ec062bf0f3cb31db25bdfc92eb8e39cea0a5475a",
+                layout: new HidOverGattLayout(0x18DAC, 8, "10.0.26100.9818"));
+            Assert.Contains(nameof(EnvironmentViewModel.WudfFriendlySummaryText), changedProperties);
+            Assert.Equal(
+                AppLocalization.Format("Env_Wudf_Summary_Ready", FridaGadgetAssets.Version),
+                vm.WudfFriendlySummaryText);
+
+            vm.ReportWudfTapDeviceState(0x111111111111, "G10_REMOTE", 3636, WudfTapStatus.Connected, "ready", sourceEntryStatus: "verified");
+
+            Assert.False(vm.WudfInjectionNeedsAttention);
+            Assert.False(vm.IsWudfTechnicalDetailsExpanded);
+            Assert.Contains(FridaGadgetAssets.Version, vm.WudfFriendlySummaryText);
+            Assert.Contains("PID=3636", vm.WudfDevices[0].DiagnosticLine);
+            Assert.Contains("驱动宿主已验证", vm.WudfDevices[0].FriendlySummaryLine);
+
+            AppLocalization.SetLanguage(AppLocalization.EnglishCode);
+            vm.WudfDevices[0].RefreshLocalization();
+            Assert.Contains("Driver host verified", vm.WudfDevices[0].FriendlySummaryLine);
+            Assert.Equal(
+                AppLocalization.Format("Env_Wudf_Summary_Ready", FridaGadgetAssets.Version),
+                vm.WudfFriendlySummaryText);
+
+            vm.ReportWudfTapDeviceState(0x111111111111, "G10_REMOTE", 3636, WudfTapStatus.Failed, "connect_timeout");
+            Assert.True(vm.WudfInjectionNeedsAttention);
+            Assert.True(vm.IsWudfTechnicalDetailsExpanded);
+            Assert.Contains("connect_timeout", vm.WudfDevices[0].DiagnosticLine);
+
+            // Manual collapse while the failure persists must not be overridden on repeated updates.
+            vm.IsWudfTechnicalDetailsExpanded = false;
+            vm.ReportWudfTapDeviceState(0x111111111111, "G10_REMOTE", 3636, WudfTapStatus.Failed, "connect_timeout");
+            Assert.False(vm.IsWudfTechnicalDetailsExpanded);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
+
+    [Fact]
+    public void EnvironmentViewModel_TechnicalDetailsAutoExpandsOnUnmatchedHogpDll()
+    {
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            AppLocalization.SetLanguage(AppLocalization.EnglishCode);
+            var vm = new EnvironmentViewModel(() => true);
+            vm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Verified, FridaGadgetAssets.DllSha256);
+            // Start from a known matched baseline regardless of the host machine's system32 hidovergatt.dll.
+            vm.UpdateWudfHidOverGattInfo(
+                matched: true,
+                dllSha256: "63633289822aa0157adb32e0ec062bf0f3cb31db25bdfc92eb8e39cea0a5475a",
+                layout: new HidOverGattLayout(0x18DAC, 8, "10.0.26100.9818"));
+            vm.IsWudfTechnicalDetailsExpanded = false;
+            Assert.False(vm.IsWudfTechnicalDetailsExpanded);
+
+            vm.UpdateWudfHidOverGattInfo(
+                matched: false,
+                dllSha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                layout: null);
+
+            Assert.Equal(
+                AppLocalization.Format("Env_Wudf_Summary_NeedsAttention", FridaGadgetAssets.Version),
+                vm.WudfFriendlySummaryText);
+            Assert.True(vm.IsWudfTechnicalDetailsExpanded);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
 }

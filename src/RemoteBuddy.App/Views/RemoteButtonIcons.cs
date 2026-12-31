@@ -39,7 +39,9 @@ internal static class RemoteButtonIcons
             ["star"] = Geometry.Parse("M12,2 L15,9 22,9 16,14 18,22 12,17 6,22 8,14 2,9 9,9 Z"),
             ["mic"] = Geometry.Parse("M12,3 A3,3 0 0 0 9,6 V12 A3,3 0 0 0 15,12 V6 A3,3 0 0 0 12,3 Z M6,11 A6,6 0 0 0 18,11 M12,17 V21 M9,21 H15"),
             ["plus"] = Geometry.Parse("M12,5 V19 M5,12 H19"),
-            ["minus"] = Geometry.Parse("M5,12 H19")
+            ["minus"] = Geometry.Parse("M5,12 H19"),
+            ["pageUp"] = Geometry.Parse("M12,4 V18 M6,10 L12,4 18,10 M6,20 H18"),
+            ["pageDown"] = Geometry.Parse("M12,20 V6 M6,14 L12,20 18,14 M6,4 H18")
         };
 
     public static FrameworkElement Create(RemoteButton button, double size, Brush foreground) =>
@@ -64,6 +66,8 @@ internal static class RemoteButtonIcons
             RemoteButton.Custom => "star",
             RemoteButton.Back => "back",
             RemoteButton.Voice => "mic",
+            RemoteButton.PageUp => "pageUp",
+            RemoteButton.PageDown => "pageDown",
             _ => null
         };
 
@@ -74,15 +78,12 @@ internal static class RemoteButtonIcons
                 RemoteButton.Ok => "OK",
                 RemoteButton.VolumeUp => "+",
                 RemoteButton.VolumeDown => "−",
-                RemoteButton.PageUp => "▴\nPAGE",
-                RemoteButton.PageDown => "PAGE\n▾",
                 RemoteButton.Delete => "DEL",
                 RemoteButton.LiveTv => "TV",
                 RemoteButton.Netflix => "N",
                 _ => RemoteButtonMetadata.GetShortGlyph(button)
             };
-            double fontSize = button is RemoteButton.PageUp or RemoteButton.PageDown ? size * 0.38 :
-                text.Length > 2 ? size * 0.56 : size * 0.82;
+            double fontSize = text.Length > 2 ? size * 0.56 : size * 0.82;
             return new TextBlock
             {
                 Text = text,

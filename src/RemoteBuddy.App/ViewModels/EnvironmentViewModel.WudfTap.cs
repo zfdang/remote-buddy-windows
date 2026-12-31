@@ -131,6 +131,19 @@ public sealed class WudfTapDeviceStatusItem : ObservableObject
         }
     }
 
+    public string FriendlySummaryLine
+    {
+        get
+        {
+            string time = UpdatedAt.ToLocalTime().ToString("HH:mm:ss");
+            if (Status == WudfTapStatus.Connected && string.Equals(SourceEntryStatus, "verified", StringComparison.OrdinalIgnoreCase))
+            {
+                return AppLocalization.Format("Env_Wudf_DevSummary_Verified", time);
+            }
+            return AppLocalization.Format("Env_Wudf_DevSummary_Updated", StatusBadgeText, time);
+        }
+    }
+
     public string GuidanceText => EnvironmentViewModel.ResolveWudfReasonGuidance(LastReason);
 
     public bool HasGuidance => !string.IsNullOrEmpty(GuidanceText);
@@ -182,6 +195,7 @@ public sealed class WudfTapDeviceStatusItem : ObservableObject
     internal void RefreshLocalization()
     {
         OnPropertyChanged(nameof(StatusBadgeText));
+        OnPropertyChanged(nameof(FriendlySummaryLine));
         OnPropertyChanged(nameof(GuidanceText));
         OnPropertyChanged(nameof(HasGuidance));
     }
@@ -193,6 +207,7 @@ public sealed class WudfTapDeviceStatusItem : ObservableObject
         OnPropertyChanged(nameof(StatusBadgeColor));
         OnPropertyChanged(nameof(StatusBadgeBgColor));
         OnPropertyChanged(nameof(StatusBadgeBorderColor));
+        OnPropertyChanged(nameof(FriendlySummaryLine));
         OnPropertyChanged(nameof(DiagnosticLine));
         OnPropertyChanged(nameof(GuidanceText));
         OnPropertyChanged(nameof(HasGuidance));
@@ -273,6 +288,22 @@ public partial class EnvironmentViewModel
             return "#385373";
         }
     }
+
+    [ObservableProperty]
+    private bool _isWudfTechnicalDetailsExpanded;
+
+    private bool _wasWudfTechnicalAttentionActive;
+
+    private bool HasWudfTechnicalAttention =>
+        WudfInjectionNeedsAttention ||
+        (!string.IsNullOrWhiteSpace(_wudfHidOverGattSha256) && !_wudfHidOverGattMatched) ||
+        (_wudfHidOverGattPeMachine != 0 &&
+         _wudfHidOverGattPeMachine != HidOverGattLayouts.ExpectedPeMachine(RuntimeInformation.ProcessArchitecture));
+
+    public string WudfFriendlySummaryText =>
+        WudfInjectionNeedsAttention || _wudfGadgetAssetState != WudfGadgetAssetState.Verified || !_wudfHidOverGattMatched
+            ? AppLocalization.Format("Env_Wudf_Summary_NeedsAttention", WudfGadgetVersion)
+            : AppLocalization.Format("Env_Wudf_Summary_Ready", WudfGadgetVersion);
 
     public string WudfGadgetSummaryText => _wudfGadgetAssetState switch
     {
@@ -565,6 +596,8 @@ public partial class EnvironmentViewModel
         _wudfHidOverGattPeMachine = peMachine;
         _wudfHidOverGattLayout = matched ? layout : null;
         OnPropertyChanged(nameof(WudfHidOverGattSummaryText));
+        OnPropertyChanged(nameof(WudfFriendlySummaryText));
+        SyncWudfTechnicalDetailsAutoExpand();
     }
 
     internal void ReportWudfTapDeviceState(
@@ -633,6 +666,16 @@ public partial class EnvironmentViewModel
         NotifyWudfSummaryChanged();
     }
 
+    private void SyncWudfTechnicalDetailsAutoExpand()
+    {
+        bool needsAttention = HasWudfTechnicalAttention;
+        if (needsAttention && !_wasWudfTechnicalAttentionActive)
+        {
+            IsWudfTechnicalDetailsExpanded = true;
+        }
+        _wasWudfTechnicalAttentionActive = needsAttention;
+    }
+
     private void NotifyWudfSummaryChanged()
     {
         OnPropertyChanged(nameof(HasWudfDevices));
@@ -641,6 +684,7 @@ public partial class EnvironmentViewModel
         OnPropertyChanged(nameof(WudfStatusBadgeColor));
         OnPropertyChanged(nameof(WudfStatusBadgeBgColor));
         OnPropertyChanged(nameof(WudfStatusBadgeBorderColor));
+        OnPropertyChanged(nameof(WudfFriendlySummaryText));
         OnPropertyChanged(nameof(WudfGadgetSummaryText));
         OnPropertyChanged(nameof(WudfHidOverGattSummaryText));
         OnPropertyChanged(nameof(WudfAssetGuidanceText));
@@ -652,6 +696,7 @@ public partial class EnvironmentViewModel
         OnPropertyChanged(nameof(CanReportUnknownHogpDll));
         OnPropertyChanged(nameof(UnknownHogpDllUploadStatusText));
         OnPropertyChanged(nameof(HasUnknownHogpDllUploadStatus));
+        SyncWudfTechnicalDetailsAutoExpand();
         OnPropertyChanged(nameof(WudfInjectionNeedsAttention));
         ReportUnknownHogpDllCommand.NotifyCanExecuteChanged();
     }

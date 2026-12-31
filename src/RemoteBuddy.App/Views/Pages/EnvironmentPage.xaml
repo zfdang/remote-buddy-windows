@@ -14,8 +14,14 @@
                     <TextBlock Text="{resources:Loc Env_Title}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
                     <TextBlock Text="{resources:Loc Env_Subtitle}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,10,0,0"/>
                 </StackPanel>
-                <Button Foreground="White" Grid.Column="1" Content="{resources:Loc Env_Refresh}" VerticalAlignment="Center" Padding="14,8" Background="{DynamicResource Palette_007ACC}"
-                        Command="{Binding RefreshStatusFromPageCommand}"/>
+                <Button Foreground="White" Grid.Column="1" VerticalAlignment="Center" Padding="14,8" Background="{DynamicResource Palette_007ACC}"
+                        AutomationProperties.Name="{resources:Loc Env_Refresh}"
+                        Command="{Binding RefreshStatusFromPageCommand}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="12.5" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="{resources:Loc Env_Refresh}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
             </Grid>
 
             <!-- VB-CABLE Virtual Microphone -->
@@ -103,10 +109,44 @@
                                 DockPanel.Dock="Right" Margin="0,0,12,0"/>
                     </DockPanel>
 
-                    <TextBlock Text="{Binding WudfGadgetSummaryText}"
-                               Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                    <TextBlock Text="{Binding WudfHidOverGattSummaryText}"
-                               Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                    <TextBlock Text="{Binding WudfFriendlySummaryText}"
+                               Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,6"/>
+
+                    <ToggleButton IsChecked="{Binding IsWudfTechnicalDetailsExpanded, Mode=TwoWay}"
+                                  HorizontalAlignment="Left"
+                                  Cursor="Hand"
+                                  Margin="0,0,0,4"
+                                  AutomationProperties.Name="{resources:Loc Env_Wudf_TechDetails}">
+                        <ToggleButton.Template>
+                            <ControlTemplate TargetType="ToggleButton">
+                                <StackPanel Orientation="Horizontal" Background="Transparent" VerticalAlignment="Center">
+                                    <TextBlock x:Name="Chevron" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="10"
+                                               Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <TextBlock x:Name="Label" Text="{resources:Loc Env_Wudf_TechDetails}" FontSize="12"
+                                               Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsChecked" Value="True">
+                                        <Setter TargetName="Chevron" Property="Text" Value="&#xE70D;"/>
+                                    </Trigger>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Chevron" Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+                                        <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </ToggleButton.Template>
+                    </ToggleButton>
+
+                    <StackPanel Visibility="{Binding IsWudfTechnicalDetailsExpanded, Converter={StaticResource BoolToVisibilityConverter}}"
+                                Margin="0,2,0,4">
+                        <TextBlock Text="{Binding WudfGadgetSummaryText}"
+                                   FontFamily="Consolas"
+                                   Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                        <TextBlock Text="{Binding WudfHidOverGattSummaryText}"
+                                   FontFamily="Consolas"
+                                   Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                    </StackPanel>
                     <TextBlock Text="{Binding WudfAssetGuidanceText}"
                                Foreground="{Binding WudfStatusBadgeColor, Converter={StaticResource ThemeBrushConverter}}"
                                FontSize="12.5" TextWrapping="Wrap" Margin="0,4,0,8"
@@ -157,8 +197,11 @@
                                                            FontSize="11.5" FontWeight="Medium"/>
                                             </Border>
                                         </DockPanel>
-                                        <TextBlock Text="{Binding DiagnosticLine}" FontFamily="Consolas" FontSize="12"
+                                        <TextBlock Text="{Binding FriendlySummaryLine}" FontSize="12.5"
                                                    Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                        <TextBlock Text="{Binding DiagnosticLine}" FontFamily="Consolas" FontSize="11.5"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                                   Visibility="{Binding DataContext.IsWudfTechnicalDetailsExpanded, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibilityConverter}}"/>
                                         <TextBlock Text="{Binding GuidanceText}" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,0"
                                                    Foreground="{Binding StatusBadgeColor, Converter={StaticResource ThemeBrushConverter}}"
                                                    Visibility="{Binding HasGuidance, Converter={StaticResource BoolToVisibilityConverter}}"/>
