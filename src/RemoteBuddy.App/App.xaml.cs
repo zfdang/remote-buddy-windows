@@ -1,14 +1,21 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using RemoteBuddy.App.Converters;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.App.Views;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Localization;
+using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Remotes;
 using RemoteBuddy.Platform.Windows.Bluetooth;
 using RemoteBuddy.Platform.Windows.Input;
 using RemoteBuddy.Platform.Windows.Services;
@@ -658,6 +665,58 @@ public partial class App : Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         AppLocalization.SetLanguage(AppLocalization.SystemCode);
         RemoteBuddy.App.Resources.UiTheme.Apply(this, RemoteBuddy.Core.Models.ColorMode.System);
+
+        // Verify reflection-based JSON serialization, Task Scheduler dynamic COM interop,
+        // WinRT activation, WASAPI audio audit, update signing crypto, and all packaged PNG
+        // resources survive partial IL trimming in self-contained publishes.
+        var roundTrippedConfig = JsonSerializer.Deserialize<AppConfig>(JsonSerializer.Serialize(new AppConfig()));
+        if (roundTrippedConfig is null)
+            throw new InvalidOperationException("AppConfig JSON round-trip returned null.");
+
+        StartupService.VerifyTaskSchedulerComInterop();
+
+        if (string.IsNullOrEmpty(global::Windows.Devices.Bluetooth.BluetoothLEDevice.GetDeviceSelector()))
+            throw new InvalidOperationException("WinRT BluetoothLEDevice.GetDeviceSelector() returned empty.");
+        _ = new global::Windows.Management.Deployment.PackageManager();
+
+        _ = RemoteBuddy.Platform.Windows.Audio.VirtualAudioAuditor.AuditCableInputDevice(forceRefresh: true);
+
+        byte[] payload = UpdateSignatureVerifier.BuildCanonicalPayload(
+            UpdateSignatureVerifier.DefaultKeyId,
+            "v26-01-01.1",
+            "Remote_Buddy_Windows_v26-01-01.1_x64.zip",
+            1,
+            new string('0', 64),
+            new Dictionary<string, string>
+            {
+                [UpdatePackageApplier.ExeFileName] = new string('1', 64),
+                [FridaGadgetAssets.DllFileName] = new string('2', 64)
+            });
+        if (payload.Length == 0)
+            throw new InvalidOperationException("UpdateSignatureVerifier canonical payload was empty.");
+
+        var illustrationConverter = new RemoteIllustrationConverter();
+        foreach (string resourcePath in RemoteCatalog.All.Select(r => r.IllustrationResourcePath).Distinct())
+        {
+            if (illustrationConverter.Convert(resourcePath, typeof(ImageSource), null, CultureInfo.InvariantCulture)
+                is not BitmapSource bitmap || bitmap.PixelWidth <= 0 || bitmap.PixelHeight <= 0)
+            {
+                throw new InvalidOperationException($"Failed to decode remote illustration resource: {resourcePath}");
+            }
+        }
+
+        foreach (string assetPath in new[] { "/Resources/app.png", "/Resources/WeChatSponsorQR.png", "/Resources/AlipaySponsorQR.png" })
+        {
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.UriSource = new Uri("pack://application:,,,/RemoteBuddy.App;component" + assetPath);
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.EndInit();
+            bitmap.Freeze();
+            if (bitmap.PixelWidth <= 0 || bitmap.PixelHeight <= 0)
+                throw new InvalidOperationException($"Failed to decode packaged PNG resource: {assetPath}");
+        }
+
         // Load the packaged WPF resources and lay out the main window without starting
         // the tray, Bluetooth, or the user's singleton instance.
         var window = new MainWindow();

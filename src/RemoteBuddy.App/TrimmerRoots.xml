@@ -1,0 +1,12 @@
+<linker>
+  <!-- Preserve COM vtable interface layouts in System.Runtime.InteropServices.ComTypes
+       (e.g. ITypeInfo/ITypeLib/ITypeComp used by Microsoft.CSharp dynamic COM interop in
+       StartupService, plus IBindCtx/IDataObject/IStream used by WPF). Trimming individual
+       methods from COM interfaces collapses vtable slot indices and causes 0xC0000005. -->
+  <assembly fullname="System.Private.CoreLib">
+    <type fullname="System.Runtime.InteropServices.ComTypes.*" preserve="all" />
+  </assembly>
+  <assembly fullname="System.Runtime.InteropServices">
+    <type fullname="System.Runtime.InteropServices.ComTypes.*" preserve="all" />
+  </assembly>
+</linker>

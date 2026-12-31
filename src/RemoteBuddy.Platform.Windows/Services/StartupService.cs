@@ -50,6 +50,8 @@ public static class StartupService
 
     public static bool IsLaunchAtStartupEnabled() => IsLaunchAtStartupEnabled(BackendForTest);
 
+    public static void VerifyTaskSchedulerComInterop() => WindowsStartupBackend.VerifyTaskSchedulerComInterop();
+
     internal static bool IsLaunchAtStartupEnabled(IStartupBackend backend)
     {
         string? currentExe = backend.GetCurrentExecutablePath();
@@ -715,6 +717,24 @@ public static class StartupService
             service.Connect();
             folderObj = service.GetFolder(@"\");
             return folderObj != null;
+        }
+
+        public static void VerifyTaskSchedulerComInterop()
+        {
+            object? serviceObj = null;
+            object? folderObj = null;
+            try
+            {
+                if (!TryConnectTaskScheduler(out serviceObj, out folderObj))
+                {
+                    throw new InvalidOperationException("Task Scheduler COM interop returned a null service or root folder.");
+                }
+            }
+            finally
+            {
+                ReleaseComObject(folderObj);
+                ReleaseComObject(serviceObj);
+            }
         }
 
         private static void ReleaseComObject(object? comObj)
