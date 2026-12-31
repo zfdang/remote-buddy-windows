@@ -94,7 +94,12 @@ The Remote Buddy release ZIP does not contain VB-CABLE. When a user requests ins
 
 ## 5. Frida Gadget
 
-- **Source:** <https://github.com/frida/frida> (tag `17.15.3`, release asset `frida-gadget-17.15.3-windows-x86_64.dll.xz`; see upstream repository for source tarball and Windows build instructions)
-- **Version:** 17.15.3 (Windows x86_64)
-- **License:** wxWindows Library Licence, Version 3.1 (GNU LGPL v2.0 or later with the wxWindows exception `WXEXCEPTION`, compatible with Remote Buddy's GPL-3.0-only license; see `licenses/Frida-17.15.3-COPYING.txt`)
-- Remote Buddy fetches the official `frida-gadget-17.15.3-windows-x86_64.dll.xz` release asset at build time, verifies its SHA-256 digest (`B566D70189B6D551AD8F4E0BEA24DE08A3D4C0F559BB35B2BDB67D45182240C2` compressed; `6FCA4007B2284C765A6C15C967A741F536B5865BF83867326A54029A3B752748` extracted), and ships the verified binary at `RemoteBuddyHidTap.dll` for per-device HID report interception inside `WUDFHost.exe`.
+- **Source:** <https://github.com/frida/frida> (tag `17.32.3`, commit `ee09527f38dffd8ebcd534fdda168135030f84f2`; `frida-gum` commit `9f0d2cd3c2878bc966c4b5ace09523087a1530fc`; `frida-core` commit `034648a90833f90cb12b5e6309b5e16be959a510`)
+- **Build & Distribution:** QuickJS-only Windows x86_64 and ARM64 binaries built from the upstream source via `.github/workflows/build-frida-gadget.yml` (V8, database, TLS/ICE connectivity, compiler backend, compat, and unused core backends disabled) and published under prerelease tag [`frida-gadget-17.32.3-qjs`](https://github.com/zfdang/remote-buddy-windows/releases/tag/frida-gadget-17.32.3-qjs)
+- **Version:** 17.32.3 (Windows x86_64 and ARM64, QuickJS-only)
+- **License:** wxWindows Library Licence, Version 3.1 (GNU LGPL v2.0 or later with the wxWindows exception `WXEXCEPTION`, compatible with Remote Buddy's GPL-3.0-only license; see `licenses/Frida-17.32.3-COPYING.txt`)
+- **Embedded JavaScript Engine (QuickJS):** The QuickJS-only Frida Gadget binary embeds QuickJS (MIT License, Copyright Fabrice Bellard and Charlie Gordon), built from Frida's pinned upstream QuickJS dependency.
+- **Corresponding Source:** The matching upstream source archives (tag `17.32.3` and the pinned `frida` / `frida-gum` / `frida-core` commits above), reproducible build workflow (`.github/workflows/build-frida-gadget.yml`), and `BUILD_METADATA.json` / `SHA256SUMS.txt` are publicly available via GitHub and release `frida-gadget-17.32.3-qjs`.
+- Remote Buddy fetches the pinned archive at build time, verifies its SHA-256 digest, and ships the verified binary at `RemoteBuddyHidTap.dll` for per-device HID report interception inside `WUDFHost.exe`:
+  - **x86_64 (`frida-gadget-17.32.3-qjs-windows-x86_64.dll.xz`):** compressed `79CEF9A3E446B234CAA88A2A5B65464E1EE8F3EE9E4540BE09A210212D2F2FE9`; extracted `EE48FF97E478A08EDA8805FE702B721A40EB245FBC279AA881693B389C125390`
+  - **ARM64 (`frida-gadget-17.32.3-qjs-windows-arm64.dll.xz`):** compressed `245031FC16B9EA2F20DAF5F10CB8628C8B4647831A082245F507D5FF75085072`; extracted `EBF16C91B07D8D5457FA28B86E00CD16480CA884ECCA73491184BC1D9E21C02E`

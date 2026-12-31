@@ -32,6 +32,7 @@ public sealed class WudfTapDeviceStatusItem : ObservableObject
     public string SourceEntryStatus { get; private set; }
     public int? Win32Error { get; private set; }
     public string? ActualHash { get; private set; }
+    public string? LoadedModulePath { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
     public WudfTapDeviceStatusItem(
@@ -43,7 +44,8 @@ public sealed class WudfTapDeviceStatusItem : ObservableObject
         string sourceEntryStatus,
         int? win32Error,
         string? actualHash,
-        DateTimeOffset updatedAt)
+        DateTimeOffset updatedAt,
+        string? loadedModulePath = null)
     {
         BluetoothAddress = bluetoothAddress;
         DeviceName = string.IsNullOrWhiteSpace(deviceName) ? $"0x{bluetoothAddress:X12}" : deviceName;
@@ -53,6 +55,7 @@ public sealed class WudfTapDeviceStatusItem : ObservableObject
         SourceEntryStatus = string.IsNullOrWhiteSpace(sourceEntryStatus) ? "unknown" : sourceEntryStatus;
         Win32Error = win32Error;
         ActualHash = actualHash;
+        LoadedModulePath = NormalizeLoadedModulePath(loadedModulePath);
         UpdatedAt = updatedAt;
     }
 
@@ -119,6 +122,10 @@ public sealed class WudfTapDeviceStatusItem : ObservableObject
             {
                 parts.Add($"actual_sha256={ActualHash}");
             }
+            if (!string.IsNullOrWhiteSpace(LoadedModulePath))
+            {
+                parts.Add($"loaded_dll={LoadedModulePath}");
+            }
             parts.Add($"updated={UpdatedAt.ToLocalTime():HH:mm:ss}");
             return string.Join(" · ", parts);
         }
@@ -136,7 +143,8 @@ public sealed class WudfTapDeviceStatusItem : ObservableObject
         string? sourceEntryStatus,
         int? win32Error,
         string? actualHash,
-        DateTimeOffset updatedAt)
+        DateTimeOffset updatedAt,
+        string? loadedModulePath = null)
     {
         if (!string.IsNullOrWhiteSpace(deviceName))
         {
@@ -158,8 +166,17 @@ public sealed class WudfTapDeviceStatusItem : ObservableObject
         }
         Win32Error = win32Error is > 0 ? win32Error : null;
         ActualHash = string.IsNullOrWhiteSpace(actualHash) ? null : actualHash;
+        LoadedModulePath = NormalizeLoadedModulePath(loadedModulePath);
         UpdatedAt = updatedAt;
         NotifyAllChanged();
+    }
+
+    private static string? NormalizeLoadedModulePath(string? loadedModulePath)
+    {
+        if (string.IsNullOrWhiteSpace(loadedModulePath))
+            return null;
+        string trimmed = loadedModulePath.Trim();
+        return trimmed.StartsWith(@"\\?\", StringComparison.Ordinal) ? trimmed[4..] : trimmed;
     }
 
     internal void RefreshLocalization()
@@ -559,13 +576,14 @@ public partial class EnvironmentViewModel
         string? sourceEntryStatus = null,
         int? win32Error = null,
         string? actualHash = null,
-        DateTimeOffset? timestamp = null)
+        DateTimeOffset? timestamp = null,
+        string? loadedModulePath = null)
     {
         var now = timestamp ?? DateTimeOffset.Now;
         var existing = WudfDevices.FirstOrDefault(d => d.BluetoothAddress == bluetoothAddress);
         if (existing != null)
         {
-            existing.Update(deviceName, hostPid, status, reason, sourceEntryStatus, win32Error, actualHash, now);
+            existing.Update(deviceName, hostPid, status, reason, sourceEntryStatus, win32Error, actualHash, now, loadedModulePath);
         }
         else
         {
@@ -578,7 +596,8 @@ public partial class EnvironmentViewModel
                 sourceEntryStatus ?? "unknown",
                 win32Error,
                 actualHash,
-                now));
+                now,
+                loadedModulePath));
         }
 
         if (reason is "bundled_hash_mismatch" or "staged_hash_mismatch")

@@ -161,7 +161,7 @@ Windows 版已移除按键映射总开关。连接遥控器后，当前映射始
 | **[CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet)** | `8.4.0` | MIT | MVVM 源生成与命令绑定基础设施 |
 | **[WPF-UI](https://github.com/lepoco/wpfui)** | `4.0.3` | MIT | 现代 Fluent 风格 WPF 控件与主题样式 |
 | **[NAudio](https://github.com/naudio/NAudio)**（`NAudio.Wasapi` / `NAudio.Core`） | `22.0.0` / `2.2.1` | MIT | WASAPI 虚拟音频设备枚举、状态审计与低延迟音频推流 |
-| **[Frida Gadget](https://github.com/frida/frida/releases/tag/17.15.3)** | `17.15.3` | wxWindows Library Licence | 构建期从官方 Release 下载 `frida-gadget-17.15.3-windows-x86_64.dll.xz` 并校验 SHA-256，作为 `RemoteBuddyHidTap.dll` 随包分发，用于在 `WUDFHost.exe` 内 Hook HID 报告 |
+| **[Frida Gadget](https://github.com/frida/frida/releases/tag/17.32.3)** | `17.32.3` | wxWindows Library Licence | 基于上游源码通过 `.github/workflows/build-frida-gadget.yml` 自建 QuickJS-only 二进制（x64 / ARM64，发布于 [`frida-gadget-17.32.3-qjs`](https://github.com/zfdang/remote-buddy-windows/releases/tag/frida-gadget-17.32.3-qjs)），构建期下载并校验 SHA-256，作为 `RemoteBuddyHidTap.dll` 随包分发，用于在 `WUDFHost.exe` 内 Hook HID 报告 |
 | **[HIDMaestro](https://github.com/hifihedgehog/HIDMaestro/releases/tag/v2.3.0)** | `2.3.0` | MIT | 构建期自动下载并校验 SHA-256，用于通过 USB/IP 接口创建发送全局语音快捷键所需的硬件级虚拟键盘 |
 | **[usbip-win2](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1)** | `0.9.8.1` | BSD-2-Clause | 经微软签名的 Windows USB/IP 主机控制器驱动（随 HIDMaestro 配合发送硬件级语音快捷键） |
 | **[VB-CABLE Virtual Audio Device](https://vb-audio.com/Cable/)** | Pack 46 | Donationware（VB-Audio Software） | 微软 WHQL 认证虚拟音频线驱动；**本仓库及安装包不打包或二次分发 VB-CABLE**，由用户按其自身许可独立安装 |

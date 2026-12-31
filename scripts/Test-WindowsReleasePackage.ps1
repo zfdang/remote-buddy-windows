@@ -45,7 +45,7 @@ $requiredNotices = @(
     'THIRD_PARTY_NOTICES.md'
     'licenses/HIDMaestro-LICENSE.txt'
     'licenses/HIDMaestro-THIRD-PARTY-NOTICES.txt'
-    'licenses/Frida-17.15.3-COPYING.txt'
+    'licenses/Frida-17.32.3-COPYING.txt'
     'licenses/dotnet/NETCore-LICENSE.TXT'
     'licenses/dotnet/NETCore-THIRD-PARTY-NOTICES.TXT'
     'licenses/dotnet/WindowsDesktop-LICENSE.TXT'
@@ -60,9 +60,9 @@ foreach ($notice in $requiredNotices) {
 }
 
 $expectedGadgetSha256 = if ($Arch -eq 'arm64') {
-    '0660635B8B9D0079A4B213D08CED852BCAD0735912BD217ECF3D1520656B74FD'
+    'EBF16C91B07D8D5457FA28B86E00CD16480CA884ECCA73491184BC1D9E21C02E'
 } else {
-    '6FCA4007B2284C765A6C15C967A741F536B5865BF83867326A54029A3B752748'
+    'EE48FF97E478A08EDA8805FE702B721A40EB245FBC279AA881693B389C125390'
 }
 $expectedPeMachine = if ($Arch -eq 'arm64') { 0xAA64 } else { 0x8664 }
 
