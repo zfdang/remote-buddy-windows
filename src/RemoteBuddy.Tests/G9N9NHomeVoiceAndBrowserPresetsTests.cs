@@ -19,7 +19,7 @@ public class G9N9NHomeVoiceAndBrowserPresetsTests
         Assert.Equal(ButtonAction.CycleVoiceInputMode, home.GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
         var xiaomi = RemoteDevice.CreateDefaultMappings(RemoteModelType.XiaomiRC003);
-        Assert.Equal(ButtonAction.Disabled,
+        Assert.Equal(ButtonAction.CycleVoiceInputMode,
             xiaomi.Single(m => m.Button == RemoteButton.Home).GetConfiguredAction(ButtonTrigger.LongPress).Action);
     }
 

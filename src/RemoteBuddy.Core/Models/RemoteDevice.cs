@@ -770,6 +770,10 @@ public partial class RemoteDevice : ObservableObject
             .Select(mapping => mapping.Button)
             .ToHashSet();
 
+        // Onn can spare OK for Space only while Mute still provides Return and Send.
+        if (IsOnn && customizedButtons.Contains(RemoteButton.Mute))
+            customizedButtons.Add(RemoteButton.Ok);
+
         bool changed = false;
         foreach (var defaultProfile in defaults)
         {

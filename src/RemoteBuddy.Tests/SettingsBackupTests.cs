@@ -445,7 +445,8 @@ public sealed class SettingsBackupTests : IDisposable
             ButtonAction.Paste,
             reloadedDevice.Mappings.Single(m => m.Button == RemoteButton.Menu).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         // Existing Chrome profile is untouched, and Code profile was added.
-        Assert.Equal(2, reloadedDevice.ApplicationButtonProfiles.Count);
+        Assert.Equal(3, reloadedDevice.ApplicationButtonProfiles.Count);
+        Assert.Contains(reloadedDevice.ApplicationButtonProfiles, p => p.Preset == PresetApplication.Edge);
         Assert.Contains(reloadedDevice.ApplicationButtonProfiles, p => p.ExecutablePath.EndsWith("Chrome.exe", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(reloadedDevice.ApplicationButtonProfiles, p => p.ExecutablePath.EndsWith("Code.exe", StringComparison.OrdinalIgnoreCase));
     }

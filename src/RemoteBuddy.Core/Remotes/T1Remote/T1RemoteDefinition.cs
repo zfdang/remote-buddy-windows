@@ -132,13 +132,16 @@ public sealed class T1RemoteDefinition : RemoteDefinitionBase
         (report.Length == 2 &&
          BinaryPrimitives.ReadUInt16LittleEndian(report) == T1RemoteProtocol.VoiceSearchConsumerUsage);
 
+    public override List<ApplicationButtonProfile> CreateDefaultApplicationProfiles() =>
+        BrowserMappingDefaults.Create(ModelType);
+
     public override List<ButtonMapping> CreateDefaultMappings()
     {
         var list = new List<ButtonMapping>();
         // OK, arrows and the rear keyboard are outside the seven configurable buttons.
         AddDefaultMapping(list, RemoteButton.Power, ButtonAction.DeleteBackward);
         AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, ButtonAction.DeleteLine);
-        AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView);
+        AddDefaultMapping(list, RemoteButton.Home, ButtonAction.TaskView, ButtonAction.CycleVoiceInputMode);
         AddDefaultMapping(list, RemoteButton.Menu, ButtonAction.ContextMenu);
         AddDefaultMapping(list, RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         AddDefaultMapping(list, RemoteButton.VolumeDown, ButtonAction.VolumeDown);
