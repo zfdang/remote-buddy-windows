@@ -104,7 +104,6 @@ jobs:
               "--host=windows-$env:FRIDA_ARCH" `
               --enable-gadget `
               --disable-server `
-              --disable-portal `
               --disable-inject `
               --disable-frida-tools `
               --disable-frida-python `
