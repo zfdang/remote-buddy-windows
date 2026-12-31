@@ -2019,6 +2019,10 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     {
         get { lock (_stateLock) return _prefersCaptureModeMicrophoneOpen; }
     }
+    internal long? HostMicrophoneOpenSentAtMsForTest
+    {
+        get { lock (_stateLock) return _hostMicrophoneOpenSentAtMs; }
+    }
     internal byte EffectiveMicrophoneCommandSessionIdForTest
     {
         get { lock (_stateLock) return MicrophoneCommandSessionIdLocked; }
