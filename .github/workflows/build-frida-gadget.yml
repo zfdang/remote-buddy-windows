@@ -112,7 +112,6 @@ jobs:
               '-Dfrida-gum:v8=disabled' `
               '-Dfrida-gum:quickjs=enabled' `
               '-Dfrida-gum:database=disabled' `
-              '-Dfrida-gum:inspector=disabled' `
               '-Dfrida-gum:tests=disabled' `
               '-Dfrida-core:connectivity=disabled' `
               '-Dfrida-core:compiler_backend=disabled' `
@@ -374,4 +373,4 @@ jobs:
             "release/SHA256SUMS.txt" \
             --prerelease \
             --title "Frida Gadget ${FRIDA_VERSION} (QuickJS-only, Windows)" \
-            --notes "Slim Windows x86_64 and ARM64 Frida Gadget ${FRIDA_VERSION} built from upstream source with V8, database, inspector, connectivity (TLS/ICE), compiler backend, compat, and unused core backends disabled."
+            --notes "Slim Windows x86_64 and ARM64 Frida Gadget ${FRIDA_VERSION} built from upstream source with V8, database, connectivity (TLS/ICE), compiler backend, compat, and unused core backends disabled."
