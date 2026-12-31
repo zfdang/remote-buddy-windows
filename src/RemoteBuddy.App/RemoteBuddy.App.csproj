@@ -10,7 +10,30 @@
          default. Older Windows 10 builds without CET kernel support terminate at
          startup with exit code 0x80131506 before managed code can run. -->
     <CETCompat Condition="'$(RuntimeIdentifier)' != 'win-arm64'">false</CETCompat>
+    <!-- Keep only English and Simplified Chinese .NET/WPF satellite resources (~3 MB savings). -->
+    <SatelliteResourceLanguages>en;zh-Hans</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <!-- Partial IL trimming for self-contained publishes: only trims assemblies marked IsTrimmable
+       (primarily Microsoft.Windows.SDK.NET.dll and unused .NET BCL), leaving all WPF and RemoteBuddy.*
+       assemblies intact. BuiltInComInteropSupport is required by WPF (WIC/DirectWrite/UrlMon) and
+       StartupService Task Scheduler COM; JsonSerializerIsReflectionEnabledByDefault is required for
+       reflection-based System.Text.Json serialization. Never disable StackTraceSupport (diagnostics). -->
+  <PropertyGroup Condition="'$(SelfContained)' == 'true'">
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <_SuppressWpfTrimError>true</_SuppressWpfTrimError>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PublishTrimmed)' == 'true'">
+    <TrimmerRootAssembly Include="HIDMaestro.Core" />
+    <TrimmerRootAssembly Include="Microsoft.CSharp" />
+    <TrimmerRootAssembly Include="System.ComponentModel.TypeConverter" />
+    <TrimmerRootAssembly Include="System.ObjectModel" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Resources\app.ico" />

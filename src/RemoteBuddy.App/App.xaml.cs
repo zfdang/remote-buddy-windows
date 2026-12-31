@@ -1,14 +1,21 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using RemoteBuddy.App.Converters;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.App.Views;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Localization;
+using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Remotes;
 using RemoteBuddy.Platform.Windows.Bluetooth;
 using RemoteBuddy.Platform.Windows.Input;
 using RemoteBuddy.Platform.Windows.Services;
@@ -658,6 +665,23 @@ public partial class App : Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         AppLocalization.SetLanguage(AppLocalization.SystemCode);
         RemoteBuddy.App.Resources.UiTheme.Apply(this, RemoteBuddy.Core.Models.ColorMode.System);
+
+        // Verify reflection-based JSON serialization and all remote illustration resources
+        // survive partial IL trimming in self-contained publishes.
+        var roundTrippedConfig = JsonSerializer.Deserialize<AppConfig>(JsonSerializer.Serialize(new AppConfig()));
+        if (roundTrippedConfig is null)
+            throw new InvalidOperationException("AppConfig JSON round-trip returned null.");
+
+        var illustrationConverter = new RemoteIllustrationConverter();
+        foreach (string resourcePath in RemoteCatalog.All.Select(r => r.IllustrationResourcePath).Distinct())
+        {
+            if (illustrationConverter.Convert(resourcePath, typeof(ImageSource), null, CultureInfo.InvariantCulture)
+                is not BitmapSource bitmap || bitmap.PixelWidth <= 0 || bitmap.PixelHeight <= 0)
+            {
+                throw new InvalidOperationException($"Failed to decode remote illustration resource: {resourcePath}");
+            }
+        }
+
         // Load the packaged WPF resources and lay out the main window without starting
         // the tray, Bluetooth, or the user's singleton instance.
         var window = new MainWindow();
