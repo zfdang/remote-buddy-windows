@@ -71,13 +71,19 @@ public class RemoteBrowserDefaultsTests
         Assert.Empty(device.ApplicationButtonProfiles);
     }
 
-    [Fact]
-    public void OnnKeepsReturnOnOkWhenMuteIsCustomizedBeforeSeeding()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnnKeepsReturnOnOkWhenMuteIsMissingOrCustomized(bool missing)
     {
         const RemoteModelType model = RemoteModelType.OnnVoiceRemote;
         var device = new RemoteDevice { ModelType = model, Mappings = RemoteDevice.CreateDefaultMappings(model) };
-        device.Mappings.Single(m => m.Button == RemoteButton.Mute).SingleClick = new() { Action = ButtonAction.VolumeMute };
+        if (missing)
+            device.Mappings.RemoveAll(m => m.Button == RemoteButton.Mute);
+        else
+            device.Mappings.Single(m => m.Button == RemoteButton.Mute).SingleClick = new() { Action = ButtonAction.VolumeMute };
         Assert.True(device.SeedDefaultApplicationProfiles());
+        Assert.Equal(2, device.ApplicationButtonProfiles.Count);
         Assert.All(device.ApplicationButtonProfiles, p => Assert.DoesNotContain(p.Overrides, m => m.Button == RemoteButton.Ok));
     }
 }
