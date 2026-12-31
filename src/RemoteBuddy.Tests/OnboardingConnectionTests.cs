@@ -722,6 +722,8 @@ public class OnboardingConnectionTests
         Guid driverId = Guid.NewGuid();
         Guid connectId = Guid.NewGuid();
         Guid invalidId = Guid.NewGuid();
+        Guid invalidEnumToolId = Guid.NewGuid();
+        Guid invalidEnumTriggerId = Guid.NewGuid();
         try
         {
             var config = new ConfigService(path);
@@ -751,12 +753,24 @@ public class OnboardingConnectionTests
                 TargetInputTool.WeChatInput, VoiceTriggerMode.HoldToTalk, "Ctrl+F5", null);
             Assert.True(invalidDraft.TrySave(path, invalidId));
             Assert.Null(OnboardingElevationDraft.Consume(path, invalidId));
+
+            var invalidToolDraft = new OnboardingElevationDraft(WizardMode.Full, WizardStep.DriverCheck,
+                (TargetInputTool)999, VoiceTriggerMode.HoldToTalk, "Ctrl+F5", null);
+            Assert.True(invalidToolDraft.TrySave(path, invalidEnumToolId));
+            Assert.Null(OnboardingElevationDraft.Consume(path, invalidEnumToolId));
+
+            var invalidTriggerDraft = new OnboardingElevationDraft(WizardMode.Full, WizardStep.DriverCheck,
+                TargetInputTool.WeChatInput, (VoiceTriggerMode)999, "Ctrl+F5", null);
+            Assert.True(invalidTriggerDraft.TrySave(path, invalidEnumTriggerId));
+            Assert.Null(OnboardingElevationDraft.Consume(path, invalidEnumTriggerId));
         }
         finally
         {
             OnboardingElevationDraft.Delete(path, driverId);
             OnboardingElevationDraft.Delete(path, connectId);
             OnboardingElevationDraft.Delete(path, invalidId);
+            OnboardingElevationDraft.Delete(path, invalidEnumToolId);
+            OnboardingElevationDraft.Delete(path, invalidEnumTriggerId);
         }
     }
 
@@ -962,15 +976,21 @@ public class OnboardingConnectionTests
     {
         var prevDriver = VirtualAudioAuditor.StatusOverride;
         var prevOutput = VirtualAudioAuditor.CableOutputOverride;
+        string prevLang = AppLocalization.LanguageSetting;
         try
         {
             VirtualAudioAuditor.StatusOverride = DriverReadinessStatus.Ready;
             VirtualAudioAuditor.CableOutputOverride = CableOutputReadiness.Active;
 
+            var envVm = new EnvironmentViewModel(() => true);
+            envVm.UpdateWudfGadgetAssetInfo(WudfGadgetAssetState.Verified, FridaGadgetAssets.DllSha256);
+            envVm.ReportWudfTapDeviceState(0x111122223333, "G10_REMOTE", 1234, WudfTapStatus.Idle, "idle");
+
             using var manager = new FakeOnboardingBluetoothManager();
             using var vm = new OnboardingViewModel(CreateConfig(), manager, WizardMode.Full)
             {
-                IsAdministratorCheck = () => true
+                IsAdministratorCheck = () => true,
+                EnvironmentVm = envVm
             };
             vm.NotifyAdminStatusChanged();
 
@@ -989,6 +1009,13 @@ public class OnboardingConnectionTests
             vm.RefreshLocalization();
             Assert.Equal(AppLocalization.Get("Env_Badge_Ready"), vm.DriverCheckAdminBadgeText);
             Assert.Equal(AppLocalization.Get("Env_Badge_Ready"), vm.DriverCheckVbCableBadgeText);
+
+            // Real Frida failure flips admin card out of ready state with matching failure badge.
+            envVm.ReportWudfTapDeviceState(0x111122223333, "G10_REMOTE", 1234, WudfTapStatus.Failed, "inject_failed");
+            Assert.False(vm.IsDriverCheckAdminReady);
+            Assert.Equal(AppLocalization.Get("Env_Wudf_Badge_Failed"), vm.DriverCheckAdminBadgeText);
+            envVm.ReportWudfTapDeviceState(0x111122223333, "G10_REMOTE", 1234, WudfTapStatus.Idle, "idle");
+            Assert.True(vm.IsDriverCheckAdminReady);
 
             // NotInstalled -> install button shown, refresh not highlighted.
             vm.DriverStatus = DriverReadinessStatus.NotInstalled;
@@ -1019,7 +1046,7 @@ public class OnboardingConnectionTests
         {
             VirtualAudioAuditor.StatusOverride = prevDriver;
             VirtualAudioAuditor.CableOutputOverride = prevOutput;
-            RemoteBuddy.Core.Localization.AppLocalization.SetLanguage(RemoteBuddy.Core.Localization.AppLocalization.ChineseCode);
+            AppLocalization.SetLanguage(prevLang);
         }
     }
 
@@ -1045,8 +1072,18 @@ public class OnboardingConnectionTests
             Assert.Equal(WizardStep.DriverCheck, vm.CurrentWizardStep);
             Assert.False(vm.CanProceedToNextStep);
 
-            changedProps.Clear();
+            // Ready input with non-active CABLE Output stays blocked in both CanProceedToNextStep and NextStep().
+            VirtualAudioAuditor.StatusOverride = DriverReadinessStatus.Ready;
+            VirtualAudioAuditor.CableOutputOverride = CableOutputReadiness.Missing;
             vm.DriverStatus = DriverReadinessStatus.Ready;
+            Assert.False(vm.CanProceedToNextStep);
+            vm.NextStep();
+            Assert.Equal(WizardStep.DriverCheck, vm.CurrentWizardStep);
+            Assert.Equal(vm.DriverCheckVbCableDescription, vm.ValidationError);
+
+            changedProps.Clear();
+            VirtualAudioAuditor.CableOutputOverride = CableOutputReadiness.Active;
+            vm.CableOutputStatus = CableOutputReadiness.Active;
             Assert.True(vm.CanProceedToNextStep);
             Assert.Contains(nameof(OnboardingViewModel.CanProceedToNextStep), changedProps);
 
@@ -1153,6 +1190,7 @@ public class OnboardingConnectionTests
     {
         var prevDriver = VirtualAudioAuditor.StatusOverride;
         var prevOutput = VirtualAudioAuditor.CableOutputOverride;
+        string prevLang = AppLocalization.LanguageSetting;
         string path = Path.Combine(Path.GetTempPath(), $"rb-full-wizard-modes-{Guid.NewGuid():N}.json");
         try
         {
@@ -1246,7 +1284,7 @@ public class OnboardingConnectionTests
         {
             VirtualAudioAuditor.StatusOverride = prevDriver;
             VirtualAudioAuditor.CableOutputOverride = prevOutput;
-            AppLocalization.SetLanguage(AppLocalization.ChineseCode);
+            AppLocalization.SetLanguage(prevLang);
             if (File.Exists(path)) File.Delete(path);
             if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }

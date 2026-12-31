@@ -1955,7 +1955,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     public bool CanProceedToNextStep => CurrentWizardStep switch
     {
         WizardStep.DriverCheck =>
-            DriverStatus == DriverReadinessStatus.Ready &&
+            IsVbCableReady &&
             UsbKeyboardDriver is not { IsReady: false },
         WizardStep.DeviceConnect => IsDeviceConnected,
         WizardStep.ButtonTest => HasButtonTested,
@@ -2001,7 +2001,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         switch (CurrentWizardStep)
         {
             case WizardStep.DriverCheck:
-                if (DriverStatus != DriverReadinessStatus.Ready)
+                if (!IsVbCableReady)
                 {
                     RefreshDriverStatus();
                 }
@@ -2010,6 +2010,11 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     ValidationError = AppLocalization.Get(DriverStatus == DriverReadinessStatus.Disabled
                         ? "Onboarding_Err_DriverDisabled"
                         : "Onboarding_Err_DriverNotReady");
+                    return;
+                }
+                if (CableOutputStatus != CableOutputReadiness.Active)
+                {
+                    ValidationError = DriverCheckVbCableDescription;
                     return;
                 }
                 if (UsbKeyboardDriver is { IsReady: false } keyboard)

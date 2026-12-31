@@ -37,6 +37,9 @@ internal sealed record OnboardingElevationDraft(WizardMode Mode, WizardStep Step
             var draft = JsonSerializer.Deserialize<OnboardingElevationDraft>(stream);
             if (draft == null) return null;
             if (draft.VoiceModeIndex is < 0 or >= VoiceInputModes.Limit) return null;
+            if (draft.Mode != WizardMode.DeviceOnly &&
+                (!Enum.IsDefined(draft.Tool) || !Enum.IsDefined(draft.TriggerMode)))
+                return null;
             bool validDriverCheckStep = draft is { Mode: WizardMode.Full, Step: WizardStep.DriverCheck };
             bool validDeviceConnectStep = draft is { Mode: WizardMode.Full or WizardMode.DeviceOnly, Step: WizardStep.DeviceConnect };
             bool validUsbIpStep = draft is { Mode: WizardMode.Full or WizardMode.Integration, Step: WizardStep.ImeConfig or WizardStep.TranscriptionVerify } &&
