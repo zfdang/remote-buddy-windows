@@ -23,7 +23,8 @@ public readonly record struct WudfInjectResult(
     WudfInjectResultKind Kind,
     string Reason,
     int Win32Error = 0,
-    string? ActualHash = null)
+    string? ActualHash = null,
+    string? LoadedModulePath = null)
 {
     internal static WudfInjectResult ArchitectureCheckFailure(int win32Error) =>
         win32Error == 0
@@ -227,11 +228,11 @@ public static class WudfHostInjector
             string? loadedDllPath = TryGetLoadedModulePath(hostPid, FridaGadgetAssets.DllFileName, out int moduleErr);
             if (loadedDllPath != null && !IsMatchingLoadedGadgetPath(loadedDllPath, expectedStagedDll))
             {
-                // Never adopt a Gadget loaded from a different installation directory: its
-                // on_change watcher monitors that older directory, so our config would not be
+                // Never adopt a Gadget loaded from an older version or a different installation directory:
+                // its on_change watcher monitors that older directory, so our config would not be
                 // picked up and it would keep reconnecting to a dead listener port.
                 AppLogger.Warn($"WUDFHostInjector: stale Gadget loaded from {loadedDllPath} in WUDFHost PID {hostPid}, expected {expectedStagedDll}; host process must be restarted", "WudfHostInjector");
-                return new(WudfInjectResultKind.Failed, "stale_gadget_loaded");
+                return new(WudfInjectResultKind.Failed, "stale_gadget_loaded", LoadedModulePath: loadedDllPath);
             }
             if (loadedDllPath == null && moduleErr != 0)
                 return new(WudfInjectResultKind.Failed, "module_enumeration_failed", moduleErr);

@@ -395,7 +395,8 @@ public partial class MainViewModel
                                 result.Reason,
                                 sourceEntryStatus: receiver.SourceEntryStatus,
                                 win32Error: result.Win32Error,
-                                actualHash: result.ActualHash);
+                                actualHash: result.ActualHash,
+                                loadedModulePath: result.LoadedModulePath);
                         }
                         DisposeWudfTapHost(pid);
                     });

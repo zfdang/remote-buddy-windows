@@ -2209,6 +2209,54 @@ public class WudfHidTapTests
     }
 
     [Fact]
+    public void EnvironmentViewModel_StaleGadgetLoaded_ShowsNormalizedPathAndUpgradeGuidance()
+    {
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            var vm = new EnvironmentViewModel(() => true);
+            const string rawLoadedPath = @"\\?\D:\Software\Remote-Buddy\HidRuntime\17.15.3-x64-6fca4007b228\pid-3496\RemoteBuddyHidTap.dll";
+            const string expectedNormalizedPath = @"D:\Software\Remote-Buddy\HidRuntime\17.15.3-x64-6fca4007b228\pid-3496\RemoteBuddyHidTap.dll";
+
+            vm.ReportWudfTapDeviceState(
+                0x4754514CA28D,
+                "Chromecast Remote",
+                3496,
+                WudfTapStatus.Failed,
+                "stale_gadget_loaded",
+                loadedModulePath: rawLoadedPath);
+
+            var item = Assert.Single(vm.WudfDevices);
+            Assert.Contains($"loaded_dll={expectedNormalizedPath}", item.DiagnosticLine);
+            Assert.DoesNotContain(@"\\?\", item.DiagnosticLine);
+
+            AppLocalization.SetLanguage("zh-CN");
+            Assert.Contains("旧版本", item.GuidanceText);
+            Assert.Contains("蓝牙", item.GuidanceText);
+            Assert.Contains("重新启动计算机", item.GuidanceText);
+
+            AppLocalization.SetLanguage("en-US");
+            Assert.Contains("older (pre-update)", item.GuidanceText);
+            Assert.Contains("Bluetooth", item.GuidanceText);
+            Assert.Contains("Restart your computer", item.GuidanceText);
+
+            vm.ReportWudfTapDeviceState(
+                0x4754514CA28D,
+                "Chromecast Remote",
+                3672,
+                WudfTapStatus.Connected,
+                "ready",
+                sourceEntryStatus: "verified");
+
+            Assert.DoesNotContain("loaded_dll=", item.DiagnosticLine);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
+
+    [Fact]
     public void EnvironmentViewModel_OpenFridaInternalsCommand_OpensProjectDoc()
     {
         var vm = new EnvironmentViewModel(() => true);

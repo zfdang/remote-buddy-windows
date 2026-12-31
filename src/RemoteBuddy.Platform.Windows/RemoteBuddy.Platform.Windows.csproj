@@ -22,7 +22,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\RemoteBuddy.Core\RemoteBuddy.Core.csproj" />
+    <ProjectReference Include="..\RemoteBuddy.Core\RemoteBuddy.Core.csproj"
+                      GlobalPropertiesToRemove="FridaGadgetArch" />
   </ItemGroup>
 
   <ItemGroup>
