@@ -33,6 +33,7 @@
     <TrimmerRootAssembly Include="Microsoft.CSharp" />
     <TrimmerRootAssembly Include="System.ComponentModel.TypeConverter" />
     <TrimmerRootAssembly Include="System.ObjectModel" />
+    <TrimmerRootDescriptor Include="TrimmerRoots.xml" />
   </ItemGroup>
 
   <ItemGroup>

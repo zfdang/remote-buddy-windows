@@ -666,11 +666,13 @@ public partial class App : Application
         AppLocalization.SetLanguage(AppLocalization.SystemCode);
         RemoteBuddy.App.Resources.UiTheme.Apply(this, RemoteBuddy.Core.Models.ColorMode.System);
 
-        // Verify reflection-based JSON serialization and all remote illustration resources
-        // survive partial IL trimming in self-contained publishes.
+        // Verify reflection-based JSON serialization, Task Scheduler dynamic COM interop,
+        // and all remote illustration resources survive partial IL trimming in self-contained publishes.
         var roundTrippedConfig = JsonSerializer.Deserialize<AppConfig>(JsonSerializer.Serialize(new AppConfig()));
         if (roundTrippedConfig is null)
             throw new InvalidOperationException("AppConfig JSON round-trip returned null.");
+
+        _ = StartupService.IsLaunchAtStartupEnabled();
 
         var illustrationConverter = new RemoteIllustrationConverter();
         foreach (string resourcePath in RemoteCatalog.All.Select(r => r.IllustrationResourcePath).Distinct())
