@@ -180,6 +180,12 @@
             </Style.Triggers>
         </Style>
 
+        <!-- Subtle Card Action Button Style -->
+        <Style x:Key="SubtleCardButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="{DynamicResource Palette_25272B}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderColorBrush}"/>
+        </Style>
+
         <!-- Subtle Destructive Text Button Style (mirrors macOS ConnectionSubtleDestructiveButton) -->
         <Style x:Key="SubtleDestructiveButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>

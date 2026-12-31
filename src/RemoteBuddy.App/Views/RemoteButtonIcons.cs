@@ -78,15 +78,12 @@ internal static class RemoteButtonIcons
                 RemoteButton.Ok => "OK",
                 RemoteButton.VolumeUp => "+",
                 RemoteButton.VolumeDown => "−",
-                RemoteButton.PageUp => "▴\nPAGE",
-                RemoteButton.PageDown => "PAGE\n▾",
                 RemoteButton.Delete => "DEL",
                 RemoteButton.LiveTv => "TV",
                 RemoteButton.Netflix => "N",
                 _ => RemoteButtonMetadata.GetShortGlyph(button)
             };
-            double fontSize = button is RemoteButton.PageUp or RemoteButton.PageDown ? size * 0.38 :
-                text.Length > 2 ? size * 0.56 : size * 0.82;
+            double fontSize = text.Length > 2 ? size * 0.56 : size * 0.82;
             return new TextBlock
             {
                 Text = text,

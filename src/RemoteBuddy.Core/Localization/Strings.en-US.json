@@ -299,7 +299,7 @@
   "Devices_FaqName": "Supported Hardware & Buying Guide (FAQ)",
   "Devices_AddNew": "Add Device",
   "Devices_EmptyTitle": "No Remotes Configured",
-  "Devices_EmptyDesc": "Click \"➕ Add Device\" above to run the wizard, pair a remote, and verify its buttons and microphone.",
+  "Devices_EmptyDesc": "Click \"+ Add Device\" above to run the wizard, pair a remote, and verify its buttons and microphone.",
   "Devices_EmptyBtn": "Run Add Device Wizard",
   "Devices_BatteryTooltip": "Battery",
   "Devices_UnknownName": "Unknown Remote",

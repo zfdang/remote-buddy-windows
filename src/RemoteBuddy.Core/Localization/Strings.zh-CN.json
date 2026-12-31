@@ -299,7 +299,7 @@
   "Devices_FaqName": "硬件支持与选购推荐 (FAQ)",
   "Devices_AddNew": "添加新设备",
   "Devices_EmptyTitle": "暂未配置遥控器",
-  "Devices_EmptyDesc": "请点击上方「➕ 添加新设备」运行向导，配对遥控器并完成按键和语音测试。",
+  "Devices_EmptyDesc": "请点击上方「+ 添加新设备」运行向导，配对遥控器并完成按键和语音测试。",
   "Devices_EmptyBtn": "运行添加设备向导",
   "Devices_BatteryTooltip": "电量",
   "Devices_UnknownName": "未知遥控器",

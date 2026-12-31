@@ -43,7 +43,7 @@
                             <TextBlock Text="{Binding PermissionsSummary}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14" MinHeight="36"/>
                         </StackPanel>
                         <Button DockPanel.Dock="Bottom" Content="{resources:Loc General_Card_Permissions_Btn}" HorizontalAlignment="Left" Padding="12,5" FontSize="12"
-                                Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource BorderColorBrush}"
+                                Style="{StaticResource SubtleCardButtonStyle}"
                                 Command="{Binding GoToPermissionsCommand}"/>
                     </DockPanel>
                 </Border>
@@ -69,7 +69,7 @@
                             <TextBlock Text="{Binding RemoteSummary}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14" MinHeight="36"/>
                         </StackPanel>
                         <Button DockPanel.Dock="Bottom" Content="{resources:Loc General_Card_Remote_Btn}" HorizontalAlignment="Left" Padding="12,5" FontSize="12"
-                                Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource BorderColorBrush}"
+                                Style="{StaticResource SubtleCardButtonStyle}"
                                 Command="{Binding GoToDevicesCommand}"/>
                     </DockPanel>
                 </Border>
@@ -95,7 +95,7 @@
                             <TextBlock Text="{Binding IntegrationSummary}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14" MinHeight="36"/>
                         </StackPanel>
                         <Button DockPanel.Dock="Bottom" Content="{resources:Loc General_Card_Integration_Btn}" HorizontalAlignment="Left" Padding="12,5" FontSize="12"
-                                Background="{DynamicResource Palette_25272B}" BorderBrush="{DynamicResource BorderColorBrush}"
+                                Style="{StaticResource SubtleCardButtonStyle}"
                                 Command="{Binding GoToIntegrationsCommand}"/>
                     </DockPanel>
                 </Border>

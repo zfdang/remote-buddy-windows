@@ -122,7 +122,7 @@
                                 <StackPanel Orientation="Horizontal" Background="Transparent" VerticalAlignment="Center">
                                     <TextBlock x:Name="Chevron" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="10"
                                                Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                                    <TextBlock Text="{resources:Loc Env_Wudf_TechDetails}" FontSize="12"
+                                    <TextBlock x:Name="Label" Text="{resources:Loc Env_Wudf_TechDetails}" FontSize="12"
                                                Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
                                 </StackPanel>
                                 <ControlTemplate.Triggers>
@@ -131,6 +131,7 @@
                                     </Trigger>
                                     <Trigger Property="IsMouseOver" Value="True">
                                         <Setter TargetName="Chevron" Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+                                        <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
