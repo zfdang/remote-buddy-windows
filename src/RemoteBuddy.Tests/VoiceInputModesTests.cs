@@ -318,6 +318,7 @@ public class VoiceInputModesTests
             };
             Assert.True(vm.HasShortcuts);
             Assert.Equal(expected, vm.VoiceModeShortcuts);
+            Assert.Single(vm.VoiceModeShortcutRows);
             Assert.Equal(6, vm.VoiceModeShortcutItems.Count);
 
             var modes = config.Current.VoiceInputModes;
@@ -349,6 +350,10 @@ public class VoiceInputModesTests
                         .GetTargetTitle(modes));
 
                 Assert.Equal(AppLocalization.Get("VoiceMode_Shortcuts"), vm.VoiceModeShortcutsPrefix);
+                Assert.Single(vm.VoiceModeShortcutRows);
+                var singleRow = vm.VoiceModeShortcutRows[0];
+                Assert.Equal(device.Id, singleRow.DeviceId);
+                Assert.Equal(AppLocalization.Get("VoiceMode_Shortcuts"), singleRow.PrefixText);
                 var prefixItem = vm.VoiceModeShortcutItems[0];
                 Assert.False(prefixItem.IsPill);
                 Assert.Equal(AppLocalization.Get("VoiceMode_Shortcuts"), prefixItem.PrefixText);
@@ -361,21 +366,84 @@ public class VoiceInputModesTests
                 Assert.Equal(globalCycle, pillItem.Shortcut);
             }
 
-            // When multiple remotes are configured, the prefix includes the active remote name.
-            config.Update(cfg => cfg.Devices.Add(new RemoteDevice
+            // Two remotes (first configured, second unconfigured) -> two rows, second shows Unconfigured.
+            var secondDevice = new RemoteDevice
             {
                 Id = "second-remote",
                 Name = "Living Room Remote",
-                ModelType = RemoteModelType.GoogleG9N9N
-            }));
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            // Clear any default voice-mode cycling shortcut so secondDevice starts unconfigured.
+            foreach (var mapping in secondDevice.Mappings)
+            {
+                foreach (var trigger in new[] { ButtonTrigger.SingleClick, ButtonTrigger.DoubleClick, ButtonTrigger.LongPress })
+                {
+                    if (mapping.GetConfiguredAction(trigger).Action is ButtonAction.CycleVoiceInputMode or ButtonAction.SelectVoiceMode)
+                    {
+                        mapping.SetConfiguredAction(trigger, new ConfiguredButtonAction { Action = ButtonAction.Disabled });
+                    }
+                }
+            }
+            config.Update(cfg => cfg.Devices.Add(secondDevice));
             foreach (string language in new[] { AppLocalization.ChineseCode, AppLocalization.EnglishCode })
             {
                 AppLocalization.SetLanguage(language);
                 vm.RefreshVoiceModeShortcuts();
-                string expectedPrefix = AppLocalization.Format("VoiceMode_Shortcuts_Remote", device.DisplayName);
-                Assert.Equal(expectedPrefix, vm.VoiceModeShortcutsPrefix);
-                Assert.Equal(expectedPrefix, vm.VoiceModeShortcutItems[0].PrefixText);
+
+                Assert.True(vm.HasShortcuts);
+                Assert.Equal(2, vm.VoiceModeShortcutRows.Count);
+                string expectedPrefix1 = AppLocalization.Format("VoiceMode_Shortcuts_Remote", device.DisplayName);
+                string expectedPrefix2 = AppLocalization.Format("VoiceMode_Shortcuts_Remote", secondDevice.DisplayName);
+                Assert.Equal(expectedPrefix1, vm.VoiceModeShortcutsPrefix);
+                Assert.Equal(expectedPrefix1, vm.VoiceModeShortcutItems[0].PrefixText);
+
+                Assert.Equal(device.Id, vm.VoiceModeShortcutRows[0].DeviceId);
+                Assert.Equal(expectedPrefix1, vm.VoiceModeShortcutRows[0].PrefixText);
+                Assert.Equal(expected, vm.VoiceModeShortcutRows[0].Shortcuts);
+
+                Assert.Equal(secondDevice.Id, vm.VoiceModeShortcutRows[1].DeviceId);
+                Assert.Equal(expectedPrefix2, vm.VoiceModeShortcutRows[1].PrefixText);
+                Assert.Empty(vm.VoiceModeShortcutRows[1].Shortcuts);
+                Assert.Equal(2, vm.VoiceModeShortcutRows[1].Items.Count);
+                Assert.False(vm.VoiceModeShortcutRows[1].Items[0].IsPill);
+                Assert.Equal(expectedPrefix2, vm.VoiceModeShortcutRows[1].Items[0].PrefixText);
+                Assert.False(vm.VoiceModeShortcutRows[1].Items[1].IsPill);
+                Assert.Equal(AppLocalization.Get("Common_Unconfigured"), vm.VoiceModeShortcutRows[1].Items[1].PrefixText);
             }
+
+            // Two remotes (both configured) -> two rows, each with its own pills; flat list contains both.
+            var secondHome = secondDevice.Mappings.Single(m => m.Button == RemoteButton.Home);
+            secondHome.SetConfiguredAction(ButtonTrigger.LongPress, new ConfiguredButtonAction { Action = ButtonAction.CycleVoiceInputMode });
+            vm.RefreshVoiceModeShortcuts();
+            Assert.True(vm.HasShortcuts);
+            Assert.Equal(2, vm.VoiceModeShortcutRows.Count);
+            Assert.Equal(expected.Length + 1, vm.VoiceModeShortcuts.Count);
+            Assert.Single(vm.VoiceModeShortcutRows[1].Shortcuts);
+            Assert.Equal(2, vm.VoiceModeShortcutRows[1].Items.Count);
+            Assert.True(vm.VoiceModeShortcutRows[1].Items[1].IsPill);
+            Assert.Equal(RemoteButton.Home, vm.VoiceModeShortcutRows[1].Items[1].Shortcut?.Button);
+
+            // Two remotes (neither configured) -> HasShortcuts is false and rows are empty.
+            foreach (var dev in new[] { device, secondDevice })
+            {
+                dev.ApplicationButtonProfiles.Clear();
+                foreach (var mapping in dev.Mappings)
+                {
+                    foreach (var trigger in new[] { ButtonTrigger.SingleClick, ButtonTrigger.DoubleClick, ButtonTrigger.LongPress })
+                    {
+                        if (mapping.GetConfiguredAction(trigger).Action is ButtonAction.CycleVoiceInputMode or ButtonAction.SelectVoiceMode)
+                        {
+                            mapping.SetConfiguredAction(trigger, new ConfiguredButtonAction { Action = ButtonAction.Disabled });
+                        }
+                    }
+                }
+            }
+            vm.RefreshVoiceModeShortcuts();
+            Assert.False(vm.HasShortcuts);
+            Assert.Empty(vm.VoiceModeShortcutRows);
+            Assert.Empty(vm.VoiceModeShortcuts);
+            Assert.Empty(vm.VoiceModeShortcutItems);
         }
         finally
         {

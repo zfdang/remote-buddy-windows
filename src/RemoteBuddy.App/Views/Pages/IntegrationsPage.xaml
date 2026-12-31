@@ -238,43 +238,49 @@
                            FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"
                            Margin="2,2,0,0"
                            Visibility="{Binding HasShortcuts, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
-                <ItemsControl ItemsSource="{Binding VoiceModeShortcutItems}"
+                <ItemsControl ItemsSource="{Binding VoiceModeShortcutRows}"
                               Margin="2,2,0,0"
                               Visibility="{Binding HasShortcuts, Converter={StaticResource BoolToVisibilityConverter}}"
                               AutomationProperties.AutomationId="integration.voice-mode-shortcuts">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <controls:ClampedWrapPanel HorizontalSpacing="6" VerticalSpacing="6"/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Grid VerticalAlignment="Center"
-                                  AutomationProperties.Name="{Binding AccessibilityText}">
-                                <TextBlock Text="{Binding PrefixText}"
-                                           FontSize="12.5"
-                                           Foreground="{DynamicResource SecondaryTextBrush}"
-                                           TextTrimming="CharacterEllipsis"
-                                           VerticalAlignment="Center"
-                                           Visibility="{Binding IsPill, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
-                                <Border Background="{DynamicResource Palette_28007ACC}"
-                                        CornerRadius="10"
-                                        Padding="9,3"
-                                        VerticalAlignment="Center"
-                                        Visibility="{Binding IsPill, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <TextBlock FontSize="11.5"
-                                               TextTrimming="CharacterEllipsis"
-                                               TextWrapping="NoWrap"
-                                               VerticalAlignment="Center"
-                                               ToolTip="{Binding AccessibilityText}">
-                                        <Run Text="{Binding ScopeTitle, Mode=OneWay}" Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                        <Run Text="·" Foreground="{DynamicResource Palette_7A818D}"/>
-                                        <Run Text="{Binding GestureLabel, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource Palette_4DA6FF}"/>
-                                        <Run Text="→" Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                        <Run Text="{Binding TargetTitle, Mode=OneWay}" FontWeight="Medium" Foreground="{DynamicResource PrimaryTextBrush}"/>
-                                    </TextBlock>
-                                </Border>
-                            </Grid>
+                            <ItemsControl ItemsSource="{Binding Items}" Margin="0,0,0,4">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <controls:ClampedWrapPanel HorizontalSpacing="6" VerticalSpacing="6"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid VerticalAlignment="Center"
+                                              AutomationProperties.Name="{Binding AccessibilityText}">
+                                            <TextBlock Text="{Binding PrefixText}"
+                                                       FontSize="12.5"
+                                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center"
+                                                       Visibility="{Binding IsPill, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
+                                            <Border Background="{DynamicResource Palette_28007ACC}"
+                                                    CornerRadius="10"
+                                                    Padding="9,3"
+                                                    VerticalAlignment="Center"
+                                                    Visibility="{Binding IsPill, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <TextBlock FontSize="11.5"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           TextWrapping="NoWrap"
+                                                           VerticalAlignment="Center"
+                                                           ToolTip="{Binding AccessibilityText}">
+                                                    <Run Text="{Binding ScopeTitle, Mode=OneWay}" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                                    <Run Text="·" Foreground="{DynamicResource Palette_7A818D}"/>
+                                                    <Run Text="{Binding GestureLabel, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource Palette_4DA6FF}"/>
+                                                    <Run Text="→" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                                    <Run Text="{Binding TargetTitle, Mode=OneWay}" FontWeight="Medium" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                                </TextBlock>
+                                            </Border>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

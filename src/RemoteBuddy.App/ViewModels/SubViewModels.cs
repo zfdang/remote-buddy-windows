@@ -779,6 +779,12 @@ public sealed class IntegrationToolCardViewModel
     public override string ToString() => Title;
 }
 
+public sealed record VoiceModeShortcutRow(
+    string DeviceId,
+    string PrefixText,
+    IReadOnlyList<VoiceModeShortcut> Shortcuts,
+    IReadOnlyList<VoiceModeShortcutSummaryItem> Items);
+
 public sealed record VoiceModeShortcutSummaryItem(
     bool IsPill,
     string PrefixText = "",
@@ -844,7 +850,8 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
     public IReadOnlyList<VoiceModeShortcut> VoiceModeShortcuts { get; private set; } = [];
     public string VoiceModeShortcutsPrefix { get; private set; } = string.Empty;
     public IReadOnlyList<VoiceModeShortcutSummaryItem> VoiceModeShortcutItems { get; private set; } = [];
-    public bool HasShortcuts => VoiceModeShortcuts.Count > 0;
+    public IReadOnlyList<VoiceModeShortcutRow> VoiceModeShortcutRows { get; private set; } = [];
+    public bool HasShortcuts => VoiceModeShortcutRows.Count > 0;
 
     public bool HasVoiceModes => VoiceModes.Count > 0;
     public bool IsVoiceConfigurationBusy => _isVoiceBusy?.Invoke() == true;
@@ -1154,37 +1161,80 @@ public partial class IntegrationsViewModel : ObservableObject, IDisposable
 
     public void RefreshVoiceModeShortcuts()
     {
-        var device = _getSelectedDevice?.Invoke() ?? _config.Current.ResolveSelectedDevice();
-        VoiceModeShortcutsPrefix = _config.Current.Devices.Count > 1 && device != null
-            ? AppLocalization.Format("VoiceMode_Shortcuts_Remote", device.DisplayName)
-            : AppLocalization.Get("VoiceMode_Shortcuts");
-        VoiceModeShortcuts = HasVoiceModes && device != null
-            ? device.GetVoiceModeShortcuts()
-            : [];
+        var devices = _config.Current.Devices;
+        IReadOnlyList<RemoteDevice> targetDevices = devices.Count > 0
+            ? devices
+            : (_getSelectedDevice?.Invoke() is { } selected ? [selected] : []);
 
-        if (VoiceModeShortcuts.Count == 0)
+        if (!HasVoiceModes || targetDevices.Count == 0)
         {
+            VoiceModeShortcutRows = [];
+            VoiceModeShortcuts = [];
             VoiceModeShortcutItems = [];
+            VoiceModeShortcutsPrefix = AppLocalization.Get("VoiceMode_Shortcuts");
         }
         else
         {
-            var items = new List<VoiceModeShortcutSummaryItem>(VoiceModeShortcuts.Count + 1)
+            var perDevice = targetDevices
+                .Select(d => (Device: d, Shortcuts: d.GetVoiceModeShortcuts()))
+                .ToList();
+
+            if (!perDevice.Any(x => x.Shortcuts.Count > 0))
             {
-                new(IsPill: false, PrefixText: VoiceModeShortcutsPrefix)
-            };
-            var modes = _config.Current.VoiceInputModes;
-            foreach (var shortcut in VoiceModeShortcuts)
-            {
-                items.Add(new VoiceModeShortcutSummaryItem(
-                    IsPill: true,
-                    ScopeTitle: shortcut.ScopeTitle,
-                    GestureLabel: shortcut.DisplayLabel,
-                    TargetTitle: shortcut.GetTargetTitle(modes),
-                    Shortcut: shortcut));
+                VoiceModeShortcutRows = [];
+                VoiceModeShortcuts = [];
+                VoiceModeShortcutItems = [];
+                VoiceModeShortcutsPrefix = AppLocalization.Get("VoiceMode_Shortcuts");
             }
-            VoiceModeShortcutItems = items;
+            else
+            {
+                bool showRemoteName = targetDevices.Count > 1;
+                var modes = _config.Current.VoiceInputModes;
+                var rows = new List<VoiceModeShortcutRow>(perDevice.Count);
+                var allShortcuts = new List<VoiceModeShortcut>();
+
+                foreach (var (device, deviceShortcuts) in perDevice)
+                {
+                    string prefix = showRemoteName
+                        ? AppLocalization.Format("VoiceMode_Shortcuts_Remote", device.DisplayName)
+                        : AppLocalization.Get("VoiceMode_Shortcuts");
+
+                    var items = new List<VoiceModeShortcutSummaryItem>(Math.Max(2, deviceShortcuts.Count + 1))
+                    {
+                        new(IsPill: false, PrefixText: prefix)
+                    };
+
+                    if (deviceShortcuts.Count == 0)
+                    {
+                        items.Add(new VoiceModeShortcutSummaryItem(
+                            IsPill: false,
+                            PrefixText: AppLocalization.Get("Common_Unconfigured")));
+                    }
+                    else
+                    {
+                        foreach (var shortcut in deviceShortcuts)
+                        {
+                            items.Add(new VoiceModeShortcutSummaryItem(
+                                IsPill: true,
+                                ScopeTitle: shortcut.ScopeTitle,
+                                GestureLabel: shortcut.DisplayLabel,
+                                TargetTitle: shortcut.GetTargetTitle(modes),
+                                Shortcut: shortcut));
+                            allShortcuts.Add(shortcut);
+                        }
+                    }
+
+                    rows.Add(new VoiceModeShortcutRow(device.Id, prefix, deviceShortcuts, items));
+                }
+
+                VoiceModeShortcutRows = rows;
+                VoiceModeShortcuts = allShortcuts;
+                VoiceModeShortcutsPrefix = rows[0].PrefixText;
+                VoiceModeShortcutItems = rows[0].Items;
+            }
         }
 
+        OnPropertyChanged(nameof(VoiceModeShortcutRows));
         OnPropertyChanged(nameof(VoiceModeShortcuts));
         OnPropertyChanged(nameof(VoiceModeShortcutsPrefix));
         OnPropertyChanged(nameof(VoiceModeShortcutItems));

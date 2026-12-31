@@ -875,4 +875,113 @@ public class G10SProBTProtocolTests
 
         Assert.Equal((byte)6, await closeTcs.Task.WaitAsync(TimeSpan.FromSeconds(2)));
     }
+
+    [Fact]
+    public void G10SProBT_CommonPhraseOverlay_RendersRockersCenterMicAndAllExtraButtons()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"rb-g10s-overlay-{Guid.NewGuid():N}");
+        Exception? threadError = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                Directory.CreateDirectory(tempDir);
+                var store = new CommonPhraseStore(Path.Combine(tempDir, "phrases.json"));
+                var inserted = new List<RemoteButton>();
+                var window = new RemoteBuddy.App.Views.CommonPhraseOverlayWindow(
+                    RemoteModelType.G10SProBT,
+                    store,
+                    targetWindowHandle: 0,
+                    onInsert: inserted.Add,
+                    onCloseRequested: () => { });
+
+                try
+                {
+                    var extraPanel = Assert.IsType<System.Windows.Controls.StackPanel>(
+                        window.FindName("ExtraRowsPanel"));
+                    Assert.Equal(3, extraPanel.Children.Count);
+
+                    var middleRow = Assert.IsType<System.Windows.Controls.Grid>(extraPanel.Children[1]);
+                    Assert.Equal(3, middleRow.ColumnDefinitions.Count);
+
+                    var middleElements = EnumerateLogicalTree(middleRow).ToList();
+                    Assert.Contains(middleElements.OfType<System.Windows.Controls.TextBlock>(),
+                        tb => tb.Text == "PAGE" && !tb.IsHitTestVisible);
+                    Assert.Contains(middleElements.OfType<System.Windows.Controls.TextBlock>(),
+                        tb => tb.Text == "VOL" && !tb.IsHitTestVisible);
+                    Assert.Contains(middleElements.OfType<System.Windows.Controls.Border>(),
+                        border => System.Windows.Controls.Grid.GetColumn(border) == 1 && !border.IsHitTestVisible);
+
+                    var extraButtons = EnumerateLogicalTree(extraPanel)
+                        .OfType<System.Windows.Controls.Button>()
+                        .Where(b => b.Tag is RemoteButton)
+                        .ToList();
+
+                    RemoteButton[] expectedButtons =
+                    [
+                        RemoteButton.Menu,
+                        RemoteButton.PageUp,
+                        RemoteButton.PageDown,
+                        RemoteButton.VolumeUp,
+                        RemoteButton.VolumeDown,
+                        RemoteButton.Delete,
+                        RemoteButton.Mute
+                    ];
+
+                    Assert.Equal(expectedButtons.Length, extraButtons.Count);
+                    foreach (var expected in expectedButtons)
+                    {
+                        var button = Assert.Single(extraButtons, b => Equals(b.Tag, expected));
+                        Assert.False(string.IsNullOrWhiteSpace(
+                            System.Windows.Automation.AutomationProperties.GetName(button)));
+                    }
+
+                    extraButtons.Single(b => Equals(b.Tag, RemoteButton.PageUp))
+                        .RaiseEvent(new System.Windows.RoutedEventArgs(
+                            System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    extraButtons.Single(b => Equals(b.Tag, RemoteButton.VolumeDown))
+                        .RaiseEvent(new System.Windows.RoutedEventArgs(
+                            System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+                    Assert.Equal([RemoteButton.PageUp, RemoteButton.VolumeDown], inserted);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                threadError = ex;
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    try { Directory.Delete(tempDir, recursive: true); } catch { }
+                }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (threadError != null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(threadError).Throw();
+        }
+
+        static IEnumerable<System.Windows.DependencyObject> EnumerateLogicalTree(System.Windows.DependencyObject root)
+        {
+            foreach (object child in System.Windows.LogicalTreeHelper.GetChildren(root))
+            {
+                if (child is not System.Windows.DependencyObject dep) continue;
+                yield return dep;
+                foreach (var descendant in EnumerateLogicalTree(dep))
+                {
+                    yield return descendant;
+                }
+            }
+        }
+    }
 }

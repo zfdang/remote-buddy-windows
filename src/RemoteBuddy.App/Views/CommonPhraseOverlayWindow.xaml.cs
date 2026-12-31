@@ -105,6 +105,12 @@ public partial class CommonPhraseOverlayWindow : Window
         LabelOk.Text = SetButtonAutomationName(BtnOk, RemoteButton.Ok, store, unassigned);
 
         ExtraRowsPanel.Children.Clear();
+        if (model == RemoteModelType.G10SProBT)
+        {
+            BuildG10SExtraLayout(model, store, unassigned);
+            return;
+        }
+
         foreach (var row in CommonPhraseStore.GetExtraButtonRows(model))
         {
             var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
@@ -115,41 +121,7 @@ public partial class CommonPhraseOverlayWindow : Window
             for (int col = 0; col < 2 && col < row.Length; col++)
             {
                 if (row[col] is not { } btn) continue;
-                var button = new Button
-                {
-                    Tag = btn,
-                    Padding = new Thickness(3),
-                    Background = Brushes.Transparent,
-                    BorderBrush = Brushes.Transparent,
-                    HorizontalContentAlignment = HorizontalAlignment.Center
-                };
-                button.Click += OnButtonClick;
-
-                var cap = new Border
-                {
-                    Width = 38,
-                    Height = 38,
-                    CornerRadius = new CornerRadius(19),
-                    Background = UiTheme.Brush("#FF2E323B"),
-                    BorderBrush = UiTheme.Brush("#38FFFFFF"),
-                    BorderThickness = new Thickness(1),
-                    Child = RemoteButtonIcons.Create(model, btn, 20, Brushes.White)
-                };
-
-                string label = SetButtonAutomationName(button, btn, store, unassigned);
-                var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-                stack.Children.Add(cap);
-                stack.Children.Add(new TextBlock
-                {
-                    Text = label,
-                    FontSize = 11.5,
-                    Foreground = UiTheme.Brush("#D9FFFFFF"),
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    TextAlignment = TextAlignment.Center,
-                    MaxWidth = 120,
-                    Margin = new Thickness(0, 4, 0, 0)
-                });
-                button.Content = stack;
+                var button = CreateCircleExtraButton(model, btn, store, unassigned);
                 Grid.SetColumn(button, col == 0 ? 0 : 2);
                 grid.Children.Add(button);
             }
@@ -157,6 +129,241 @@ public partial class CommonPhraseOverlayWindow : Window
             ExtraRowsPanel.Children.Add(grid);
         }
     }
+
+    private void BuildG10SExtraLayout(RemoteModelType? model, CommonPhraseStore store, string unassigned)
+    {
+        var secondaryBrush = UiTheme.Brush("#A6ADB9");
+        var labelBrush = UiTheme.Brush("#D9FFFFFF");
+        var capsuleBackground = UiTheme.Brush("#FF24272D");
+        var borderBrush = UiTheme.Brush("#38FFFFFF");
+
+        // Row 1: Menu tucked inward under the right side of the D-Pad (x ≈ 0.67).
+        // Left side is intentionally empty because Home/Back shares one key whose short press cancels.
+        var topRow = new Grid { Margin = new Thickness(26, 2, 26, 4) };
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var menuButton = CreateCircleExtraButton(model, RemoteButton.Menu, store, unassigned);
+        Grid.SetColumn(menuButton, 2);
+        topRow.Children.Add(menuButton);
+        ExtraRowsPanel.Children.Add(topRow);
+
+        // Row 2: PAGE rocker | non-interactive center mic landmark | VOL rocker.
+        var middleRow = new Grid { Margin = new Thickness(4, 2, 4, 4) };
+        middleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        middleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
+        middleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var pageRocker = CreateRockerCapsule(
+            RemoteButton.PageUp,
+            RemoteButtonIcons.CreateShape("up", 14, secondaryBrush),
+            "PAGE",
+            RemoteButton.PageDown,
+            RemoteButtonIcons.CreateShape("down", 14, secondaryBrush),
+            store,
+            unassigned,
+            capsuleBackground,
+            borderBrush,
+            secondaryBrush,
+            labelBrush,
+            topLabelGap: 3,
+            bottomLabelGap: 3);
+        Grid.SetColumn(pageRocker, 0);
+        middleRow.Children.Add(pageRocker);
+
+        var micLandmark = new Border
+        {
+            Width = 36,
+            Height = 36,
+            CornerRadius = new CornerRadius(18),
+            Background = capsuleBackground,
+            BorderBrush = borderBrush,
+            BorderThickness = new Thickness(1),
+            Opacity = 0.72,
+            IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = RemoteButtonIcons.Create(model, RemoteButton.Voice, 17, secondaryBrush)
+        };
+        Grid.SetColumn(micLandmark, 1);
+        middleRow.Children.Add(micLandmark);
+
+        var volRocker = CreateRockerCapsule(
+            RemoteButton.VolumeUp,
+            CreateRockerSymbol("+", secondaryBrush),
+            "VOL",
+            RemoteButton.VolumeDown,
+            CreateRockerSymbol("−", secondaryBrush),
+            store,
+            unassigned,
+            capsuleBackground,
+            borderBrush,
+            secondaryBrush,
+            labelBrush,
+            topLabelGap: 2,
+            bottomLabelGap: 2);
+        Grid.SetColumn(volRocker, 2);
+        middleRow.Children.Add(volRocker);
+
+        ExtraRowsPanel.Children.Add(middleRow);
+
+        // Row 3: Tapered bottom DEL and Mute buttons (x ≈ 0.376 and 0.630).
+        var bottomRow = new Grid { Margin = new Thickness(40, 4, 40, 2) };
+        bottomRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bottomRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        bottomRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var deleteButton = CreateCircleExtraButton(model, RemoteButton.Delete, store, unassigned);
+        Grid.SetColumn(deleteButton, 0);
+        bottomRow.Children.Add(deleteButton);
+        var muteButton = CreateCircleExtraButton(model, RemoteButton.Mute, store, unassigned);
+        Grid.SetColumn(muteButton, 2);
+        bottomRow.Children.Add(muteButton);
+        ExtraRowsPanel.Children.Add(bottomRow);
+    }
+
+    private Button CreateCircleExtraButton(
+        RemoteModelType? model,
+        RemoteButton btn,
+        CommonPhraseStore store,
+        string unassigned)
+    {
+        var button = new Button
+        {
+            Tag = btn,
+            Padding = new Thickness(3),
+            Background = Brushes.Transparent,
+            BorderBrush = Brushes.Transparent,
+            HorizontalContentAlignment = HorizontalAlignment.Center
+        };
+        button.Click += OnButtonClick;
+
+        var cap = new Border
+        {
+            Width = 38,
+            Height = 38,
+            CornerRadius = new CornerRadius(19),
+            Background = UiTheme.Brush("#FF2E323B"),
+            BorderBrush = UiTheme.Brush("#38FFFFFF"),
+            BorderThickness = new Thickness(1),
+            Child = RemoteButtonIcons.Create(model, btn, 20, Brushes.White)
+        };
+
+        string label = SetButtonAutomationName(button, btn, store, unassigned);
+        var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        stack.Children.Add(cap);
+        stack.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontSize = 11.5,
+            Foreground = UiTheme.Brush("#D9FFFFFF"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextAlignment = TextAlignment.Center,
+            MaxWidth = 120,
+            Margin = new Thickness(0, 4, 0, 0)
+        });
+        button.Content = stack;
+        return button;
+    }
+
+    private Border CreateRockerCapsule(
+        RemoteButton topButton,
+        FrameworkElement topIcon,
+        string centerTitle,
+        RemoteButton bottomButton,
+        FrameworkElement bottomIcon,
+        CommonPhraseStore store,
+        string unassigned,
+        Brush capsuleBackground,
+        Brush borderBrush,
+        Brush secondaryBrush,
+        Brush labelBrush,
+        double topLabelGap,
+        double bottomLabelGap)
+    {
+        var stack = new StackPanel();
+
+        var top = new Button
+        {
+            Tag = topButton,
+            Background = Brushes.Transparent,
+            BorderBrush = Brushes.Transparent,
+            Padding = new Thickness(2, 4, 2, 4),
+            HorizontalContentAlignment = HorizontalAlignment.Center
+        };
+        top.Click += OnButtonClick;
+        string topLabel = SetButtonAutomationName(top, topButton, store, unassigned);
+        var topStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        topStack.Children.Add(topIcon);
+        topStack.Children.Add(new TextBlock
+        {
+            Text = topLabel,
+            FontSize = 11.5,
+            Foreground = labelBrush,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextAlignment = TextAlignment.Center,
+            MaxWidth = 98,
+            Margin = new Thickness(0, topLabelGap, 0, 0)
+        });
+        top.Content = topStack;
+        stack.Children.Add(top);
+
+        stack.Children.Add(new TextBlock
+        {
+            Text = centerTitle,
+            FontSize = 10,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = secondaryBrush,
+            Opacity = 0.85,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 4, 0, 4),
+            IsHitTestVisible = false
+        });
+
+        var bottom = new Button
+        {
+            Tag = bottomButton,
+            Background = Brushes.Transparent,
+            BorderBrush = Brushes.Transparent,
+            Padding = new Thickness(2, 4, 2, 4),
+            HorizontalContentAlignment = HorizontalAlignment.Center
+        };
+        bottom.Click += OnButtonClick;
+        string bottomLabel = SetButtonAutomationName(bottom, bottomButton, store, unassigned);
+        var bottomStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        bottomStack.Children.Add(new TextBlock
+        {
+            Text = bottomLabel,
+            FontSize = 11.5,
+            Foreground = labelBrush,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextAlignment = TextAlignment.Center,
+            MaxWidth = 98,
+            Margin = new Thickness(0, 0, 0, bottomLabelGap)
+        });
+        bottomStack.Children.Add(bottomIcon);
+        bottom.Content = bottomStack;
+        stack.Children.Add(bottom);
+
+        return new Border
+        {
+            CornerRadius = new CornerRadius(22),
+            Background = capsuleBackground,
+            BorderBrush = borderBrush,
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(6),
+            Child = stack
+        };
+    }
+
+    private static TextBlock CreateRockerSymbol(string text, Brush foreground) => new()
+    {
+        Text = text,
+        FontSize = 16,
+        FontWeight = FontWeights.SemiBold,
+        Foreground = foreground,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        LineHeight = 16
+    };
 
     private static string SetButtonAutomationName(
         Button button,
