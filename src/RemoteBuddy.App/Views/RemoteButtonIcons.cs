@@ -36,7 +36,10 @@ internal static class RemoteButtonIcons
             ["input"] = Geometry.Parse("M12,4 H21 V20 H12 M2,12 H16 M11,7 L16,12 11,17"),
             ["playPause"] = Geometry.Parse("M3,5 L14,12 3,19 Z M17,5 V19 M21,5 V19"),
             ["back"] = Geometry.Parse("M20,6 V12 H4 M10,6 L4,12 10,18"),
-            ["star"] = Geometry.Parse("M12,2 L15,9 22,9 16,14 18,22 12,17 6,22 8,14 2,9 9,9 Z")
+            ["star"] = Geometry.Parse("M12,2 L15,9 22,9 16,14 18,22 12,17 6,22 8,14 2,9 9,9 Z"),
+            ["mic"] = Geometry.Parse("M12,3 A3,3 0 0 0 9,6 V12 A3,3 0 0 0 15,12 V6 A3,3 0 0 0 12,3 Z M6,11 A6,6 0 0 0 18,11 M12,17 V21 M9,21 H15"),
+            ["plus"] = Geometry.Parse("M12,5 V19 M5,12 H19"),
+            ["minus"] = Geometry.Parse("M5,12 H19")
         };
 
     public static FrameworkElement Create(RemoteButton button, double size, Brush foreground) =>
@@ -60,6 +63,7 @@ internal static class RemoteButtonIcons
             RemoteButton.PlayPause => "playPause",
             RemoteButton.Custom => "star",
             RemoteButton.Back => "back",
+            RemoteButton.Voice => "mic",
             _ => null
         };
 
@@ -71,7 +75,7 @@ internal static class RemoteButtonIcons
                 RemoteButton.VolumeUp => "+",
                 RemoteButton.VolumeDown => "−",
                 RemoteButton.PageUp => "▴\nPAGE",
-                RemoteButton.PageDown => "▾\nPAGE",
+                RemoteButton.PageDown => "PAGE\n▾",
                 RemoteButton.Delete => "DEL",
                 RemoteButton.LiveTv => "TV",
                 RemoteButton.Netflix => "N",
@@ -91,11 +95,16 @@ internal static class RemoteButtonIcons
             };
         }
 
-        bool filled = shape.StartsWith("triangle", StringComparison.Ordinal) || shape is "home" or "star";
+        return CreateShape(shape, size, foreground);
+    }
+
+    internal static FrameworkElement CreateShape(string shapeKey, double size, Brush foreground)
+    {
+        bool filled = shapeKey.StartsWith("triangle", StringComparison.Ordinal) || shapeKey is "home" or "star";
         var drawing = new GeometryDrawing(
             filled ? foreground : null,
             filled ? null : new Pen(foreground, 2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round },
-            Shapes[shape]);
+            Shapes[shapeKey]);
         var group = new DrawingGroup();
         group.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 24, 24))));
         group.Children.Add(drawing);

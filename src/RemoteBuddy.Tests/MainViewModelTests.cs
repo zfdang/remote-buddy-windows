@@ -244,15 +244,7 @@ public class MainViewModelTests
         Assert.False(sent.Task.IsCompleted);
         focus.Completion.SetResult((AppFocusResult)result);
         Assert.Equal(InputToolConfig.DefaultWeChatShortcut, await sent.Task.WaitAsync(TimeSpan.FromSeconds(2)));
-        if ((AppFocusResult)result == AppFocusResult.ComposerUnavailable)
-        {
-            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
-            Assert.Equal("app_focus", vm.ActionFeedbackCenter.CurrentPresentation?.ActionId);
-        }
-        else
-        {
-            Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
-        }
+        Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
         bluetooth.RaiseVoiceSessionEnded(1);
     }
 
@@ -272,11 +264,11 @@ public class MainViewModelTests
     }
 
     [Theory]
-    [InlineData((int)AppFocusResult.ComposerUnavailable, false, "录制自定义位置")]
-    [InlineData((int)AppFocusResult.ComposerUnavailable, true, "重新录制")]
-    [InlineData((int)AppFocusResult.TimedOut, false, "超时")]
-    [InlineData((int)AppFocusResult.TimedOut, true, "超时")]
-    public async Task AppIntegration_FocusFailureReportsDistinctHudMessage(int result, bool isCustom, string expectedSnippet)
+    [InlineData((int)AppFocusResult.ComposerUnavailable, false)]
+    [InlineData((int)AppFocusResult.ComposerUnavailable, true)]
+    [InlineData((int)AppFocusResult.TimedOut, false)]
+    [InlineData((int)AppFocusResult.TimedOut, true)]
+    public async Task AppIntegration_FocusFailureSilentlyProceedsWithoutHud(int result, bool isCustom)
     {
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-focus-hud-{Guid.NewGuid():N}.json"));
         var customTarget = isCustom
@@ -317,9 +309,7 @@ public class MainViewModelTests
         bluetooth.RaiseVoiceSessionStarted(1);
         focus.Completion.SetResult((AppFocusResult)result);
         Assert.Equal(InputToolConfig.DefaultWeChatShortcut, await sent.Task.WaitAsync(TimeSpan.FromSeconds(2)));
-        Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
-        Assert.Equal("app_focus", vm.ActionFeedbackCenter.CurrentPresentation?.ActionId);
-        Assert.Contains(expectedSnippet, vm.ActionFeedbackCenter.CurrentPresentation?.Message);
+        Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
         bluetooth.RaiseVoiceSessionEnded(1);
     }
 
