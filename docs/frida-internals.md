@@ -19,7 +19,7 @@ Frida 是一个**动态插桩（dynamic instrumentation）框架**：它能在�
 | :--- | :--- | :--- |
 | `frida-core` | 控制端库，负责进程发现、注入、会话管理、消息通道 | 本项目没有在 App 里链接 `frida-core`，而是用原生 Win32 API 自行注入 Gadget |
 | `frida-agent` | 经典注入模式下被注入目标进程的运行时 DLL | 未使用 |
-| `frida-gadget` | **自启动**的动态库形态运行时，被加载后自己初始化并读取同目录配置 | `RemoteBuddyHidTap.dll`（Frida Gadget 17.15.3 Windows x64，固定 SHA-256） |
+| `frida-gadget` | **自启动**的动态库形态运行时，被加载后自己初始化并读取同目录配置 | `RemoteBuddyHidTap.dll`（基于上游源码自建的 QuickJS-only Frida Gadget 17.32.3，Windows x64 / ARM64，固定 SHA-256） |
 | **Gum** | Frida 的底层原生运行时引擎，提供 CPU 架构抽象、代码补丁、内存扫描与调用栈等能力 | 随 Gadget 一并运行在 `WUDFHost.exe` 内 |
 | `GumInterceptor` | Gum 的函数 Hook 引擎，实现 `Interceptor.attach` / `Interceptor.replace` | Hook `OnReportValueChanged`、`DeviceIoControl`、`NtDeviceIoControlFile` |
 | `GumStalker` | 基于代码跟踪的指令级插桩引擎（用于细粒度跟踪，本项目未启用） | — |
