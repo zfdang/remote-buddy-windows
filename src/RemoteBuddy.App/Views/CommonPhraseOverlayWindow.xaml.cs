@@ -165,9 +165,7 @@ public partial class CommonPhraseOverlayWindow : Window
             capsuleBackground,
             borderBrush,
             secondaryBrush,
-            labelBrush,
-            topLabelGap: 3,
-            bottomLabelGap: 3);
+            labelBrush);
         Grid.SetColumn(pageRocker, 0);
         middleRow.Children.Add(pageRocker);
 
@@ -190,18 +188,16 @@ public partial class CommonPhraseOverlayWindow : Window
 
         var volRocker = CreateRockerCapsule(
             RemoteButton.VolumeUp,
-            CreateRockerSymbol("+", secondaryBrush),
+            RemoteButtonIcons.CreateShape("plus", 14, secondaryBrush),
             "VOL",
             RemoteButton.VolumeDown,
-            CreateRockerSymbol("−", secondaryBrush),
+            RemoteButtonIcons.CreateShape("minus", 14, secondaryBrush),
             store,
             unassigned,
             capsuleBackground,
             borderBrush,
             secondaryBrush,
-            labelBrush,
-            topLabelGap: 2,
-            bottomLabelGap: 2);
+            labelBrush);
         Grid.SetColumn(volRocker, 2);
         middleRow.Children.Add(volRocker);
 
@@ -276,11 +272,12 @@ public partial class CommonPhraseOverlayWindow : Window
         Brush capsuleBackground,
         Brush borderBrush,
         Brush secondaryBrush,
-        Brush labelBrush,
-        double topLabelGap,
-        double bottomLabelGap)
+        Brush labelBrush)
     {
-        var stack = new StackPanel();
+        var grid = new Grid();
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
         var top = new Button
         {
@@ -288,7 +285,8 @@ public partial class CommonPhraseOverlayWindow : Window
             Background = Brushes.Transparent,
             BorderBrush = Brushes.Transparent,
             Padding = new Thickness(2, 4, 2, 4),
-            HorizontalContentAlignment = HorizontalAlignment.Center
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center
         };
         top.Click += OnButtonClick;
         string topLabel = SetButtonAutomationName(top, topButton, store, unassigned);
@@ -302,12 +300,13 @@ public partial class CommonPhraseOverlayWindow : Window
             TextTrimming = TextTrimming.CharacterEllipsis,
             TextAlignment = TextAlignment.Center,
             MaxWidth = 98,
-            Margin = new Thickness(0, topLabelGap, 0, 0)
+            Margin = new Thickness(0, 3, 0, 0)
         });
         top.Content = topStack;
-        stack.Children.Add(top);
+        Grid.SetRow(top, 0);
+        grid.Children.Add(top);
 
-        stack.Children.Add(new TextBlock
+        var title = new TextBlock
         {
             Text = centerTitle,
             FontSize = 10,
@@ -317,7 +316,9 @@ public partial class CommonPhraseOverlayWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 4, 0, 4),
             IsHitTestVisible = false
-        });
+        };
+        Grid.SetRow(title, 1);
+        grid.Children.Add(title);
 
         var bottom = new Button
         {
@@ -325,7 +326,8 @@ public partial class CommonPhraseOverlayWindow : Window
             Background = Brushes.Transparent,
             BorderBrush = Brushes.Transparent,
             Padding = new Thickness(2, 4, 2, 4),
-            HorizontalContentAlignment = HorizontalAlignment.Center
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center
         };
         bottom.Click += OnButtonClick;
         string bottomLabel = SetButtonAutomationName(bottom, bottomButton, store, unassigned);
@@ -338,11 +340,12 @@ public partial class CommonPhraseOverlayWindow : Window
             TextTrimming = TextTrimming.CharacterEllipsis,
             TextAlignment = TextAlignment.Center,
             MaxWidth = 98,
-            Margin = new Thickness(0, 0, 0, bottomLabelGap)
+            Margin = new Thickness(0, 0, 0, 3)
         });
         bottomStack.Children.Add(bottomIcon);
         bottom.Content = bottomStack;
-        stack.Children.Add(bottom);
+        Grid.SetRow(bottom, 2);
+        grid.Children.Add(bottom);
 
         return new Border
         {
@@ -351,19 +354,10 @@ public partial class CommonPhraseOverlayWindow : Window
             BorderBrush = borderBrush,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(6),
-            Child = stack
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Child = grid
         };
     }
-
-    private static TextBlock CreateRockerSymbol(string text, Brush foreground) => new()
-    {
-        Text = text,
-        FontSize = 16,
-        FontWeight = FontWeights.SemiBold,
-        Foreground = foreground,
-        HorizontalAlignment = HorizontalAlignment.Center,
-        LineHeight = 16
-    };
 
     private static string SetButtonAutomationName(
         Button button,

@@ -37,7 +37,9 @@ internal static class RemoteButtonIcons
             ["playPause"] = Geometry.Parse("M3,5 L14,12 3,19 Z M17,5 V19 M21,5 V19"),
             ["back"] = Geometry.Parse("M20,6 V12 H4 M10,6 L4,12 10,18"),
             ["star"] = Geometry.Parse("M12,2 L15,9 22,9 16,14 18,22 12,17 6,22 8,14 2,9 9,9 Z"),
-            ["mic"] = Geometry.Parse("M12,3 A3,3 0 0 0 9,6 V12 A3,3 0 0 0 15,12 V6 A3,3 0 0 0 12,3 Z M6,11 A6,6 0 0 0 18,11 M12,17 V21 M9,21 H15")
+            ["mic"] = Geometry.Parse("M12,3 A3,3 0 0 0 9,6 V12 A3,3 0 0 0 15,12 V6 A3,3 0 0 0 12,3 Z M6,11 A6,6 0 0 0 18,11 M12,17 V21 M9,21 H15"),
+            ["plus"] = Geometry.Parse("M12,5 V19 M5,12 H19"),
+            ["minus"] = Geometry.Parse("M5,12 H19")
         };
 
     public static FrameworkElement Create(RemoteButton button, double size, Brush foreground) =>

@@ -783,7 +783,10 @@ public sealed record VoiceModeShortcutRow(
     string DeviceId,
     string PrefixText,
     IReadOnlyList<VoiceModeShortcut> Shortcuts,
-    IReadOnlyList<VoiceModeShortcutSummaryItem> Items);
+    IReadOnlyList<VoiceModeShortcutSummaryItem> Items)
+{
+    public override string ToString() => string.Join(" ", Items.Select(i => i.AccessibilityText));
+}
 
 public sealed record VoiceModeShortcutSummaryItem(
     bool IsPill,

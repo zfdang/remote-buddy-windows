@@ -944,6 +944,20 @@ public class G10SProBTProtocolTests
                             System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
 
                     Assert.Equal([RemoteButton.PageUp, RemoteButton.VolumeDown], inserted);
+
+                    middleRow.Measure(new System.Windows.Size(316, double.PositiveInfinity));
+                    var pageCapsule = middleRow.Children.OfType<System.Windows.Controls.Border>()
+                        .Single(b => System.Windows.Controls.Grid.GetColumn(b) == 0);
+                    var volCapsule = middleRow.Children.OfType<System.Windows.Controls.Border>()
+                        .Single(b => System.Windows.Controls.Grid.GetColumn(b) == 2);
+                    Assert.Equal(pageCapsule.DesiredSize.Height, volCapsule.DesiredSize.Height, precision: 2);
+
+                    // Rebinding to another remote model replaces the G10S rocker layout cleanly.
+                    window.BindContent(RemoteModelType.GoogleG9N9N, store, targetWindowHandle: 0);
+                    Assert.Equal(3, extraPanel.Children.Count);
+                    var reboundElements = EnumerateLogicalTree(extraPanel).ToList();
+                    Assert.DoesNotContain(reboundElements.OfType<System.Windows.Controls.TextBlock>(),
+                        tb => tb.Text is "PAGE" or "VOL");
                 }
                 finally
                 {
