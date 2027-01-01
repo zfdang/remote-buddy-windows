@@ -3219,4 +3219,41 @@ public class WudfHidTapTests
             AppLocalization.SetLanguage(previousLanguage);
         }
     }
+
+    [Fact]
+    public async Task EnvironmentViewModel_WudfBluetoothRestart_FailureOrExceptionPreservesStatusWhenOtherDeviceConnected()
+    {
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            AppLocalization.SetLanguage(AppLocalization.EnglishCode);
+
+            int retryCalls = 0;
+            var vm = new EnvironmentViewModel(() => true)
+            {
+                RetryFailedButtonCapture = () => retryCalls++,
+                RestartBluetoothAdapterOverride = () => Task.FromResult((false, "Adapter restart failed"))
+            };
+
+            vm.ReportWudfTapDeviceState(0x111111111111, "Remote A", 4244, WudfTapStatus.Connected, "ready");
+            vm.ReportWudfTapDeviceState(0x222222222222, "Remote B", 4244, WudfTapStatus.Failed, "no_matching_host");
+
+            await vm.RestartWudfBluetoothCommand.ExecuteAsync(null);
+            Assert.Equal("Adapter restart failed", vm.WudfBluetoothRestartStatusText);
+            Assert.True(vm.HasWudfBluetoothRestartStatus);
+            Assert.True(vm.ShowWudfBluetoothRestartSection);
+            Assert.Equal(0, retryCalls);
+
+            vm.RestartBluetoothAdapterOverride = () => throw new InvalidOperationException("boom");
+            await vm.RestartWudfBluetoothCommand.ExecuteAsync(null);
+            Assert.Contains("boom", vm.WudfBluetoothRestartStatusText);
+            Assert.True(vm.HasWudfBluetoothRestartStatus);
+            Assert.True(vm.ShowWudfBluetoothRestartSection);
+            Assert.Equal(0, retryCalls);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
 }

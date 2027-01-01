@@ -287,7 +287,10 @@ public static class BluetoothAdapterHelper
     }
 
     internal static string BuildPowerShellCycleScript(string instanceId) =>
-        $"$ErrorActionPreference = 'Stop'; Disable-PnpDevice -InstanceId '{instanceId}' -Confirm:$false; try {{ Start-Sleep -Milliseconds 800 }} finally {{ Enable-PnpDevice -InstanceId '{instanceId}' -Confirm:$false }}";
+        $"$ErrorActionPreference = 'Stop'; $disableErr = $null; try {{ Disable-PnpDevice -InstanceId '{instanceId}' -Confirm:$false }} catch {{ $disableErr = $_ }} finally {{ Start-Sleep -Milliseconds 800; Enable-PnpDevice -InstanceId '{instanceId}' -Confirm:$false }}; if ($null -ne $disableErr) {{ throw $disableErr }}";
+
+    internal static string BuildPowerShellServiceFallbackScript(string instanceId) =>
+        $"$ErrorActionPreference = 'Stop'; Enable-PnpDevice -InstanceId '{instanceId}' -Confirm:$false -ErrorAction SilentlyContinue; Restart-Service bthserv -Force";
 
     private static async Task<bool> TryRestartAdapterPnpAsync(string id, bool isAdmin)
     {
@@ -319,10 +322,11 @@ public static class BluetoothAdapterHelper
         int psCode = await RunCommandAsync(powershellPath, $"-NoProfile -Command \"{psScript}\"", isAdmin);
         if (psCode == 0) return true;
 
-        AppLogger.Info($"PowerShell Disable/Enable-PnpDevice returned exit code {psCode}. Trying Restart-Service bthserv...", "BluetoothAdapterHelper");
+        AppLogger.Info($"PowerShell Disable/Enable-PnpDevice returned exit code {psCode}. Trying Enable-PnpDevice and Restart-Service bthserv...", "BluetoothAdapterHelper");
 
-        // 4. Try restarting bthserv service directly
-        int svcCode = await RunCommandAsync(powershellPath, "-NoProfile -Command \"Restart-Service bthserv -Force\"", isAdmin);
+        // 4. Re-enable the adapter defensively (in case step 2 or a timed-out step 3 left it disabled) before restarting bthserv
+        string fallbackScript = BuildPowerShellServiceFallbackScript(id);
+        int svcCode = await RunCommandAsync(powershellPath, $"-NoProfile -Command \"{fallbackScript}\"", isAdmin);
         return svcCode == 0;
     }
 

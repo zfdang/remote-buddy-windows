@@ -459,11 +459,13 @@ public partial class EnvironmentViewModel
 
         _isRestartingWudfBluetooth = true;
         _wudfBluetoothRestartStatusText = AppLocalization.Get("Env_Wudf_RestartBt_Running");
+        bool adapterRestartSucceeded = false;
         NotifyWudfSummaryChanged();
         try
         {
             var handler = RestartBluetoothAdapterOverride ?? BluetoothAdapterHelper.RestartBluetoothAdapterAsync;
             var (success, message) = await handler();
+            adapterRestartSucceeded = success;
             _wudfBluetoothRestartStatusText = message;
             AppLogger.Info($"WUDFHost Bluetooth restart recovery finished: success={success}, message={message}", "EnvironmentViewModel");
             if (success)
@@ -480,13 +482,15 @@ public partial class EnvironmentViewModel
         }
         catch (Exception ex)
         {
+            adapterRestartSucceeded = false;
             AppLogger.Warn($"WUDFHost Bluetooth restart recovery failed: {ex.Message}", "EnvironmentViewModel");
             _wudfBluetoothRestartStatusText = AppLocalization.Format("Env_Wudf_RestartBt_Error", ex.Message);
         }
         finally
         {
             _isRestartingWudfBluetooth = false;
-            if (WudfDevices.Any(d => d.Status == WudfTapStatus.Connected) &&
+            if (adapterRestartSucceeded &&
+                WudfDevices.Any(d => d.Status == WudfTapStatus.Connected) &&
                 !WudfDevices.Any(d => d.Status == WudfTapStatus.Failed && IsBluetoothRestartRecoveryReason(d.LastReason)))
             {
                 _wudfBluetoothRestartStatusText = string.Empty;
