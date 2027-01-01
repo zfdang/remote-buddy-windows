@@ -5,6 +5,24 @@
              xmlns:models="clr-namespace:RemoteBuddy.Core.Models;assembly=RemoteBuddy.Core"
              xmlns:resources="clr-namespace:RemoteBuddy.App.Resources">
     <UserControl.Resources>
+        <DataTemplate x:Key="OpenCommonPhrasesContent">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Path Width="16" Height="16" Margin="0,0,5,0" VerticalAlignment="Center"
+                      Stroke="{DynamicResource PrimaryTextBrush}" StrokeThickness="1.25"
+                      Data="M1,2 H15 V12 H8 L4,15 V12 H1 Z M4,5 H12 M4,8 H10"/>
+                <TextBlock Text="{resources:Loc Mapping_EditPhrases}" FontSize="12.5" VerticalAlignment="Center"
+                           Foreground="{DynamicResource PrimaryTextBrush}"/>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="OpenShortcutWheelEditorContent">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Path Width="16" Height="16" Margin="0,0,5,0" VerticalAlignment="Center"
+                      Stroke="{DynamicResource PrimaryTextBrush}" StrokeThickness="1.25"
+                      Data="M8,1 A7,7 0 1 1 7.99,1 Z M8,5 A3,3 0 1 1 7.99,5 Z M8,1 V5 M8,11 V15 M1,8 H5 M11,8 H15 M3,3 L6,6 M10,10 L13,13 M3,13 L6,10 M10,6 L13,3"/>
+                <TextBlock Text="{resources:Loc Wheel_Title}" FontSize="12.5" VerticalAlignment="Center"
+                           Foreground="{DynamicResource PrimaryTextBrush}"/>
+            </StackPanel>
+        </DataTemplate>
         <!-- One selectable action tile; shared by the action wrap panel and the common-phrase row. -->
         <DataTemplate x:Key="ActionOptionTileTemplate">
             <Button Margin="0,0,7,7" MinHeight="34" Padding="8,5" ToolTip="{Binding DisplayName}" HorizontalContentAlignment="Stretch"
@@ -129,29 +147,17 @@
                             </ComboBox.ItemContainerStyle>
                         </ComboBox>
                     </StackPanel>
-                    <Button Padding="10,6" Margin="10,0,0,0" VerticalAlignment="Center"
+                    <Button ContentTemplate="{StaticResource OpenCommonPhrasesContent}"
                             Command="{Binding OpenCommonPhrasesCommand}"
                             ToolTip="{resources:Loc Mapping_EditPhrasesTip}"
-                            AutomationProperties.Name="{resources:Loc Mapping_EditPhrases}">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="&#x270E;" FontSize="11.5" Margin="0,0,5,0" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource PrimaryTextBrush}"/>
-                            <TextBlock Text="{resources:Loc Mapping_EditPhrases}" FontSize="12.5" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource PrimaryTextBrush}"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Padding="10,6" Margin="8,0,0,0" VerticalAlignment="Center"
-                            Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}"
+                            AutomationProperties.Name="{resources:Loc Mapping_EditPhrases}"
+                            Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    <Button ContentTemplate="{StaticResource OpenShortcutWheelEditorContent}"
                             Command="{Binding OpenShortcutWheelEditorCommand}"
                             ToolTip="{resources:Loc Wheel_EditTip}"
-                            AutomationProperties.Name="{resources:Loc Wheel_Edit}">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="&#x270E;" FontSize="11.5" Margin="0,0,5,0" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource PrimaryTextBrush}"/>
-                            <TextBlock Text="{resources:Loc Wheel_Edit}" FontSize="12.5" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource PrimaryTextBrush}"/>
-                        </StackPanel>
-                    </Button>
+                            AutomationProperties.Name="{resources:Loc Wheel_Title}"
+                            Margin="8,0,0,0" VerticalAlignment="Center"
+                            Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}"/>
                     <Button x:Name="BackupMenuButton"
                             Width="34" Height="30" Padding="0" Margin="8,0,0,0" VerticalAlignment="Center"
                             Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -622,24 +628,11 @@
                                         <ContentControl Grid.Column="0" Content="{Binding PhraseOpenOption}"
                                                         ContentTemplate="{StaticResource ActionOptionTileTemplate}"
                                                         Visibility="{Binding HasPhraseOpenOption, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                                        <Button Grid.Column="1" Margin="0,0,0,7" Padding="8,5" VerticalAlignment="Stretch"
+                                        <Button ContentTemplate="{StaticResource OpenCommonPhrasesContent}"
                                                 Command="{Binding OpenCommonPhrasesCommand}"
                                                 ToolTip="{resources:Loc Mapping_EditPhrasesTip}"
-                                                AutomationProperties.Name="{resources:Loc Mapping_EditPhrases}">
-                                            <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                                    <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_3C4048}"/>
-                                                    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-                                                </Style>
-                                            </Button.Style>
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="&#x270E;" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"
-                                                           Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                                <TextBlock Text="{resources:Loc Mapping_EditPhrases}" FontSize="12.5" VerticalAlignment="Center"
-                                                           Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                            </StackPanel>
-                                        </Button>
+                                                AutomationProperties.Name="{resources:Loc Mapping_EditPhrases}"
+                                                Grid.Column="1" Margin="0,0,0,7" VerticalAlignment="Stretch"/>
                                     </Grid>
 
                                     <Border Grid.Column="1" Width="1" Height="20" Margin="12,0" VerticalAlignment="Center"
@@ -659,24 +652,11 @@
                                     </Grid.ColumnDefinitions>
                                     <ContentControl Grid.Column="0" Content="{Binding PhraseWheelOption}"
                                                     ContentTemplate="{StaticResource ActionOptionTileTemplate}"/>
-                                    <Button Grid.Column="1" Margin="0,0,0,7" Padding="8,5" VerticalAlignment="Stretch"
+                                    <Button ContentTemplate="{StaticResource OpenShortcutWheelEditorContent}"
                                             Command="{Binding OpenShortcutWheelEditorCommand}"
                                             ToolTip="{resources:Loc Wheel_EditTip}"
-                                            AutomationProperties.Name="{resources:Loc Wheel_Edit}">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                                <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
-                                                <Setter Property="BorderBrush" Value="{DynamicResource Palette_3C4048}"/>
-                                                <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-                                            </Style>
-                                        </Button.Style>
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="&#x270E;" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                            <TextBlock Text="{resources:Loc Wheel_Edit}" FontSize="12.5" VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                        </StackPanel>
-                                    </Button>
+                                            AutomationProperties.Name="{resources:Loc Wheel_Title}"
+                                            Grid.Column="1" Margin="0,0,0,7" VerticalAlignment="Stretch"/>
                                 </Grid>
                             </StackPanel>
 
