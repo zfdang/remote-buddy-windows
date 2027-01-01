@@ -106,9 +106,10 @@ public sealed class XiaomiRC001Remote : XiaomiRemoteDefinitionBase
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
         string clean = name.Trim().ToLowerInvariant();
+        // #629：不带「语音」「2 pro」后缀的裸名「小米蓝牙遥控器」对应 RC001。
         return clean.Contains("rc001") ||
                (clean.Contains("remote 2") && !clean.Contains("2 pro")) ||
-               (clean.Contains("遥控器2") && !clean.Contains("2 pro"));
+               ((clean.Contains("遥控器2") || clean.Contains("小米蓝牙遥控器")) && !clean.Contains("2 pro"));
     }
 }
 

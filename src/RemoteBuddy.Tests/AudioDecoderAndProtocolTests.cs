@@ -365,6 +365,7 @@ public class AudioDecoderAndProtocolTests
     public void XiaomiProtocol_IsCandidate_RecognizesChineseAndEnglishBroadcastNames()
     {
         Assert.True(XiaomiProtocol.IsCandidate("小米蓝牙语音遥控器"));
+        Assert.True(XiaomiProtocol.IsCandidate("小米蓝牙遥控器"));
         Assert.True(XiaomiProtocol.IsCandidate("小米蓝牙遥控器2"));
         Assert.True(XiaomiProtocol.IsCandidate("小米蓝牙遥控器2 pro"));
         Assert.True(XiaomiProtocol.IsCandidate("MI RC"));
