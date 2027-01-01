@@ -589,6 +589,37 @@ public class MappingDeviceTests
     }
 
     [Fact]
+    public void WheelDraftChecksLiveSlot()
+    {
+        var directory = Directory.CreateTempSubdirectory("rb-wheel-edit-");
+        try
+        {
+            var config = new ConfigService(Path.Combine(directory.FullName, "settings.json"));
+            var dev = new RemoteDevice
+            {
+                Id = "g9", Name = "G9N9N", ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+            var vm = new MappingViewModel(config);
+            vm.OpenShortcutWheelEditor();
+            vm.SelectAction(ButtonAction.OpenUrl);
+            vm.UrlInput = "https://example.org/";
+            Assert.True(vm.CanApplyForm);
+            dev.SetWheelAction(RemoteButton.Up, new ConfiguredButtonAction { Action = ButtonAction.Copy });
+            Assert.False(vm.CanApplyForm);
+            vm.ApplyForm();
+            Assert.Equal(ButtonAction.Copy, dev.GetWheelAction(RemoteButton.Up).Action);
+            Assert.True(vm.HasFieldChanges);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void MappingViewModel_ShortcutWheelEditor_DeleteOtherCustomAppPreservesUnsavedDraft()
     {
         string path = Path.Combine(Path.GetTempPath(), $"rb-wheel-app-draft-{Guid.NewGuid():N}.json");

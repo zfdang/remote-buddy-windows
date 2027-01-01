@@ -77,7 +77,10 @@ public partial class MappingViewModel
         EditingButton == edit.Button && EditingTrigger == edit.Trigger && !IsDirectPassthroughLockActive &&
         _config.Current.Devices.Contains(edit.Device) &&
         (edit.Scope == null || edit.Device.ApplicationButtonProfiles.Contains(edit.Scope)) &&
-        edit.Original.Equals(GetSavedGesture()?.Configured);
+        (IsShortcutWheelEditing
+            ? EditingWheelButton == edit.Button && ShortcutWheel.Buttons(edit.Device.ModelType).Contains(edit.Button) &&
+              ShortcutWheel.Allows(edit.Field.Action) && edit.Original.Equals(edit.Device.GetWheelAction(edit.Button))
+            : edit.Original.Equals(GetSavedGesture()?.Configured));
 
     public bool CanApplyForm => _edit is { } edit && MatchesDestination(edit) && ShowFormFooter &&
         !HasShortcutError && edit.Field.Action switch
