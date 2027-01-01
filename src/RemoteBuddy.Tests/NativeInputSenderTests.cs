@@ -9,11 +9,15 @@ namespace RemoteBuddy.Tests;
 public class NativeInputSenderTests
 {
     [Theory]
-    [InlineData(3, -1550, 300)]
-    [InlineData(-3, 600, -720)]
-    public void WheelMessagePreservesSignedDeltaAndScreenCoordinates(int lines, int x, int y)
+    [InlineData(3, -1550, 300, false, false, 0)]
+    [InlineData(3, 640, 480, true, false, 4)]
+    [InlineData(-3, 0, 0, false, true, 8)]
+    [InlineData(-3, 600, -720, true, true, 12)]
+    public void WheelMessagePreservesSignedDeltaAndScreenCoordinates(
+        int lines, int x, int y, bool shift, bool control, int expectedKeys)
     {
-        var (delta, position) = NativeInputSender.WheelMessage(lines, new System.Drawing.Point(x, y));
+        var (delta, position) = NativeInputSender.WheelMessage(lines, new System.Drawing.Point(x, y), shift, control);
+        Assert.Equal(expectedKeys, (int)(delta & 0xffff));
         Assert.Equal(lines * 120, (int)(short)(delta >> 16));
         Assert.Equal(x, (int)(short)position);
         Assert.Equal(y, (int)(short)(position >> 16));

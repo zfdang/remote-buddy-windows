@@ -423,12 +423,13 @@ public static class NativeInputSender
     [DllImport("user32.dll")]
     private static extern bool PostMessageW(nint window, uint message, nuint wParam, nint lParam);
 
-    internal static (nuint Delta, nint Position) WheelMessage(int lines, System.Drawing.Point point)
+    internal static (nuint Delta, nint Position) WheelMessage(int lines, System.Drawing.Point point, bool shift, bool control)
     {
         // WM_MOUSEWHEEL packs a signed delta and signed screen coordinates into 16-bit words.
         uint delta = unchecked((uint)(lines * WHEEL_DELTA << 16));
         int coordinates = (point.Y << 16) | (point.X & 0xffff);
-        return (delta, coordinates);
+        const uint mkShift = 0x0004, mkControl = 0x0008;
+        return (delta | (shift ? mkShift : 0) | (control ? mkControl : 0), coordinates);
     }
 
     public static bool SendMouseWheel(int lines, bool atPointer)
@@ -443,7 +444,9 @@ public static class NativeInputSender
             var center = new System.Drawing.Point((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
             var child = WindowFromPoint(center);
             var target = child != 0 && GetAncestor(child, root) == window ? child : window;
-            var (delta, coordinates) = WheelMessage(lines, center);
+            const ushort vkShift = 0x10, vkControl = 0x11;
+            var (delta, coordinates) = WheelMessage(lines, center,
+                IsKeyPhysicallyDown(vkShift), IsKeyPhysicallyDown(vkControl));
             return window == GetForegroundWindow() &&
                 PostMessageW(target, mouseWheel, delta, coordinates);
         }
