@@ -427,6 +427,8 @@ public partial class EnvironmentViewModel
     internal Action<string>? RevealDllFileActionOverride { get; set; }
     /// <summary>Test seam for restarting the Bluetooth adapter; never set in production.</summary>
     internal Func<Task<(bool Success, string Message)>>? RestartBluetoothAdapterOverride { get; set; }
+    /// <summary>Async recovery callback invoked after a Bluetooth adapter restart succeeds.</summary>
+    internal Func<Task>? RecoverAfterBluetoothRestartAsync { get; init; }
 
     internal static bool IsBluetoothRestartRecoveryReason(string? reason) =>
         reason is "stale_gadget_loaded" or "gadget_connect_timeout"
@@ -457,26 +459,42 @@ public partial class EnvironmentViewModel
 
         _isRestartingWudfBluetooth = true;
         _wudfBluetoothRestartStatusText = AppLocalization.Get("Env_Wudf_RestartBt_Running");
+        bool adapterRestartSucceeded = false;
         NotifyWudfSummaryChanged();
         try
         {
             var handler = RestartBluetoothAdapterOverride ?? BluetoothAdapterHelper.RestartBluetoothAdapterAsync;
             var (success, message) = await handler();
+            adapterRestartSucceeded = success;
             _wudfBluetoothRestartStatusText = message;
             AppLogger.Info($"WUDFHost Bluetooth restart recovery finished: success={success}, message={message}", "EnvironmentViewModel");
             if (success)
             {
-                RetryFailedButtonCapture?.Invoke();
+                if (RecoverAfterBluetoothRestartAsync is { } recoverAsync)
+                {
+                    await recoverAsync();
+                }
+                else
+                {
+                    RetryFailedButtonCapture?.Invoke();
+                }
             }
         }
         catch (Exception ex)
         {
+            adapterRestartSucceeded = false;
             AppLogger.Warn($"WUDFHost Bluetooth restart recovery failed: {ex.Message}", "EnvironmentViewModel");
             _wudfBluetoothRestartStatusText = AppLocalization.Format("Env_Wudf_RestartBt_Error", ex.Message);
         }
         finally
         {
             _isRestartingWudfBluetooth = false;
+            if (adapterRestartSucceeded &&
+                WudfDevices.Any(d => d.Status == WudfTapStatus.Connected) &&
+                !WudfDevices.Any(d => d.Status == WudfTapStatus.Failed && IsBluetoothRestartRecoveryReason(d.LastReason)))
+            {
+                _wudfBluetoothRestartStatusText = string.Empty;
+            }
             NotifyWudfSummaryChanged();
         }
     }

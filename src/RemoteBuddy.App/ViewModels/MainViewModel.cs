@@ -431,7 +431,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             UsbKeyboardDriver = _usbKeyboardDriver,
             RestartApplicationAsAdministrator = RestartAsAdministrator,
-            RetryFailedButtonCapture = RefreshInputSources
+            RetryFailedButtonCapture = RefreshInputSources,
+            RecoverAfterBluetoothRestartAsync = RecoverAfterBluetoothRestartAsync
         };
         GeneralVm.ObservePermissionDetails(EnvironmentVm);
         AppIntegrationVm = new AppIntegrationViewModel(
@@ -675,6 +676,72 @@ public partial class MainViewModel : ObservableObject, IDisposable
             effectiveModel = refinedModel;
         }
         return (effectiveModel, RemoteCatalog.Get(effectiveModel));
+    }
+
+    internal int BluetoothRestartReconnectDelayMs { get; set; } = 250;
+
+    internal async Task RecoverAfterBluetoothRestartAsync()
+    {
+        if (_disposed) return;
+
+        var knownByAddress = KnownRemotes()
+            .Where(d => d.BluetoothAddress != 0)
+            .GroupBy(d => d.BluetoothAddress)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        ulong[] readyAddresses = knownByAddress.Keys
+            .Where(addr => _bluetoothManager.IsDeviceReady(addr))
+            .Concat(_bluetoothManager.ConnectedDeviceAddresses.Where(addr => addr != 0))
+            .Distinct()
+            .ToArray();
+
+        // Intentionally resets auto-reconnect backoff/cooldown and schedules a resume sweep
+        // so remotes that disconnected during the adapter cycle reconnect automatically.
+        // Any overlap with the explicit ConnectAsync calls below is deduplicated by
+        // BluetoothAutoReconnectCoordinator's InFlightConnect guard.
+        _bluetoothManager.NotifySystemResume();
+
+        if (readyAddresses.Length > 0)
+        {
+            AppLogger.Info(
+                $"Reconnecting {readyAddresses.Length} remote(s) after Bluetooth adapter restart to rebuild GATT/ATVV sessions: {string.Join(",", readyAddresses.Select(a => $"0x{a:X12}"))}",
+                "MainViewModel");
+            foreach (ulong address in readyAddresses)
+            {
+                _bluetoothManager.DisconnectDevice(address);
+            }
+
+            if (BluetoothRestartReconnectDelayMs > 0)
+                await Task.Delay(BluetoothRestartReconnectDelayMs).ConfigureAwait(false);
+            if (_disposed) return;
+
+            // OnConnectionStatusChanged + RefreshInputSources reconcile Devices UI state and
+            // input sources after reconnection; Devices-page inline error feedback is
+            // intentionally not mutated by this background recovery path.
+            await Task.WhenAll(readyAddresses.Select(async address =>
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                try
+                {
+                    if (knownByAddress.TryGetValue(address, out var device))
+                    {
+                        _bluetoothManager.SetDeviceVoiceSettings(device);
+                    }
+                    bool ok = await _bluetoothManager.ConnectAsync(address).ConfigureAwait(false);
+                    if (ok)
+                        AppLogger.Info($"Post-adapter-restart reconnect succeeded for 0x{address:X12} ({sw.ElapsedMilliseconds}ms)", "MainViewModel");
+                    else
+                        AppLogger.Warn($"Post-adapter-restart reconnect returned false for 0x{address:X12} ({sw.ElapsedMilliseconds}ms)", "MainViewModel");
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Warn($"Post-adapter-restart reconnect failed for 0x{address:X12} ({sw.ElapsedMilliseconds}ms): {ex.Message}", "MainViewModel");
+                }
+            })).ConfigureAwait(false);
+            if (_disposed) return;
+        }
+
+        RunOnUi(RefreshInputSources);
     }
 
     internal void RefreshInputSources()

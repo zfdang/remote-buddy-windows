@@ -175,9 +175,40 @@ public class MainViewModelTests
         public int StartVoiceSessionCount { get; private set; }
         public int StopVoiceSessionCount { get; private set; }
         public int ResetVoiceStateCount { get; private set; }
+        private readonly object _callsLock = new();
+        public List<string> LifecycleCalls { get; } = [];
+        public List<ulong> DisconnectedAddresses { get; } = [];
+        public List<ulong> ConnectedAddresses { get; } = [];
+        public List<ulong> VoiceSettingsAppliedAddresses { get; } = [];
+        public Func<ulong, Task<bool>>? ConnectAsyncOverride { get; set; }
+        public int NotifySystemResumeCount { get; private set; }
         public List<(ulong Address, bool IsDown, HidVoiceSearchSource Source)> HidVoiceSearchFallbackCalls { get; } = [];
         public void NotifyHidVoiceSearchFallback(ulong address, bool isDown = true, HidVoiceSearchSource source = HidVoiceSearchSource.Unknown) =>
             HidVoiceSearchFallbackCalls.Add((address, isDown, source));
+        public void SetDeviceVoiceSettings(RemoteDevice device)
+        {
+            lock (_callsLock)
+            {
+                VoiceSettingsAppliedAddresses.Add(device.BluetoothAddress);
+                LifecycleCalls.Add($"voiceSettings:0x{device.BluetoothAddress:X12}");
+            }
+        }
+        public void NotifySystemResume()
+        {
+            lock (_callsLock)
+            {
+                NotifySystemResumeCount++;
+                LifecycleCalls.Add("resume");
+            }
+        }
+        public void DisconnectDevice(ulong address)
+        {
+            lock (_callsLock)
+            {
+                DisconnectedAddresses.Add(address);
+                LifecycleCalls.Add($"disconnect:0x{address:X12}");
+            }
+        }
         public void RaiseConnectionStatusChanged(bool connected, string name, ulong address = 0) =>
             ConnectionStatusChanged?.Invoke(address != 0 ? address : ConnectedDeviceAddress, connected, name);
         public void RaiseVoiceButtonPressed(ulong address) => VoiceButtonPressed?.Invoke(address);
@@ -200,7 +231,15 @@ public class MainViewModelTests
         public Task DiscoverPairedRemotesAsync() => Task.CompletedTask;
         public void StartScan() => StartScanning();
         public void StopScan() => StopScanning();
-        public Task<bool> ConnectAsync(ulong bluetoothAddress) => Task.FromResult(true);
+        public Task<bool> ConnectAsync(ulong bluetoothAddress)
+        {
+            lock (_callsLock)
+            {
+                ConnectedAddresses.Add(bluetoothAddress);
+                LifecycleCalls.Add($"connect:0x{bluetoothAddress:X12}");
+            }
+            return ConnectAsyncOverride is { } handler ? handler(bluetoothAddress) : Task.FromResult(true);
+        }
         public void Disconnect() { }
         public Task<bool> StartVoiceSessionAsync()
         {
@@ -2360,6 +2399,146 @@ public class MainViewModelTests
     public void BluetoothAdapterHelper_QuoteWindowsArgument_EscapesQuotesAndTrailingBackslashes(string input, string expected)
     {
         Assert.Equal(expected, RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.QuoteWindowsArgument(input));
+    }
+
+    [Fact]
+    public void BluetoothAdapterHelper_BuildPowerShellCycleScript_CyclesPnpWithoutRestartingBthserv()
+    {
+        const string adapterId = @"USB\VID_8087&PID_0032\6&10525db&0&3";
+        string script = RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.BuildPowerShellCycleScript(adapterId);
+
+        Assert.Contains("$ErrorActionPreference = 'Stop'", script);
+        int tryIdx = script.IndexOf("try {", StringComparison.Ordinal);
+        int disableIdx = script.IndexOf($"Disable-PnpDevice -InstanceId '{adapterId}'", StringComparison.Ordinal);
+        int catchIdx = script.IndexOf("catch { $disableErr = $_ }", StringComparison.Ordinal);
+        int finallyIdx = script.IndexOf("finally {", StringComparison.Ordinal);
+        int enableIdx = script.IndexOf($"Enable-PnpDevice -InstanceId '{adapterId}'", StringComparison.Ordinal);
+        int rethrowIdx = script.IndexOf("if ($null -ne $disableErr) { throw $disableErr }", StringComparison.Ordinal);
+        Assert.True(tryIdx >= 0 && disableIdx > tryIdx && catchIdx > disableIdx && finallyIdx > catchIdx && enableIdx > finallyIdx && rethrowIdx > enableIdx);
+        Assert.DoesNotContain("Restart-Service", script, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("bthserv", script, StringComparison.OrdinalIgnoreCase);
+
+        string fallbackScript = RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.BuildPowerShellServiceFallbackScript(adapterId);
+        int fallbackEnableIdx = fallbackScript.IndexOf($"Enable-PnpDevice -InstanceId '{adapterId}' -Confirm:$false -ErrorAction SilentlyContinue", StringComparison.Ordinal);
+        int fallbackRestartIdx = fallbackScript.IndexOf("Restart-Service bthserv -Force", StringComparison.Ordinal);
+        Assert.True(fallbackEnableIdx >= 0 && fallbackRestartIdx > fallbackEnableIdx);
+    }
+
+    [Fact]
+    public async Task MainViewModel_RecoverAfterBluetoothRestartAsync_ReconnectsReadyRemotesAndResumesAutoReconnect()
+    {
+        const ulong readyAddr = 0x4754514CA28D;
+        const ulong offlineAddr = 0x961B5CF862EB;
+        string configPath = Path.Combine(Path.GetTempPath(), $"rb-bt-recover-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(configPath);
+            config.Current.Devices.Add(new RemoteDevice { Id = "ready", Name = "Chromecast Remote", BluetoothAddress = readyAddr });
+            config.Current.Devices.Add(new RemoteDevice { Id = "offline", Name = "G10_REMOTE", BluetoothAddress = offlineAddr });
+
+            var bluetooth = new TestBluetoothManager();
+            bluetooth.ReadyAddresses.Add(readyAddr);
+
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                IsAdministratorForTest = () => true,
+                BluetoothRestartReconnectDelayMs = 0
+            };
+            vm.EnvironmentVm.RestartBluetoothAdapterOverride = () => Task.FromResult((true, "Restarted OK"));
+            vm.EnvironmentVm.ReportWudfTapDeviceState(readyAddr, "Chromecast Remote", 3468, WudfTapStatus.Failed, "stale_gadget_loaded");
+
+            await vm.EnvironmentVm.RestartWudfBluetoothCommand.ExecuteAsync(null);
+
+            Assert.Equal(1, bluetooth.NotifySystemResumeCount);
+            Assert.Equal([readyAddr], bluetooth.DisconnectedAddresses);
+            Assert.Equal([readyAddr], bluetooth.VoiceSettingsAppliedAddresses);
+            Assert.Equal([readyAddr], bluetooth.ConnectedAddresses);
+            Assert.DoesNotContain(offlineAddr, bluetooth.DisconnectedAddresses);
+            Assert.DoesNotContain(offlineAddr, bluetooth.ConnectedAddresses);
+            int disconnectIdx = bluetooth.LifecycleCalls.IndexOf($"disconnect:0x{readyAddr:X12}");
+            int voiceSettingsIdx = bluetooth.LifecycleCalls.IndexOf($"voiceSettings:0x{readyAddr:X12}");
+            int connectIdx = bluetooth.LifecycleCalls.IndexOf($"connect:0x{readyAddr:X12}");
+            Assert.True(disconnectIdx >= 0 && voiceSettingsIdx > disconnectIdx && connectIdx > voiceSettingsIdx);
+        }
+        finally
+        {
+            if (File.Exists(configPath)) File.Delete(configPath);
+            if (File.Exists(configPath + ".bak")) File.Delete(configPath + ".bak");
+        }
+    }
+
+    [Fact]
+    public async Task MainViewModel_RecoverAfterBluetoothRestartAsync_WhenNoReadyRemotes_OnlyResumesAndRefreshes()
+    {
+        const ulong offlineAddr = 0x961B5CF862EB;
+        string configPath = Path.Combine(Path.GetTempPath(), $"rb-bt-recover-empty-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(configPath);
+            config.Current.Devices.Add(new RemoteDevice { Id = "offline", Name = "G10_REMOTE", BluetoothAddress = offlineAddr });
+
+            var bluetooth = new TestBluetoothManager();
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                IsAdministratorForTest = () => true,
+                BluetoothRestartReconnectDelayMs = 0
+            };
+
+            await vm.RecoverAfterBluetoothRestartAsync();
+
+            Assert.Equal(1, bluetooth.NotifySystemResumeCount);
+            Assert.Empty(bluetooth.DisconnectedAddresses);
+            Assert.Empty(bluetooth.ConnectedAddresses);
+            Assert.Empty(bluetooth.VoiceSettingsAppliedAddresses);
+        }
+        finally
+        {
+            if (File.Exists(configPath)) File.Delete(configPath);
+            if (File.Exists(configPath + ".bak")) File.Delete(configPath + ".bak");
+        }
+    }
+
+    [Fact]
+    public async Task MainViewModel_RecoverAfterBluetoothRestartAsync_HandlesFalseReturnAndExceptionFromConnect()
+    {
+        const ulong falseAddr = 0x4754514CA28D;
+        const ulong throwAddr = 0x961B5CF862EB;
+        string configPath = Path.Combine(Path.GetTempPath(), $"rb-bt-recover-fail-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(configPath);
+            config.Current.Devices.Add(new RemoteDevice { Id = "a", Name = "Remote A", BluetoothAddress = falseAddr });
+            config.Current.Devices.Add(new RemoteDevice { Id = "b", Name = "Remote B", BluetoothAddress = throwAddr });
+
+            var bluetooth = new TestBluetoothManager
+            {
+                ConnectAsyncOverride = addr => addr == falseAddr
+                    ? Task.FromResult(false)
+                    : Task.FromException<bool>(new InvalidOperationException("connect boom"))
+            };
+            bluetooth.ReadyAddresses.Add(falseAddr);
+            bluetooth.ReadyAddresses.Add(throwAddr);
+
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                IsAdministratorForTest = () => true,
+                BluetoothRestartReconnectDelayMs = 0
+            };
+
+            await vm.RecoverAfterBluetoothRestartAsync();
+
+            Assert.Equal(1, bluetooth.NotifySystemResumeCount);
+            Assert.Equal(2, bluetooth.DisconnectedAddresses.Count);
+            Assert.Contains(falseAddr, bluetooth.DisconnectedAddresses);
+            Assert.Contains(throwAddr, bluetooth.DisconnectedAddresses);
+            Assert.Contains(falseAddr, bluetooth.ConnectedAddresses);
+            Assert.Contains(throwAddr, bluetooth.ConnectedAddresses);
+        }
+        finally
+        {
+            if (File.Exists(configPath)) File.Delete(configPath);
+            if (File.Exists(configPath + ".bak")) File.Delete(configPath + ".bak");
+        }
     }
 
     [Theory]
