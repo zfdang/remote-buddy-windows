@@ -286,6 +286,9 @@ public static class BluetoothAdapterHelper
         }
     }
 
+    internal static string BuildPowerShellCycleScript(string instanceId) =>
+        $"$ErrorActionPreference = 'Stop'; Disable-PnpDevice -InstanceId '{instanceId}' -Confirm:$false; try {{ Start-Sleep -Milliseconds 800 }} finally {{ Enable-PnpDevice -InstanceId '{instanceId}' -Confirm:$false }}";
+
     private static async Task<bool> TryRestartAdapterPnpAsync(string id, bool isAdmin)
     {
         if (!IsValidPnpInstanceId(id))
@@ -311,10 +314,12 @@ public static class BluetoothAdapterHelper
 
         AppLogger.Info($"pnputil disable/enable returned ({disableCode}, {enableCode}). Trying PowerShell PnP cmdlets...", "BluetoothAdapterHelper");
 
-        // 3. Try PowerShell Disable-PnpDevice / Enable-PnpDevice
-        string psScript = $"Disable-PnpDevice -InstanceId '{id}' -Confirm:$false -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 800; Enable-PnpDevice -InstanceId '{id}' -Confirm:$false -ErrorAction SilentlyContinue; Restart-Service bthserv -Force -ErrorAction SilentlyContinue";
+        // 3. Try PowerShell Disable-PnpDevice / Enable-PnpDevice without restarting bthserv afterwards
+        string psScript = BuildPowerShellCycleScript(id);
         int psCode = await RunCommandAsync(powershellPath, $"-NoProfile -Command \"{psScript}\"", isAdmin);
         if (psCode == 0) return true;
+
+        AppLogger.Info($"PowerShell Disable/Enable-PnpDevice returned exit code {psCode}. Trying Restart-Service bthserv...", "BluetoothAdapterHelper");
 
         // 4. Try restarting bthserv service directly
         int svcCode = await RunCommandAsync(powershellPath, "-NoProfile -Command \"Restart-Service bthserv -Force\"", isAdmin);

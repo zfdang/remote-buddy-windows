@@ -3172,4 +3172,51 @@ public class WudfHidTapTests
             AppLocalization.SetLanguage(previousLanguage);
         }
     }
+
+    [Fact]
+    public async Task EnvironmentViewModel_WudfBluetoothRestart_AwaitsAsyncRecoveryAndClearsBannerOnConnected()
+    {
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            AppLocalization.SetLanguage(AppLocalization.EnglishCode);
+
+            int retryCalls = 0;
+            int recoverCalls = 0;
+            var recoveryGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            EnvironmentViewModel? vm = null;
+            vm = new EnvironmentViewModel(() => true)
+            {
+                RetryFailedButtonCapture = () => retryCalls++,
+                RecoverAfterBluetoothRestartAsync = async () =>
+                {
+                    recoverCalls++;
+                    await recoveryGate.Task;
+                    vm!.ReportWudfTapDeviceState(0x111111111111, "RC003", 5500, WudfTapStatus.Connected, "ready");
+                },
+                RestartBluetoothAdapterOverride = () => Task.FromResult((true, "Restarted OK"))
+            };
+
+            vm.ReportWudfTapDeviceState(0x111111111111, "RC003", 4244, WudfTapStatus.Failed, "stale_gadget_loaded");
+            Assert.True(vm.ShowWudfBluetoothRestartSection);
+
+            Task restartTask = vm.RestartWudfBluetoothCommand.ExecuteAsync(null);
+            Assert.True(vm.IsRestartingWudfBluetooth);
+            Assert.Equal(1, recoverCalls);
+            Assert.Equal(0, retryCalls);
+
+            recoveryGate.SetResult();
+            await restartTask;
+
+            Assert.Equal(0, retryCalls);
+            Assert.False(vm.IsRestartingWudfBluetooth);
+            Assert.Equal(string.Empty, vm.WudfBluetoothRestartStatusText);
+            Assert.False(vm.HasWudfBluetoothRestartStatus);
+            Assert.False(vm.ShowWudfBluetoothRestartSection);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
 }
