@@ -8,6 +8,22 @@ namespace RemoteBuddy.Tests;
 
 public class NativeInputSenderTests
 {
+    [Fact]
+    public void WheelTargetDescendsFromForegroundEvenWhenAnotherWindowOverlaps()
+    {
+        var center = new System.Drawing.Point(-320, 480);
+        var parents = new List<nint>();
+        var target = NativeInputSender.WheelTarget(10, center, (parent, point) =>
+        {
+            Assert.Equal(center, point);
+            parents.Add(parent);
+            return parent switch { 10 => 11, 11 => 12, _ => parent };
+        });
+        Assert.Equal(new nint[] { 10, 11, 12 }, parents);
+        Assert.Equal((nint)12, target);
+        Assert.Equal((nint)10, NativeInputSender.WheelTarget(10, center, (_, _) => 0));
+    }
+
     [Theory]
     [InlineData(3, -1550, 300, false, false, 0)]
     [InlineData(3, 640, 480, true, false, 4)]
