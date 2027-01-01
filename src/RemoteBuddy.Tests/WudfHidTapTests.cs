@@ -72,6 +72,14 @@ public class WudfHidTapTests
         Assert.Equal(8, latest.AddressOffset);
         Assert.Equal("10.0.29704.1000", latest.BuildVersion);
 
+        // Winbindex Insider build 29712.1013: no PE version resource; BuildVersion uses INF assemblyIdentity version
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "0acd5de167107c03fbf269bc250bcbe72af0dae653d36aa4c9fefef6dd62e81a",
+            out var insider29712));
+        Assert.Equal(0x1B704u, insider29712.OnReportValueChangedRva);
+        Assert.Equal(8, insider29712.AddressOffset);
+        Assert.Equal("10.0.29712.1013", insider29712.BuildVersion);
+
         Assert.True(HidOverGattLayouts.TryResolveBySha256(
             "3680e91f000c18dad12d83189b2e7d30033439595e35f0ff04b7ab69d293911f",
             out var hogp22621));
