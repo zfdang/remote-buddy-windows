@@ -87,6 +87,14 @@ public class WudfHidTapTests
         Assert.Equal(24, hogp19041.AddressOffset);
         Assert.Equal("10.0.19041.3636", hogp19041.BuildVersion);
 
+        // issue #293: second 10.0.19041.1 binary (SHA differs from 19dc8cb5...), reported on 22H2 19045.4353
+        Assert.True(HidOverGattLayouts.TryResolveBySha256(
+            "74ec855cbe12ab938f5ae6546ef08c2bc88c0c00b12bc375eca420ef7c273946",
+            out var hogp19041Alt));
+        Assert.Equal(0xF1B8u, hogp19041Alt.OnReportValueChangedRva);
+        Assert.Equal(24, hogp19041Alt.AddressOffset);
+        Assert.Equal("10.0.19041.1", hogp19041Alt.BuildVersion);
+
         // Reconstructed from PA30 deltas with TargetHash verification + PDB RVA
         Assert.True(HidOverGattLayouts.TryResolveBySha256(
             "8d8f902eba79fca768442b562a43a986b5c5c2b7088f78e7a865e6525fb0f7f1",

@@ -76,8 +76,9 @@ public static class HidOverGattLayouts
             ["74cec06c599ccea1d113efd8b29a9487f01099a7168de59f0a02a4bdeac2c5c4"] = new(0xEB64, 24, "10.0.18362.1316"), // 1909 · KB4598229/KB4598298
 
             // ── Windows 10 2004 / 20H2 / 21H1 / 21H2 / 22H2 · 10.0.19041 ─────────────────────────
-            //     10 verified patches · RVA chain: 0xF1B8 → 0xF378 · MAC offset: 24
+            //     11 verified patches · RVA chain: 0xF1B8 → 0xF378 · MAC offset: 24
             ["19dc8cb52c2bdf577bfc9451719f7bfd267671dbf501a56ad58eb903f8426c20"] = new(0xF1B8, 24, "10.0.19041.1"), // 2004, 20H2
+            ["74ec855cbe12ab938f5ae6546ef08c2bc88c0c00b12bc375eca420ef7c273946"] = new(0xF1B8, 24, "10.0.19041.1"),
             ["bd21283baeaa3d01058bce30323b4f930bbd061b68366773a29376684b27e62b"] = new(0xF1B8, 24, "10.0.19041.746"), // 2004, 20H2, 21H1, 21H2, 22H2 · KB4598242/KB4598291
             ["440a7fec332fa1d4c03070e000c632d1b1a433b13d46434f95606ff8e548848b"] = new(0xF1B8, 24, "10.0.19041.1001"),
             ["e74b913a4603d8a52ad5e0046839c7937cff2d75cb7c03f8c0c92bd6941f3d03"] = new(0xF1B8, 24, "10.0.19041.3570"), // 21H2 · KB5031356
