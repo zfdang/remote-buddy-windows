@@ -589,7 +589,7 @@ public class MappingDeviceTests
     }
 
     [Fact]
-    public void WheelDraftChecksLiveSlot()
+    public void WheelDraftChecksLiveSlotAndPromptsOnceWhenLeaving()
     {
         var directory = Directory.CreateTempSubdirectory("rb-wheel-edit-");
         try
@@ -612,6 +612,12 @@ public class MappingDeviceTests
             vm.ApplyForm();
             Assert.Equal(ButtonAction.Copy, dev.GetWheelAction(RemoteButton.Up).Action);
             Assert.True(vm.HasFieldChanges);
+
+            int prompts = 0;
+            vm.ConfirmDiscard = () => ++prompts == 1;
+            vm.OpenShortcutWheelSlot(RemoteButton.Down);
+            Assert.Equal(1, prompts);
+            Assert.Equal(RemoteButton.Down, vm.EditingWheelButton);
         }
         finally
         {

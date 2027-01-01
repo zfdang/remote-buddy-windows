@@ -906,7 +906,7 @@ public partial class MappingViewModel : ObservableObject
     public void OpenShortcutWheelEditor()
     {
         if (IsShortcutWheelEditing) return;
-        if (SelectedDevice == null || !HasDevices || !MayLeaveForm()) return;
+        if (SelectedDevice == null || !HasDevices) return;
         OpenShortcutWheelEditorCore();
     }
 
@@ -936,7 +936,6 @@ public partial class MappingViewModel : ObservableObject
     {
         if (!IsShortcutWheelEditing || EditingButton == button) return;
         if (SelectedDevice is not { } device || !ShortcutWheel.Buttons(device.ModelType).Contains(button)) return;
-        if (!MayLeaveForm()) return;
         BeginEdit(button, ButtonTrigger.SingleClick);
     }
 
