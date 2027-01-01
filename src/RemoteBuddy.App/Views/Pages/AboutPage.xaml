@@ -311,7 +311,7 @@
                             </StackPanel>
                         </Button>
                     </StackPanel>
-                    <TextBlock Text="{Binding DiagnosticCopyStatus}" Foreground="{Binding DiagnosticCopyStatusColor}"
+                    <TextBlock Text="{Binding DiagnosticCopyStatus}" Foreground="{Binding DiagnosticCopyStatusColor, Converter={StaticResource ThemeBrushConverter}}"
                                FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap"
                                Visibility="{Binding HasDiagnosticCopyStatus, Converter={StaticResource BoolToVisibilityConverter}}"/>
                 </StackPanel>
