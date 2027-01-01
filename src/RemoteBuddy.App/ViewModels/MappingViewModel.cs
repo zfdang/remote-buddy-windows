@@ -1893,6 +1893,8 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(HasPhraseSnippetOption));
         OnPropertyChanged(nameof(ShowCustomShortcutEditor));
         OnPropertyChanged(nameof(ShowCustomShortcutSequenceEditor));
+        OnPropertyChanged(nameof(ShowScrollEditor));
+        OnPropertyChanged(nameof(ScrollTargetIndex));
         OnPropertyChanged(nameof(ShowVoiceModeEditor));
         OnPropertyChanged(nameof(VoiceModeChoices));
         OnPropertyChanged(nameof(TargetVoiceModeIndex));

@@ -34,6 +34,35 @@ public sealed class MappingDetailTests : IDisposable
         _vm.SetInstalledApplicationsForTest(new HashSet<PresetApplication>());
     }
 
+    [Theory]
+    [InlineData(ButtonAction.ScrollUp)]
+    [InlineData(ButtonAction.ScrollDown)]
+    public void ScrollTargetIsStagedAndClearedWhenChangingAction(ButtonAction action)
+    {
+        var config = new ConfigService(_path);
+        config.Current.Devices.Add(new RemoteDevice
+        {
+            Id = "scroll", ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+        });
+        config.Current.SelectedDeviceId = "scroll";
+        var vm = new MappingViewModel(config);
+        vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
+        vm.SelectAction(action);
+        Assert.True(vm.ShowScrollEditor);
+        Assert.Equal(0, vm.ScrollTargetIndex);
+        vm.ScrollTargetIndex = 1;
+        Assert.False(vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).ScrollAtPointer);
+        Assert.True(vm.CanApplyForm);
+        vm.ApplyForm();
+        Assert.True(vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).ScrollAtPointer);
+        Assert.Contains(AppLocalization.Get("Mapping_ScrollPointerSuffix"),
+            vm.GetActionSummary(RemoteButton.Back, ButtonTrigger.SingleClick));
+        vm.SelectAction(ButtonAction.ArrowUp);
+        Assert.False(vm.ShowScrollEditor);
+        Assert.False(vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).ScrollAtPointer);
+    }
+
     [Fact]
     public void OverrideBadgeRefreshesTooltipAndAccessibleNameOnLanguageChange()
     {

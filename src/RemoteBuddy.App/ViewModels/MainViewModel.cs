@@ -2542,11 +2542,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 break;
 
             case ButtonAction.ScrollUp:
-                LogDispatch("scroll up", NativeInputSender.SendMouseWheel(3));
+                LogDispatch("scroll up", NativeInputSender.SendMouseWheel(3, assignment.ScrollAtPointer));
                 break;
 
             case ButtonAction.ScrollDown:
-                LogDispatch("scroll down", NativeInputSender.SendMouseWheel(-3));
+                LogDispatch("scroll down", NativeInputSender.SendMouseWheel(-3, assignment.ScrollAtPointer));
                 break;
 
             case ButtonAction.LockScreen:

@@ -405,9 +405,49 @@ public static class NativeInputSender
         return sent == inputArray.Length;
     }
 
-    public static bool SendMouseWheel(int lines)
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(nint window, out WindowRect bounds);
+
+    [DllImport("user32.dll")]
+    private static extern nint WindowFromPoint(System.Drawing.Point point);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetAncestor(nint window, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessageW(nint window, uint message, nuint wParam, nint lParam);
+
+    internal static (nuint Delta, nint Position) WheelMessage(int lines, System.Drawing.Point point)
+    {
+        // WM_MOUSEWHEEL packs a signed delta and signed screen coordinates into 16-bit words.
+        uint delta = unchecked((uint)(lines * WHEEL_DELTA << 16));
+        int coordinates = (point.Y << 16) | (point.X & 0xffff);
+        return (delta, coordinates);
+    }
+
+    public static bool SendMouseWheel(int lines, bool atPointer)
     {
         if (lines == 0) return false;
+        if (!atPointer)
+        {
+            const uint root = 2, mouseWheel = 0x020A;
+            var window = GetForegroundWindow();
+            if (window == 0 || !GetWindowRect(window, out var rect)) return false;
+            // Target the child under the center, without moving the physical pointer.
+            var center = new System.Drawing.Point((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
+            var child = WindowFromPoint(center);
+            var target = child != 0 && GetAncestor(child, root) == window ? child : window;
+            var (delta, coordinates) = WheelMessage(lines, center);
+            return window == GetForegroundWindow() &&
+                PostMessageW(target, mouseWheel, delta, coordinates);
+        }
+
         var inputs = new[]
         {
             new INPUT

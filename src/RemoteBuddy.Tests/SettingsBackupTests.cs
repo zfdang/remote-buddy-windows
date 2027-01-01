@@ -280,6 +280,46 @@ public sealed class SettingsBackupTests : IDisposable
     }
 
     [Fact]
+    public void MappingsV1_RoundTripsScrollTargets()
+    {
+        var source = CreateDevice("source", RemoteModelType.GoogleGY3LE);
+        SetMapping(source, RemoteButton.Back, ButtonTrigger.SingleClick,
+            new ConfiguredButtonAction { Action = ButtonAction.ScrollUp, ScrollAtPointer = true });
+        source.ApplicationButtonProfiles.Add(new ApplicationButtonProfile
+        {
+            ExecutablePath = @"C:\Apps\Code.exe",
+            Overrides =
+            [
+                new ButtonMapping
+                {
+                    Button = RemoteButton.Back,
+                    SingleClick = new ConfiguredButtonAction { Action = ButtonAction.ScrollUp }
+                }
+            ]
+        });
+
+        var exported = MappingBackupCodec.Export(source, []);
+        Assert.Empty(exported.OmittedBindings);
+        Assert.Contains("\"scrollAtPointer\"", Encoding.UTF8.GetString(exported.Data));
+        var path = Path.Combine(_tempDir, "scroll-mapping.json");
+        var config = new ConfigService(path);
+        var target = CreateDevice("target", source.ModelType);
+        config.Update(cfg => cfg.Devices.Add(target), save: true);
+        var envelope = SettingsBackupCodec.Decode(exported.Data, BackupKind.Mappings, target.ModelType);
+        var plan = MappingBackupCodec.PlanImport(target, [], envelope,
+            [new InstalledAppDescriptor("VS Code", @"D:\Tools\Code.exe")]);
+        MappingBackupCodec.ApplyImport(config, target, plan);
+
+        var saved = Assert.Single(new ConfigService(path).Current.Devices);
+        var global = saved.Mappings.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.SingleClick);
+        Assert.Equal(ButtonAction.ScrollUp, global.Action);
+        Assert.True(global.ScrollAtPointer);
+        var app = Assert.Single(Assert.Single(saved.ApplicationButtonProfiles).Overrides).SingleClick;
+        Assert.Equal(ButtonAction.ScrollUp, app?.Action);
+        Assert.False(app!.ScrollAtPointer);
+    }
+
+    [Fact]
     public void MappingsV1_RoundTripsVoiceModePositionsWithoutLocalModes()
     {
         var source = CreateDevice("source", RemoteModelType.GoogleGY3LE);

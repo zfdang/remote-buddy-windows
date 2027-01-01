@@ -169,6 +169,8 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? VoiceModeIndex { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ScrollAtPointer { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ShortcutDeliveryMode DeliveryMode { get; set; } = ShortcutDeliveryMode.Standard;
     public string? Text { get; set; }
     public string? Url { get; set; }
@@ -206,6 +208,9 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
             Shortcut = null;
         }
 
+        if (Action is not (ButtonAction.ScrollUp or ButtonAction.ScrollDown))
+            ScrollAtPointer = false;
+
         if (Action != ButtonAction.SelectVoiceMode)
         {
             VoiceModeIndex = null;
@@ -241,6 +246,7 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
     public ConfiguredButtonAction Clone() => new()
     {
         Action = Action,
+        ScrollAtPointer = (Action is ButtonAction.ScrollUp or ButtonAction.ScrollDown) && ScrollAtPointer,
         VoiceModeIndex = Action == ButtonAction.SelectVoiceMode ? VoiceModeIndex : null,
         Shortcut = Action == ButtonAction.CustomShortcutSequence
             ? (string.IsNullOrWhiteSpace(Shortcut) ? null : Shortcut.Trim())
@@ -262,6 +268,7 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
     public bool Equals(ConfiguredButtonAction? other) =>
         other is not null &&
         Action == other.Action &&
+        ScrollAtPointer == other.ScrollAtPointer &&
         VoiceModeIndex == other.VoiceModeIndex &&
         Shortcut == other.Shortcut &&
         SecondaryShortcut == other.SecondaryShortcut &&
@@ -279,6 +286,7 @@ public sealed class ConfiguredButtonAction : IEquatable<ConfiguredButtonAction>
     {
         var hash = new HashCode();
         hash.Add(Action);
+        hash.Add(ScrollAtPointer);
         hash.Add(VoiceModeIndex);
         hash.Add(Shortcut);
         hash.Add(SecondaryShortcut);
@@ -427,6 +435,8 @@ public static class ButtonActionCatalog
         ArgumentNullException.ThrowIfNull(configured);
         return configured.Action switch
         {
+            ButtonAction.ScrollUp or ButtonAction.ScrollDown when configured.ScrollAtPointer =>
+                GetDisplayName(configured.Action) + AppLocalization.Get("Mapping_ScrollPointerSuffix"),
             ButtonAction.CustomShortcutSequence =>
                 FormatShortcutSequenceDisplay(configured, includeDelay: true) ?? GetDisplayName(configured.Action),
             ButtonAction.CustomShortcut when !string.IsNullOrWhiteSpace(configured.Shortcut) =>
@@ -849,6 +859,9 @@ public static class ButtonActionCatalog
         {
             return detailed ? AppLocalization.Get("Passthrough_LockedDetailed") : "—";
         }
+
+        if (configured.Action is ButtonAction.ScrollUp or ButtonAction.ScrollDown)
+            return FormatFeedbackActionName(configured);
 
         if (voiceModes != null && configured.Action == ButtonAction.SelectVoiceMode)
         {
