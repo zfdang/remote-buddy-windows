@@ -2256,6 +2256,49 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void CloseShortcutWheelOverlay_WhenAlreadyClosed_DoesNotClearCommonPhraseTarget()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"wheel-target-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            const ulong addr = 0x4754514C6FCC;
+            bt.ReadyAddresses.Add(addr);
+            var g9 = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(g9);
+            config.Current.SelectedDeviceId = g9.Id;
+
+            var inserter = new FakeCommonPhraseInserter();
+            using var vm = new MainViewModel(config, bt)
+            {
+                CommonPhraseInserterForTest = inserter
+            };
+
+            vm.ToggleCommonPhraseOverlay(addr);
+            nint capturedTarget = vm.CommonPhraseTargetWindowHandle;
+            Assert.NotEqual(0, capturedTarget);
+
+            // A stale close callback from the inactive shortcut wheel overlay must not wipe the active phrase target.
+            vm.CloseShortcutWheelOverlay();
+            Assert.Equal(capturedTarget, vm.CommonPhraseTargetWindowHandle);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            string phrasesPath = CommonPhraseStore.ResolveDefaultPathForConfigDirectory(path);
+            if (File.Exists(phrasesPath)) File.Delete(phrasesPath);
+        }
+    }
+
+    [Fact]
     public void CommonPhraseOverlay_MultiLinePhrase_InsertsFullTextWithoutSplittingEnter()
     {
         string path = Path.Combine(Path.GetTempPath(), $"phrase-multiline-{Guid.NewGuid():N}.json");

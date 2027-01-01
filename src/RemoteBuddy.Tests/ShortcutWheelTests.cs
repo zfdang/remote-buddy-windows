@@ -158,12 +158,12 @@ public sealed class ShortcutWheelTests : IDisposable
         var device = CreateDevice("dev-clone", RemoteModelType.XiaomiRC001);
         device.WheelOverrides = new Dictionary<string, ConfiguredButtonAction>
         {
-            ["Mute"] = new() { Action = ButtonAction.Paste }
+            ["VolumeUp"] = new() { Action = ButtonAction.Paste }
         };
         config.Update(cfg => cfg.Devices.Add(device), save: true);
 
         var cloned = new ConfigService(path).Current.Devices.Single();
-        Assert.Equal(ButtonAction.Paste, cloned.GetWheelAction(RemoteButton.Mute).Action);
+        Assert.Equal(ButtonAction.Paste, cloned.GetWheelAction(RemoteButton.VolumeUp).Action);
     }
 
     [Fact]

@@ -651,14 +651,14 @@
                                 </Grid>
 
                                 <!-- Shortcut wheel: the action tile and the wheel editor entry stay together. -->
-                                <Grid Margin="0,2,0,0">
+                                <Grid Margin="0,2,0,0"
+                                      Visibility="{Binding HasPhraseWheelOption, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <ContentControl Grid.Column="0" Content="{Binding PhraseWheelOption}"
-                                                    ContentTemplate="{StaticResource ActionOptionTileTemplate}"
-                                                    Visibility="{Binding HasPhraseWheelOption, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                    ContentTemplate="{StaticResource ActionOptionTileTemplate}"/>
                                     <Button Grid.Column="1" Margin="0,0,0,7" Padding="8,5" VerticalAlignment="Stretch"
                                             Command="{Binding OpenShortcutWheelEditorCommand}"
                                             ToolTip="{resources:Loc Wheel_EditTip}"

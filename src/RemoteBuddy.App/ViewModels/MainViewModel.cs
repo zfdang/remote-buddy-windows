@@ -3160,8 +3160,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void CloseCommonPhraseOverlay()
     {
-        _commonPhraseTarget = null;
         if (!_isCommonPhraseOverlayOpen) return;
+        _commonPhraseTarget = null;
         _isCommonPhraseOverlayOpen = false;
         _commonPhraseRouting.Close();
         RequestCloseCommonPhraseOverlay?.Invoke();
@@ -3215,8 +3215,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void CloseShortcutWheelOverlay()
     {
-        _commonPhraseTarget = null;
         if (!_isShortcutWheelOverlayOpen) return;
+        _commonPhraseTarget = null;
         _isShortcutWheelOverlayOpen = false;
         _shortcutWheelAddress = 0;
         _commonPhraseRouting.Close();

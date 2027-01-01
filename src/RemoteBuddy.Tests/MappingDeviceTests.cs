@@ -574,9 +574,67 @@ public class MappingDeviceTests
             Assert.Equal(ButtonAction.VolumeMute, dev.GetWheelAction(RemoteButton.Mute).Action);
             Assert.Single(dev.WheelOverrides!);
 
+            // The wheel's own action is hidden in the Common Phrases row while editing the wheel.
+            vm.SelectCategory(ButtonActionCategory.CommonPhrases);
+            Assert.False(vm.HasPhraseWheelOption);
+
             vm.CloseEditor();
             Assert.False(vm.IsShortcutWheelEditing);
             Assert.False(vm.IsEditorOpen);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void MappingViewModel_ShortcutWheelEditor_DeleteOtherCustomAppPreservesUnsavedDraft()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-wheel-app-draft-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var appA = new CustomApplicationProfile
+            {
+                Id = "app-a",
+                DisplayName = "App A",
+                ExecutablePath = @"C:\Apps\AppA.exe"
+            };
+            var appB = new CustomApplicationProfile
+            {
+                Id = "app-b",
+                DisplayName = "App B",
+                ExecutablePath = @"C:\Apps\AppB.exe"
+            };
+            config.Current.CustomApplications.Add(appA);
+            config.Current.CustomApplications.Add(appB);
+
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                Name = "G9N9N",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+
+            var vm = new MappingViewModel(config);
+            vm.SetCustomApplicationInstalledResolverForTest(_ => true);
+            vm.OpenShortcutWheelEditor();
+            vm.SelectAction(ButtonAction.OpenCustomApplication);
+            vm.SelectCustomApplication(appB.Id);
+
+            Assert.True(vm.ShowFormFooter);
+            Assert.Equal(appB.Id, vm.EditingConfiguredAction.ApplicationProfileId);
+
+            vm.DeleteCustomApplication(appA.Id);
+
+            Assert.True(vm.IsShortcutWheelEditing);
+            Assert.True(vm.ShowFormFooter);
+            Assert.Equal(ButtonAction.OpenCustomApplication, vm.EditingConfiguredAction.Action);
+            Assert.Equal(appB.Id, vm.EditingConfiguredAction.ApplicationProfileId);
         }
         finally
         {

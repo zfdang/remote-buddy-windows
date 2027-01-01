@@ -1538,8 +1538,21 @@ public partial class MappingViewModel : ObservableObject
         MappingsChanged?.Invoke();
         if (editingWheelButton is { } wheelButton)
         {
-            ResetBrowser();
-            BeginEdit(wheelButton, ButtonTrigger.SingleClick);
+            if (edit != null)
+            {
+                var proposed = edit.Field.Configured;
+                StartForm(edit.Field.Action);
+                if (proposed.ApplicationProfileId != profileId && _edit is { } refreshed)
+                {
+                    refreshed.PendingApplication = edit.PendingApplication;
+                    refreshed.Field.SetConfigured(proposed);
+                }
+            }
+            else
+            {
+                ResetBrowser();
+                BeginEdit(wheelButton, ButtonTrigger.SingleClick);
+            }
         }
         else if (editingButton is { } btn)
         {
