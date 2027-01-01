@@ -439,9 +439,15 @@ public class WudfHidTapTests
         Assert.Contains("const attemptPort = port;", script);
         Assert.Contains("const attemptToken = authToken;", script);
         Assert.Contains("activeConfigSignature !== attemptSig", script);
+        Assert.DoesNotContain("__SCRIPT_CONFIG_PATH__", script);
+        Assert.Contains("const SCRIPT_CONFIG_PATH = \"\";", script);
         Assert.Contains("connect_source: attemptSource", script);
+        Assert.Contains("config_poll_error: lastConfigPollError", script);
         Assert.Contains("disabledSignature", script);
         Assert.Contains("clearInterval(configPollTimer);", script);
+
+        string scriptWithPath = WudfGadgetScript.BuildScriptSource(45678, "abc123", 0, @"C:\RB\RemoteBuddyHidTap.config");
+        Assert.Contains("const SCRIPT_CONFIG_PATH = \"C:\\\\RB\\\\RemoteBuddyHidTap.config\";", scriptWithPath);
         Assert.Contains("0x80018483", script);
         Assert.Contains("const INTERCEPT_PROTOCOL = 2;", script);
         Assert.DoesNotContain("HOGP_INDEXED_USAGES", script);
@@ -2307,7 +2313,9 @@ public class WudfHidTapTests
             Assert.Equal(Path.GetFullPath(runtimeDir), stagedDir);
             Assert.True(File.Exists(Path.Combine(stagedDir, FridaGadgetAssets.DllFileName)));
             Assert.Contains("54321", File.ReadAllText(Path.Combine(stagedDir, FridaGadgetAssets.ConfigFileName)));
-            Assert.Contains("const RELOAD_NONCE = 3;", File.ReadAllText(Path.Combine(stagedDir, FridaGadgetAssets.ScriptFileName)));
+            string stagedScript = File.ReadAllText(Path.Combine(stagedDir, FridaGadgetAssets.ScriptFileName));
+            Assert.Contains("const RELOAD_NONCE = 3;", stagedScript);
+            Assert.Contains(JsonSerializer.Serialize(Path.Combine(stagedDir, FridaGadgetAssets.ConfigFileName)), stagedScript);
 
             if (OperatingSystem.IsWindows())
             {

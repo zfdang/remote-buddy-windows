@@ -43,7 +43,7 @@ public static class WudfGadgetScript
         return JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }) + "\n";
     }
 
-    public static string BuildScriptSource(int port = -1, string sessionToken = "", long reloadNonce = 0) => ScriptTemplate
+    public static string BuildScriptSource(int port = -1, string sessionToken = "", long reloadNonce = 0, string configPath = "") => ScriptTemplate
         .Replace("__INTERCEPT_PROTOCOL__", InterceptProtocolVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))
         .Replace("__SCRIPT_BUILD_ID__", ScriptBuildId)
         .Replace("__MAX_INTERCEPT_LEASE_MS__", MaxInterceptLeaseMs.ToString(System.Globalization.CultureInfo.InvariantCulture))
@@ -53,7 +53,8 @@ public static class WudfGadgetScript
         .Replace("__RELOAD_NONCE__", reloadNonce.ToString(System.Globalization.CultureInfo.InvariantCulture))
         .Replace("__CONFIG_POLL_INTERVAL_MS__", ConfigPollIntervalMs.ToString(System.Globalization.CultureInfo.InvariantCulture))
         .Replace("__GADGET_DLL_NAME__", JsonSerializer.Serialize(FridaGadgetAssets.DllFileName))
-        .Replace("__GADGET_CONFIG_NAME__", JsonSerializer.Serialize(FridaGadgetAssets.ConfigFileName));
+        .Replace("__GADGET_CONFIG_NAME__", JsonSerializer.Serialize(FridaGadgetAssets.ConfigFileName))
+        .Replace("__SCRIPT_CONFIG_PATH__", JsonSerializer.Serialize(configPath ?? string.Empty));
 
     private const string ScriptTemplate = """
         // Unique per staged script so Gadget on_change=reload sees a fresh file on recovery.
@@ -73,6 +74,7 @@ public static class WudfGadgetScript
         const CONFIG_POLL_INTERVAL_MS = __CONFIG_POLL_INTERVAL_MS__;
         const GADGET_DLL_NAME = __GADGET_DLL_NAME__;
         const GADGET_CONFIG_NAME = __GADGET_CONFIG_NAME__;
+        const SCRIPT_CONFIG_PATH = __SCRIPT_CONFIG_PATH__;
 
         let host = "127.0.0.1";
         let port = 0;
@@ -82,6 +84,7 @@ public static class WudfGadgetScript
         let disabledSignature = "";
         let pendingConnectSource = "init";
         let cachedConfigPath = null;
+        let lastConfigPollError = "";
         const MAX_PENDING_WRITES = 256;
         let output = null;
         let input = null;
@@ -483,6 +486,10 @@ public static class WudfGadgetScript
 
         function resolveConfigPath() {
           if (cachedConfigPath !== null) return cachedConfigPath;
+          if (typeof SCRIPT_CONFIG_PATH === "string" && SCRIPT_CONFIG_PATH.length > 0) {
+            cachedConfigPath = SCRIPT_CONFIG_PATH;
+            return cachedConfigPath;
+          }
           try {
             const mod = Process.findModuleByName(GADGET_DLL_NAME);
             if (!mod || !mod.path) return null;
@@ -490,18 +497,26 @@ public static class WudfGadgetScript
             if (sep < 0) return null;
             cachedConfigPath = mod.path.slice(0, sep + 1) + GADGET_CONFIG_NAME;
             return cachedConfigPath;
-          } catch (_err) {
+          } catch (err) {
+            lastConfigPollError = "resolve_path:" + String(err && err.message || err);
             return null;
           }
         }
 
         function pollRuntimeConfig() {
           if (disposed || output !== null) return;
-          if (typeof File === "undefined" || typeof File.readAllText !== "function") return;
+          if (typeof File === "undefined" || typeof File.readAllText !== "function") {
+            lastConfigPollError = "file_api_unavailable";
+            return;
+          }
           const configPath = resolveConfigPath();
-          if (configPath === null) return;
+          if (configPath === null) {
+            if (!lastConfigPollError) lastConfigPollError = "config_path_unresolved";
+            return;
+          }
           try {
             const parsed = JSON.parse(File.readAllText(configPath));
+            lastConfigPollError = "";
             const params = parsed && parsed.interaction && parsed.interaction.parameters;
             if (!params || typeof params !== "object") return;
             const nextHost = typeof params.host === "string" && params.host.length > 0 ? params.host : "127.0.0.1";
@@ -539,7 +554,8 @@ public static class WudfGadgetScript
             if (!connecting) {
               connectToHub();
             }
-          } catch (_err) {
+          } catch (err) {
+            lastConfigPollError = String(err && err.message || err);
           }
         }
 
@@ -1204,6 +1220,7 @@ public static class WudfGadgetScript
               protocol: INTERCEPT_PROTOCOL,
               script_build_id: SCRIPT_BUILD_ID,
               connect_source: attemptSource,
+              config_poll_error: lastConfigPollError,
               source_entry: sourceEntryInfo,
               source_entry_status: sourceEntryStatus,
               hook_error_code: lastHookError
@@ -1216,7 +1233,10 @@ public static class WudfGadgetScript
             interceptLeaseDeadline = 0;
             interceptionReady = false;
             shouldImmediateRetry = !disposed && !disabledByHost && port > 0 && activeConfigSignature !== attemptSig;
-            if (!shouldImmediateRetry) scheduleReconnect();
+            if (!shouldImmediateRetry) {
+              pendingConnectSource = "reconnect";
+              scheduleReconnect();
+            }
           } finally {
             connecting = false;
             if (shouldImmediateRetry && output === null && !disposed && !disabledByHost && port > 0) {
