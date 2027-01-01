@@ -71,6 +71,8 @@ public sealed class ShortcutWheelTests : IDisposable
     }
 
     [Theory]
+    [InlineData((ButtonAction)9999, false)]
+    [InlineData(ButtonAction.ToggleVoice, false)]
     [InlineData(ButtonAction.OpenShortcutWheel, false)]
     [InlineData(ButtonAction.DirectPassthrough, false)]
     [InlineData(ButtonAction.RepeatSingleClick, false)]
@@ -78,7 +80,7 @@ public sealed class ShortcutWheelTests : IDisposable
     [InlineData(ButtonAction.Copy, true)]
     [InlineData(ButtonAction.OpenCommonPhrases, true)]
     [InlineData(ButtonAction.TextSnippet, true)]
-    public void Allows_RejectsOnlyInternalPassthroughAndRepeat(ButtonAction action, bool expected) =>
+    public void Allows_OnlySupportedWheelActions(ButtonAction action, bool expected) =>
         Assert.Equal(expected, ShortcutWheel.Allows(action));
 
     [Fact]
@@ -115,6 +117,8 @@ public sealed class ShortcutWheelTests : IDisposable
             ["Up"] = new() { Action = ButtonAction.Copy },
             ["Right"] = new() { Action = ButtonAction.Paste }, // equals default → dropped
             ["Left"] = new() { Action = ButtonAction.DirectPassthrough }, // not allowed → dropped
+            ["Down"] = new() { Action = (ButtonAction)9999 },
+            ["Menu"] = new() { Action = ButtonAction.ToggleVoice },
             ["Ok"] = new() { Action = ButtonAction.SystemPower }, // not a wheel slot → dropped
             ["Bogus"] = new() { Action = ButtonAction.Copy } // unparsable → dropped
         };

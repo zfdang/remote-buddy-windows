@@ -821,10 +821,11 @@ public partial class RemoteDevice : ObservableObject
         var normalized = new Dictionary<string, ConfiguredButtonAction>(StringComparer.Ordinal);
         foreach (var button in defaults.Keys)
         {
-            if (!WheelOverrides.TryGetValue(button.ToString(), out var value) || value == null) continue;
+            if (!WheelOverrides.TryGetValue(button.ToString(), out var value) ||
+                value == null || !ShortcutWheel.Allows(value.Action)) continue;
             var copy = value.Clone();
             copy.Normalize();
-            if (!ShortcutWheel.Allows(copy.Action) || copy.Equals(defaults[button])) continue;
+            if (copy.Equals(defaults[button])) continue;
             normalized[button.ToString()] = copy;
         }
         WheelOverrides = normalized.Count == 0 ? null : normalized;

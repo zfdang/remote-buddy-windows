@@ -65,7 +65,8 @@ public static class ShortcutWheel
     }
 
     public static bool Allows(ButtonAction action) =>
-        action is not (ButtonAction.OpenShortcutWheel or ButtonAction.DirectPassthrough or ButtonAction.RepeatSingleClick);
+        Enum.IsDefined(action) && action is not (ButtonAction.ToggleVoice or ButtonAction.OpenShortcutWheel or
+            ButtonAction.DirectPassthrough or ButtonAction.RepeatSingleClick);
 
     public static bool Allows(ConfiguredButtonAction? configured) =>
         configured == null || Allows(configured.Action);
