@@ -553,7 +553,8 @@ public class DiagnosticCopyTests : IDisposable
                     ["CardBackgroundBrush"] = System.Windows.Media.Brushes.Black,
                     ["BorderColorBrush"] = System.Windows.Media.Brushes.DarkGray,
                     ["StringToVisibilityConverter"] = new App.Converters.StringToVisibilityConverter(),
-                    ["BoolToVisibilityConverter"] = new App.Converters.BoolToVisibilityConverter()
+                    ["BoolToVisibilityConverter"] = new App.Converters.BoolToVisibilityConverter(),
+                    ["ThemeBrushConverter"] = new App.Resources.ThemeBrushConverter()
                 };
 
                 var vm = new AboutViewModel(
@@ -605,7 +606,8 @@ public class DiagnosticCopyTests : IDisposable
                     ["CardBackgroundBrush"] = System.Windows.Media.Brushes.Black,
                     ["BorderColorBrush"] = System.Windows.Media.Brushes.DarkGray,
                     ["StringToVisibilityConverter"] = new App.Converters.StringToVisibilityConverter(),
-                    ["BoolToVisibilityConverter"] = new App.Converters.BoolToVisibilityConverter()
+                    ["BoolToVisibilityConverter"] = new App.Converters.BoolToVisibilityConverter(),
+                    ["ThemeBrushConverter"] = new App.Resources.ThemeBrushConverter()
                 };
 
                 var page = new AboutPage(resources);

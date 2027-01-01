@@ -1093,7 +1093,8 @@ public class TrayMemoryOptimizationTests
                     ["CardBackgroundBrush"] = Brushes.Black,
                     ["BorderColorBrush"] = Brushes.DarkGray,
                     ["StringToVisibilityConverter"] = new App.Converters.StringToVisibilityConverter(),
-                    ["BoolToVisibilityConverter"] = new App.Converters.BoolToVisibilityConverter()
+                    ["BoolToVisibilityConverter"] = new App.Converters.BoolToVisibilityConverter(),
+                    ["ThemeBrushConverter"] = new App.Resources.ThemeBrushConverter()
                 };
 
                 var page = new AboutPage(resources);
