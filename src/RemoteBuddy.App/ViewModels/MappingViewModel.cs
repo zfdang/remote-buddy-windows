@@ -347,6 +347,9 @@ public partial class MappingViewModel : ObservableObject
     private readonly Func<bool> _isAdministrator;
     private readonly Dictionary<string, List<MappingItemViewModel>> _drafts = new();
     private readonly HashSet<RemoteButton> _activeButtons = new();
+    private MappingGestureViewModel? _wheelGesture;
+    private RemoteButton? _wheelGestureButton;
+    private string? _wheelGestureDeviceId;
     private IReadOnlySet<PresetApplication>? _installedAppsOverride;
     private Func<CustomApplicationProfile, bool>? _isCustomApplicationInstalledOverride;
 
@@ -396,6 +399,18 @@ public partial class MappingViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ClearEditingActionLabel))]
     [NotifyPropertyChangedFor(nameof(ClearEditingActionToolTip))]
     private ButtonTrigger? _editingTrigger;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEditorOpen))]
+    [NotifyPropertyChangedFor(nameof(ShowOverview))]
+    [NotifyPropertyChangedFor(nameof(ShowShortcutWheelEditor))]
+    [NotifyPropertyChangedFor(nameof(ShowDetailHeader))]
+    [NotifyPropertyChangedFor(nameof(WheelSelectedButton))]
+    private bool _isShortcutWheelEditing;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(WheelSelectedButton))]
+    private RemoteButton? _editingWheelButton;
 
     [ObservableProperty]
     private ButtonActionCategory _selectedCategory = ButtonActionCategory.BasicKeys;
@@ -455,6 +470,41 @@ public partial class MappingViewModel : ObservableObject
         VisibleActionOptions.FirstOrDefault(option => option.Action == ButtonAction.TextSnippet);
     public bool HasPhraseOpenOption => PhraseOpenOption != null;
     public bool HasPhraseSnippetOption => PhraseSnippetOption != null;
+    public ActionOptionViewModel? PhraseWheelOption =>
+        VisibleActionOptions.FirstOrDefault(option => option.Action == ButtonAction.OpenShortcutWheel);
+    public bool HasPhraseWheelOption => PhraseWheelOption != null;
+
+    public bool ShowShortcutWheelEditor => IsEditorOpen && IsShortcutWheelEditing;
+    public bool ShowDetailHeader => IsEditorOpen && !IsShortcutWheelEditing;
+    public RemoteButton? WheelSelectedButton => IsShortcutWheelEditing ? EditingWheelButton : null;
+    public string ShortcutWheelModeTitle => AppLocalization.Get("Wheel_Edit");
+    public string ShortcutWheelScopeLabel => AppLocalization.Get("Wheel_Scope");
+    public string ShortcutWheelSelectedRemoteText => SelectedDevice == null
+        ? string.Empty
+        : AppLocalization.Format("CommonPhrases_SelectedRemote", SelectedDevice.DisplayName);
+    public IReadOnlyList<RemoteButton> WheelButtons =>
+        SelectedDevice == null ? [] : ShortcutWheel.Buttons(SelectedDevice.ModelType);
+    public IReadOnlyDictionary<RemoteButton, string> WheelLabels
+    {
+        get
+        {
+            var labels = new Dictionary<RemoteButton, string>();
+            if (SelectedDevice is not { } device) return labels;
+            foreach (var (button, action) in device.WheelActions)
+            {
+                labels[button] = ButtonActionCatalog.FormatActionSummary(
+                    button,
+                    ButtonTrigger.SingleClick,
+                    action,
+                    action,
+                    ResolveCustomApplicationName,
+                    detailed: false,
+                    device.ModelType,
+                    _config.Current.VoiceInputModes);
+            }
+            return labels;
+        }
+    }
 
     public IReadOnlySet<RemoteButton> ActiveButtons => _activeButtons;
 
@@ -747,10 +797,12 @@ public partial class MappingViewModel : ObservableObject
 
     public void ReloadAfterBackupImport()
     {
+        bool wasWheelEditing = IsShortcutWheelEditing;
         CloseEditor();
         _drafts.Clear();
         RefreshApplicationScopes();
         LoadMappings();
+        if (wasWheelEditing) OpenShortcutWheelEditorCore();
         MappingRevision++;
         OnPropertyChanged(nameof(MappingRevision));
         MappingsChanged?.Invoke();
@@ -776,6 +828,10 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(ClearEditingActionLabel));
         OnPropertyChanged(nameof(ClearEditingActionToolTip));
         OnPropertyChanged(nameof(ButtonMappingFaqUrl));
+        OnPropertyChanged(nameof(ShortcutWheelModeTitle));
+        OnPropertyChanged(nameof(ShortcutWheelScopeLabel));
+        OnPropertyChanged(nameof(ShortcutWheelSelectedRemoteText));
+        OnPropertyChanged(nameof(WheelLabels));
         CanvasStateChanged?.Invoke();
     }
 
@@ -847,6 +903,44 @@ public partial class MappingViewModel : ObservableObject
     public void OpenCommonPhrases() => _navigate?.Invoke("CommonPhrases");
 
     [RelayCommand]
+    public void OpenShortcutWheelEditor()
+    {
+        if (IsShortcutWheelEditing) return;
+        if (SelectedDevice == null || !HasDevices || !MayLeaveForm()) return;
+        OpenShortcutWheelEditorCore();
+    }
+
+    private void OpenShortcutWheelEditorCore()
+    {
+        if (SelectedDevice is not { } device) return;
+        if (!MayLeaveForm()) return;
+        var slots = ShortcutWheel.Buttons(device.ModelType);
+        if (slots.Count == 0) return;
+
+        ResetBrowser();
+        EditingButton = null;
+        EditingTrigger = null;
+        EditingWheelButton = null;
+        InvalidateWheelGesture();
+        // The shortcut wheel is global to the remote; leave any application scope first.
+        if (IsApplicationMapping && ApplicationScopes.Count > 0)
+        {
+            SelectedApplicationScope = ApplicationScopes[0];
+        }
+        IsShortcutWheelEditing = true;
+        EditingWheelButton = slots[0];
+        BeginEdit(slots[0], ButtonTrigger.SingleClick);
+    }
+
+    public void OpenShortcutWheelSlot(RemoteButton button)
+    {
+        if (!IsShortcutWheelEditing || EditingButton == button) return;
+        if (SelectedDevice is not { } device || !ShortcutWheel.Buttons(device.ModelType).Contains(button)) return;
+        if (!MayLeaveForm()) return;
+        BeginEdit(button, ButtonTrigger.SingleClick);
+    }
+
+    [RelayCommand]
     public void OpenVoiceIntegration() => _navigate?.Invoke("Integrations");
 
     internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
@@ -860,6 +954,7 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(CanOpenBackup));
         var key = EditingButton;
         var trigger = EditingTrigger;
+        var wasWheelEditing = IsShortcutWheelEditing;
         var previousScope = ActiveApplicationProfile;
         CloseEditor();
         var matchingScope = key != null && previousScope != null
@@ -879,8 +974,15 @@ public partial class MappingViewModel : ObservableObject
         if (!_isSyncingDevices)
         {
             LoadMappings();
-            if (key is { } button && trigger is { } gesture && CurrentMappings.Any(m => m.Button == button))
+            if (wasWheelEditing)
+            {
+                RefreshApplicationScopes();
+                OpenShortcutWheelEditorCore();
+            }
+            else if (key is { } button && trigger is { } gesture && CurrentMappings.Any(m => m.Button == button))
+            {
                 BeginEdit(button, gesture);
+            }
         }
     }
 
@@ -967,6 +1069,34 @@ public partial class MappingViewModel : ObservableObject
     public void BeginEdit(RemoteButton button, ButtonTrigger trigger)
     {
         if (!MayLeaveForm()) return;
+        if (IsShortcutWheelEditing)
+        {
+            if (SelectedDevice is not { } wheelDevice || !ShortcutWheel.Buttons(wheelDevice.ModelType).Contains(button))
+            {
+                CloseEditor();
+                return;
+            }
+            ResetBrowser();
+            InvalidateWheelGesture();
+            EditingButton = button;
+            EditingTrigger = ButtonTrigger.SingleClick;
+            EditingWheelButton = button;
+            RefreshPassthroughKeyOptions();
+
+            var wheelConfigured = GetConfiguredAction(button, ButtonTrigger.SingleClick);
+            var wheelVisibleFilters = GetVisibleCategoriesForEdit(button, ButtonTrigger.SingleClick);
+            var wheelCategory = ButtonActionCatalog.GetCategory(wheelConfigured.Action);
+            SelectedCategory = wheelConfigured.Action == ButtonAction.Disabled || !wheelVisibleFilters.Contains(wheelCategory)
+                ? ButtonActionCategory.BasicKeys
+                : wheelCategory;
+
+            StartForm(wheelConfigured.Action);
+            SyncSubEditorInputs(wheelConfigured);
+            RefreshEditorCollections();
+            NotifyEditorProperties();
+            return;
+        }
+
         ResetBrowser();
         if (trigger != ButtonTrigger.SingleClick &&
             (IsSingleClickOnlyButton(button) || IsGestureLockedByDirectPassthrough(button, trigger)))
@@ -978,7 +1108,7 @@ public partial class MappingViewModel : ObservableObject
         RefreshPassthroughKeyOptions();
 
         var configured = GetConfiguredAction(button, trigger);
-        var visibleFilters = ButtonActionCatalog.GetVisibleCategories(button, trigger, SelectedDevice?.ModelType);
+        var visibleFilters = GetVisibleCategoriesForEdit(button, trigger);
         var category = ButtonActionCatalog.GetCategory(configured.Action);
         if (configured.Action is ButtonAction.Disabled or ButtonAction.RepeatSingleClick)
         {
@@ -999,6 +1129,63 @@ public partial class MappingViewModel : ObservableObject
         NotifyEditorProperties();
     }
 
+    private IReadOnlyList<ButtonActionCategory> GetVisibleCategoriesForEdit(RemoteButton button, ButtonTrigger trigger)
+    {
+        var categories = ButtonActionCatalog.GetVisibleCategories(button, trigger, SelectedDevice?.ModelType);
+        return IsShortcutWheelEditing
+            ? categories.Where(category => category != ButtonActionCategory.DirectPassthrough).ToArray()
+            : categories;
+    }
+
+    private void InvalidateWheelGesture()
+    {
+        _wheelGesture = null;
+        _wheelGestureButton = null;
+        _wheelGestureDeviceId = null;
+    }
+
+    private MappingGestureViewModel? GetWheelGesture(RemoteButton button)
+    {
+        if (SelectedDevice is not { } device) return null;
+        if (_wheelGesture != null && _wheelGestureButton == button &&
+            string.Equals(_wheelGestureDeviceId, device.Id, StringComparison.Ordinal))
+        {
+            return _wheelGesture;
+        }
+
+        var mapping = new ButtonMapping { Button = button };
+        mapping.SetConfiguredAction(ButtonTrigger.SingleClick, device.GetWheelAction(button));
+        MappingGestureViewModel? gesture = null;
+        gesture = new MappingGestureViewModel(mapping, ButtonTrigger.SingleClick,
+            () => OnWheelGestureModified(button, gesture!));
+        _wheelGesture = gesture;
+        _wheelGestureButton = button;
+        _wheelGestureDeviceId = device.Id;
+        return gesture;
+    }
+
+    private void OnWheelGestureModified(RemoteButton button, MappingGestureViewModel gesture)
+    {
+        if (!IsShortcutWheelEditing || SelectedDevice is not { } device) return;
+        if (!ShortcutWheel.Buttons(device.ModelType).Contains(button)) return;
+        var value = gesture.Configured.Clone();
+        value.Normalize();
+        if (!ShortcutWheel.Allows(value.Action)) return;
+        _config.Update(cfg =>
+        {
+            var target = cfg.Devices.FirstOrDefault(d =>
+                string.Equals(d.Id, device.Id, StringComparison.OrdinalIgnoreCase));
+            target?.SetWheelAction(button, value);
+        });
+        MappingRevision++;
+        OnPropertyChanged(nameof(MappingRevision));
+        OnPropertyChanged(nameof(WheelLabels));
+        OnPropertyChanged(nameof(WheelButtons));
+        MappingsChanged?.Invoke();
+        CanvasStateChanged?.Invoke();
+        NotifyEditorProperties();
+    }
+
     [RelayCommand]
     public void SwitchEditingTrigger(ButtonTrigger trigger)
     {
@@ -1013,6 +1200,9 @@ public partial class MappingViewModel : ObservableObject
         ResetBrowser();
         EditingButton = null;
         EditingTrigger = null;
+        IsShortcutWheelEditing = false;
+        EditingWheelButton = null;
+        InvalidateWheelGesture();
         ShortcutValidationError = string.Empty;
         UrlTestFeedback = string.Empty;
         NotifyEditorProperties();
@@ -1041,6 +1231,7 @@ public partial class MappingViewModel : ObservableObject
     public void SelectAction(ButtonAction action)
     {
         if (IsNativeKeyboardLocked || IsDirectPassthroughLockActive || GetSavedGesture() is not { } gesture) return;
+        if (IsShortcutWheelEditing && !ShortcutWheel.Allows(action)) return;
         if (_edit?.Field.Action == action)
         {
             ActionSearch = string.Empty;
@@ -1080,7 +1271,7 @@ public partial class MappingViewModel : ObservableObject
         ResetBrowser();
         var def = FallbackAction(SelectedDevice, btn, trig);
         gesture.SetConfigured(def);
-        var visibleFilters = ButtonActionCatalog.GetVisibleCategories(btn, trig, SelectedDevice.ModelType);
+        var visibleFilters = GetVisibleCategoriesForEdit(btn, trig);
         var targetCat = ButtonActionCatalog.GetCategory(def.Action);
         SelectedCategory = def.Action is ButtonAction.Disabled or ButtonAction.RepeatSingleClick
             ? ButtonActionCategory.BasicKeys
@@ -1333,6 +1524,7 @@ public partial class MappingViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(profileId)) return;
         var editingButton = EditingButton;
+        var editingWheelButton = IsShortcutWheelEditing ? EditingWheelButton : null;
         var edit = _edit;
         if (edit?.PendingApplication?.Id == profileId)
         {
@@ -1342,8 +1534,14 @@ public partial class MappingViewModel : ObservableObject
         _config.Update(cfg => cfg.RemoveCustomApplicationProfile(profileId));
         _drafts.Clear();
         LoadMappings();
+        InvalidateWheelGesture();
         MappingsChanged?.Invoke();
-        if (editingButton is { } btn)
+        if (editingWheelButton is { } wheelButton)
+        {
+            ResetBrowser();
+            BeginEdit(wheelButton, ButtonTrigger.SingleClick);
+        }
+        else if (editingButton is { } btn)
         {
             SelectButton(btn);
             if (edit != null)
@@ -1379,6 +1577,8 @@ public partial class MappingViewModel : ObservableObject
 
     public ConfiguredButtonAction GetConfiguredAction(RemoteButton button, ButtonTrigger trigger)
     {
+        if (IsShortcutWheelEditing && trigger == ButtonTrigger.SingleClick && SelectedDevice is { } wheelDevice)
+            return wheelDevice.GetWheelAction(button);
         var item = CurrentMappings.FirstOrDefault(m => m.Button == button);
         return item?.GetGesture(trigger).Configured ?? ConfiguredButtonAction.Disabled;
     }
@@ -1448,11 +1648,15 @@ public partial class MappingViewModel : ObservableObject
                 if (cfg.Devices.Contains(selectedDev))
                 {
                     selectedDev.Mappings = defaults;
+                    selectedDev.WheelOverrides = null;
                 }
             });
             MappingsChanged?.Invoke();
             EditingButton = null;
             EditingTrigger = null;
+            IsShortcutWheelEditing = false;
+            EditingWheelButton = null;
+            InvalidateWheelGesture();
             LoadMappings();
             NotifyEditorProperties();
         }
@@ -1731,6 +1935,8 @@ public partial class MappingViewModel : ObservableObject
     private MappingGestureViewModel? GetSavedGesture()
     {
         if (EditingButton is not { } btn || EditingTrigger is not { } trig) return null;
+        if (IsShortcutWheelEditing)
+            return trig == ButtonTrigger.SingleClick && EditingWheelButton == btn ? GetWheelGesture(btn) : null;
         return CurrentMappings.FirstOrDefault(m => m.Button == btn)?.GetGesture(trig);
     }
 
@@ -1788,7 +1994,7 @@ public partial class MappingViewModel : ObservableObject
         if (EditingButton is not { } btn || EditingTrigger is not { } trig || IsNativeKeyboardLocked) return;
 
         var modelType = SelectedDevice?.ModelType;
-        var visibleCats = ButtonActionCatalog.GetVisibleCategories(btn, trig, modelType);
+        var visibleCats = GetVisibleCategoriesForEdit(btn, trig);
         if (!visibleCats.Contains(SelectedCategory))
         {
             SelectedCategory = ButtonActionCategory.BasicKeys;
@@ -1809,6 +2015,10 @@ public partial class MappingViewModel : ObservableObject
         var modes = _config.Current.VoiceInputModes;
         var pickerActions = ButtonActionCatalog.GetPickerActions(
             installedApps, currentAction, btn, trig, modelType, modes.Entries.Count);
+        if (IsShortcutWheelEditing)
+        {
+            pickerActions = pickerActions.Where(action => ShortcutWheel.Allows(action)).ToArray();
+        }
 
         OnPropertyChanged(nameof(ActionCategories));
         foreach (var action in pickerActions.OrderByDescending(a => a == ButtonAction.OpenCustomApplication))
@@ -1891,6 +2101,18 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(PhraseSnippetOption));
         OnPropertyChanged(nameof(HasPhraseOpenOption));
         OnPropertyChanged(nameof(HasPhraseSnippetOption));
+        OnPropertyChanged(nameof(PhraseWheelOption));
+        OnPropertyChanged(nameof(HasPhraseWheelOption));
+        OnPropertyChanged(nameof(ShowShortcutWheelEditor));
+        OnPropertyChanged(nameof(ShowDetailHeader));
+        OnPropertyChanged(nameof(IsShortcutWheelEditing));
+        OnPropertyChanged(nameof(EditingWheelButton));
+        OnPropertyChanged(nameof(WheelSelectedButton));
+        OnPropertyChanged(nameof(WheelButtons));
+        OnPropertyChanged(nameof(WheelLabels));
+        OnPropertyChanged(nameof(ShortcutWheelModeTitle));
+        OnPropertyChanged(nameof(ShortcutWheelScopeLabel));
+        OnPropertyChanged(nameof(ShortcutWheelSelectedRemoteText));
         OnPropertyChanged(nameof(ShowCustomShortcutEditor));
         OnPropertyChanged(nameof(ShowCustomShortcutSequenceEditor));
         OnPropertyChanged(nameof(ShowVoiceModeEditor));

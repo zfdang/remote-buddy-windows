@@ -27,6 +27,7 @@ public partial class MappingPage : UserControl
         if (testResources != null) Resources.MergedDictionaries.Add(testResources);
         InitializeComponent();
         MappingCanvasControl.DeferBuildUntilLoaded = true;
+        ShortcutWheelEditorControl.ButtonClicked += OnShortcutWheelSlotClicked;
         DataContextChanged += OnDataContextChanged;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -395,4 +396,7 @@ public partial class MappingPage : UserControl
         _shortcutRecorder.Reset();
         if (sender is ToggleButton recorder) recorder.IsChecked = false;
     }
+
+    private void OnShortcutWheelSlotClicked(RemoteButton button) =>
+        _mappingViewModel?.OpenShortcutWheelSlot(button);
 }

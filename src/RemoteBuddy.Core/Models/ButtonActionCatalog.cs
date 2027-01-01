@@ -87,6 +87,7 @@ public enum ButtonAction
     // Common phrases
     OpenCommonPhrases = 80,
     TextSnippet = 81,
+    OpenShortcutWheel = 82,
 
     // Applications
     OpenRemoteBuddy = 100,
@@ -381,7 +382,7 @@ public static class ButtonActionCatalog
     public static bool CanRepeatOnHold(ButtonAction action) =>
         action is not (ButtonAction.SelectVoiceMode or ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough or
             ButtonAction.SystemPower or ButtonAction.ToggleVoice or ButtonAction.CycleVoiceInputMode or
-            ButtonAction.CustomShortcutSequence);
+            ButtonAction.CustomShortcutSequence or ButtonAction.OpenShortcutWheel);
 
     public static bool CanRepeatOnHold(ConfiguredButtonAction configured) =>
         configured is not null &&
@@ -396,6 +397,7 @@ public static class ButtonActionCatalog
         ButtonAction.RepeatSingleClick or
         ButtonAction.AppSwitcher or
         ButtonAction.OpenCommonPhrases or
+        ButtonAction.OpenShortcutWheel or
         ButtonAction.ToggleVoice or
         ButtonAction.CycleVoiceInputMode or
         ButtonAction.ArrowUp or
@@ -565,7 +567,7 @@ public static class ButtonActionCatalog
                 ButtonAction.PlayPause or ButtonAction.PreviousTrack or ButtonAction.NextTrack or
                 ButtonAction.VolumeUp or ButtonAction.VolumeDown or ButtonAction.VolumeMute or
                 ButtonAction.SystemPower => ButtonActionCategory.SystemAndMedia,
-            ButtonAction.OpenCommonPhrases or ButtonAction.TextSnippet => ButtonActionCategory.CommonPhrases,
+            ButtonAction.OpenCommonPhrases or ButtonAction.OpenShortcutWheel or ButtonAction.TextSnippet => ButtonActionCategory.CommonPhrases,
             ButtonAction.CycleVoiceInputMode or ButtonAction.SelectVoiceMode => ButtonActionCategory.Voice,
             ButtonAction.OpenUrl => ButtonActionCategory.Links,
             ButtonAction.CustomShortcut or ButtonAction.CustomShortcutSequence or ButtonAction.RepeatSingleClick => ButtonActionCategory.Custom,
@@ -652,6 +654,7 @@ public static class ButtonActionCatalog
         ButtonAction.SystemPower => AppLocalization.Get("Action_SystemPower"),
         ButtonAction.OpenCommonPhrases => AppLocalization.Get("Action_OpenCommonPhrases"),
         ButtonAction.TextSnippet => AppLocalization.Get("Action_TextSnippet"),
+        ButtonAction.OpenShortcutWheel => AppLocalization.Get("Wheel_Title"),
         ButtonAction.OpenRemoteBuddy => AppLocalization.Get("Action_OpenRemoteBuddy"),
         ButtonAction.OpenWeChat => AppLocalization.Get("Action_OpenWeChat"),
         ButtonAction.OpenWeCom => AppLocalization.Get("Action_OpenWeCom"),

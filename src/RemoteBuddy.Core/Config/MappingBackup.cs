@@ -107,6 +107,14 @@ public sealed class MappingScopeBackup
 
     [JsonPropertyName("bindings")]
     public List<MappingBindingBackup> Bindings { get; set; } = [];
+
+    /// <summary>
+    /// Shortcut wheel slot actions. Only present on the global ("*") scope in mappings
+    /// backup v2; application scopes must not carry a wheel.
+    /// </summary>
+    [JsonPropertyName("wheel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<MappingBindingBackup>? Wheel { get; set; }
 }
 
 public sealed record OmittedMappingBinding(
@@ -149,6 +157,11 @@ public sealed class MappingImportPlan
 {
     public bool ReplaceGlobal { get; init; }
     public List<ButtonMapping> GlobalMappings { get; init; } = [];
+    /// <summary>
+    /// Incoming shortcut wheel overrides when <see cref="ReplaceGlobal"/> is set;
+    /// null means the wheel matches defaults (no overrides).
+    /// </summary>
+    public Dictionary<string, ConfiguredButtonAction>? WheelOverrides { get; init; }
     public List<ApplicationButtonProfile> SelectedApplicationProfiles { get; init; } = [];
     public List<CustomApplicationProfile> NewCustomApplications { get; init; } = [];
     public int ScopeCount { get; init; }
@@ -176,13 +189,14 @@ public static class MappingBackupCodec
         ArgumentNullException.ThrowIfNull(device);
         var (scopes, _) = BuildExportScopes(device, customApplications);
         string globalLabel = AppLocalization.Get("Mapping_AppScope_All");
+        string globalExportLabel = globalLabel + " · " + AppLocalization.Get("Wheel_Title");
         return scopes.Select(s => new MappingScopeDescriptor(
             s.Scope,
             string.Equals(s.Scope, MappingScopeBackup.GlobalScopeId, StringComparison.Ordinal)
-                ? globalLabel
+                ? globalExportLabel
                 : (s.DisplayName ?? s.ExecutableName ?? s.Scope),
             string.Equals(s.Scope, MappingScopeBackup.GlobalScopeId, StringComparison.Ordinal),
-            s.Bindings.Count,
+            s.Bindings.Count + (string.Equals(s.Scope, MappingScopeBackup.GlobalScopeId, StringComparison.Ordinal) ? s.Wheel?.Count ?? 0 : 0),
             ExistsOnTarget: true)).ToArray();
     }
 
@@ -198,6 +212,7 @@ public static class MappingBackupCodec
         }
 
         string globalLabel = AppLocalization.Get("Mapping_AppScope_All");
+        string globalExportLabel = globalLabel + " · " + AppLocalization.Get("Wheel_Title");
         var list = new List<MappingScopeDescriptor>(scopes.Count);
         foreach (var scope in scopes)
         {
@@ -210,9 +225,9 @@ public static class MappingBackupCodec
             bool isGlobal = string.Equals(id, MappingScopeBackup.GlobalScopeId, StringComparison.Ordinal);
             bool exists = isGlobal || FindExistingAppProfile(targetDevice.ApplicationButtonProfiles, scope) != null;
             string name = isGlobal
-                ? globalLabel
+                ? globalExportLabel
                 : (NormalizeOptional(scope.DisplayName) ?? NormalizeOptional(scope.ExecutableName) ?? id);
-            list.Add(new MappingScopeDescriptor(id, name, isGlobal, scope.Bindings.Count, exists));
+            list.Add(new MappingScopeDescriptor(id, name, isGlobal, scope.Bindings.Count + (isGlobal ? scope.Wheel?.Count ?? 0 : 0), exists));
         }
 
         return list;
@@ -257,10 +272,10 @@ public static class MappingBackupCodec
             includedOmitted = allOmitted;
         }
 
-        int totalBindings = includedScopes.Sum(s => s.Bindings.Count);
+        int totalBindings = includedScopes.Sum(s => s.Bindings.Count + (s.Wheel?.Count ?? 0));
         var envelope = new SettingsBackupEnvelope
         {
-            Version = SettingsBackupConstants.CurrentVersion,
+            Version = SettingsBackupConstants.VersionFor(BackupKind.Mappings),
             Kind = BackupKind.Mappings.ToWireValue(),
             Platform = SettingsBackupConstants.PlatformWindows,
             Model = RemoteBackupModel.ToBackupModelId(device.ModelType),
@@ -308,6 +323,7 @@ public static class MappingBackupCodec
             targetDevice.Id,
             targetDevice.ModelType,
             Mappings = targetDevice.Mappings ?? [],
+            WheelOverrides = targetDevice.WheelOverrides,
             ApplicationButtonProfiles = targetDevice.ApplicationButtonProfiles ?? [],
             CustomApplications = customApplications ?? []
         };
@@ -403,6 +419,7 @@ public static class MappingBackupCodec
                 });
 
         bool replaceGlobal = globalScope != null;
+        Dictionary<string, ConfiguredButtonAction>? incomingWheelOverrides = null;
         int replacedScopes = 0;
         int createdScopes = 0;
         var diffItems = new List<MappingDiffItem>();
@@ -456,6 +473,50 @@ public static class MappingBackupCodec
                 }
             }
 
+            // Shortcut wheel: global scope must carry one single-click entry per slot.
+            var wheelButtons = ShortcutWheel.Buttons(targetDevice.ModelType);
+            var wheelDefaults = ShortcutWheel.Defaults(targetDevice.ModelType);
+            if (globalScope.Wheel == null || globalScope.Wheel.Count != wheelButtons.Count)
+            {
+                throw new BackupErrorException(BackupErrorCode.InvalidContent);
+            }
+            var expectedWheelKeys = new Dictionary<string, RemoteButton>(StringComparer.Ordinal);
+            foreach (var wheelButton in wheelButtons)
+            {
+                string? wheelKey = BackupButtonKeys.ToV1Key(wheelButton);
+                if (wheelKey == null) throw new BackupErrorException(BackupErrorCode.InvalidContent);
+                expectedWheelKeys[wheelKey] = wheelButton;
+            }
+            var seenWheelKeys = new HashSet<string>(StringComparer.Ordinal);
+            var effectiveWheel = wheelDefaults.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+            var wheelOverrides = new Dictionary<string, ConfiguredButtonAction>(StringComparer.Ordinal);
+            foreach (var entry in globalScope.Wheel)
+            {
+                if (entry == null ||
+                    string.IsNullOrWhiteSpace(entry.Button) ||
+                    !expectedWheelKeys.TryGetValue(entry.Button, out var wheelButton) ||
+                    !seenWheelKeys.Add(entry.Button))
+                {
+                    throw new BackupErrorException(BackupErrorCode.InvalidContent);
+                }
+                if (!TryParseTriggerWire(entry.Trigger, out var wheelTrigger) || wheelTrigger != ButtonTrigger.SingleClick)
+                {
+                    throw new BackupErrorException(BackupErrorCode.InvalidContent);
+                }
+                var configured = DecodeBindingAction(
+                    entry, wheelButton, ButtonTrigger.SingleClick, existingApps, installed, newCustomApps);
+                configured.Normalize();
+                if (!ShortcutWheel.Allows(configured.Action))
+                {
+                    throw new BackupErrorException(BackupErrorCode.InvalidContent);
+                }
+                effectiveWheel[wheelButton] = configured;
+                if (!configured.Equals(wheelDefaults[wheelButton]))
+                {
+                    wheelOverrides[wheelButton.ToString()] = configured;
+                }
+            }
+
             var allAppsForSummary = existingApps.Concat(newCustomApps).ToList();
             foreach (var button in supportedButtons)
             {
@@ -478,6 +539,23 @@ public static class MappingBackupCodec
             }
 
             effectiveGlobalByButton = incomingGlobal;
+
+            string wheelLabel = AppLocalization.Get("Wheel_Title");
+            foreach (var wheelButton in wheelButtons)
+            {
+                var oldWheel = targetDevice.GetWheelAction(wheelButton);
+                var newWheel = effectiveWheel[wheelButton];
+                if (!oldWheel.Equals(newWheel))
+                {
+                    diffItems.Add(new MappingDiffItem(
+                        globalLabel,
+                        wheelLabel + " · " + RemoteButtonMetadata.GetDisplayName(wheelButton),
+                        TriggerDisplayName(ButtonTrigger.SingleClick),
+                        FormatActionSummary(oldWheel, allAppsForSummary),
+                        FormatActionSummary(newWheel, allAppsForSummary)));
+                }
+            }
+            incomingWheelOverrides = wheelOverrides.Count == 0 ? null : wheelOverrides;
         }
 
         // Build per-app override profiles for selected app scopes.
@@ -486,6 +564,10 @@ public static class MappingBackupCodec
 
         foreach (var appScope in appScopes)
         {
+            if (appScope.Wheel != null)
+            {
+                throw new BackupErrorException(BackupErrorCode.InvalidContent);
+            }
             var existingProfile = FindExistingAppProfile(targetDevice.ApplicationButtonProfiles, appScope);
             if (existingProfile != null) replacedScopes++;
             else createdScopes++;
@@ -589,6 +671,7 @@ public static class MappingBackupCodec
         {
             ReplaceGlobal = replaceGlobal,
             GlobalMappings = finalGlobalList,
+            WheelOverrides = replaceGlobal ? incomingWheelOverrides : null,
             SelectedApplicationProfiles = resolvedProfiles,
             NewCustomApplications = newCustomApps,
             ScopeCount = (replaceGlobal ? 1 : 0) + resolvedProfiles.Count,
@@ -635,6 +718,10 @@ public static class MappingBackupCodec
         var oldMappings = (liveDevice.Mappings ?? []).Select(m => m.Clone()).ToList();
         var oldProfiles = (liveDevice.ApplicationButtonProfiles ?? []).Select(p => p.Clone()).ToList();
         var oldCustomApps = (config.Current.CustomApplications ?? []).Select(a => a.Clone()).ToList();
+        var oldWheelOverrides = liveDevice.WheelOverrides == null
+            ? null
+            : liveDevice.WheelOverrides.ToDictionary(
+                pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
 
         config.Update(cfg =>
         {
@@ -659,6 +746,10 @@ public static class MappingBackupCodec
                 device.Mappings = preservedOtherButtons
                     .Concat(plan.GlobalMappings.Select(m => m.Clone()))
                     .ToList();
+                device.WheelOverrides = plan.WheelOverrides == null
+                    ? null
+                    : plan.WheelOverrides.ToDictionary(
+                        pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
             }
 
             if (plan.SelectedApplicationProfiles.Count > 0)
@@ -692,6 +783,7 @@ public static class MappingBackupCodec
                 var device = cfg.Devices.FirstOrDefault(d => string.Equals(d.Id, targetDevice.Id, StringComparison.OrdinalIgnoreCase))
                     ?? targetDevice;
                 device.Mappings = oldMappings;
+                device.WheelOverrides = oldWheelOverrides;
                 device.ApplicationButtonProfiles = oldProfiles;
                 cfg.CustomApplications = oldCustomApps;
             }, save: false);
@@ -774,10 +866,42 @@ public static class MappingBackupCodec
         }
 
         globalBindings.Sort(CompareBindings);
+
+        var wheelBindings = new List<MappingBindingBackup>();
+        foreach (var wheelButton in ShortcutWheel.Buttons(device.ModelType))
+        {
+            string? wheelKey = BackupButtonKeys.ToV1Key(wheelButton);
+            if (wheelKey == null) continue;
+            var wheelAction = device.GetWheelAction(wheelButton);
+            if (TryBuildBindingBackup(
+                    wheelKey, wheelButton, ButtonTrigger.SingleClick, wheelAction, wheelAction,
+                    customAppById, out var exportedWheel) && exportedWheel != null)
+            {
+                wheelBindings.Add(exportedWheel);
+            }
+            else
+            {
+                omitted.Add(new OmittedMappingBinding(
+                    MappingScopeBackup.GlobalScopeId,
+                    AppLocalization.Get("Mapping_AppScope_All"),
+                    wheelButton,
+                    ButtonTrigger.SingleClick,
+                    wheelAction.Action,
+                    DowngradedToDisabled: true));
+                wheelBindings.Add(new MappingBindingBackup
+                {
+                    Button = wheelKey,
+                    Trigger = ToTriggerWire(ButtonTrigger.SingleClick),
+                    Action = nameof(ButtonAction.Disabled)
+                });
+            }
+        }
+
         scopes.Add(new MappingScopeBackup
         {
             Scope = MappingScopeBackup.GlobalScopeId,
-            Bindings = globalBindings
+            Bindings = globalBindings,
+            Wheel = wheelBindings
         });
 
         // 2. Per-application override scopes

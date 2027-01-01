@@ -2172,6 +2172,90 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void ShortcutWheelOverlay_ExecutesSlotActionAndDismissesOnBackOrNonSlotButton()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"wheel-overlay-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            const ulong addr = 0x4754514C6FCC;
+            bt.ReadyAddresses.Add(addr);
+            var g9 = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Back,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TextSnippet, Text = "leaked-back" }
+                    },
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.PlayPause,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TextSnippet, Text = "leaked-playpause" }
+                    }
+                ]
+            };
+            g9.SetWheelAction(RemoteButton.Up, new ConfiguredButtonAction { Action = ButtonAction.Copy });
+            config.Current.Devices.Add(g9);
+            config.Current.SelectedDeviceId = g9.Id;
+
+            var executed = new List<ConfiguredButtonAction>();
+            int overlayOpened = 0;
+            int overlayClosed = 0;
+            using var vm = new MainViewModel(config, bt, a => executed.Add(a))
+            {
+                CommonPhraseInserterForTest = new FakeCommonPhraseInserter()
+            };
+            vm.RequestToggleShortcutWheelOverlay += (_, _) => overlayOpened++;
+            vm.RequestCloseShortcutWheelOverlay += () => overlayClosed++;
+
+            vm.ToggleShortcutWheelOverlay(addr);
+            Assert.Equal(1, overlayOpened);
+            Assert.Equal(0, overlayClosed);
+
+            // A wheel slot runs its wheel action and closes the overlay (including the release).
+            vm.HandleDeviceButton(addr, RemoteButton.Up, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Up, false);
+            Assert.Equal(1, overlayClosed);
+            Assert.Equal(ButtonAction.Copy, Assert.Single(executed).Action);
+
+            // A non-slot button closes the overlay without executing its mapped action.
+            executed.Clear();
+            vm.ToggleShortcutWheelOverlay(addr);
+            Assert.Equal(2, overlayOpened);
+            vm.HandleDeviceButton(addr, RemoteButton.PlayPause, true);
+            vm.HandleDeviceButton(addr, RemoteButton.PlayPause, false);
+            Assert.Equal(2, overlayClosed);
+            Assert.Empty(executed);
+
+            // Back always closes the overlay.
+            vm.ToggleShortcutWheelOverlay(addr);
+            vm.HandleDeviceButton(addr, RemoteButton.Back, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Back, false);
+            Assert.Equal(3, overlayClosed);
+            Assert.Empty(executed);
+
+            // Toggling the overlay action again closes it.
+            vm.ToggleShortcutWheelOverlay(addr);
+            Assert.Equal(4, overlayOpened);
+            vm.ToggleShortcutWheelOverlay(addr);
+            Assert.Equal(4, overlayClosed);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            string phrasesPath = CommonPhraseStore.ResolveDefaultPathForConfigDirectory(path);
+            if (File.Exists(phrasesPath)) File.Delete(phrasesPath);
+        }
+    }
+
+    [Fact]
     public void CommonPhraseOverlay_MultiLinePhrase_InsertsFullTextWithoutSplittingEnter()
     {
         string path = Path.Combine(Path.GetTempPath(), $"phrase-multiline-{Guid.NewGuid():N}.json");

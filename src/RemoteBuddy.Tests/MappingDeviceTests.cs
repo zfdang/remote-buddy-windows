@@ -517,6 +517,73 @@ public class MappingDeviceTests
         }
     }
 
+    [Fact]
+    public void MappingViewModel_ShortcutWheelEditor_EditsSlotsAndKeepsBrowserUsable()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-wheel-editor-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                Name = "G9N9N",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+
+            var vm = new MappingViewModel(config);
+            vm.OpenShortcutWheelEditor();
+
+            Assert.True(vm.IsEditorOpen);
+            Assert.True(vm.IsShortcutWheelEditing);
+            Assert.True(vm.ShowShortcutWheelEditor);
+            Assert.False(vm.ShowDetailHeader);
+            Assert.Equal(RemoteButton.Up, vm.EditingWheelButton);
+            Assert.Equal(ShortcutWheel.Buttons(dev.ModelType), vm.WheelButtons);
+            Assert.Equal(ButtonAction.SystemSearch, vm.EditingConfiguredAction.Action);
+            Assert.True(vm.ShowBrowser);
+            Assert.False(vm.ShowDisabled);
+
+            // Selecting an action persists a wheel override on the device.
+            vm.SelectAction(ButtonAction.Copy);
+            Assert.Equal(ButtonAction.Copy, dev.GetWheelAction(RemoteButton.Up).Action);
+            Assert.NotNull(dev.WheelOverrides);
+            Assert.Equal(ButtonAction.Copy, vm.GetConfiguredAction(RemoteButton.Up, ButtonTrigger.SingleClick).Action);
+
+            // The wheel's own action and passthrough cannot be assigned to a slot.
+            vm.SelectAction(ButtonAction.OpenShortcutWheel);
+            Assert.Equal(ButtonAction.Copy, dev.GetWheelAction(RemoteButton.Up).Action);
+
+            // Switching slots selects the matching section but leaves the browser visible.
+            vm.OpenShortcutWheelSlot(RemoteButton.Mute);
+            Assert.Equal(RemoteButton.Mute, vm.EditingWheelButton);
+            Assert.Equal(ButtonAction.VolumeMute, vm.EditingConfiguredAction.Action);
+
+            // Clearing a slot to Disabled keeps the action browser available.
+            vm.ClearEditingAction();
+            Assert.Equal(ButtonAction.Disabled, dev.GetWheelAction(RemoteButton.Mute).Action);
+            Assert.False(vm.ShowDisabled);
+            Assert.True(vm.ShowBrowser);
+
+            // Restoring the default removes the override instead of persisting it.
+            Assert.True(vm.CanRestoreEditingDefault);
+            vm.RestoreDefaultAction();
+            Assert.Equal(ButtonAction.VolumeMute, dev.GetWheelAction(RemoteButton.Mute).Action);
+            Assert.Single(dev.WheelOverrides!);
+
+            vm.CloseEditor();
+            Assert.False(vm.IsShortcutWheelEditing);
+            Assert.False(vm.IsEditorOpen);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

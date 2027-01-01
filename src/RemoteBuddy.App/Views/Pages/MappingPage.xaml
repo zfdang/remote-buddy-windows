@@ -140,6 +140,18 @@
                                        Foreground="{DynamicResource PrimaryTextBrush}"/>
                         </StackPanel>
                     </Button>
+                    <Button Padding="10,6" Margin="8,0,0,0" VerticalAlignment="Center"
+                            Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}"
+                            Command="{Binding OpenShortcutWheelEditorCommand}"
+                            ToolTip="{resources:Loc Wheel_EditTip}"
+                            AutomationProperties.Name="{resources:Loc Wheel_Edit}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#x270E;" FontSize="11.5" Margin="0,0,5,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource PrimaryTextBrush}"/>
+                            <TextBlock Text="{resources:Loc Wheel_Edit}" FontSize="12.5" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource PrimaryTextBrush}"/>
+                        </StackPanel>
+                    </Button>
                     <Button x:Name="BackupMenuButton"
                             Width="34" Height="30" Padding="0" Margin="8,0,0,0" VerticalAlignment="Center"
                             Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -272,27 +284,68 @@
                 </Grid.RowDefinitions>
                 <Border Padding="0,0,0,12" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="0,0,0,1">
                     <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="2*" MaxWidth="220"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="2*" MaxWidth="200"/>
-                        </Grid.ColumnDefinitions>
-                        <Button Content="{resources:Loc Mapping_Overview}" Command="{Binding ReturnToOverviewCommand}" Margin="0,0,12,0"/>
-                        <TextBlock Grid.Column="2" Text="{resources:Loc Mapping_RemoteLabel}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                        <ComboBox Grid.Column="3" ItemsSource="{Binding Devices}" SelectedItem="{Binding DetailDevice}"
-                                  DisplayMemberPath="DisplayName" AutomationProperties.Name="{resources:Loc Mapping_RemoteLabel}"
-                                  PreviewMouseDown="OnDeviceSelectorPreviewMouseDown" PreviewKeyDown="OnDeviceSelectorPreviewKeyDown"
-                                  DropDownClosed="OnDeviceSelectorDropDownClosed"/>
-                        <TextBlock Grid.Column="4" Text="{resources:Loc Mapping_AppScopeLabel}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="12,0,6,0" VerticalAlignment="Center"/>
-                        <ComboBox Grid.Column="5" ItemsSource="{Binding ApplicationScopes}" SelectedItem="{Binding DetailScope}"
-                                  DisplayMemberPath="Label" ToolTip="{Binding ApplicationMappingIdentity}"
-                                  AutomationProperties.Name="{resources:Loc Mapping_AppScopeName}"/>
+                        <Grid Visibility="{Binding ShowDetailHeader, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="2*" MaxWidth="220"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="2*" MaxWidth="200"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Content="{resources:Loc Mapping_Overview}" Command="{Binding ReturnToOverviewCommand}" Margin="0,0,12,0"/>
+                            <TextBlock Grid.Column="2" Text="{resources:Loc Mapping_RemoteLabel}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <ComboBox Grid.Column="3" ItemsSource="{Binding Devices}" SelectedItem="{Binding DetailDevice}"
+                                      DisplayMemberPath="DisplayName" AutomationProperties.Name="{resources:Loc Mapping_RemoteLabel}"
+                                      PreviewMouseDown="OnDeviceSelectorPreviewMouseDown" PreviewKeyDown="OnDeviceSelectorPreviewKeyDown"
+                                      DropDownClosed="OnDeviceSelectorDropDownClosed"/>
+                            <TextBlock Grid.Column="4" Text="{resources:Loc Mapping_AppScopeLabel}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="12,0,6,0" VerticalAlignment="Center"/>
+                            <ComboBox Grid.Column="5" ItemsSource="{Binding ApplicationScopes}" SelectedItem="{Binding DetailScope}"
+                                      DisplayMemberPath="Label" ToolTip="{Binding ApplicationMappingIdentity}"
+                                      AutomationProperties.Name="{resources:Loc Mapping_AppScopeName}"/>
+                        </Grid>
+                        <Grid Visibility="{Binding ShowShortcutWheelEditor, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Content="{resources:Loc Mapping_Overview}" Command="{Binding ReturnToOverviewCommand}" Margin="0,0,12,0"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,12,0">
+                                <TextBlock Text="{Binding ShortcutWheelModeTitle}" FontSize="16" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding ShortcutWheelScopeLabel}" FontSize="12.5"
+                                           Foreground="{DynamicResource SecondaryTextBrush}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding ShortcutWheelSelectedRemoteText}" FontSize="12"
+                                           Foreground="{DynamicResource SecondaryTextBrush}" Margin="14,0,0,0" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" MaxWidth="220"/>
+                            </StackPanel>
+                            <Button Grid.Column="2" HorizontalAlignment="Right" Margin="0,0,12,0"
+                                    Content="{Binding RestoreSummary}" ToolTip="{Binding RestoreSummary}" ToolTipService.ShowOnDisabled="True"
+                                    Command="{Binding RestoreDefaultActionCommand}" VerticalAlignment="Center"
+                                    IsEnabled="{Binding CanRestoreEditingDefault}"
+                                    Visibility="{Binding ShowRestoreEditingDefault, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource HeaderLinkButtonStyle}">
+                                        <Style.Triggers>
+                                            <Trigger Property="IsEnabled" Value="False">
+                                                <Setter Property="Opacity" Value="0.5"/>
+                                                <Setter Property="Cursor" Value="Arrow"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Grid.Column="3" Content="{Binding ClearEditingActionLabel}" ToolTip="{Binding ClearEditingActionToolTip}"
+                                    Command="{Binding ClearEditingActionCommand}" VerticalAlignment="Center" Padding="10,5"
+                                    IsEnabled="{Binding CanClearEditingAction}"
+                                    Visibility="{Binding ShowClearEditingAction, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                        </Grid>
                     </Grid>
                 </Border>
-                <controls:DetailHeaderPanel Grid.Row="1" Margin="0,12">
+                <controls:DetailHeaderPanel Grid.Row="1" Margin="0,12"
+                        Visibility="{Binding ShowDetailHeader, Converter={StaticResource BoolToVisibilityConverter}}">
                     <DockPanel>
                         <controls:MappingOverrideBadge DockPanel.Dock="Right" Margin="6,0,0,0"
                             Visibility="{Binding ShowEditorOverrideBadge, Converter={StaticResource BoolToVisibilityConverter}}"/>
@@ -330,7 +383,15 @@
                                FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap"/>
                 </controls:DetailHeaderPanel>
                 <StackPanel Grid.Row="2">
-                    <ItemsControl x:Name="GestureSelector" ItemsSource="{Binding GestureTabs}" Height="64" Margin="-3,0">
+                    <controls:ShortcutWheelControl x:Name="ShortcutWheelEditorControl"
+                                                   HorizontalAlignment="Center" Margin="0,0,0,6"
+                                                   Diameter="300" ShowHint="True"
+                                                   Visibility="{Binding ShowShortcutWheelEditor, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                   Buttons="{Binding WheelButtons}"
+                                                   Labels="{Binding WheelLabels}"
+                                                   SelectedButton="{Binding WheelSelectedButton, Mode=OneWay}"/>
+                    <ItemsControl x:Name="GestureSelector" ItemsSource="{Binding GestureTabs}" Height="64" Margin="-3,0"
+                                  Visibility="{Binding ShowDetailHeader, Converter={StaticResource BoolToVisibilityConverter}}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
@@ -370,7 +431,8 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Border x:Name="BehaviorPanel" Background="{DynamicResource Palette_1B3C5E}" Padding="5,9">
+                    <Border x:Name="BehaviorPanel" Background="{DynamicResource Palette_1B3C5E}" Padding="5,9"
+                            Visibility="{Binding ShowDetailHeader, Converter={StaticResource BoolToVisibilityConverter}}">
                         <Border.Style>
                             <Style TargetType="Border">
                                 <Setter Property="CornerRadius" Value="8"/>
@@ -543,26 +605,64 @@
                             </ItemsControl>
                             <!-- Common phrases: opening the panel and editing it stay together,
                                  typing a phrase directly is its own group. -->
-                            <Grid Margin="0,0,0,10"
-                                  Visibility="{Binding ShowPhraseActionRow, Converter={StaticResource BoolToVisibilityConverter}}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,0,10"
+                                        Visibility="{Binding ShowPhraseActionRow, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
 
-                                <Grid Grid.Column="0">
+                                    <Grid Grid.Column="0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ContentControl Grid.Column="0" Content="{Binding PhraseOpenOption}"
+                                                        ContentTemplate="{StaticResource ActionOptionTileTemplate}"
+                                                        Visibility="{Binding HasPhraseOpenOption, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        <Button Grid.Column="1" Margin="0,0,0,7" Padding="8,5" VerticalAlignment="Stretch"
+                                                Command="{Binding OpenCommonPhrasesCommand}"
+                                                ToolTip="{resources:Loc Mapping_EditPhrasesTip}"
+                                                AutomationProperties.Name="{resources:Loc Mapping_EditPhrases}">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                    <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Palette_3C4048}"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                                </Style>
+                                            </Button.Style>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="&#x270E;" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                                <TextBlock Text="{resources:Loc Mapping_EditPhrases}" FontSize="12.5" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+
+                                    <Border Grid.Column="1" Width="1" Height="20" Margin="12,0" VerticalAlignment="Center"
+                                            Background="{DynamicResource BorderColorBrush}"/>
+
+                                    <ContentControl Grid.Column="2" Content="{Binding PhraseSnippetOption}"
+                                                    ContentTemplate="{StaticResource ActionOptionTileTemplate}"
+                                                    Visibility="{Binding HasPhraseSnippetOption, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                </Grid>
+
+                                <!-- Shortcut wheel: the action tile and the wheel editor entry stay together. -->
+                                <Grid Margin="0,2,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <ContentControl Grid.Column="0" Content="{Binding PhraseOpenOption}"
+                                    <ContentControl Grid.Column="0" Content="{Binding PhraseWheelOption}"
                                                     ContentTemplate="{StaticResource ActionOptionTileTemplate}"
-                                                    Visibility="{Binding HasPhraseOpenOption, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                    Visibility="{Binding HasPhraseWheelOption, Converter={StaticResource BoolToVisibilityConverter}}"/>
                                     <Button Grid.Column="1" Margin="0,0,0,7" Padding="8,5" VerticalAlignment="Stretch"
-                                            Command="{Binding OpenCommonPhrasesCommand}"
-                                            ToolTip="{resources:Loc Mapping_EditPhrasesTip}"
-                                            AutomationProperties.Name="{resources:Loc Mapping_EditPhrases}">
+                                            Command="{Binding OpenShortcutWheelEditorCommand}"
+                                            ToolTip="{resources:Loc Wheel_EditTip}"
+                                            AutomationProperties.Name="{resources:Loc Wheel_Edit}">
                                         <Button.Style>
                                             <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                                                 <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
@@ -573,19 +673,12 @@
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock Text="&#x270E;" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"
                                                        Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                            <TextBlock Text="{resources:Loc Mapping_EditPhrases}" FontSize="12.5" VerticalAlignment="Center"
+                                            <TextBlock Text="{resources:Loc Wheel_Edit}" FontSize="12.5" VerticalAlignment="Center"
                                                        Foreground="{DynamicResource SecondaryTextBrush}"/>
                                         </StackPanel>
                                     </Button>
                                 </Grid>
-
-                                <Border Grid.Column="1" Width="1" Height="20" Margin="12,0" VerticalAlignment="Center"
-                                        Background="{DynamicResource BorderColorBrush}"/>
-
-                                <ContentControl Grid.Column="2" Content="{Binding PhraseSnippetOption}"
-                                                ContentTemplate="{StaticResource ActionOptionTileTemplate}"
-                                                Visibility="{Binding HasPhraseSnippetOption, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                            </Grid>
+                            </StackPanel>
 
                             <StackPanel Visibility="{Binding ShowParameters, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="0" Margin="0,6,0,2"
