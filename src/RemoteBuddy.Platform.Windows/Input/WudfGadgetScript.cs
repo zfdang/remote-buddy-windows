@@ -16,7 +16,8 @@ public static class WudfGadgetScript
     public const int InterceptProtocolVersion = 2;
     public const uint UmdfCopyIoctl = 0x80018483;
     public const int MaxInterceptLeaseMs = 5000;
-    public const string ScriptBuildId = "rb-wudf-tap-8";
+    public const int ConfigPollIntervalMs = 2000;
+    public const string ScriptBuildId = "rb-wudf-tap-9";
 
     public static string BuildConfigJson(int port, string sessionToken, long reloadNonce = 0)
     {
@@ -42,14 +43,18 @@ public static class WudfGadgetScript
         return JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }) + "\n";
     }
 
-    public static string BuildScriptSource(int port = -1, string sessionToken = "", long reloadNonce = 0) => ScriptTemplate
+    public static string BuildScriptSource(int port = -1, string sessionToken = "", long reloadNonce = 0, string configPath = "") => ScriptTemplate
         .Replace("__INTERCEPT_PROTOCOL__", InterceptProtocolVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))
         .Replace("__SCRIPT_BUILD_ID__", ScriptBuildId)
         .Replace("__MAX_INTERCEPT_LEASE_MS__", MaxInterceptLeaseMs.ToString(System.Globalization.CultureInfo.InvariantCulture))
         .Replace("__UMDF_COPY_IOCTL__", $"0x{UmdfCopyIoctl:X8}")
         .Replace("__SCRIPT_PORT__", port.ToString(System.Globalization.CultureInfo.InvariantCulture))
         .Replace("__SCRIPT_TOKEN__", JsonSerializer.Serialize(sessionToken ?? string.Empty))
-        .Replace("__RELOAD_NONCE__", reloadNonce.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        .Replace("__RELOAD_NONCE__", reloadNonce.ToString(System.Globalization.CultureInfo.InvariantCulture))
+        .Replace("__CONFIG_POLL_INTERVAL_MS__", ConfigPollIntervalMs.ToString(System.Globalization.CultureInfo.InvariantCulture))
+        .Replace("__GADGET_DLL_NAME__", JsonSerializer.Serialize(FridaGadgetAssets.DllFileName))
+        .Replace("__GADGET_CONFIG_NAME__", JsonSerializer.Serialize(FridaGadgetAssets.ConfigFileName))
+        .Replace("__SCRIPT_CONFIG_PATH__", JsonSerializer.Serialize(configPath ?? string.Empty));
 
     private const string ScriptTemplate = """
         // Unique per staged script so Gadget on_change=reload sees a fresh file on recovery.
@@ -66,10 +71,20 @@ public static class WudfGadgetScript
         const MAX_INTERCEPT_LEASE_MS = __MAX_INTERCEPT_LEASE_MS__;
         const SCRIPT_PORT = __SCRIPT_PORT__;
         const SCRIPT_TOKEN = __SCRIPT_TOKEN__;
+        const CONFIG_POLL_INTERVAL_MS = __CONFIG_POLL_INTERVAL_MS__;
+        const GADGET_DLL_NAME = __GADGET_DLL_NAME__;
+        const GADGET_CONFIG_NAME = __GADGET_CONFIG_NAME__;
+        const SCRIPT_CONFIG_PATH = __SCRIPT_CONFIG_PATH__;
 
         let host = "127.0.0.1";
         let port = 0;
         let authToken = "";
+        let activeReloadNonce = RELOAD_NONCE;
+        let activeConfigSignature = "";
+        let disabledSignature = "";
+        let pendingConnectSource = "init";
+        let cachedConfigPath = null;
+        let lastConfigPollError = "";
         const MAX_PENDING_WRITES = 256;
         let output = null;
         let input = null;
@@ -464,6 +479,86 @@ public static class WudfGadgetScript
           return null;
         }
 
+        function buildConfigSignature(targetHost, targetPort, targetToken, targetNonce) {
+          if (!targetPort || targetPort <= 0) return "";
+          return `${targetHost}:${targetPort}:${targetToken}:${targetNonce}`;
+        }
+
+        function resolveConfigPath() {
+          if (cachedConfigPath !== null) return cachedConfigPath;
+          if (typeof SCRIPT_CONFIG_PATH === "string" && SCRIPT_CONFIG_PATH.length > 0) {
+            cachedConfigPath = SCRIPT_CONFIG_PATH;
+            return cachedConfigPath;
+          }
+          try {
+            const mod = Process.findModuleByName(GADGET_DLL_NAME);
+            if (!mod || !mod.path) return null;
+            const sep = Math.max(mod.path.lastIndexOf("\\"), mod.path.lastIndexOf("/"));
+            if (sep < 0) return null;
+            cachedConfigPath = mod.path.slice(0, sep + 1) + GADGET_CONFIG_NAME;
+            return cachedConfigPath;
+          } catch (err) {
+            lastConfigPollError = "resolve_path:" + String(err && err.message || err);
+            return null;
+          }
+        }
+
+        function pollRuntimeConfig() {
+          if (disposed || output !== null) return;
+          if (typeof File === "undefined" || typeof File.readAllText !== "function") {
+            lastConfigPollError = "file_api_unavailable";
+            return;
+          }
+          const configPath = resolveConfigPath();
+          if (configPath === null) {
+            if (!lastConfigPollError) lastConfigPollError = "config_path_unresolved";
+            return;
+          }
+          try {
+            const parsed = JSON.parse(File.readAllText(configPath));
+            lastConfigPollError = "";
+            const params = parsed && parsed.interaction && parsed.interaction.parameters;
+            if (!params || typeof params !== "object") return;
+            const nextHost = typeof params.host === "string" && params.host.length > 0 ? params.host : "127.0.0.1";
+            if (nextHost !== "127.0.0.1") return;
+            const nextPort = Number(params.port);
+            if (!Number.isInteger(nextPort) || nextPort < 0 || nextPort > 65535) return;
+            const nextToken = typeof params.token === "string" ? params.token : "";
+            const rawNonce = params.reload_nonce === undefined ? 0 : Number(params.reload_nonce);
+            const nextNonce = Number.isInteger(rawNonce) ? rawNonce : 0;
+            if (nextPort === 0) {
+              port = 0;
+              authToken = "";
+              activeReloadNonce = nextNonce;
+              activeConfigSignature = "";
+              if (reconnectTimer !== null) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+              }
+              return;
+            }
+            const nextSig = buildConfigSignature(nextHost, nextPort, nextToken, nextNonce);
+            if (nextSig === activeConfigSignature || nextSig === disabledSignature) return;
+            host = nextHost;
+            port = nextPort;
+            authToken = nextToken;
+            activeReloadNonce = nextNonce;
+            activeConfigSignature = nextSig;
+            disabledSignature = "";
+            disabledByHost = false;
+            pendingConnectSource = "config_poll";
+            if (reconnectTimer !== null) {
+              clearTimeout(reconnectTimer);
+              reconnectTimer = null;
+            }
+            if (!connecting) {
+              connectToHub();
+            }
+          } catch (err) {
+            lastConfigPollError = String(err && err.message || err);
+          }
+        }
+
         function scheduleReconnect() {
           if (disposed || disabledByHost || reconnectTimer !== null || !port) return;
           reconnectTimer = setTimeout(() => {
@@ -483,6 +578,7 @@ public static class WudfGadgetScript
           interceptLeaseDeadline = 0;
           resetCopyOwnership();
           if (conn !== null) conn.close().catch(() => {});
+          pendingConnectSource = "reconnect";
           scheduleReconnect();
         }
 
@@ -719,6 +815,7 @@ public static class WudfGadgetScript
           }
           if (action === "disable") {
             disabledByHost = true;
+            disabledSignature = activeConfigSignature;
             if (reconnectTimer !== null) {
               clearTimeout(reconnectTimer);
               reconnectTimer = null;
@@ -1096,9 +1193,19 @@ public static class WudfGadgetScript
         async function connectToHub() {
           if (disposed || connecting || output !== null || !port) return;
           connecting = true;
+          const attemptHost = host;
+          const attemptPort = port;
+          const attemptToken = authToken;
+          const attemptSig = activeConfigSignature;
+          const attemptSource = pendingConnectSource;
+          let shouldImmediateRetry = false;
           try {
-            const conn = await Socket.connect({ family: "ipv4", host, port });
-            if (disposed) { await conn.close(); return; }
+            const conn = await Socket.connect({ family: "ipv4", host: attemptHost, port: attemptPort });
+            if (disposed || disabledByHost || port === 0 || activeConfigSignature !== attemptSig) {
+              await conn.close().catch(() => {});
+              shouldImmediateRetry = !disposed && !disabledByHost && port > 0 && activeConfigSignature !== attemptSig;
+              return;
+            }
             socketConnection = conn;
             output = conn.output;
             input = conn.input;
@@ -1106,25 +1213,39 @@ public static class WudfGadgetScript
             interceptionReady = false;
             emit({
               kind: "ready",
-              token: authToken,
+              token: attemptToken,
               pid: Process.id,
               hook_installed: hookInstalled,
               hogp_hook_state: hogpHookState,
               protocol: INTERCEPT_PROTOCOL,
               script_build_id: SCRIPT_BUILD_ID,
+              connect_source: attemptSource,
+              config_poll_error: lastConfigPollError,
               source_entry: sourceEntryInfo,
               source_entry_status: sourceEntryStatus,
               hook_error_code: lastHookError
             });
+            pendingConnectSource = "reconnect";
             readControls(conn);
           } catch (_err) {
             output = null;
             input = null;
             interceptLeaseDeadline = 0;
             interceptionReady = false;
-            scheduleReconnect();
+            shouldImmediateRetry = !disposed && !disabledByHost && port > 0 && activeConfigSignature !== attemptSig;
+            if (!shouldImmediateRetry) {
+              pendingConnectSource = "reconnect";
+              scheduleReconnect();
+            }
           } finally {
             connecting = false;
+            if (shouldImmediateRetry && output === null && !disposed && !disabledByHost && port > 0) {
+              if (reconnectTimer !== null) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+              }
+              setTimeout(() => connectToHub(), 0);
+            }
           }
         }
 
@@ -1178,18 +1299,28 @@ public static class WudfGadgetScript
           }
         }, HEARTBEAT_INTERVAL_MS);
 
+        const configPollTimer = setInterval(pollRuntimeConfig, CONFIG_POLL_INTERVAL_MS);
+
         rpc.exports = {
           async init(_stage, parameters) {
             disabledByHost = false;
+            disabledSignature = "";
             if (parameters) {
               host = parameters.host || host;
               port = Number(parameters.port) || port;
               authToken = parameters.token || authToken;
+              if (parameters.reload_nonce !== undefined) {
+                const parsedNonce = Number(parameters.reload_nonce);
+                if (Number.isInteger(parsedNonce)) activeReloadNonce = parsedNonce;
+              }
             }
             if (SCRIPT_PORT >= 0) {
               port = SCRIPT_PORT;
               authToken = SCRIPT_TOKEN;
+              activeReloadNonce = RELOAD_NONCE;
             }
+            activeConfigSignature = buildConfigSignature(host, port, authToken, activeReloadNonce);
+            pendingConnectSource = "init";
             try { installHook(); }
             catch (_err) { lastHookError = "hook_install_exception"; }
             await connectToHub();
@@ -1207,6 +1338,7 @@ public static class WudfGadgetScript
               sourceApi.algorithm = ptr(0);
             }
             clearInterval(heartbeatTimer);
+            clearInterval(configPollTimer);
             if (reconnectTimer !== null) clearTimeout(reconnectTimer);
             const conn = socketConnection;
             socketConnection = null;

@@ -344,6 +344,7 @@ public partial class App : Application
 
     private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e)
     {
+        AppLogger.Info($"Windows session ending (reason={e.ReasonSessionEnding})", "App");
         _isSystemShutdown = true;
         _memoryManager?.CancelPendingTrim();
     }

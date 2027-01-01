@@ -19,6 +19,7 @@ public partial class MainViewModel
     private readonly Dictionary<(ulong Address, byte ReportGroup), HashSet<RemoteButton>> _wudfHogpHeldButtons = [];
     private readonly HashSet<ulong> _wudfHogpVoiceSearchHeld = [];
     private readonly Dictionary<ulong, int> _wudfReceiverHostPids = [];
+    private readonly Dictionary<int, (ulong Address, Guid? ContainerId)> _wudfExclusiveHostTargets = [];
     private readonly HashSet<int> _wudfArmedHostPids = [];
     private readonly HashSet<ulong> _wudfUnavailableLogged = [];
     private readonly HashSet<ulong> _wudfAutoRecoveryInFlight = [];
@@ -323,6 +324,7 @@ public partial class MainViewModel
                         }
                     }
                     existing.UpdateTargets(readyConfigs);
+                    UpdateExclusiveHostTargetTracking(pid, readyConfigs);
                     continue;
                 }
             }
@@ -345,6 +347,7 @@ public partial class MainViewModel
 
             _wudfTapReceivers[pid] = receiver;
             _wudfStatusHandlers[pid] = statusHandler;
+            UpdateExclusiveHostTargetTracking(pid, readyConfigs);
             foreach (var config in readyConfigs)
             {
                 _wudfReceiverHostPids[config.BluetoothAddress] = pid;
@@ -398,7 +401,19 @@ public partial class MainViewModel
                                 actualHash: result.ActualHash,
                                 loadedModulePath: result.LoadedModulePath);
                         }
+                        bool hasExclusive = _wudfExclusiveHostTargets.TryGetValue(pid, out var exclusiveTarget);
                         DisposeWudfTapHost(pid);
+                        if (string.Equals(result.Reason, "stale_gadget_loaded", StringComparison.Ordinal))
+                        {
+                            if (hasExclusive)
+                            {
+                                ScheduleExclusiveWudfHostRecovery(exclusiveTarget.Address, exclusiveTarget.ContainerId, pid, result.Reason);
+                            }
+                            else
+                            {
+                                AppLogger.Info($"WUDFHost auto-recovery skipped for PID {pid} (reason={result.Reason}): host is shared (exclusive=0)", "MainViewModel");
+                            }
+                        }
                     });
                 }
             });
@@ -473,6 +488,74 @@ public partial class MainViewModel
         RunOnUi(RefreshInputSources);
     }
 
+    private void UpdateExclusiveHostTargetTracking(int pid, IReadOnlyList<WudfTapTargetConfig> configs)
+    {
+        if (configs.Count == 1 && configs[0].ExclusiveSourceVerified)
+        {
+            ulong address = configs[0].BluetoothAddress;
+            Guid? containerId = _bluetoothManager.GetDeviceContainerId(address) ??
+                                KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address)?.ContainerId;
+            _wudfExclusiveHostTargets[pid] = (address, containerId);
+        }
+        else
+        {
+            _wudfExclusiveHostTargets.Remove(pid);
+        }
+    }
+
+    private void ScheduleExclusiveWudfHostRecovery(ulong address, Guid? containerId, int staleHostPid, string reason)
+    {
+        if (!IsAdministratorForTest() || FridaGadgetAssets.FindBundledDllPath() == null)
+            return;
+
+        DateTimeOffset now = DateTimeOffset.Now;
+        lock (_wudfAutoRecoveryLock)
+        {
+            if (_wudfAutoRecoveryInFlight.Contains(address) ||
+                !WudfHostRecovery.CanAttemptExclusiveHostRecovery(address, staleHostPid, now))
+                return;
+            _wudfAutoRecoveryInFlight.Add(address);
+            WudfHostRecovery.RecordExclusiveHostRecoveryAttempt(address, staleHostPid, now);
+        }
+
+        AppLogger.Info($"WUDFHost exclusive auto-recovery scheduled: addr=0x{address:X12}, stalePid={staleHostPid}, reason={reason}", "MainViewModel");
+        _ = Task.Run(() => RunExclusiveWudfHostRecoveryAsync(address, containerId, staleHostPid));
+    }
+
+    private async Task RunExclusiveWudfHostRecoveryAsync(ulong address, Guid? containerId, int staleHostPid)
+    {
+        try
+        {
+            var result = WudfHostRecovery.RestartRemoteHidDevices([address]);
+            AppLogger.Info($"WUDFHost exclusive auto-recovery restart: addr=0x{address:X12}, stalePid={staleHostPid}, success={result.Success}, restarted={result.RestartedInstanceIds.Count}, error={result.Error ?? "none"}", "MainViewModel");
+            if (!result.Success)
+                return;
+
+            int newPid = 0;
+            for (int attempt = 0; attempt < 12; attempt++)
+            {
+                await Task.Delay(500).ConfigureAwait(false);
+                if (WudfHostLocator.TryFindHost(address, containerId, out var relocated, out _) &&
+                    relocated.HostPid != staleHostPid)
+                {
+                    newPid = relocated.HostPid;
+                    break;
+                }
+            }
+            AppLogger.Info($"WUDFHost exclusive auto-recovery host check: addr=0x{address:X12}, stalePid={staleHostPid}, newPid={(newPid > 0 ? newPid.ToString() : "unchanged_or_missing")}", "MainViewModel");
+        }
+        finally
+        {
+            lock (_wudfAutoRecoveryLock)
+            {
+                _wudfAutoRecoveryInFlight.Remove(address);
+            }
+        }
+
+        if (!_disposed)
+            RunOnUi(RefreshInputSources);
+    }
+
     private static bool CanLocateWudfHost(ulong address, Guid? containerId) =>
         WudfHostLocator.TryFindHost(address, containerId, out _, out _);
 
@@ -487,6 +570,7 @@ public partial class MainViewModel
             {
                 if (status == WudfTapStatus.Connected && receiver.IsActive && receiver.HasTarget(address))
                 {
+                    WudfHostRecovery.ResetExclusiveHostRecoveryState(address);
                     CancelActivePressesForSources(address, InputSource.RawInput, InputSource.HidReader);
                 }
                 string deviceName = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address)?.DisplayName ?? $"0x{address:X12}";
@@ -497,6 +581,18 @@ public partial class MainViewModel
                     status,
                     reason,
                     sourceEntryStatus: receiver.SourceEntryStatus);
+            }
+
+            if (status == WudfTapStatus.Failed && string.Equals(reason, "gadget_connect_timeout", StringComparison.Ordinal))
+            {
+                if (_wudfExclusiveHostTargets.TryGetValue(hostPid, out var exclusiveTarget))
+                {
+                    ScheduleExclusiveWudfHostRecovery(exclusiveTarget.Address, exclusiveTarget.ContainerId, hostPid, reason);
+                }
+                else
+                {
+                    AppLogger.Info($"WUDFHost auto-recovery skipped for PID {hostPid} (reason={reason}): host is shared (exclusive=0)", "MainViewModel");
+                }
             }
         }
     });
@@ -651,6 +747,7 @@ public partial class MainViewModel
 
     private void DisposeWudfTapHost(int pid)
     {
+        _wudfExclusiveHostTargets.Remove(pid);
         if (_wudfTapReceivers.Remove(pid, out var receiver))
         {
             receiver.KeyboardButtonEvent -= OnWudfKeyboardButton;

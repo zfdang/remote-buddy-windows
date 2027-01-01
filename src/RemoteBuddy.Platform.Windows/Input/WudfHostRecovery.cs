@@ -24,6 +24,7 @@ public static class WudfHostRecovery
     internal const int MaxAutoRecoveryAttempts = 2;
     private const string SafeInstanceIdPrefix = @"BTHLEDevice\{00001812-0000-1000-8000-00805f9b34fb}_";
     private static readonly Dictionary<ulong, (DateTimeOffset LastAttempt, int AttemptCount)> AutoRecoveryStates = [];
+    private static readonly Dictionary<ulong, (int LastHostPid, DateTimeOffset LastAttempt, int AttemptCount)> ExclusiveHostRecoveryStates = [];
     private static readonly object AttemptLock = new();
 
     /// <summary>Test seam for pnputil invocation; never set in production.</summary>
@@ -132,11 +133,57 @@ public static class WudfHostRecovery
         }
     }
 
+    /// <summary>
+    /// Returns true when a single PnP restart is allowed for an exclusive WUDFHost PID that
+    /// hit stale_gadget_loaded or gadget_connect_timeout. Tracked separately from missing-host
+    /// recovery so rediscovering the same PID does not reset the guard and loop.
+    /// </summary>
+    public static bool CanAttemptExclusiveHostRecovery(ulong bluetoothAddress, int hostPid, DateTimeOffset now)
+    {
+        if (bluetoothAddress == 0 || hostPid <= 0)
+            return false;
+
+        lock (AttemptLock)
+        {
+            if (!ExclusiveHostRecoveryStates.TryGetValue(bluetoothAddress, out var state))
+                return true;
+            if (state.LastHostPid == hostPid)
+                return false;
+            if (state.AttemptCount >= MaxAutoRecoveryAttempts)
+                return false;
+            var cooldown = TimeSpan.FromSeconds(AutoRecoveryCooldownSeconds * (1L << (state.AttemptCount - 1)));
+            return now - state.LastAttempt >= cooldown;
+        }
+    }
+
+    public static void RecordExclusiveHostRecoveryAttempt(ulong bluetoothAddress, int hostPid, DateTimeOffset now)
+    {
+        if (bluetoothAddress == 0 || hostPid <= 0)
+            return;
+
+        lock (AttemptLock)
+        {
+            int nextCount = ExclusiveHostRecoveryStates.TryGetValue(bluetoothAddress, out var state)
+                ? state.AttemptCount + 1
+                : 1;
+            ExclusiveHostRecoveryStates[bluetoothAddress] = (hostPid, now, nextCount);
+        }
+    }
+
+    public static void ResetExclusiveHostRecoveryState(ulong bluetoothAddress)
+    {
+        lock (AttemptLock)
+        {
+            ExclusiveHostRecoveryStates.Remove(bluetoothAddress);
+        }
+    }
+
     internal static void ClearAutoRecoveryHistoryForTest()
     {
         lock (AttemptLock)
         {
             AutoRecoveryStates.Clear();
+            ExclusiveHostRecoveryStates.Clear();
         }
     }
 

@@ -287,7 +287,7 @@ public static class WudfHostInjector
             if (File.Exists(configPath)) EnsureLocalServiceFileReadExecute(configPath);
             if (File.Exists(scriptPath)) EnsureLocalServiceFileReadExecute(scriptPath);
             WriteTextFile(configPath, WudfGadgetScript.BuildConfigJson(0, string.Empty));
-            WriteTextFile(scriptPath, WudfGadgetScript.BuildScriptSource(0, string.Empty));
+            WriteTextFile(scriptPath, WudfGadgetScript.BuildScriptSource(0, string.Empty, 0, configPath));
             EnsureLocalServiceFileReadExecute(configPath);
             EnsureLocalServiceFileReadExecute(scriptPath);
             AppLogger.Info($"WUDFHostInjector: disarmed runtime config and script for PID {hostPid} in {runtimeDir}", "WudfHostInjector");
@@ -346,6 +346,8 @@ public static class WudfHostInjector
             try
             {
                 File.Copy(bundledDll, tmp, overwrite: true);
+                if (OperatingSystem.IsWindows())
+                    EnsureLocalServiceFileReadExecute(tmp);
                 File.Move(tmp, dllPath, overwrite: true);
             }
             finally
@@ -370,7 +372,7 @@ public static class WudfHostInjector
             WudfGadgetScript.BuildConfigJson(listenPort, sessionToken, reloadNonce));
         WriteTextFile(
             scriptPath,
-            WudfGadgetScript.BuildScriptSource(listenPort, sessionToken, reloadNonce));
+            WudfGadgetScript.BuildScriptSource(listenPort, sessionToken, reloadNonce, configPath));
 
         if (OperatingSystem.IsWindows())
         {
@@ -549,6 +551,8 @@ public static class WudfHostInjector
         try
         {
             File.WriteAllBytes(tmp, encoded);
+            if (OperatingSystem.IsWindows())
+                EnsureLocalServiceFileReadExecute(tmp);
             File.Move(tmp, targetPath, overwrite: true);
         }
         finally

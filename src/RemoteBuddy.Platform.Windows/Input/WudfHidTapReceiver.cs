@@ -93,6 +93,7 @@ public sealed class WudfHidTapReceiver : IDisposable
     private string _hogpHookState = "idle";
     private string _lastHogpHeartbeatSummary = string.Empty;
     private string _sourceEntryStatus = "unknown";
+    private string _lastConnectSource = "unknown";
     private int _hostPid;
     private long _reloadNonce;
     private long _lastReloadRequestMs;
@@ -103,6 +104,7 @@ public sealed class WudfHidTapReceiver : IDisposable
     public bool IsActive => _status == WudfTapStatus.Connected && _isAuthenticated && _hookInstalled;
     public bool IsHogpHookReady => IsActive && string.Equals(_hogpHookState, "ready", StringComparison.OrdinalIgnoreCase);
     public string SourceEntryStatus => _sourceEntryStatus;
+    public string LastConnectSource => _lastConnectSource;
     public string LastReason => _lastReason;
     public int ListenPort { get; private set; }
     internal string SessionTokenForTest => _sessionToken;
@@ -189,6 +191,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             _hookInstalled = false;
             _hogpHookState = "idle";
             _sourceEntryStatus = "unknown";
+            _lastConnectSource = "unknown";
 
             try
             {
@@ -389,6 +392,7 @@ public sealed class WudfHidTapReceiver : IDisposable
         _hookInstalled = false;
         _hogpHookState = "idle";
         _sourceEntryStatus = "unknown";
+        _lastConnectSource = "unknown";
         _lastHogpHeartbeatSummary = string.Empty;
         _hostPid = 0;
         _lastReloadRequestMs = 0;
@@ -698,6 +702,10 @@ public sealed class WudfHidTapReceiver : IDisposable
         string sourceEntryStatus = TryGetString(root, "source_entry_status", out string? ses) && !string.IsNullOrEmpty(ses)
             ? ses
             : "unknown";
+        string connectSource = TryGetString(root, "connect_source", out string? cs) && !string.IsNullOrEmpty(cs)
+            ? cs
+            : "unknown";
+        string configPollError = TryGetString(root, "config_poll_error", out string? cpe) ? cpe : string.Empty;
         int remotePid = TryGetInt32(root, "pid", out int pid) ? pid : 0;
 
         WudfTapTargetConfig[] targets;
@@ -710,6 +718,7 @@ public sealed class WudfHidTapReceiver : IDisposable
             _hookInstalled = hookInstalled;
             _hogpHookState = hogpState;
             _sourceEntryStatus = sourceEntryStatus;
+            _lastConnectSource = connectSource;
             _hostPid = remotePid;
             _lastHogpHeartbeatSummary = string.Empty;
             targets = [.. _targets.Values];
@@ -723,7 +732,8 @@ public sealed class WudfHidTapReceiver : IDisposable
             }
         }
 
-        AppLogger.Info($"WudfHidTapReceiver authenticated WUDFHost PID={remotePid}, hookInstalled={hookInstalled}, hogpState={hogpState}, sourceEntryStatus={sourceEntryStatus}", "WudfHidTapReceiver");
+        string pollErrSuffix = string.IsNullOrEmpty(configPollError) ? string.Empty : $", configPollError={configPollError}";
+        AppLogger.Info($"WudfHidTapReceiver authenticated WUDFHost PID={remotePid}, hookInstalled={hookInstalled}, hogpState={hogpState}, sourceEntryStatus={sourceEntryStatus}, connectSource={connectSource}{pollErrSuffix}", "WudfHidTapReceiver");
 
         if (hookInstalled && targets.Length > 0 && writer != null)
         {
