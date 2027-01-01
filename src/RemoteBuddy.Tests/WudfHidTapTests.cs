@@ -435,6 +435,10 @@ public class WudfHidTapTests
         Assert.Contains("const SCRIPT_TOKEN = \"abc123\";", script);
         Assert.Contains($"const CONFIG_POLL_INTERVAL_MS = {WudfGadgetScript.ConfigPollIntervalMs};", script);
         Assert.Contains("function pollRuntimeConfig()", script);
+        Assert.Contains("const attemptHost = host;", script);
+        Assert.Contains("const attemptPort = port;", script);
+        Assert.Contains("const attemptToken = authToken;", script);
+        Assert.Contains("activeConfigSignature !== attemptSig", script);
         Assert.Contains("connect_source: attemptSource", script);
         Assert.Contains("disabledSignature", script);
         Assert.Contains("clearInterval(configPollTimer);", script);
@@ -3108,6 +3112,12 @@ public class WudfHidTapTests
             Assert.Equal(string.Empty, vm.WudfBluetoothRestartStatusText);
             Assert.False(vm.HasWudfBluetoothRestartStatus);
             Assert.False(vm.ShowWudfBluetoothRestartSection);
+
+            // All reasons that surface Env_Wudf_Hint_ConnectTimeout must also expose the Bluetooth restart section.
+            vm.ReportWudfTapDeviceState(0x111111111111, "RC003", 5500, WudfTapStatus.Failed, "loaded_gadget_config_write_failed");
+            Assert.True(vm.ShowWudfBluetoothRestartSection);
+            vm.ReportWudfTapDeviceState(0x111111111111, "RC003", 5500, WudfTapStatus.Failed, "module_enumeration_failed");
+            Assert.True(vm.ShowWudfBluetoothRestartSection);
 
             // Exception path surfaces localized error message and does not trigger retry.
             vm.ReportWudfTapDeviceState(0x111111111111, "RC003", 5500, WudfTapStatus.Failed, "gadget_connect_timeout");

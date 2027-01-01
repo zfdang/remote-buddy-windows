@@ -552,7 +552,8 @@ public partial class MainViewModel
             }
         }
 
-        RunOnUi(RefreshInputSources);
+        if (!_disposed)
+            RunOnUi(RefreshInputSources);
     }
 
     private static bool CanLocateWudfHost(ulong address, Guid? containerId) =>
@@ -741,7 +742,6 @@ public partial class MainViewModel
         StopDirectPassthroughForDevice(address);
         _wudfUnavailableLogged.Remove(address);
         WudfHostRecovery.ResetAutoRecoveryState(address);
-        WudfHostRecovery.ResetExclusiveHostRecoveryState(address);
         ClearObservedButtonSources(address, InputSource.WudfTap);
     }
 

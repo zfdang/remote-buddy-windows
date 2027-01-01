@@ -1177,12 +1177,19 @@ public static class WudfGadgetScript
         async function connectToHub() {
           if (disposed || connecting || output !== null || !port) return;
           connecting = true;
+          const attemptHost = host;
+          const attemptPort = port;
+          const attemptToken = authToken;
           const attemptSig = activeConfigSignature;
           const attemptSource = pendingConnectSource;
           let shouldImmediateRetry = false;
           try {
-            const conn = await Socket.connect({ family: "ipv4", host, port });
-            if (disposed) { await conn.close(); return; }
+            const conn = await Socket.connect({ family: "ipv4", host: attemptHost, port: attemptPort });
+            if (disposed || disabledByHost || port === 0 || activeConfigSignature !== attemptSig) {
+              await conn.close().catch(() => {});
+              shouldImmediateRetry = !disposed && !disabledByHost && port > 0 && activeConfigSignature !== attemptSig;
+              return;
+            }
             socketConnection = conn;
             output = conn.output;
             input = conn.input;
@@ -1190,7 +1197,7 @@ public static class WudfGadgetScript
             interceptionReady = false;
             emit({
               kind: "ready",
-              token: authToken,
+              token: attemptToken,
               pid: Process.id,
               hook_installed: hookInstalled,
               hogp_hook_state: hogpHookState,

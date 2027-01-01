@@ -429,7 +429,8 @@ public partial class EnvironmentViewModel
     internal Func<Task<(bool Success, string Message)>>? RestartBluetoothAdapterOverride { get; set; }
 
     internal static bool IsBluetoothRestartRecoveryReason(string? reason) =>
-        reason is "stale_gadget_loaded" or "gadget_connect_timeout";
+        reason is "stale_gadget_loaded" or "gadget_connect_timeout"
+            or "loaded_gadget_config_write_failed" or "module_enumeration_failed";
 
     public bool IsRestartingWudfBluetooth => _isRestartingWudfBluetooth;
 
