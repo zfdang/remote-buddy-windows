@@ -52,6 +52,8 @@ public sealed class MappingDetailTests : IDisposable
         Assert.False(vm.ShowFormFooter);
         Assert.Equal(action, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonActionCatalog.GetDisplayName(action),
+            vm.GetActionSummary(RemoteButton.Back, ButtonTrigger.SingleClick, detailed: true));
+        Assert.Equal(AppLocalization.Get($"Action_{action}_Short"),
             vm.GetActionSummary(RemoteButton.Back, ButtonTrigger.SingleClick));
     }
 

@@ -923,6 +923,10 @@ public static class ButtonActionCatalog
 
         return configured.Action switch
         {
+            ButtonAction.ScrollUp => AppLocalization.Get("Action_ScrollUp_Short"),
+            ButtonAction.ScrollUpAtPointer => AppLocalization.Get("Action_ScrollUpAtPointer_Short"),
+            ButtonAction.ScrollDown => AppLocalization.Get("Action_ScrollDown_Short"),
+            ButtonAction.ScrollDownAtPointer => AppLocalization.Get("Action_ScrollDownAtPointer_Short"),
             ButtonAction.ArrowUp => "↑",
             ButtonAction.ArrowDown => "↓",
             ButtonAction.ArrowLeft => "←",
