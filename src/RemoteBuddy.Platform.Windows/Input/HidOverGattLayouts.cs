@@ -76,8 +76,9 @@ public static class HidOverGattLayouts
             ["74cec06c599ccea1d113efd8b29a9487f01099a7168de59f0a02a4bdeac2c5c4"] = new(0xEB64, 24, "10.0.18362.1316"), // 1909 · KB4598229/KB4598298
 
             // ── Windows 10 2004 / 20H2 / 21H1 / 21H2 / 22H2 · 10.0.19041 ─────────────────────────
-            //     10 verified patches · RVA chain: 0xF1B8 → 0xF378 · MAC offset: 24
+            //     11 verified patches · RVA chain: 0xF1B8 → 0xF378 · MAC offset: 24
             ["19dc8cb52c2bdf577bfc9451719f7bfd267671dbf501a56ad58eb903f8426c20"] = new(0xF1B8, 24, "10.0.19041.1"), // 2004, 20H2
+            ["74ec855cbe12ab938f5ae6546ef08c2bc88c0c00b12bc375eca420ef7c273946"] = new(0xF1B8, 24, "10.0.19041.1"),
             ["bd21283baeaa3d01058bce30323b4f930bbd061b68366773a29376684b27e62b"] = new(0xF1B8, 24, "10.0.19041.746"), // 2004, 20H2, 21H1, 21H2, 22H2 · KB4598242/KB4598291
             ["440a7fec332fa1d4c03070e000c632d1b1a433b13d46434f95606ff8e548848b"] = new(0xF1B8, 24, "10.0.19041.1001"),
             ["e74b913a4603d8a52ad5e0046839c7937cff2d75cb7c03f8c0c92bd6941f3d03"] = new(0xF1B8, 24, "10.0.19041.3570"), // 21H2 · KB5031356
@@ -219,7 +220,7 @@ public static class HidOverGattLayouts
             ["c7f095492ec19df5144eb465791c28ffabce996c183fe408c58195dcb23f9b1b"] = new(0x19034, 8, "10.0.28000.3816"),
 
             // ── Windows 11 Insider (Canary) · 10.0.29591+ ────────────────────────────────────────
-            //     21 verified patches · RVA chain: 0x17134 → 0x15024 → 0x15174 → 0x15114 → 0x1B6A4 → 0x1B704 · MAC offset: 24 → 8
+            //     22 verified patches · RVA chain: 0x17134 → 0x15024 → 0x15174 → 0x15114 → 0x1B6A4 → 0x1B704 · MAC offset: 24 → 8
             ["bacfc3f2191db651227837bad23f82c154014ae08cf2e02cf098f22a52d94667"] = new(0x17134, 24, "10.0.29591.1000"),
             ["6c61c230adc1a8d8005e8ed789fbf05efdf6bf65d2d58e5423d8fe4634f8968e"] = new(0x17134, 24, "10.0.29595.1000"),
             ["79bbf5edce77da933fbc29cbff9a0fccbfc9ae5b988532e71969555e689b418c"] = new(0x17134, 24, "10.0.29599.1000"),
@@ -239,6 +240,7 @@ public static class HidOverGattLayouts
             ["f46dffc77f31f267e8cfd9e73621fe4629c6be5115ab8385de23d60070bb448a"] = new(0x1B6A4, 8, "10.0.29704.1000"), // ◀ layout change: RVA 0x15114 → 0x1B6A4
             ["20005bd78047cabc95541f49d7a24bc24db8a357da9d4a14f863a007c57ed45f"] = new(0x1B704, 8, "10.0.29708.1003"), // ◀ layout change: RVA 0x1B6A4 → 0x1B704
             ["c5ccb01da61e80529c043a23e83534bd20f3a31dd461030f2e77a2549fba9e32"] = new(0x1B704, 8, "10.0.29712.1000"),
+            ["0acd5de167107c03fbf269bc250bcbe72af0dae653d36aa4c9fefef6dd62e81a"] = new(0x1B704, 8, "10.0.29712.1013"),
             ["4ab70625e5f26f8fb80b2deac74b9c291195bc139160e6b3eb39dafb4253178b"] = new(0x1B704, 8, "10.0.29716.1001"),
             ["89f6b875c48da55b108221875e478177a9908129f28474dc6a04c9b0e0d1a493"] = new(0x1B704, 8, "10.0.29728.1002"),
 

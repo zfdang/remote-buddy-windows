@@ -70,6 +70,11 @@
 ## 已验证的获取边界
 
 - Winbindex 69 条 MSDL URL：39 条精确命中、29 条键碰撞、1 条连接失败；碰撞返回的真实 PE 仍是有价值的还原源。
+- **同版本号可能有多个二进制**：issue #293 用户报告（22H2 build 19045.4353）的 `74ec855cbe12ab…`
+  File version 也是 `10.0.19041.1`，但 SHA-256 与基线 `19dc8cb5…` 不同——版本资源字符串不足以区分构建，
+  入表必须以 SHA-256 为准。该 DLL 由公开 PDB（`Microsoft.Bluetooth.Profiles.HidOverGatt.pdb`，
+  GUID `b4666658-9c25-51b1-bb8b-a61839684b29`）精确解析 RVA `0xF1B8`，反汇编 `mov rax, [r13+0x18]`
+  两处确认 MAC 偏移 24，与基线布局一致。
 - Win11 的 LCU CAB 实测不含 `hidovergatt` 条目；Win10 的 CAB 通常给出 `PA30` 差分块。
 - Microsoft Update Catalog 上较早的 KB 多已下架（返回 "We did not find any results"）。
 - UUP 原版安装 ESD 中的该驱动停在分支 RTM 基线，不随 LCU 更新；但同清单的 `.psf` 带 LCU PA30 差分块，见下条。
@@ -104,9 +109,12 @@
   manifest，但尚未定位到 `700da4e1…` 对应的 PA30 块。
   这 2 条仍需用户提供 DLL 本体或留存的 MSU 才能验证入表。
 - **Winbindex Insider 数据集**（`https://m417z.com/winbindex-data-insider/by_filename_compressed/0a/microsoft.bluetooth.profiles.hidovergatt.dll.json.gz`，
-  `0a` = `(djb2Hash(文件名) & 0xFF)`）共 188 条，162 条带 `virtualSize`；按 `machineType` 分为 x64 95 条、ARM64 88 条、i386 5 条。
-  x64 中 55 条已在布局表，剩余 40 条缺口有 26 条可经精确 MSDL 键下载并 probe（MAC 偏移待反汇编确认），
-  是 issue #224 `10.0.26100.8941`（`dc7d7ea4...` / `6349965F46000` / 26320.10270）的来源；
+  `0a` = `(djb2Hash(文件名) & 0xFF)`）2026-11 快照共 178 条，x64 90 条；与布局表重叠 76 条，14 条 x64 缺口中
+  仅 `0acd5de16710…` 可按精确 MSDL 键（`B5C49B0548000`）下载并 PDB 解析：RVA `0x1B704`，反汇编 `mov rax, [r13+8]` ×3
+  确认 MAC 偏移 8，布局与已收录的 `c5ccb01d…`（`10.0.29712.1000`）一致。该 DLL 无 PE 版本资源，
+  运行时 `BuildVersion` 取 Winbindex 关联的 INF `assemblyIdentity` 版本 `10.0.29712.1013`（Insider build 29712.1013）。
+  其余 13 条精确 MSDL 键均返回 404（撞库/Insider 文件已下架），需用户提供 DLL 本体才能入表。
+  此前快照为 188 条（x64 95 条）；issue #224 的 `10.0.26100.8941`（`dc7d7ea4...` / `6349965F46000` / 26320.10270）亦来自该数据集。
   获取流程已规范化进 `hogp_layout_tool.py fetch`（自动回退 Insider）与 `sync --insider` / `hogp_msdl_harvest.py --insider`，
   详见 [maintenance.md](maintenance.md) 第 3 节。
 - **剩余 2 条缺口的 Insider + MSDL 枚举实测（均无解）**：`95f679f4...`（15063.2614）与 `0f19180e...`（16299.248）
