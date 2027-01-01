@@ -414,8 +414,8 @@ public static class NativeInputSender
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(nint window, out WindowRect bounds);
 
-    [DllImport("user32.dll")]
-    private static extern bool ScreenToClient(nint window, ref System.Drawing.Point point);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern int MapWindowPoints(nint from, nint to, ref System.Drawing.Point point, uint count);
 
     [DllImport("user32.dll")]
     private static extern nint ChildWindowFromPointEx(nint parent, System.Drawing.Point point, uint flags);
@@ -438,7 +438,10 @@ public static class NativeInputSender
     private static nint ChildAtScreenPoint(nint parent, System.Drawing.Point screenPoint)
     {
         const uint skipInvisible = 1, skipDisabled = 2, skipTransparent = 4;
-        if (!ScreenToClient(parent, ref screenPoint)) return 0;
+        // Map one screen point into each parent's client space, including mirrored layouts.
+        // A zero offset is valid. The runtime clears last error before this P/Invoke.
+        if (MapWindowPoints(0, parent, ref screenPoint, 1) == 0 && Marshal.GetLastPInvokeError() != 0)
+            return 0;
         return ChildWindowFromPointEx(parent, screenPoint, skipInvisible | skipDisabled | skipTransparent);
     }
 
@@ -456,23 +459,26 @@ public static class NativeInputSender
         return current;
     }
 
+    internal static bool PostWindowWheel(int lines, Func<nint> foregroundWindow)
+    {
+        const uint root = 2, mouseWheel = 0x020A;
+        var window = foregroundWindow();
+        if (window == 0 || !GetWindowRect(window, out var rect) ||
+            rect.Right <= rect.Left || rect.Bottom <= rect.Top) return false;
+        // Target the child under the center, without moving the physical pointer.
+        var center = new System.Drawing.Point((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
+        var target = WheelTarget(window, center, ChildAtScreenPoint);
+        const ushort vkShift = 0x10, vkControl = 0x11;
+        var (delta, coordinates) = WheelMessage(lines, center,
+            IsKeyPhysicallyDown(vkShift), IsKeyPhysicallyDown(vkControl));
+        return window == foregroundWindow() && GetAncestor(target, root) == window &&
+            PostMessageW(target, mouseWheel, delta, coordinates);
+    }
+
     public static bool SendMouseWheel(int lines, bool atPointer)
     {
         if (lines == 0) return false;
-        if (!atPointer)
-        {
-            const uint root = 2, mouseWheel = 0x020A;
-            var window = GetForegroundWindow();
-            if (window == 0 || !GetWindowRect(window, out var rect)) return false;
-            // Target the child under the center, without moving the physical pointer.
-            var center = new System.Drawing.Point((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
-            var target = WheelTarget(window, center, ChildAtScreenPoint);
-            const ushort vkShift = 0x10, vkControl = 0x11;
-            var (delta, coordinates) = WheelMessage(lines, center,
-                IsKeyPhysicallyDown(vkShift), IsKeyPhysicallyDown(vkControl));
-            return window == GetForegroundWindow() && GetAncestor(target, root) == window &&
-                PostMessageW(target, mouseWheel, delta, coordinates);
-        }
+        if (!atPointer) return PostWindowWheel(lines, GetForegroundWindow);
 
         var inputs = new[]
         {
