@@ -109,8 +109,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly CommonPhraseRouting _commonPhraseRouting = new();
     private bool _isCommonPhraseOverlayOpen;
     private CommonPhraseTarget? _commonPhraseTarget;
-    private bool _isShortcutWheelOverlayOpen;
-    private ulong _shortcutWheelAddress;
+    private sealed record WheelSession(ulong Address, string DeviceId, RemoteModelType Model,
+        IReadOnlyDictionary<RemoteButton, ConfiguredButtonAction> Actions);
+    private WheelSession? _wheelSession;
     internal ICommonPhraseInserter CommonPhraseInserterForTest { get; set; } = new WindowsCommonPhraseInserter();
     internal nint CommonPhraseTargetWindowHandle => _commonPhraseTarget?.WindowHandle ?? 0;
     private readonly HashSet<ulong> _readyAddresses = new();
@@ -1511,7 +1512,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             switch (decision.Action)
             {
                 case CommonPhraseRoutingAction.Insert:
-                    if (_isShortcutWheelOverlayOpen)
+                    if (_wheelSession != null)
                     {
                         ExecuteShortcutWheelButton(address, decision.Button);
                     }
@@ -1521,7 +1522,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     }
                     return;
                 case CommonPhraseRoutingAction.Close:
-                    if (_isShortcutWheelOverlayOpen)
+                    if (_wheelSession != null)
                     {
                         AppLogger.Info($"Shortcut wheel overlay dismissed by button={decision.Button}, addr=0x{address:X12}, source={source}", "MainViewModel");
                         CloseShortcutWheelOverlay();
@@ -3176,7 +3177,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal void ToggleShortcutWheelOverlay(ulong address)
     {
         string source = GetPhraseRoutingSource(address);
-        if (_isShortcutWheelOverlayOpen && string.Equals(_commonPhraseRouting.Owner, source, StringComparison.Ordinal))
+        if (_wheelSession?.Address == address)
         {
             CloseShortcutWheelOverlay();
             return;
@@ -3192,7 +3193,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var dev = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address) ?? MappingVm.SelectedDevice;
+        var dev = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address);
         if (dev == null)
         {
             CloseShortcutWheelOverlay();
@@ -3206,27 +3207,26 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         _commonPhraseTarget = target;
-        _shortcutWheelAddress = address != 0 ? address : dev.BluetoothAddress;
-        var labels = BuildShortcutWheelLabels(dev);
+        var session = new WheelSession(address, dev.Id, dev.ModelType, dev.WheelActions);
+        var labels = BuildShortcutWheelLabels(session);
         _commonPhraseRouting.Open(source, buttons);
-        _isShortcutWheelOverlayOpen = true;
+        _wheelSession = session;
         RequestToggleShortcutWheelOverlay?.Invoke(dev.ModelType, labels);
     }
 
     public void CloseShortcutWheelOverlay()
     {
-        if (!_isShortcutWheelOverlayOpen) return;
+        if (_wheelSession == null) return;
         _commonPhraseTarget = null;
-        _isShortcutWheelOverlayOpen = false;
-        _shortcutWheelAddress = 0;
+        _wheelSession = null;
         _commonPhraseRouting.Close();
         RequestCloseShortcutWheelOverlay?.Invoke();
     }
 
-    private IReadOnlyDictionary<RemoteButton, string> BuildShortcutWheelLabels(RemoteDevice device)
+    private IReadOnlyDictionary<RemoteButton, string> BuildShortcutWheelLabels(WheelSession session)
     {
         var labels = new Dictionary<RemoteButton, string>();
-        foreach (var (button, action) in device.WheelActions)
+        foreach (var (button, action) in session.Actions)
         {
             labels[button] = ButtonActionCatalog.FormatActionSummary(
                 button,
@@ -3235,7 +3235,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 action,
                 ResolveCustomApplicationDisplayName,
                 detailed: false,
-                device.ModelType,
+                session.Model,
                 _configService.Current.VoiceInputModes);
         }
         return labels;
@@ -3249,22 +3249,32 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ?.DisplayName;
     }
 
-    internal void ExecuteShortcutWheelButton(RemoteButton button) =>
-        ExecuteShortcutWheelButton(_shortcutWheelAddress, button);
+    internal void ExecuteShortcutWheelButton(RemoteButton button)
+    {
+        if (_wheelSession is { } session) ExecuteShortcutWheelButton(session.Address, button);
+    }
 
     internal void ExecuteShortcutWheelButton(ulong address, RemoteButton button)
     {
-        var dev = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address) ?? MappingVm.SelectedDevice;
+        if (_wheelSession is not { } session || session.Address != address) return;
+        var target = _commonPhraseTarget;
         CloseShortcutWheelOverlay();
-        if (dev == null) return;
-        if (!ShortcutWheel.Buttons(dev.ModelType).Contains(button)) return;
-        var action = dev.GetWheelAction(button);
-        if (action.Action == ButtonAction.Disabled || !ShortcutWheel.Allows(action.Action)) return;
-        ulong resolvedAddress = address != 0 ? address : dev.BluetoothAddress;
+        if (!session.Actions.TryGetValue(button, out var action) ||
+            action.Action == ButtonAction.Disabled || !ShortcutWheel.Allows(action.Action)) return;
+
+        // Foreground notifications are queued. Validate at dispatch time even for mouse clicks.
+        var device = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address);
+        if (device == null || device.Id != session.DeviceId || device.ModelType != session.Model ||
+            !action.Equals(device.GetWheelAction(button)) ||
+            target == null || !CommonPhraseInserterForTest.IsTargetActive(target))
+        {
+            AppLogger.Info($"Shortcut wheel selection cancelled: device, action or target changed, button={button}, addr=0x{address:X12}", "MainViewModel");
+            return;
+        }
         if (_executeMappingOverride != null)
             _executeMappingOverride(action);
         else
-            ExecuteButtonAction(resolvedAddress, button, action);
+            ExecuteButtonAction(address, button, action);
     }
 
     public void InsertCommonPhrase(RemoteButton button)

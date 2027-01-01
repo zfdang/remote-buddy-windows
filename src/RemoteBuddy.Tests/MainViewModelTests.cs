@@ -2256,6 +2256,55 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void ShortcutWheelOverlay_RequiresLiveOwnerDisplayedActionAndActiveTarget()
+    {
+        var directory = Directory.CreateTempSubdirectory("rb-wheel-");
+        try
+        {
+            var config = new ConfigService(Path.Combine(directory.FullName, "settings.json"));
+            const ulong address = 0x4754514C6FCC;
+            var owner = new RemoteDevice { Id = "owner", BluetoothAddress = address, ModelType = RemoteModelType.GoogleG9N9N };
+            var other = new RemoteDevice { Id = "other", BluetoothAddress = address + 1, ModelType = RemoteModelType.T1Remote };
+            config.Current.Devices.Add(owner);
+            config.Current.Devices.Add(other);
+            config.Current.SelectedDeviceId = other.Id;
+            var target = new FakeCommonPhraseInserter();
+            var executed = new List<ConfiguredButtonAction>();
+            using var vm = new MainViewModel(config, new TestBluetoothManager(), executed.Add)
+            {
+                CommonPhraseInserterForTest = target
+            };
+            vm.ToggleShortcutWheelOverlay(address);
+            target.TargetActive = false;
+            vm.ExecuteShortcutWheelButton(RemoteButton.Up);
+            target.TargetActive = true;
+            vm.ExecuteShortcutWheelButton(RemoteButton.Up);
+            Assert.Empty(executed);
+
+            vm.ToggleShortcutWheelOverlay(address);
+            owner.SetWheelAction(RemoteButton.Up, new ConfiguredButtonAction { Action = ButtonAction.Copy });
+            vm.ExecuteShortcutWheelButton(RemoteButton.Up);
+            Assert.Empty(executed);
+
+            vm.ToggleShortcutWheelOverlay(address);
+            vm.ExecuteShortcutWheelButton(other.BluetoothAddress, RemoteButton.Up);
+            vm.ExecuteShortcutWheelButton(RemoteButton.Up);
+            Assert.Equal(ButtonAction.Copy, Assert.Single(executed).Action);
+
+            vm.ToggleShortcutWheelOverlay(address);
+            config.Current.Devices.Remove(owner);
+            vm.ExecuteShortcutWheelButton(RemoteButton.Up);
+            vm.ToggleShortcutWheelOverlay(address);
+            vm.ExecuteShortcutWheelButton(RemoteButton.Up);
+            Assert.Single(executed);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void CloseShortcutWheelOverlay_WhenAlreadyClosed_DoesNotClearCommonPhraseTarget()
     {
         string path = Path.Combine(Path.GetTempPath(), $"wheel-target-{Guid.NewGuid():N}.json");
