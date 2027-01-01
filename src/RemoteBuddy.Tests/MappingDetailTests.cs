@@ -35,32 +35,24 @@ public sealed class MappingDetailTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ButtonAction.ScrollUp)]
-    [InlineData(ButtonAction.ScrollDown)]
-    public void ScrollTargetIsStagedAndClearedWhenChangingAction(ButtonAction action)
+    [InlineData(33, ButtonAction.ScrollUp)]
+    [InlineData(34, ButtonAction.ScrollDown)]
+    [InlineData(38, ButtonAction.ScrollUpAtPointer)]
+    [InlineData(39, ButtonAction.ScrollDownAtPointer)]
+    public void ScrollActionsApplyImmediatelyAndKeepWindowIds(int id, ButtonAction action)
     {
-        var config = new ConfigService(_path);
-        config.Current.Devices.Add(new RemoteDevice
-        {
-            Id = "scroll", ModelType = RemoteModelType.GoogleG9N9N,
-            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
-        });
-        config.Current.SelectedDeviceId = "scroll";
-        var vm = new MappingViewModel(config);
+        Assert.Equal(id, (int)action);
+        var vm = _vm;
         vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
         vm.SelectAction(action);
-        Assert.True(vm.ShowScrollEditor);
-        Assert.Equal(0, vm.ScrollTargetIndex);
-        vm.ScrollTargetIndex = 1;
-        Assert.False(vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).ScrollAtPointer);
-        Assert.True(vm.CanApplyForm);
-        vm.ApplyForm();
-        Assert.True(vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).ScrollAtPointer);
-        Assert.Contains(AppLocalization.Get("Mapping_ScrollPointerSuffix"),
+        Assert.Equal(new[] { ButtonAction.ScrollUp, ButtonAction.ScrollUpAtPointer,
+            ButtonAction.ScrollDown, ButtonAction.ScrollDownAtPointer },
+            vm.VisibleActionOptions.Select(o => o.Action).Where(a => a is ButtonAction.ScrollUp or
+                ButtonAction.ScrollUpAtPointer or ButtonAction.ScrollDown or ButtonAction.ScrollDownAtPointer));
+        Assert.False(vm.ShowFormFooter);
+        Assert.Equal(action, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonActionCatalog.GetDisplayName(action),
             vm.GetActionSummary(RemoteButton.Back, ButtonTrigger.SingleClick));
-        vm.SelectAction(ButtonAction.ArrowUp);
-        Assert.False(vm.ShowScrollEditor);
-        Assert.False(vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).ScrollAtPointer);
     }
 
     [Fact]

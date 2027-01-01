@@ -284,7 +284,7 @@ public sealed class SettingsBackupTests : IDisposable
     {
         var source = CreateDevice("source", RemoteModelType.GoogleGY3LE);
         SetMapping(source, RemoteButton.Back, ButtonTrigger.SingleClick,
-            new ConfiguredButtonAction { Action = ButtonAction.ScrollUp, ScrollAtPointer = true });
+            new ConfiguredButtonAction { Action = ButtonAction.ScrollUpAtPointer });
         source.ApplicationButtonProfiles.Add(new ApplicationButtonProfile
         {
             ExecutablePath = @"C:\Apps\Code.exe",
@@ -300,7 +300,7 @@ public sealed class SettingsBackupTests : IDisposable
 
         var exported = MappingBackupCodec.Export(source, []);
         Assert.Empty(exported.OmittedBindings);
-        Assert.Contains("\"scrollAtPointer\"", Encoding.UTF8.GetString(exported.Data));
+        Assert.Contains("\"ScrollUpAtPointer\"", Encoding.UTF8.GetString(exported.Data));
         var path = Path.Combine(_tempDir, "scroll-mapping.json");
         var config = new ConfigService(path);
         var target = CreateDevice("target", source.ModelType);
@@ -312,11 +312,9 @@ public sealed class SettingsBackupTests : IDisposable
 
         var saved = Assert.Single(new ConfigService(path).Current.Devices);
         var global = saved.Mappings.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.SingleClick);
-        Assert.Equal(ButtonAction.ScrollUp, global.Action);
-        Assert.True(global.ScrollAtPointer);
+        Assert.Equal(ButtonAction.ScrollUpAtPointer, global.Action);
         var app = Assert.Single(Assert.Single(saved.ApplicationButtonProfiles).Overrides).SingleClick;
         Assert.Equal(ButtonAction.ScrollUp, app?.Action);
-        Assert.False(app!.ScrollAtPointer);
     }
 
     [Fact]

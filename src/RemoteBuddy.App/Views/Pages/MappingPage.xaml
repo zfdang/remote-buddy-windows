@@ -588,19 +588,6 @@
                             </Grid>
 
                             <StackPanel Visibility="{Binding ShowParameters, Converter={StaticResource BoolToVisibilityConverter}}">
-                                <StackPanel Margin="0,10,0,4" Visibility="{Binding ShowScrollEditor, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <DockPanel>
-                                        <TextBlock Text="{resources:Loc Mapping_ScrollTarget}" Foreground="{DynamicResource PrimaryTextBrush}"
-                                                   Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                        <ComboBox SelectedIndex="{Binding ScrollTargetIndex, Mode=TwoWay}"
-                                                  AutomationProperties.Name="{resources:Loc Mapping_ScrollTarget}">
-                                            <ComboBoxItem Content="{resources:Loc Mapping_ScrollWindow}"/>
-                                            <ComboBoxItem Content="{resources:Loc Mapping_ScrollPointer}"/>
-                                        </ComboBox>
-                                    </DockPanel>
-                                    <TextBlock Text="{resources:Loc Mapping_ScrollHint}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                               TextWrapping="Wrap" Margin="0,6,0,0"/>
-                                </StackPanel>
                                 <Border Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource Palette_2F5987}" BorderThickness="1" CornerRadius="8" Padding="0" Margin="0,6,0,2"
                                         Visibility="{Binding ShowVoiceModeEditor, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <Grid>

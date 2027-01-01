@@ -45,10 +45,6 @@ public sealed class MappingBindingBackup
     [JsonPropertyName("action")]
     public string Action { get; set; } = string.Empty;
 
-    [JsonPropertyName("scrollAtPointer")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool ScrollAtPointer { get; set; }
-
     [JsonPropertyName("voiceModeIndex")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? VoiceModeIndex { get; set; }
@@ -1029,8 +1025,7 @@ public static class MappingBackupCodec
         {
             Button = v1ButtonKey,
             Trigger = ToTriggerWire(trigger),
-            Action = action.Action.ToString(),
-            ScrollAtPointer = action.ScrollAtPointer
+            Action = action.Action.ToString()
         };
         return true;
     }
@@ -1078,8 +1073,7 @@ public static class MappingBackupCodec
         if (string.IsNullOrWhiteSpace(binding.Action) ||
             !Enum.TryParse<ButtonAction>(binding.Action, ignoreCase: false, out var action) ||
             !Enum.IsDefined(action) ||
-            action == ButtonAction.ToggleVoice ||
-            (binding.ScrollAtPointer && action is not (ButtonAction.ScrollUp or ButtonAction.ScrollDown)))
+            action == ButtonAction.ToggleVoice)
         {
             throw new BackupErrorException(BackupErrorCode.InvalidContent);
         }
@@ -1102,10 +1096,6 @@ public static class MappingBackupCodec
                 if (trigger != ButtonTrigger.LongPress)
                     throw new BackupErrorException(BackupErrorCode.InvalidContent);
                 return new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick };
-
-            case ButtonAction.ScrollUp:
-            case ButtonAction.ScrollDown:
-                return new ConfiguredButtonAction { Action = action, ScrollAtPointer = binding.ScrollAtPointer };
 
             case ButtonAction.SelectVoiceMode:
                 if (binding.VoiceModeIndex is not (>= 0 and < VoiceInputModes.Limit))
@@ -1366,7 +1356,6 @@ public static class MappingBackupCodec
         IReadOnlyList<CustomApplicationProfile> customApps) => action.Action switch
     {
         ButtonAction.Disabled => AppLocalization.Get("Action_Disabled"),
-        ButtonAction.ScrollUp or ButtonAction.ScrollDown => ButtonActionCatalog.FormatFeedbackActionName(action),
         ButtonAction.SelectVoiceMode when action.VoiceModeIndex is int index =>
             $"{AppLocalization.Get("VoiceMode_Target")} {index + 1}",
         ButtonAction.CustomShortcut => !string.IsNullOrWhiteSpace(action.Shortcut)

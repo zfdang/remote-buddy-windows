@@ -22,26 +22,7 @@ public partial class MappingViewModel
 
     private static bool HasParameters(ButtonAction action) => action is ButtonAction.CustomShortcut
         or ButtonAction.CustomShortcutSequence or ButtonAction.OpenCustomApplication
-        or ButtonAction.TextSnippet or ButtonAction.OpenUrl or ButtonAction.SelectVoiceMode
-        or ButtonAction.ScrollUp or ButtonAction.ScrollDown;
-
-    public bool ShowScrollEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked &&
-        SelectedCategory == ButtonActionCategory.BasicKeys &&
-        _edit?.Field.Action is ButtonAction.ScrollUp or ButtonAction.ScrollDown;
-
-    public int ScrollTargetIndex
-    {
-        get => _edit?.Field.Configured.ScrollAtPointer == true ? 1 : 0;
-        set
-        {
-            if (!ShowScrollEditor || _edit is not { } edit || value is not (0 or 1) || value == ScrollTargetIndex)
-                return;
-            var next = edit.Field.Configured.Clone();
-            next.ScrollAtPointer = value == 1;
-            edit.Field.SetConfigured(next);
-            OnPropertyChanged();
-        }
-    }
+        or ButtonAction.TextSnippet or ButtonAction.OpenUrl or ButtonAction.SelectVoiceMode;
 
     public bool ShowVoiceModeEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked &&
         SelectedCategory == ButtonActionCategory.Voice &&
