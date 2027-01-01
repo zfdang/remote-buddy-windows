@@ -41,7 +41,7 @@ public abstract class XiaomiRemoteDefinitionBase : RemoteDefinitionBase
             new(RemoteButton.LiveTv, RemoteMappingSide.Right, new NormalizedPoint(0.604, 0.569), 0.94)
         ]);
 
-    public override string IllustrationResourcePath => "/Resources/BuddyRemoteIllustration.png";
+    public override string IllustrationResourcePath => "/Resources/XiaomiRemoteIllustration.png";
     public override string MappingDeviceNoteKey => "Mapping_DeviceNote_Xiaomi";
     public override string? MappingNoticeKey => "Mapping_XiaomiNotice";
     public override IReadOnlyList<ushort> VendorIds { get; } = [XiaomiProtocol.VendorId];

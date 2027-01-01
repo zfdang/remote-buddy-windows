@@ -41,7 +41,7 @@
     <Resource Include="Resources\app.png" />
     <Resource Include="Resources\WeChatSponsorQR.png" />
     <Resource Include="Resources\AlipaySponsorQR.png" />
-    <Resource Include="Resources\BuddyRemoteIllustration.png" />
+    <Resource Include="Resources\XiaomiRemoteIllustration.png" />
     <Resource Include="Resources\ChromecastG9N9NPhoto.png" />
     <Resource Include="Resources\GoogleStreamerGY3LEIllustration.png" />
     <Resource Include="Resources\T1RemoteIllustration.png" />
