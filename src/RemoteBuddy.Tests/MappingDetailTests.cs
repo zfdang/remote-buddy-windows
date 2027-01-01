@@ -34,6 +34,29 @@ public sealed class MappingDetailTests : IDisposable
         _vm.SetInstalledApplicationsForTest(new HashSet<PresetApplication>());
     }
 
+    [Theory]
+    [InlineData(33, ButtonAction.ScrollUp)]
+    [InlineData(34, ButtonAction.ScrollDown)]
+    [InlineData(38, ButtonAction.ScrollUpAtPointer)]
+    [InlineData(39, ButtonAction.ScrollDownAtPointer)]
+    public void ScrollActionsApplyImmediatelyAndKeepWindowIds(int id, ButtonAction action)
+    {
+        Assert.Equal(id, (int)action);
+        var vm = _vm;
+        vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
+        vm.SelectAction(action);
+        Assert.Equal(new[] { ButtonAction.ScrollUp, ButtonAction.ScrollUpAtPointer,
+            ButtonAction.ScrollDown, ButtonAction.ScrollDownAtPointer },
+            vm.VisibleActionOptions.Select(o => o.Action).Where(a => a is ButtonAction.ScrollUp or
+                ButtonAction.ScrollUpAtPointer or ButtonAction.ScrollDown or ButtonAction.ScrollDownAtPointer));
+        Assert.False(vm.ShowFormFooter);
+        Assert.Equal(action, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonActionCatalog.GetDisplayName(action),
+            vm.GetActionSummary(RemoteButton.Back, ButtonTrigger.SingleClick, detailed: true));
+        Assert.Equal(AppLocalization.Get($"Action_{action}_Short"),
+            vm.GetActionSummary(RemoteButton.Back, ButtonTrigger.SingleClick));
+    }
+
     [Fact]
     public void OverrideBadgeRefreshesTooltipAndAccessibleNameOnLanguageChange()
     {

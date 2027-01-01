@@ -59,6 +59,8 @@ public enum ButtonAction
     MinimizeWindow = 35,
     PageUp = 36,
     PageDown = 37,
+    ScrollUpAtPointer = 38,
+    ScrollDownAtPointer = 39,
 
     // System & Media
     AppSwitcher = 50,
@@ -404,6 +406,7 @@ public static class ButtonActionCatalog
         ButtonAction.PageDown or
         ButtonAction.ScrollUp or
         ButtonAction.ScrollDown or
+        ButtonAction.ScrollUpAtPointer or ButtonAction.ScrollDownAtPointer or
         ButtonAction.VolumeUp or
         ButtonAction.VolumeDown or
         ButtonAction.DeleteBackward);
@@ -553,7 +556,8 @@ public static class ButtonActionCatalog
                 ButtonAction.Save or ButtonAction.Refresh or ButtonAction.CloseWindow or ButtonAction.QuitApp or
                 ButtonAction.ArrowUp or ButtonAction.ArrowDown or ButtonAction.ArrowLeft or ButtonAction.ArrowRight or
                 ButtonAction.PageUp or ButtonAction.PageDown or
-                ButtonAction.ScrollUp or ButtonAction.ScrollDown or ButtonAction.MinimizeWindow => ButtonActionCategory.BasicKeys,
+                ButtonAction.ScrollUp or ButtonAction.ScrollDown or ButtonAction.ScrollUpAtPointer or
+                ButtonAction.ScrollDownAtPointer or ButtonAction.MinimizeWindow => ButtonActionCategory.BasicKeys,
             ButtonAction.AppSwitcher or ButtonAction.TaskView or ButtonAction.ShowDesktop or
                 ButtonAction.NotificationCenter or ButtonAction.SystemSearch or ButtonAction.DesktopLeft or
                 ButtonAction.DesktopRight or ButtonAction.LockScreen or ButtonAction.Screenshot or
@@ -624,7 +628,9 @@ public static class ButtonActionCatalog
         ButtonAction.PageUp => AppLocalization.Get("Action_PageUp"),
         ButtonAction.PageDown => AppLocalization.Get("Action_PageDown"),
         ButtonAction.ScrollUp => AppLocalization.Get("Action_ScrollUp"),
+        ButtonAction.ScrollUpAtPointer => AppLocalization.Get("Action_ScrollUpAtPointer"),
         ButtonAction.ScrollDown => AppLocalization.Get("Action_ScrollDown"),
+        ButtonAction.ScrollDownAtPointer => AppLocalization.Get("Action_ScrollDownAtPointer"),
         ButtonAction.AppSwitcher => AppLocalization.Get("Action_AppSwitcher"),
         ButtonAction.TaskView => AppLocalization.Get("Action_TaskView"),
         ButtonAction.ShowDesktop => AppLocalization.Get("Action_ShowDesktop"),
@@ -795,7 +801,8 @@ public static class ButtonActionCatalog
         {
             if (action == ButtonAction.SelectVoiceMode && voiceModeCount == 0 && currentAction != action) continue;
             if (action is ButtonAction.Disabled or ButtonAction.RepeatSingleClick or ButtonAction.OpenCustomApplication or
-                ButtonAction.CustomShortcutSequence or ButtonAction.ToggleVoice)
+                ButtonAction.CustomShortcutSequence or ButtonAction.ToggleVoice or
+                ButtonAction.ScrollUpAtPointer or ButtonAction.ScrollDownAtPointer)
             {
                 continue;
             }
@@ -819,6 +826,8 @@ public static class ButtonActionCatalog
             }
 
             result.Add(action);
+            if (action == ButtonAction.ScrollUp) result.Add(ButtonAction.ScrollUpAtPointer);
+            if (action == ButtonAction.ScrollDown) result.Add(ButtonAction.ScrollDownAtPointer);
             if (action == ButtonAction.CustomShortcut)
             {
                 result.Add(ButtonAction.CustomShortcutSequence);
@@ -914,6 +923,10 @@ public static class ButtonActionCatalog
 
         return configured.Action switch
         {
+            ButtonAction.ScrollUp => AppLocalization.Get("Action_ScrollUp_Short"),
+            ButtonAction.ScrollUpAtPointer => AppLocalization.Get("Action_ScrollUpAtPointer_Short"),
+            ButtonAction.ScrollDown => AppLocalization.Get("Action_ScrollDown_Short"),
+            ButtonAction.ScrollDownAtPointer => AppLocalization.Get("Action_ScrollDownAtPointer_Short"),
             ButtonAction.ArrowUp => "↑",
             ButtonAction.ArrowDown => "↓",
             ButtonAction.ArrowLeft => "←",

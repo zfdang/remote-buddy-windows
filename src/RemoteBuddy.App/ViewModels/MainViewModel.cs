@@ -2542,12 +2542,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 break;
 
             case ButtonAction.ScrollUp:
-                LogDispatch("scroll up", NativeInputSender.SendMouseWheel(3));
-                break;
-
+            case ButtonAction.ScrollUpAtPointer:
             case ButtonAction.ScrollDown:
-                LogDispatch("scroll down", NativeInputSender.SendMouseWheel(-3));
+            case ButtonAction.ScrollDownAtPointer:
+            {
+                bool up = assignment.Action is ButtonAction.ScrollUp or ButtonAction.ScrollUpAtPointer;
+                bool atPointer = assignment.Action is ButtonAction.ScrollUpAtPointer or ButtonAction.ScrollDownAtPointer;
+                LogDispatch(up ? "scroll up" : "scroll down", NativeInputSender.SendMouseWheel(up ? 3 : -3, atPointer),
+                    atPointer ? ", target=pointer, backend=SendInput" : ", target=window, backend=WM_MOUSEWHEEL");
                 break;
+            }
 
             case ButtonAction.LockScreen:
                 LogDispatch("lock screen", NativeInputSender.TryLockWorkStation());

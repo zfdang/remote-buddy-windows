@@ -405,9 +405,81 @@ public static class NativeInputSender
         return sent == inputArray.Length;
     }
 
-    public static bool SendMouseWheel(int lines)
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(nint window, out WindowRect bounds);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern int MapWindowPoints(nint from, nint to, ref System.Drawing.Point point, uint count);
+
+    [DllImport("user32.dll")]
+    private static extern nint ChildWindowFromPointEx(nint parent, System.Drawing.Point point, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetAncestor(nint window, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessageW(nint window, uint message, nuint wParam, nint lParam);
+
+    internal static (nuint Delta, nint Position) WheelMessage(int lines, System.Drawing.Point point, bool shift, bool control)
+    {
+        // WM_MOUSEWHEEL packs a signed delta and signed screen coordinates into 16-bit words.
+        uint delta = unchecked((uint)(lines * WHEEL_DELTA << 16));
+        int coordinates = (point.Y << 16) | (point.X & 0xffff);
+        const uint mkShift = 0x0004, mkControl = 0x0008;
+        return (delta | (shift ? mkShift : 0) | (control ? mkControl : 0), coordinates);
+    }
+
+    private static nint ChildAtScreenPoint(nint parent, System.Drawing.Point screenPoint)
+    {
+        const uint skipInvisible = 1, skipDisabled = 2, skipTransparent = 4;
+        // Map one screen point into each parent's client space, including mirrored layouts.
+        // A zero offset is valid. The runtime clears last error before this P/Invoke.
+        if (MapWindowPoints(0, parent, ref screenPoint, 1) == 0 && Marshal.GetLastPInvokeError() != 0)
+            return 0;
+        return ChildWindowFromPointEx(parent, screenPoint, skipInvisible | skipDisabled | skipTransparent);
+    }
+
+    internal static nint WheelTarget(nint window, System.Drawing.Point center,
+        Func<nint, System.Drawing.Point, nint> childAtPoint)
+    {
+        // Walk only the foreground subtree. A topmost overlay is never a candidate.
+        var current = window;
+        for (int depth = 0; depth < 32; depth++)
+        {
+            var child = childAtPoint(current, center);
+            if (child == 0 || child == current) break;
+            current = child;
+        }
+        return current;
+    }
+
+    internal static bool PostWindowWheel(int lines, Func<nint> foregroundWindow)
+    {
+        const uint root = 2, mouseWheel = 0x020A;
+        var window = foregroundWindow();
+        if (window == 0 || !GetWindowRect(window, out var rect) ||
+            rect.Right <= rect.Left || rect.Bottom <= rect.Top) return false;
+        // Target the child under the center, without moving the physical pointer.
+        var center = new System.Drawing.Point((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
+        var target = WheelTarget(window, center, ChildAtScreenPoint);
+        const ushort vkShift = 0x10, vkControl = 0x11;
+        var (delta, coordinates) = WheelMessage(lines, center,
+            IsKeyPhysicallyDown(vkShift), IsKeyPhysicallyDown(vkControl));
+        return window == foregroundWindow() && GetAncestor(target, root) == window &&
+            PostMessageW(target, mouseWheel, delta, coordinates);
+    }
+
+    public static bool SendMouseWheel(int lines, bool atPointer)
     {
         if (lines == 0) return false;
+        if (!atPointer) return PostWindowWheel(lines, GetForegroundWindow);
+
         var inputs = new[]
         {
             new INPUT

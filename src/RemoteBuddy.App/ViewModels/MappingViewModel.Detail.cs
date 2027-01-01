@@ -149,7 +149,8 @@ public partial class MappingViewModel
             ButtonAction.Refresh or ButtonAction.CloseWindow or ButtonAction.QuitApp
                 or ButtonAction.MinimizeWindow => "Mapping_GroupWindows",
             ButtonAction.ArrowLeft or ButtonAction.ArrowRight or ButtonAction.ArrowUp or ButtonAction.ArrowDown or
-                ButtonAction.ScrollDown or ButtonAction.ScrollUp or ButtonAction.PageDown or ButtonAction.PageUp
+                ButtonAction.ScrollDown or ButtonAction.ScrollUp or ButtonAction.ScrollUpAtPointer or
+                ButtonAction.ScrollDownAtPointer or ButtonAction.PageDown or ButtonAction.PageUp
                 => "Mapping_GroupNavigation",
             _ => "Mapping_GroupEdit"
         }),

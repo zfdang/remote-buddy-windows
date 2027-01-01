@@ -8,6 +8,37 @@ namespace RemoteBuddy.Tests;
 
 public class NativeInputSenderTests
 {
+    [Fact]
+    public void WheelTargetDescendsFromForegroundEvenWhenAnotherWindowOverlaps()
+    {
+        var center = new System.Drawing.Point(-320, 480);
+        var parents = new List<nint>();
+        var target = NativeInputSender.WheelTarget(10, center, (parent, point) =>
+        {
+            Assert.Equal(center, point);
+            parents.Add(parent);
+            return parent switch { 10 => 11, 11 => 12, _ => parent };
+        });
+        Assert.Equal(new nint[] { 10, 11, 12 }, parents);
+        Assert.Equal((nint)12, target);
+        Assert.Equal((nint)10, NativeInputSender.WheelTarget(10, center, (_, _) => 0));
+    }
+
+    [Theory]
+    [InlineData(3, -1550, 300, false, false, 0)]
+    [InlineData(3, 640, 480, true, false, 4)]
+    [InlineData(-3, 0, 0, false, true, 8)]
+    [InlineData(-3, 600, -720, true, true, 12)]
+    public void WheelMessagePreservesSignedDeltaAndScreenCoordinates(
+        int lines, int x, int y, bool shift, bool control, int expectedKeys)
+    {
+        var (delta, position) = NativeInputSender.WheelMessage(lines, new System.Drawing.Point(x, y), shift, control);
+        Assert.Equal(expectedKeys, (int)(delta & 0xffff));
+        Assert.Equal(lines * 120, (int)(short)(delta >> 16));
+        Assert.Equal(x, (int)(short)position);
+        Assert.Equal(y, (int)(short)(position >> 16));
+    }
+
     [Theory]
     [InlineData("RAlt", 0x40, 0x00)]
     [InlineData("Ctrl+Shift+D", 0x03, 0x07)]
