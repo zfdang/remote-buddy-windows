@@ -2208,17 +2208,41 @@ public class WudfHidTapTests
     [Fact]
     public void EnvironmentViewModel_InjectFailureGuidance_RecommendsMachineRestart()
     {
-        string[] reasons = ["no_matching_host", "stale_gadget_loaded", "gadget_connect_timeout"];
+        string[] bluetoothRecoverableReasons =
+        [
+            "stale_gadget_loaded",
+            "gadget_connect_timeout",
+            "loaded_gadget_config_write_failed",
+            "module_enumeration_failed"
+        ];
         string previousLanguage = AppLocalization.LanguageSetting;
         try
         {
             AppLocalization.SetLanguage("zh-CN");
-            foreach (string reason in reasons)
-                Assert.Contains("重新启动计算机", EnvironmentViewModel.ResolveWudfReasonGuidance(reason));
+            Assert.Contains("重新启动计算机", EnvironmentViewModel.ResolveWudfReasonGuidance("no_matching_host"));
+            foreach (string reason in bluetoothRecoverableReasons)
+            {
+                string guidance = EnvironmentViewModel.ResolveWudfReasonGuidance(reason);
+                Assert.False(string.IsNullOrWhiteSpace(guidance));
+                Assert.DoesNotContain("重新启动", guidance);
+                Assert.DoesNotContain("Windows 设置", guidance);
+            }
+            string zhRestartDesc = AppLocalization.Get("Env_Wudf_RestartBt_Desc");
+            Assert.Contains("重启蓝牙", zhRestartDesc);
+            Assert.Contains("重新启动", zhRestartDesc);
 
             AppLocalization.SetLanguage("en-US");
-            foreach (string reason in reasons)
-                Assert.Contains("Restart your computer", EnvironmentViewModel.ResolveWudfReasonGuidance(reason));
+            Assert.Contains("Restart your computer", EnvironmentViewModel.ResolveWudfReasonGuidance("no_matching_host"));
+            foreach (string reason in bluetoothRecoverableReasons)
+            {
+                string guidance = EnvironmentViewModel.ResolveWudfReasonGuidance(reason);
+                Assert.False(string.IsNullOrWhiteSpace(guidance));
+                Assert.DoesNotContain("Restart your computer", guidance, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("Windows Settings", guidance, StringComparison.OrdinalIgnoreCase);
+            }
+            string enRestartDesc = AppLocalization.Get("Env_Wudf_RestartBt_Desc");
+            Assert.Contains("Bluetooth", enRestartDesc);
+            Assert.Contains("restart your computer", enRestartDesc, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {
@@ -2250,13 +2274,20 @@ public class WudfHidTapTests
 
             AppLocalization.SetLanguage("zh-CN");
             Assert.Contains("旧版本", item.GuidanceText);
-            Assert.Contains("蓝牙", item.GuidanceText);
-            Assert.Contains("重新启动计算机", item.GuidanceText);
+            Assert.DoesNotContain("Windows 设置", item.GuidanceText);
+            Assert.DoesNotContain("重新启动计算机", item.GuidanceText);
+            Assert.True(vm.ShowWudfBluetoothRestartSection);
+            string zhRestartDesc = AppLocalization.Get("Env_Wudf_RestartBt_Desc");
+            Assert.Contains("蓝牙", zhRestartDesc);
+            Assert.Contains("重新启动", zhRestartDesc);
 
             AppLocalization.SetLanguage("en-US");
             Assert.Contains("older (pre-update)", item.GuidanceText);
-            Assert.Contains("Bluetooth", item.GuidanceText);
-            Assert.Contains("Restart your computer", item.GuidanceText);
+            Assert.DoesNotContain("Windows Settings", item.GuidanceText);
+            Assert.DoesNotContain("Restart your computer", item.GuidanceText);
+            string enRestartDesc = AppLocalization.Get("Env_Wudf_RestartBt_Desc");
+            Assert.Contains("Bluetooth", enRestartDesc);
+            Assert.Contains("restart your computer", enRestartDesc, StringComparison.OrdinalIgnoreCase);
 
             vm.ReportWudfTapDeviceState(
                 0x4754514CA28D,
