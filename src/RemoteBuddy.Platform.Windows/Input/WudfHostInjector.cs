@@ -346,6 +346,8 @@ public static class WudfHostInjector
             try
             {
                 File.Copy(bundledDll, tmp, overwrite: true);
+                if (OperatingSystem.IsWindows())
+                    EnsureLocalServiceFileReadExecute(tmp);
                 File.Move(tmp, dllPath, overwrite: true);
             }
             finally
@@ -549,6 +551,8 @@ public static class WudfHostInjector
         try
         {
             File.WriteAllBytes(tmp, encoded);
+            if (OperatingSystem.IsWindows())
+                EnsureLocalServiceFileReadExecute(tmp);
             File.Move(tmp, targetPath, overwrite: true);
         }
         finally

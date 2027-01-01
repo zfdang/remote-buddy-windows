@@ -428,8 +428,16 @@ public class WudfHidTapTests
         Assert.DoesNotContain("__UMDF_COPY_IOCTL__", script);
         Assert.DoesNotContain("__SCRIPT_PORT__", script);
         Assert.DoesNotContain("__SCRIPT_TOKEN__", script);
+        Assert.DoesNotContain("__CONFIG_POLL_INTERVAL_MS__", script);
+        Assert.DoesNotContain("__GADGET_DLL_NAME__", script);
+        Assert.DoesNotContain("__GADGET_CONFIG_NAME__", script);
         Assert.Contains("const SCRIPT_PORT = 45678;", script);
         Assert.Contains("const SCRIPT_TOKEN = \"abc123\";", script);
+        Assert.Contains($"const CONFIG_POLL_INTERVAL_MS = {WudfGadgetScript.ConfigPollIntervalMs};", script);
+        Assert.Contains("function pollRuntimeConfig()", script);
+        Assert.Contains("connect_source: attemptSource", script);
+        Assert.Contains("disabledSignature", script);
+        Assert.Contains("clearInterval(configPollTimer);", script);
         Assert.Contains("0x80018483", script);
         Assert.Contains("const INTERCEPT_PROTOCOL = 2;", script);
         Assert.DoesNotContain("HOGP_INDEXED_USAGES", script);
@@ -1900,7 +1908,7 @@ public class WudfHidTapTests
     [Fact]
     public void WudfGadgetScript_TracksManagedUsagesPerKey_AndSuppressesNonManagedCopyReports()
     {
-        Assert.Equal("rb-wudf-tap-8", WudfGadgetScript.ScriptBuildId);
+        Assert.Equal("rb-wudf-tap-9", WudfGadgetScript.ScriptBuildId);
         string script = WudfGadgetScript.BuildScriptSource(45678, "abc123");
         Assert.Contains("managedKbdHeldUsages: new Set()", script);
         Assert.Contains("const currentManaged = new Set();", script);
@@ -2961,6 +2969,154 @@ public class WudfHidTapTests
                 AppLocalization.Format("Env_Wudf_Summary_NeedsAttention", FridaGadgetAssets.Version),
                 vm.WudfFriendlySummaryText);
             Assert.True(vm.IsWudfTechnicalDetailsExpanded);
+        }
+        finally
+        {
+            AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
+
+    [Fact]
+    public async Task WudfHidTapReceiver_RecordsLastConnectSourceFromReady()
+    {
+        string sourceKey = WudfHostLocator.ComputeSourceKey(Guid.Parse("11111111-2222-3333-4444-555555555555"));
+        var target = new WudfTapTargetConfig(0x112233AABBCC, sourceKey, true);
+
+        using (var receiver = new WudfHidTapReceiver())
+        {
+            Assert.Equal("unknown", receiver.LastConnectSource);
+            Assert.True(receiver.StartServer(target));
+            using var client = new TcpClient();
+            await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+            using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+            using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+
+            await writer.WriteLineAsync(JsonSerializer.Serialize(new
+            {
+                kind = "ready",
+                token = receiver.SessionTokenForTest,
+                pid = 4201,
+                hook_installed = true,
+                protocol = WudfGadgetScript.InterceptProtocolVersion,
+                connect_source = "config_poll"
+            }));
+            Assert.NotNull(await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal("config_poll", receiver.LastConnectSource);
+        }
+
+        using (var receiver = new WudfHidTapReceiver())
+        {
+            Assert.True(receiver.StartServer(target));
+            using var client = new TcpClient();
+            await client.ConnectAsync("127.0.0.1", receiver.ListenPort);
+            using var writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+            using var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
+
+            await writer.WriteLineAsync(JsonSerializer.Serialize(new
+            {
+                kind = "ready",
+                token = receiver.SessionTokenForTest,
+                pid = 4202,
+                hook_installed = true,
+                protocol = WudfGadgetScript.InterceptProtocolVersion
+            }));
+            Assert.NotNull(await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal("unknown", receiver.LastConnectSource);
+        }
+    }
+
+    [Fact]
+    public void WudfHostRecovery_ExclusiveHostRecovery_RejectsSamePidAndRespectsCooldown()
+    {
+        WudfHostRecovery.ClearAutoRecoveryHistoryForTest();
+        try
+        {
+            ulong addr = 0x961B5CF862EB;
+            var now = new DateTimeOffset(2027, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+            Assert.False(WudfHostRecovery.CanAttemptExclusiveHostRecovery(0, 1001, now));
+            Assert.False(WudfHostRecovery.CanAttemptExclusiveHostRecovery(addr, 0, now));
+
+            Assert.True(WudfHostRecovery.CanAttemptExclusiveHostRecovery(addr, 1001, now));
+            WudfHostRecovery.RecordExclusiveHostRecoveryAttempt(addr, 1001, now);
+
+            // Missing-host reset must not clear the exclusive-host guard.
+            WudfHostRecovery.ResetAutoRecoveryState(addr);
+            Assert.False(WudfHostRecovery.CanAttemptExclusiveHostRecovery(addr, 1001, now.AddHours(1)));
+
+            // Different PID must still wait for cooldown.
+            Assert.False(WudfHostRecovery.CanAttemptExclusiveHostRecovery(addr, 2002, now.AddSeconds(30)));
+            Assert.True(WudfHostRecovery.CanAttemptExclusiveHostRecovery(addr, 2002, now.AddSeconds(91)));
+            WudfHostRecovery.RecordExclusiveHostRecoveryAttempt(addr, 2002, now.AddSeconds(91));
+
+            // Max attempts reached.
+            Assert.False(WudfHostRecovery.CanAttemptExclusiveHostRecovery(addr, 3003, now.AddHours(1)));
+
+            // Reset after successful connection clears history.
+            WudfHostRecovery.ResetExclusiveHostRecoveryState(addr);
+            Assert.True(WudfHostRecovery.CanAttemptExclusiveHostRecovery(addr, 1001, now.AddHours(1)));
+        }
+        finally
+        {
+            WudfHostRecovery.ClearAutoRecoveryHistoryForTest();
+        }
+    }
+
+    [Fact]
+    public async Task EnvironmentViewModel_WudfBluetoothRestart_VisibilityCommandAndRecoveryClear()
+    {
+        string previousLanguage = AppLocalization.LanguageSetting;
+        try
+        {
+            AppLocalization.SetLanguage(AppLocalization.EnglishCode);
+
+            // Non-admin must never see or execute Bluetooth restart recovery.
+            var nonAdminVm = new EnvironmentViewModel(() => false);
+            nonAdminVm.ReportWudfTapDeviceState(0x111111111111, "RC003", 4244, WudfTapStatus.Failed, "stale_gadget_loaded");
+            Assert.False(nonAdminVm.ShowWudfBluetoothRestartSection);
+            Assert.False(nonAdminVm.CanRestartWudfBluetooth);
+
+            int retryCalls = 0;
+            int restartCalls = 0;
+            var vm = new EnvironmentViewModel(() => true)
+            {
+                RetryFailedButtonCapture = () => retryCalls++,
+                RestartBluetoothAdapterOverride = () =>
+                {
+                    restartCalls++;
+                    return Task.FromResult((true, "Restarted OK"));
+                }
+            };
+
+            Assert.False(vm.ShowWudfBluetoothRestartSection);
+            vm.ReportWudfTapDeviceState(0x111111111111, "RC003", 4244, WudfTapStatus.Failed, "remote_load_returned_null");
+            Assert.False(vm.ShowWudfBluetoothRestartSection);
+
+            vm.ReportWudfTapDeviceState(0x111111111111, "RC003", 4244, WudfTapStatus.Failed, "stale_gadget_loaded");
+            Assert.True(vm.ShowWudfBluetoothRestartSection);
+            Assert.True(vm.CanRestartWudfBluetooth);
+
+            await vm.RestartWudfBluetoothCommand.ExecuteAsync(null);
+            Assert.Equal(1, restartCalls);
+            Assert.Equal(1, retryCalls);
+            Assert.Equal("Restarted OK", vm.WudfBluetoothRestartStatusText);
+            Assert.True(vm.HasWudfBluetoothRestartStatus);
+            Assert.False(vm.IsRestartingWudfBluetooth);
+
+            // Recovering to Connected clears status and hides the recovery box.
+            vm.ReportWudfTapDeviceState(0x111111111111, "RC003", 5500, WudfTapStatus.Connected, "ready");
+            Assert.Equal(string.Empty, vm.WudfBluetoothRestartStatusText);
+            Assert.False(vm.HasWudfBluetoothRestartStatus);
+            Assert.False(vm.ShowWudfBluetoothRestartSection);
+
+            // Exception path surfaces localized error message and does not trigger retry.
+            vm.ReportWudfTapDeviceState(0x111111111111, "RC003", 5500, WudfTapStatus.Failed, "gadget_connect_timeout");
+            Assert.True(vm.ShowWudfBluetoothRestartSection);
+            vm.RestartBluetoothAdapterOverride = () => throw new InvalidOperationException("boom");
+            await vm.RestartWudfBluetoothCommand.ExecuteAsync(null);
+            Assert.Contains("boom", vm.WudfBluetoothRestartStatusText);
+            Assert.Equal(1, retryCalls);
+            Assert.False(vm.IsRestartingWudfBluetooth);
         }
         finally
         {

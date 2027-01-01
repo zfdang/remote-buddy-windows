@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using RemoteBuddy.App.Services;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Localization;
+using RemoteBuddy.Platform.Windows.Bluetooth;
 using RemoteBuddy.Platform.Windows.Input;
 
 namespace RemoteBuddy.App.ViewModels;
@@ -416,12 +417,68 @@ public partial class EnvironmentViewModel
     private bool _isReportingUnknownHogpDll;
     private UnknownHogpUploadStatusKind _unknownHogpDllUploadStatusKind;
     private string? _unknownHogpDllUploadStatusArg;
+    private bool _isRestartingWudfBluetooth;
+    private string _wudfBluetoothRestartStatusText = string.Empty;
 
     /// <summary>Test seam for the DLL file picker; never set in production.</summary>
     internal Func<string?>? UnknownDllPickerOverride { get; set; }
     internal string? UnknownDllUploadRootOverride { get; set; }
     /// <summary>Test seam for revealing the prepared DLL in File Explorer; never set in production.</summary>
     internal Action<string>? RevealDllFileActionOverride { get; set; }
+    /// <summary>Test seam for restarting the Bluetooth adapter; never set in production.</summary>
+    internal Func<Task<(bool Success, string Message)>>? RestartBluetoothAdapterOverride { get; set; }
+
+    internal static bool IsBluetoothRestartRecoveryReason(string? reason) =>
+        reason is "stale_gadget_loaded" or "gadget_connect_timeout";
+
+    public bool IsRestartingWudfBluetooth => _isRestartingWudfBluetooth;
+
+    public bool CanRestartWudfBluetooth => IsAdministrator && !_isRestartingWudfBluetooth;
+
+    public bool ShowWudfBluetoothRestartSection =>
+        IsAdministrator &&
+        (_isRestartingWudfBluetooth ||
+         !string.IsNullOrWhiteSpace(_wudfBluetoothRestartStatusText) ||
+         WudfDevices.Any(d => d.Status == WudfTapStatus.Failed && IsBluetoothRestartRecoveryReason(d.LastReason)));
+
+    public string WudfBluetoothRestartButtonText => AppLocalization.Get(
+        _isRestartingWudfBluetooth ? "Env_Wudf_RestartBt_Running" : "Env_Wudf_RestartBt_Button");
+
+    public string WudfBluetoothRestartStatusText => _wudfBluetoothRestartStatusText;
+
+    public bool HasWudfBluetoothRestartStatus => !string.IsNullOrWhiteSpace(_wudfBluetoothRestartStatusText);
+
+    [RelayCommand(CanExecute = nameof(CanRestartWudfBluetooth))]
+    private async Task RestartWudfBluetoothAsync()
+    {
+        if (_isRestartingWudfBluetooth || !IsAdministrator)
+            return;
+
+        _isRestartingWudfBluetooth = true;
+        _wudfBluetoothRestartStatusText = AppLocalization.Get("Env_Wudf_RestartBt_Running");
+        NotifyWudfSummaryChanged();
+        try
+        {
+            var handler = RestartBluetoothAdapterOverride ?? BluetoothAdapterHelper.RestartBluetoothAdapterAsync;
+            var (success, message) = await handler();
+            _wudfBluetoothRestartStatusText = message;
+            AppLogger.Info($"WUDFHost Bluetooth restart recovery finished: success={success}, message={message}", "EnvironmentViewModel");
+            if (success)
+            {
+                RetryFailedButtonCapture?.Invoke();
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"WUDFHost Bluetooth restart recovery failed: {ex.Message}", "EnvironmentViewModel");
+            _wudfBluetoothRestartStatusText = AppLocalization.Format("Env_Wudf_RestartBt_Error", ex.Message);
+        }
+        finally
+        {
+            _isRestartingWudfBluetooth = false;
+            NotifyWudfSummaryChanged();
+        }
+    }
 
     public bool ShowUnknownHogpDllSection => _unknownHogpDllInfo is not null;
 
@@ -646,6 +703,13 @@ public partial class EnvironmentViewModel
             _wudfGadgetAssetState = WudfGadgetAssetState.Missing;
         }
 
+        if (status == WudfTapStatus.Connected &&
+            !_isRestartingWudfBluetooth &&
+            !WudfDevices.Any(d => d.Status == WudfTapStatus.Failed && IsBluetoothRestartRecoveryReason(d.LastReason)))
+        {
+            _wudfBluetoothRestartStatusText = string.Empty;
+        }
+
         NotifyWudfSummaryChanged();
     }
 
@@ -696,8 +760,15 @@ public partial class EnvironmentViewModel
         OnPropertyChanged(nameof(CanReportUnknownHogpDll));
         OnPropertyChanged(nameof(UnknownHogpDllUploadStatusText));
         OnPropertyChanged(nameof(HasUnknownHogpDllUploadStatus));
+        OnPropertyChanged(nameof(IsRestartingWudfBluetooth));
+        OnPropertyChanged(nameof(CanRestartWudfBluetooth));
+        OnPropertyChanged(nameof(ShowWudfBluetoothRestartSection));
+        OnPropertyChanged(nameof(WudfBluetoothRestartButtonText));
+        OnPropertyChanged(nameof(WudfBluetoothRestartStatusText));
+        OnPropertyChanged(nameof(HasWudfBluetoothRestartStatus));
         SyncWudfTechnicalDetailsAutoExpand();
         OnPropertyChanged(nameof(WudfInjectionNeedsAttention));
         ReportUnknownHogpDllCommand.NotifyCanExecuteChanged();
+        RestartWudfBluetoothCommand.NotifyCanExecuteChanged();
     }
 }
