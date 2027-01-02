@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using RemoteBuddy.Core.Integrations;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 
@@ -14,6 +15,17 @@ public sealed class ChatterflyInputTool : VoiceInputToolDefinition
     public override string CardSummaryKey => "Integrations_Chatterfly_Summary";
     public override string DefaultShortcut => "Ctrl+Shift+V";
     public override VoiceTriggerMode DefaultTriggerMode => VoiceTriggerMode.HoldToTalk;
+    public override AppLaunchTarget ApplicationLaunchTarget { get; } = new(
+        ProcessNames: ["Chatterfly"],
+        ExecutableNames: ["Chatterfly.exe"],
+        CandidatePaths:
+        [
+            @"%LocalAppData%\Tencent\Chatterfly\Chatterfly.exe",
+            @"%LocalAppData%\Programs\Chatterfly\Chatterfly.exe",
+            @"%ProgramFiles%\Tencent\Chatterfly\Chatterfly.exe",
+            @"%ProgramFiles(x86)%\Tencent\Chatterfly\Chatterfly.exe"
+        ],
+        StartMenuKeywords: ["Chatterfly"]);
     // Command and translation modes act without inserting text into the focused window.
     public override bool AllowExternalTranscriptionConfirmation => true;
     public override string ExternalTranscriptionConfirmationLabelKey => "Onboarding_Step7_ExternalConfirm_Chatterfly";

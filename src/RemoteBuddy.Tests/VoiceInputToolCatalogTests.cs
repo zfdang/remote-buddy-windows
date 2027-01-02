@@ -93,6 +93,36 @@ public class VoiceInputToolCatalogTests
     }
 
     [Fact]
+    public void Catalog_DefinesStandaloneApplicationLaunchTargetsOnlyForStandaloneTools()
+    {
+        TargetInputTool[] standaloneTools =
+        [
+            TargetInputTool.Chatterfly,
+            TargetInputTool.Typeless,
+            TargetInputTool.WisprFlow
+        ];
+
+        foreach (var tool in Enum.GetValues<TargetInputTool>())
+        {
+            var definition = VoiceInputToolCatalog.Get(tool);
+            bool expectedStandalone = standaloneTools.Contains(tool);
+            Assert.Equal(expectedStandalone, definition.RequiresRunningApplication);
+            if (expectedStandalone)
+            {
+                var target = Assert.IsType<RemoteBuddy.Core.Integrations.AppLaunchTarget>(definition.ApplicationLaunchTarget);
+                Assert.NotEmpty(target.ProcessNames);
+                Assert.NotEmpty(target.ExecutableNames);
+                Assert.NotEmpty(target.CandidatePaths);
+                Assert.NotEmpty(target.StartMenuKeywords!);
+            }
+            else
+            {
+                Assert.Null(definition.ApplicationLaunchTarget);
+            }
+        }
+    }
+
+    [Fact]
     public void Catalog_ProvidesNonEmptyLocalizedMetadataAndSetupInstructions_InBothLanguages()
     {
         string previousLanguage = AppLocalization.LanguageSetting;

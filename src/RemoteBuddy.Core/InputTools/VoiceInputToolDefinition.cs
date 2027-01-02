@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using RemoteBuddy.Core.Integrations;
 using RemoteBuddy.Core.Localization;
 using RemoteBuddy.Core.Models;
 
@@ -47,6 +48,9 @@ public abstract class VoiceInputToolDefinition
 
     public virtual VoiceShortcutTransport Transport => VoiceShortcutTransport.UsbIpKeyboard;
     public virtual VoiceTriggerBehavior TriggerBehavior => VoiceTriggerBehavior.StandardHoldOrToggle;
+
+    public virtual AppLaunchTarget? ApplicationLaunchTarget => null;
+    public bool RequiresRunningApplication => ApplicationLaunchTarget != null;
 
     public virtual bool AllowExternalTranscriptionConfirmation => false;
     public virtual string ExternalTranscriptionConfirmationLabelKey => "Onboarding_Step7_ExternalConfirm";

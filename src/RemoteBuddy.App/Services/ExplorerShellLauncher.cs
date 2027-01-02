@@ -18,6 +18,7 @@ internal static class ExplorerShellLauncher
     private const int NeedDispatch = 1; // SWFO_NEEDDISPATCH
     private const uint ViewBackground = 0; // SVGIO_BACKGROUND
     private const int ShowNormal = 1; // SW_SHOWNORMAL
+    internal const int ShowNoActivate = 4; // SW_SHOWNOACTIVATE
     private const uint ProcessQueryLimitedInformation = 0x1000;
     private const uint TokenQuery = 0x0008;
     private const int TokenElevationTypeInfoClass = 18;
@@ -46,7 +47,7 @@ internal static class ExplorerShellLauncher
         return IsElevated(identity.AccessToken);
     }
 
-    public static void Open(string target, string? arguments = null)
+    public static void Open(string target, string? arguments = null, int showCommand = ShowNormal)
     {
         // Mapping actions and their test buttons run on the WPF STA thread.
         if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
@@ -76,7 +77,7 @@ internal static class ExplorerShellLauncher
             view = ((IShellBrowser)browser).QueryActiveShellView();
             background = view.GetItemObject(ViewBackground, in DispatchInterface);
             shell = ((IShellFolderViewDual)background).Application;
-            ((IShellDispatch2)shell).ShellExecute(target, arguments ?? "", "", "", ShowNormal);
+            ((IShellDispatch2)shell).ShellExecute(target, arguments ?? "", "", "", showCommand);
         }
         finally
         {

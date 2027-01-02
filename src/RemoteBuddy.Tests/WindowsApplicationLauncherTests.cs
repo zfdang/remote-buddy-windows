@@ -711,4 +711,81 @@ public sealed class WindowsApplicationLauncherTests
             (ExplorerShellLauncher.TokenElevationType)elevationType);
         Assert.Equal(expected, ExplorerShellLauncher.IsDesktopShellSplitTokenElevated(state));
     }
+
+    [Fact]
+    public void ResolveStandaloneTarget_PrefersCandidateThenRegistryThenStartMenu()
+    {
+        var target = new RemoteBuddy.Core.Integrations.AppLaunchTarget(
+            ProcessNames: ["Typeless"],
+            ExecutableNames: ["Typeless.exe"],
+            CandidatePaths: [@"C:\Apps\Typeless\Typeless.exe"],
+            StartMenuKeywords: ["Typeless"]);
+
+        string? candidate = WindowsApplicationLauncher.ResolveStandaloneTarget(
+            target,
+            fileExists: path => string.Equals(path, @"C:\Apps\Typeless\Typeless.exe", StringComparison.OrdinalIgnoreCase),
+            resolveAppPathRegistry: _ => @"C:\Registry\Typeless.exe",
+            enumerateStartMenuShortcuts: () => [@"C:\Start\Typeless.lnk"]);
+        Assert.Equal(@"C:\Apps\Typeless\Typeless.exe", candidate);
+
+        string? registry = WindowsApplicationLauncher.ResolveStandaloneTarget(
+            target,
+            fileExists: _ => false,
+            resolveAppPathRegistry: exe => exe == "Typeless.exe" ? @"C:\Registry\Typeless.exe" : null,
+            enumerateStartMenuShortcuts: () => [@"C:\Start\Typeless.lnk"]);
+        Assert.Equal(@"C:\Registry\Typeless.exe", registry);
+
+        string? shortcut = WindowsApplicationLauncher.ResolveStandaloneTarget(
+            target,
+            fileExists: _ => false,
+            resolveAppPathRegistry: _ => null,
+            enumerateStartMenuShortcuts: () => [@"C:\Start\Other.lnk", @"C:\Start\Typeless.lnk"]);
+        Assert.Equal(@"C:\Start\Typeless.lnk", shortcut);
+
+        string? missing = WindowsApplicationLauncher.ResolveStandaloneTarget(
+            target,
+            fileExists: _ => false,
+            resolveAppPathRegistry: _ => null,
+            enumerateStartMenuShortcuts: () => []);
+        Assert.Null(missing);
+    }
+
+    [Fact]
+    public void TryOpenBackgroundTarget_RoutesNoActivateAndCapturesErrors()
+    {
+        var explorerCalls = new List<(string Target, int Show)>();
+        var directCalls = new List<(string Target, int Show)>();
+
+        bool okElevated = WindowsApplicationLauncher.TryOpenBackgroundTarget(
+            @"C:\Apps\Typeless.exe",
+            isElevated: () => true,
+            openViaExplorer: (file, show) => explorerCalls.Add((file, show)),
+            openDirectly: (file, show) => directCalls.Add((file, show)),
+            out var elevatedError);
+        Assert.True(okElevated);
+        Assert.Null(elevatedError);
+        Assert.Equal([(@"C:\Apps\Typeless.exe", ExplorerShellLauncher.ShowNoActivate)], explorerCalls);
+        Assert.Empty(directCalls);
+
+        explorerCalls.Clear();
+        bool okStandard = WindowsApplicationLauncher.TryOpenBackgroundTarget(
+            @"C:\Apps\Typeless.exe",
+            isElevated: () => false,
+            openViaExplorer: (file, show) => explorerCalls.Add((file, show)),
+            openDirectly: (file, show) => directCalls.Add((file, show)),
+            out var standardError);
+        Assert.True(okStandard);
+        Assert.Null(standardError);
+        Assert.Empty(explorerCalls);
+        Assert.Equal([(@"C:\Apps\Typeless.exe", ExplorerShellLauncher.ShowNoActivate)], directCalls);
+
+        bool failed = WindowsApplicationLauncher.TryOpenBackgroundTarget(
+            @"C:\Apps\Missing.exe",
+            isElevated: () => false,
+            openViaExplorer: (_, _) => { },
+            openDirectly: (_, _) => throw new InvalidOperationException("boom"),
+            out var failureError);
+        Assert.False(failed);
+        Assert.IsType<InvalidOperationException>(failureError);
+    }
 }

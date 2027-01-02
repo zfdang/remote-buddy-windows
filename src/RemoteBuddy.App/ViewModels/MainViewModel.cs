@@ -1086,7 +1086,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 var foreground = AppComposerFocusForTest.CaptureForeground();
                 var voiceTarget = ResolveVoiceTarget(foreground, currentConfig);
-                AppLogger.Info($"VOICE TARGET resolved={voiceTarget.DiagnosticDescription}", "MainViewModel");
+                string globalContext = voiceTarget.IsAppNative ? string.Empty : $" {VoiceModeDiagnostic}";
+                AppLogger.Info($"VOICE TARGET resolved={voiceTarget.DiagnosticDescription}{globalContext}", "MainViewModel");
                 session = new ActiveVoiceSession(
                     DeviceAddress: owner,
                     Token: token,

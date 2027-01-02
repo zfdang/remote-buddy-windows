@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -489,7 +490,7 @@ internal static class WindowsApplicationLauncher
         arguments,
         operation,
         ExplorerShellLauncher.IsCurrentProcessElevated,
-        ExplorerShellLauncher.Open,
+        static (file, args) => ExplorerShellLauncher.Open(file, args),
         static (file, args) => Process.Start(new ProcessStartInfo(file)
         {
             Arguments = args ?? string.Empty,
@@ -537,6 +538,82 @@ internal static class WindowsApplicationLauncher
             showFailure?.Invoke(ex.Message);
             return false;
         }
+    }
+
+    internal static bool TryOpenBackgroundTarget(string target, out Exception? error) =>
+        TryOpenBackgroundTarget(
+            target,
+            ExplorerShellLauncher.IsCurrentProcessElevated,
+            static (file, showCmd) => ExplorerShellLauncher.Open(file, null, showCmd),
+            static (file, showCmd) =>
+            {
+                nint result = ShellExecuteW(0, null, file, null, null, showCmd);
+                if (result <= 32)
+                {
+                    throw new Win32Exception((int)result, $"ShellExecuteW failed with code {(int)result}.");
+                }
+            },
+            out error);
+
+    internal static bool TryOpenBackgroundTarget(
+        string target,
+        Func<bool> isElevated,
+        Action<string, int> openViaExplorer,
+        Action<string, int> openDirectly,
+        out Exception? error)
+    {
+        try
+        {
+            if (isElevated())
+                openViaExplorer(target, ExplorerShellLauncher.ShowNoActivate);
+            else
+                openDirectly(target, ExplorerShellLauncher.ShowNoActivate);
+
+            error = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex;
+            AppLogger.Warn($"Failed to launch '{target}' in background: {ex.Message}", nameof(WindowsApplicationLauncher));
+            return false;
+        }
+    }
+
+    internal static string? ResolveStandaloneTarget(
+        AppLaunchTarget target,
+        Func<string, bool>? fileExists = null,
+        Func<string, string?>? resolveAppPathRegistry = null,
+        Func<IEnumerable<string>>? enumerateStartMenuShortcuts = null)
+    {
+        Func<string, bool> exists = fileExists ?? File.Exists;
+        Func<string, string?> resolveAppPath = resolveAppPathRegistry
+            ?? (exeName => TryResolveAppPathRegistry(exeName, out string? path) ? path : null);
+        Func<IEnumerable<string>> enumerateShortcuts = enumerateStartMenuShortcuts ?? EnumerateStartMenuShortcuts;
+
+        foreach (string rawPath in target.CandidatePaths)
+        {
+            string expanded = Environment.ExpandEnvironmentVariables(rawPath);
+            if (exists(expanded))
+            {
+                return expanded;
+            }
+        }
+
+        foreach (string exeName in target.ExecutableNames)
+        {
+            string? path = resolveAppPath(exeName);
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                return path;
+            }
+        }
+
+        string[] keywords = target.StartMenuKeywords is { Count: > 0 }
+            ? [.. target.StartMenuKeywords]
+            : [.. target.ProcessNames];
+
+        return ResolveStartMenuShortcut(enumerateShortcuts(), keywords);
     }
 
     private static string? ResolveLaunchTarget(
@@ -658,18 +735,30 @@ internal static class WindowsApplicationLauncher
         return false;
     }
 
-    private static bool IsAnyProcessRunning(string[] processNames)
+    internal static bool IsAnyProcessRunning(IReadOnlyList<string> processNames)
     {
         foreach (string name in processNames)
         {
+            Process[]? processes = null;
             try
             {
-                if (Process.GetProcessesByName(name).Length > 0) return true;
+                processes = Process.GetProcessesByName(name);
+                if (processes.Length > 0) return true;
             }
             catch { }
+            finally
+            {
+                if (processes != null)
+                {
+                    foreach (var process in processes) process.Dispose();
+                }
+            }
         }
         return false;
     }
+
+    private static bool IsAnyProcessRunning(string[] processNames) =>
+        IsAnyProcessRunning((IReadOnlyList<string>)processNames);
 
 
     private static nint FindRunningWindow(string[] processNames, string? executable = null)
@@ -1160,4 +1249,13 @@ internal static class WindowsApplicationLauncher
 
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint ShellExecuteW(
+        nint hwnd,
+        string? operation,
+        string file,
+        string? parameters,
+        string? directory,
+        int showCmd);
 }

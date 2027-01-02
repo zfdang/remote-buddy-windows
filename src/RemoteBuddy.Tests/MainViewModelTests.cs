@@ -6143,4 +6143,185 @@ public class MainViewModelTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void VoiceToolLauncher_SkipsRunningMissingAndNonApplicationTools()
+    {
+        var launcher = new VoiceToolLauncher
+        {
+            Log = _ => { },
+            IsRunning = names => names.Contains("Chatterfly", StringComparer.OrdinalIgnoreCase),
+            LookupTarget = _ => null,
+            LaunchTarget = (_, _) => Assert.Fail("Unexpected application launch")
+        };
+
+        var results = new List<VoiceToolLaunchOutcome>();
+        foreach (var tool in new[]
+        {
+            TargetInputTool.Chatterfly,
+            TargetInputTool.Typeless,
+            TargetInputTool.WisprFlow,
+            TargetInputTool.WeChatInput,
+            TargetInputTool.DoubaoInput,
+            TargetInputTool.WindowsDictation,
+            TargetInputTool.Custom
+        })
+        {
+            launcher.Prepare(tool, "startup", results.Add);
+        }
+
+        Assert.Equal(
+            [
+                VoiceToolLaunchOutcome.Available,
+                VoiceToolLaunchOutcome.Missing,
+                VoiceToolLaunchOutcome.Missing,
+                VoiceToolLaunchOutcome.Available,
+                VoiceToolLaunchOutcome.Available,
+                VoiceToolLaunchOutcome.Available,
+                VoiceToolLaunchOutcome.Available
+            ],
+            results);
+    }
+
+    [Fact]
+    public void VoiceToolStartup_LaunchesOnceAndVoiceSessionDoesNotQueryProcesses()
+    {
+        const ulong address = 0x112233445566;
+        string directory = Directory.CreateTempSubdirectory("rb-voice-tool-startup-").FullName;
+        try
+        {
+            var config = new ConfigService(Path.Combine(directory, "config.json"));
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = address };
+            using var vm = new MainViewModel(config, bt)
+            {
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = new FakeUsbKeyboardSender()
+            };
+
+            var checks = new List<string>();
+            var launches = 0;
+            var logs = new List<string>();
+            vm.VoiceToolLauncher.Log = logs.Add;
+            vm.VoiceToolLauncher.IsRunning = names =>
+            {
+                checks.Add(string.Join(",", names));
+                return false;
+            };
+            vm.VoiceToolLauncher.LookupTarget = _ => @"C:\Apps\Typeless.exe";
+            vm.VoiceToolLauncher.LaunchTarget = (_, done) =>
+            {
+                launches++;
+                done(true, null);
+            };
+
+            // Before onboarding completes, startup launch must not run.
+            vm.PrepareStartupVoiceToolIfNeeded();
+            Assert.Empty(checks);
+            Assert.Equal(0, launches);
+
+            Assert.True(config.TrySaveOnboarding(
+                new InputToolConfig { Tool = TargetInputTool.Typeless, TriggerMode = VoiceTriggerMode.ClickToToggle, Shortcut = "Ctrl+Alt+V" },
+                device: null,
+                completed: true,
+                out _));
+            vm.PrepareStartupVoiceToolIfNeeded();
+            vm.PrepareStartupVoiceToolIfNeeded();
+
+            Assert.Equal("mode_index=0 tool=Typeless app=Typeless.exe", vm.VoiceModeDiagnostic);
+            Assert.Contains(logs, line => line.Contains("reason=startup") && line.Contains("result=success"));
+            Assert.Equal(["Typeless"], checks);
+            Assert.Equal(1, launches);
+
+            bt.RaiseVoiceSessionStarted(address);
+            bt.RaiseVoiceSessionEnded(address);
+            bt.RaiseVoiceSessionStarted(address);
+            bt.RaiseVoiceSessionEnded(address);
+
+            Assert.Equal(["Typeless"], checks);
+            Assert.Equal(1, launches);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void VoiceModeSwitch_CoalescesPendingLaunchIgnoresStaleFailureAndLaunchesOnActiveRemoval()
+    {
+        const ulong address = 0x112233445566;
+        string directory = Directory.CreateTempSubdirectory("rb-voice-tool-switch-").FullName;
+        try
+        {
+            var config = new ConfigService(Path.Combine(directory, "config.json"));
+            Assert.True(config.TrySaveOnboarding(
+                new InputToolConfig { Tool = TargetInputTool.DoubaoInput, TriggerMode = VoiceTriggerMode.HoldToTalk, Shortcut = "RAlt" },
+                device: null,
+                completed: true,
+                out _));
+            config.Update(cfg => cfg.VoiceInputModes.Save(new VoiceInputMode
+            {
+                Tool = TargetInputTool.Typeless,
+                TriggerMode = VoiceTriggerMode.ClickToToggle,
+                Shortcut = "Ctrl+Alt+V"
+            }, 1));
+
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = address };
+            using var vm = new MainViewModel(config, bt)
+            {
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = new FakeUsbKeyboardSender()
+            };
+
+            var logs = new List<string>();
+            var checks = 0;
+            var callbacks = new List<Action<bool, Exception?>>();
+            vm.VoiceToolLauncher.Log = logs.Add;
+            vm.VoiceToolLauncher.IsRunning = _ => { checks++; return false; };
+            vm.VoiceToolLauncher.LookupTarget = _ => @"C:\Apps\Typeless.exe";
+            vm.VoiceToolLauncher.LaunchTarget = (_, done) => callbacks.Add(done);
+
+            foreach (int index in new[] { 1, 0, 1, 0 })
+            {
+                bt.RaiseVoiceSessionStarted(address);
+                Assert.True(vm.SwitchVoiceInputMode(index));
+                bt.RaiseVoiceSessionEnded(address);
+            }
+
+            Assert.Single(callbacks);
+            string? titleBeforeStaleFailure = vm.ActionFeedbackCenter.CurrentPresentation?.Title;
+            callbacks[0](false, new InvalidOperationException("fixture"));
+            Assert.Equal(titleBeforeStaleFailure, vm.ActionFeedbackCenter.CurrentPresentation?.Title);
+            Assert.Contains(logs, line => line.Contains("reason=mode_switch") && line.Contains("error_type=InvalidOperationException"));
+
+            // Removing active mode 0 promotes mode 1 (Typeless) and launches it.
+            Assert.True(vm.DeleteVoiceInputMode(0));
+            Assert.Equal(2, callbacks.Count);
+            callbacks[1](false, null);
+            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+
+            // Removing the last remaining mode must not check or launch again.
+            int checksBeforeEmptyDelete = checks;
+            Assert.True(vm.DeleteVoiceInputMode(0));
+            Assert.Equal(checksBeforeEmptyDelete, checks);
+            Assert.Equal(2, callbacks.Count);
+
+            // Disposed MainViewModel ignores in-flight launch completion.
+            Assert.True(config.TrySaveOnboarding(
+                new InputToolConfig { Tool = TargetInputTool.Typeless, TriggerMode = VoiceTriggerMode.ClickToToggle, Shortcut = "Ctrl+Alt+V" },
+                device: null,
+                completed: true,
+                out _));
+            vm.PrepareSelectedVoiceTool("startup");
+            Assert.Equal(3, callbacks.Count);
+            var presentationBeforeDispose = vm.ActionFeedbackCenter.CurrentPresentation;
+            vm.Dispose();
+            callbacks[2](false, new InvalidOperationException("late"));
+            Assert.Equal(presentationBeforeDispose, vm.ActionFeedbackCenter.CurrentPresentation);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
 }
