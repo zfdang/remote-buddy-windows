@@ -66,6 +66,33 @@ public class G9N9NHomeVoiceAndBrowserPresetsTests
         Assert.Equal(ButtonAction.CommandReturn, mute.GetConfiguredAction(ButtonTrigger.LongPress).Action);
     }
 
+    [Fact]
+    public void UnknownToG9N9NRefinement_HandlesDuplicateButtonMappingsWithoutThrowing()
+    {
+        var mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.Unknown);
+        mappings.Single(m => m.Button == RemoteButton.Ok)
+            .SetConfiguredAction(ButtonTrigger.DoubleClick, new ConfiguredButtonAction { Action = ButtonAction.Copy });
+        mappings.Add(new ButtonMapping
+        {
+            Button = RemoteButton.Ok,
+            DoubleClick = new ConfiguredButtonAction { Action = ButtonAction.Paste }
+        });
+
+        var device = new RemoteDevice
+        {
+            Id = "unknown-g9-dup",
+            ModelType = RemoteModelType.Unknown,
+            Mappings = mappings
+        };
+
+        Assert.True(device.ApplyModelTypeChange(RemoteModelType.GoogleG9N9N));
+
+        var ok = device.Mappings.Single(m => m.Button == RemoteButton.Ok);
+        Assert.Equal(ButtonAction.OpenShortcutWheel, ok.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.ReturnKey, ok.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.Copy, ok.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+    }
+
     [Theory]
     [InlineData(PresetApplication.Chrome, @"C:\Program Files\Google\Chrome\Application\chrome.exe")]
     [InlineData(PresetApplication.Chrome, @"C:\Users\me\AppData\Local\Google\Chrome\Application\chrome.exe")]

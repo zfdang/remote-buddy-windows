@@ -150,7 +150,11 @@ public sealed class GoogleG9N9NRemote : RemoteDefinitionBase
             {
                 var provisional = RemoteDevice.CreateDefaultMappings(RemoteModelType.Unknown)
                     .ToDictionary(m => m.Button);
-                var existingByButton = existingMappings.ToDictionary(m => m.Button);
+                var existingByButton = new Dictionary<RemoteButton, ButtonMapping>();
+                foreach (var mapping in existingMappings)
+                {
+                    existingByButton.TryAdd(mapping.Button, mapping);
+                }
                 ButtonTrigger[] triggers = [ButtonTrigger.SingleClick, ButtonTrigger.DoubleClick, ButtonTrigger.LongPress];
                 foreach (var target in defaults)
                 {
