@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
@@ -54,6 +55,7 @@ public static class WudfHostInjector
     private const uint PAGE_READWRITE = 0x04;
     private const uint WAIT_OBJECT_0 = 0;
     private const uint WAIT_TIMEOUT = 258;
+    private const uint STILL_ACTIVE = 259;
     private const uint WAIT_FAILED = 0xFFFFFFFF;
     private const uint TOKEN_ADJUST_PRIVILEGES = 0x0020;
     private const uint TOKEN_QUERY = 0x0008;
@@ -129,6 +131,9 @@ public static class WudfHostInjector
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetExitCodeThread(IntPtr hThread, out uint lpExitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);
@@ -265,7 +270,35 @@ public static class WudfHostInjector
     }
 
     public static bool IsHostProcessAlive(int pid) =>
-        OperatingSystem.IsWindows() && pid > 0 && IsWudfHostProcess(pid, out _, out _);
+        OperatingSystem.IsWindows() && pid > 0 && IsWudfHostProcess(pid, out _, out _, requireRunning: true);
+
+    internal static bool TryReadScriptReloadNonce(string scriptPath, out long reloadNonce)
+    {
+        reloadNonce = 0;
+        if (!File.Exists(scriptPath))
+            return false;
+
+        try
+        {
+            const string prefix = "const RELOAD_NONCE = ";
+            foreach (string line in File.ReadLines(scriptPath))
+            {
+                ReadOnlySpan<char> span = line.AsSpan().Trim();
+                if (!span.StartsWith(prefix, StringComparison.Ordinal))
+                    continue;
+                span = span[prefix.Length..];
+                int semi = span.IndexOf(';');
+                if (semi >= 0)
+                    span = span[..semi];
+                return long.TryParse(span.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out reloadNonce);
+            }
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     internal static bool IsConfigDrivenCurrentScript(string scriptPath, string configPath)
     {
@@ -406,17 +439,27 @@ public static class WudfHostInjector
             if (File.Exists(scriptPath)) EnsureLocalServiceFileReadExecute(scriptPath);
         }
 
+        // A new app session resets its in-memory reload nonce to 0 while keeping the existing
+        // config-driven script (which may retain RELOAD_NONCE >= 1 from an earlier session).
+        // Ensure an explicit reload request always writes a strictly distinct nonce so
+        // WriteTextFile does not no-op on identical bytes and Frida on_change=reload fires.
+        long effectiveReloadNonce = reloadNonce;
+        if (reloadNonce > 0 && TryReadScriptReloadNonce(scriptPath, out long existingNonce) && existingNonce >= effectiveReloadNonce)
+        {
+            effectiveReloadNonce = existingNonce < long.MaxValue ? existingNonce + 1 : 1;
+        }
+
         WriteTextFile(
             configPath,
-            WudfGadgetScript.BuildConfigJson(listenPort, sessionToken, reloadNonce));
+            WudfGadgetScript.BuildConfigJson(listenPort, sessionToken, effectiveReloadNonce));
 
-        bool shouldWriteScript = reloadNonce > 0 || !IsConfigDrivenCurrentScript(scriptPath, configPath);
+        bool shouldWriteScript = effectiveReloadNonce > 0 || !IsConfigDrivenCurrentScript(scriptPath, configPath);
         scriptUpdated = shouldWriteScript;
         if (shouldWriteScript)
         {
             WriteTextFile(
                 scriptPath,
-                WudfGadgetScript.BuildScriptSource(-1, string.Empty, reloadNonce, configPath));
+                WudfGadgetScript.BuildScriptSource(-1, string.Empty, effectiveReloadNonce, configPath));
         }
 
         if (OperatingSystem.IsWindows())
@@ -706,7 +749,7 @@ public static class WudfHostInjector
     }
 
     [SupportedOSPlatform("windows")]
-    private static bool IsWudfHostProcess(int pid, out string? imageName, out int win32Error)
+    private static bool IsWudfHostProcess(int pid, out string? imageName, out int win32Error, bool requireRunning = false)
     {
         imageName = null;
         win32Error = 0;
@@ -729,7 +772,21 @@ public static class WudfHostInjector
             string actualPath = Path.GetFullPath(sb.ToString());
             string expectedPath = Path.GetFullPath(Path.Combine(Environment.SystemDirectory, "WUDFHost.exe"));
             imageName = actualPath;
-            return string.Equals(actualPath, expectedPath, StringComparison.OrdinalIgnoreCase);
+            if (!string.Equals(actualPath, expectedPath, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if (requireRunning)
+            {
+                if (!GetExitCodeProcess(process, out uint exitCode))
+                {
+                    win32Error = Marshal.GetLastWin32Error();
+                    return false;
+                }
+                if (exitCode != STILL_ACTIVE)
+                    return false;
+            }
+
+            return true;
         }
         finally
         {

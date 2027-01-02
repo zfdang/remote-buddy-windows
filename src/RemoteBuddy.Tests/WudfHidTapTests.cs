@@ -3335,4 +3335,47 @@ public class WudfHidTapTests
             if (Directory.Exists(appDir)) Directory.Delete(appDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void WudfHostInjector_StageRuntime_BumpsReloadNonceAcrossSessionRestart()
+    {
+        int testPid = 910_000 + Random.Shared.Next(1000, 9999);
+        string appDir = Path.Combine(Path.GetTempPath(), $"rb-reload-nonce-{Guid.NewGuid():N}");
+        string sourceDll = Path.Combine(Path.GetTempPath(), $"rb-src-dll-{Guid.NewGuid():N}.dll");
+        try
+        {
+            Directory.CreateDirectory(appDir);
+            File.WriteAllText(sourceDll, "dummy-gadget-dll");
+
+            // Session 1: initial stage, then HOGP stall recovery writes RELOAD_NONCE = 1.
+            string runtimeDir = WudfHostInjector.StageRuntime(sourceDll, testPid, 51001, "tok1", 0, baseDirectory: appDir);
+            string configPath = Path.Combine(runtimeDir, FridaGadgetAssets.ConfigFileName);
+            string scriptPath = Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName);
+
+            WudfHostInjector.StageRuntime(sourceDll, testPid, 51001, "tok1", 1, baseDirectory: appDir);
+            Assert.Contains("const RELOAD_NONCE = 1;", File.ReadAllText(scriptPath));
+            Assert.Contains("\"reload_nonce\": 1", File.ReadAllText(configPath));
+
+            // Session 2: fresh receiver starts with reloadNonce = 0, leaving script at RELOAD_NONCE = 1.
+            DateTime sentinel = new(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(scriptPath, sentinel);
+            WudfHostInjector.StageRuntime(sourceDll, testPid, 51002, "tok2", 0, baseDirectory: appDir);
+            Assert.Equal(sentinel, File.GetLastWriteTimeUtc(scriptPath));
+            Assert.True(WudfHostInjector.TryReadScriptReloadNonce(scriptPath, out long persistedNonce));
+            Assert.Equal(1, persistedNonce);
+
+            // Session 2 hits a HOGP stall and requests reloadNonce = 1: must bump to 2 so .js changes on disk.
+            WudfHostInjector.StageRuntime(sourceDll, testPid, 51002, "tok2", 1, baseDirectory: appDir);
+            Assert.Contains("const RELOAD_NONCE = 2;", File.ReadAllText(scriptPath));
+            Assert.Contains("\"reload_nonce\": 2", File.ReadAllText(configPath));
+            Assert.NotEqual(sentinel, File.GetLastWriteTimeUtc(scriptPath));
+            Assert.True(WudfHostInjector.TryReadScriptReloadNonce(scriptPath, out long bumpedNonce));
+            Assert.Equal(2, bumpedNonce);
+        }
+        finally
+        {
+            if (File.Exists(sourceDll)) File.Delete(sourceDll);
+            if (Directory.Exists(appDir)) Directory.Delete(appDir, recursive: true);
+        }
+    }
 }
