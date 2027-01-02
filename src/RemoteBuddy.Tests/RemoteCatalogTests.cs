@@ -95,6 +95,7 @@ public class RemoteCatalogTests
     [InlineData("G10", RemoteModelType.G10SProBT)]
     [InlineData("G10_REMOTE", RemoteModelType.G10SProBT)]
     [InlineData("Xiaomi Bluetooth Remote 2 Pro", RemoteModelType.XiaomiRC003)]
+    [InlineData("小米蓝牙遥控器", RemoteModelType.XiaomiRC001)]
     [InlineData("小米蓝牙遥控器2", RemoteModelType.XiaomiRC001)]
     [InlineData("Mi RC", RemoteModelType.XiaomiRC003)]
     [InlineData("Google TV Streamer Remote", RemoteModelType.GoogleGY3LE)]

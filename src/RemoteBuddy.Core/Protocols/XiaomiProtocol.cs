@@ -58,12 +58,15 @@ public static class XiaomiProtocol
         [0x019E] = RemoteButton.Power
     };
 
+    // #629: RC001（固件 2671 / 硬件 V2.0）在系统侧只报裸名「小米蓝牙遥控器」，
+    // 名称只是 BLE 发现阶段的准入筛选，型号仍由名称规则与连接后的 DIS/PnP ID 决定。
     public static readonly string[] AdoptedNames =
     [
         "mi rc",
         "xiaomi bluetooth remote 2",
         "xiaomi bluetooth remote 2 pro",
         "小米蓝牙语音遥控器",
+        "小米蓝牙遥控器",
         "小米蓝牙遥控器2",
         "小米蓝牙遥控器2 pro"
     ];
