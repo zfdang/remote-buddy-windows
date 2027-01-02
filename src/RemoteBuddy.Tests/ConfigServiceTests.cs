@@ -1101,4 +1101,100 @@ public class ConfigServiceTests : IDisposable
             Assert.Equal(2, notifications);
         }
     }
+
+    [Fact]
+    public void Load_ToleratesRemovedOnnModelAndButtonsWithoutQuarantiningConfig()
+    {
+        string path = Path.Combine(_tempDir, "legacy-onn-config.json");
+        File.WriteAllText(path, """
+        {
+          "Version": 2,
+          "HasCompletedOnboarding": true,
+          "SelectedDeviceId": "DEV_G9",
+          "Devices": [
+            {
+              "Id": "DEV_G9",
+              "BluetoothAddress": 78427466788812,
+              "Name": "Chromecast Remote",
+              "ModelType": "GoogleG9N9N",
+              "Mappings": [
+                {
+                  "Button": "Home",
+                  "SingleClick": { "Action": "TaskView" }
+                }
+              ]
+            },
+            {
+              "Id": "DEV_ONN",
+              "BluetoothAddress": 18838586676582,
+              "Name": "TV BLE Remote",
+              "ModelType": "OnnVoiceRemote",
+              "Mappings": [
+                {
+                  "Button": "Home",
+                  "SingleClick": { "Action": "TaskView" }
+                },
+                {
+                  "Button": "DisneyPlus",
+                  "SingleClick": { "Action": "PlayPause" }
+                },
+                {
+                  "Button": "HboMax",
+                  "SingleClick": { "Action": "Mute" }
+                }
+              ],
+              "ApplicationButtonProfiles": [
+                {
+                  "ExecutablePath": "C:\\Apps\\demo.exe",
+                  "Overrides": [
+                    {
+                      "Button": "DisneyPlus",
+                      "SingleClick": { "Action": "Copy" }
+                    },
+                    {
+                      "Button": "Back",
+                      "SingleClick": { "Action": "Escape" }
+                    }
+                  ]
+                }
+              ],
+              "PreferredButtonChannels": {
+                "DisneyPlus": { "Source": "RawInput", "Model": "OnnVoiceRemote" }
+              },
+              "WheelOverrides": {
+                "HboMax": { "Action": "Copy" }
+              }
+            }
+          ]
+        }
+        """);
+
+        var service = new ConfigService(path);
+
+        Assert.True(service.Current.HasCompletedOnboarding);
+        Assert.Equal("DEV_G9", service.Current.SelectedDeviceId);
+        Assert.Empty(Directory.GetFiles(_tempDir, "legacy-onn-config.json.corrupt.*"));
+        Assert.Equal(2, service.Current.Devices.Count);
+
+        var g9 = service.Current.Devices.Single(d => d.Id == "DEV_G9");
+        Assert.Equal(RemoteModelType.GoogleG9N9N, g9.ModelType);
+
+        var legacyOnn = service.Current.Devices.Single(d => d.Id == "DEV_ONN");
+        Assert.Equal(RemoteModelType.Unknown, legacyOnn.ModelType);
+        Assert.Single(legacyOnn.Mappings);
+        Assert.Equal(RemoteButton.Home, legacyOnn.Mappings[0].Button);
+        Assert.DoesNotContain(legacyOnn.Mappings, m => m.Button == RemoteButton.None);
+
+        var demoProfile = legacyOnn.ApplicationButtonProfiles.Single(
+            p => p.ExecutablePath.EndsWith("demo.exe", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(RemoteButton.Back, Assert.Single(demoProfile.Overrides).Button);
+        Assert.Empty(legacyOnn.PreferredButtonChannels);
+        Assert.Null(legacyOnn.WheelOverrides);
+
+        Assert.True(service.Save());
+        string savedJson = File.ReadAllText(path);
+        Assert.DoesNotContain("OnnVoiceRemote", savedJson);
+        Assert.DoesNotContain("DisneyPlus", savedJson);
+        Assert.DoesNotContain("HboMax", savedJson);
+    }
 }

@@ -16,8 +16,71 @@ public class ConfigService
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
-        Converters = { new JsonStringEnumConverter() }
+        Converters =
+        {
+            new TolerantRemoteModelTypeConverter(),
+            new TolerantRemoteButtonConverter(),
+            new JsonStringEnumConverter()
+        }
     };
+
+    private sealed class TolerantRemoteModelTypeConverter : JsonConverter<RemoteModelType>
+    {
+        public override RemoteModelType Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.String)
+            {
+                string? text = reader.GetString();
+                if (!string.IsNullOrWhiteSpace(text) &&
+                    Enum.TryParse<RemoteModelType>(text, ignoreCase: true, out var parsed) &&
+                    Enum.IsDefined(parsed))
+                {
+                    return parsed;
+                }
+                return RemoteModelType.Unknown;
+            }
+
+            if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int raw))
+            {
+                var candidate = (RemoteModelType)raw;
+                return Enum.IsDefined(candidate) ? candidate : RemoteModelType.Unknown;
+            }
+
+            throw new JsonException($"Unexpected token {reader.TokenType} when parsing {nameof(RemoteModelType)}.");
+        }
+
+        public override void Write(Utf8JsonWriter writer, RemoteModelType value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value.ToString());
+    }
+
+    private sealed class TolerantRemoteButtonConverter : JsonConverter<RemoteButton>
+    {
+        public override RemoteButton Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.String)
+            {
+                string? text = reader.GetString();
+                if (!string.IsNullOrWhiteSpace(text) &&
+                    Enum.TryParse<RemoteButton>(text, ignoreCase: true, out var parsed) &&
+                    Enum.IsDefined(parsed))
+                {
+                    return parsed;
+                }
+                return RemoteButton.None;
+            }
+
+            if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int raw))
+            {
+                var candidate = (RemoteButton)raw;
+                return Enum.IsDefined(candidate) ? candidate : RemoteButton.None;
+            }
+
+            throw new JsonException($"Unexpected token {reader.TokenType} when parsing {nameof(RemoteButton)}.");
+        }
+
+        public override void Write(Utf8JsonWriter writer, RemoteButton value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value.ToString());
+    }
 
     private enum LoadOutcome
     {
@@ -473,6 +536,13 @@ public class ConfigService
                     foreach (var profile in dev.ApplicationButtonProfiles)
                     {
                         profile.Overrides ??= [];
+                        int removedOverrides = profile.Overrides.RemoveAll(ov => ov == null || ov.Button == RemoteButton.None);
+                        if (removedOverrides > 0)
+                        {
+                            AppLogger.Info(
+                                $"Pruned {removedOverrides} removed button override(s) from device {dev.Id} profile {profile.ExecutablePath}",
+                                "ConfigService");
+                        }
                         foreach (var ov in profile.Overrides)
                         {
                             ov.SingleClick?.Normalize();
@@ -502,6 +572,16 @@ public class ConfigService
                                 $"from={profile.PackageFamilyName}, to={derivedPfn}",
                                 "KeyMapping");
                             profile.PackageFamilyName = derivedPfn;
+                        }
+                    }
+                    if (dev.Mappings != null)
+                    {
+                        int removedMappings = dev.Mappings.RemoveAll(m => m == null || m.Button == RemoteButton.None);
+                        if (removedMappings > 0)
+                        {
+                            AppLogger.Info(
+                                $"Pruned {removedMappings} removed button mapping(s) from device {dev.Id}",
+                                "ConfigService");
                         }
                     }
                     if (dev.Mappings == null || dev.Mappings.Count == 0)
