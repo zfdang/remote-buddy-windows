@@ -1140,7 +1140,7 @@ public class ConfigServiceTests : IDisposable
                 },
                 {
                   "Button": "HboMax",
-                  "SingleClick": { "Action": "Mute" }
+                  "SingleClick": { "Action": "VolumeMute" }
                 }
               ],
               "ApplicationButtonProfiles": [
