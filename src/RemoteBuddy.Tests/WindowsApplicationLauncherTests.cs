@@ -694,4 +694,21 @@ public sealed class WindowsApplicationLauncherTests
         Assert.NotNull(launched);
         Assert.EndsWith("Codex.exe", launched!, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Theory]
+    [InlineData(false, (uint)ExplorerShellLauncher.TokenElevationType.Default, false)]
+    [InlineData(false, (uint)ExplorerShellLauncher.TokenElevationType.Limited, false)]
+    [InlineData(true, (uint)ExplorerShellLauncher.TokenElevationType.Default, false)]
+    [InlineData(true, (uint)ExplorerShellLauncher.TokenElevationType.Full, true)]
+    [InlineData(true, 99u, true)]
+    public void DesktopShellSplitTokenElevationCheckMatchesExpectedBehavior(
+        bool isElevated,
+        uint elevationType,
+        bool expected)
+    {
+        var state = new ExplorerShellLauncher.TokenElevationState(
+            isElevated,
+            (ExplorerShellLauncher.TokenElevationType)elevationType);
+        Assert.Equal(expected, ExplorerShellLauncher.IsDesktopShellSplitTokenElevated(state));
+    }
 }

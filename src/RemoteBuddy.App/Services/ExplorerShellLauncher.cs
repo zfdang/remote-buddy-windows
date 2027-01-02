@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Text;
 using Microsoft.Win32.SafeHandles;
+using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Localization;
 
 namespace RemoteBuddy.App.Services;
@@ -17,7 +20,22 @@ internal static class ExplorerShellLauncher
     private const int ShowNormal = 1; // SW_SHOWNORMAL
     private const uint ProcessQueryLimitedInformation = 0x1000;
     private const uint TokenQuery = 0x0008;
-    private const int TokenElevation = 20;
+    private const int TokenElevationTypeInfoClass = 18;
+    private const int TokenElevationInfoClass = 20;
+
+    internal enum TokenElevationType : uint
+    {
+        Default = 1,
+        Full = 2,
+        Limited = 3
+    }
+
+    internal readonly record struct TokenElevationState(bool IsElevated, TokenElevationType ElevationType);
+
+    // UAC split tokens are absent for built-in Administrator (FilterAdministratorToken=0)
+    // and EnableLUA=0; in those sessions Explorer's Default token is the normal desktop token.
+    internal static bool IsDesktopShellSplitTokenElevated(TokenElevationState desktopState) =>
+        desktopState.IsElevated && desktopState.ElevationType != TokenElevationType.Default;
 
     private static readonly Guid TopLevelBrowserService = new("4C96BE40-915C-11CF-99D3-00AA004AE837");
     private static readonly Guid DispatchInterface = new("00020400-0000-0000-C000-000000000046");
@@ -85,17 +103,81 @@ internal static class ExplorerShellLauncher
 
         using (token)
         {
-            if (IsElevated(token))
+            TokenElevationState desktopState = ReadTokenElevationState(token);
+            if (IsDesktopShellSplitTokenElevated(desktopState))
+            {
+                string processName = TryReadProcessBasename(process) ?? "unknown";
+                TokenElevationState? currentState = TryReadCurrentProcessElevationState();
+                AppLogger.Warn(
+                    $"Desktop Shell is elevated with a UAC split token: hwnd=0x{window.ToInt64():X} pid={processId} process={processName} " +
+                    $"desktopElevated={desktopState.IsElevated} desktopElevationType={desktopState.ElevationType} ({(uint)desktopState.ElevationType}) " +
+                    $"currentElevated={currentState?.IsElevated.ToString() ?? "unknown"} " +
+                    $"currentElevationType={(currentState is { } cs ? $"{cs.ElevationType} ({(uint)cs.ElevationType})" : "unknown")}",
+                    nameof(ExplorerShellLauncher));
                 throw new InvalidOperationException(AppLocalization.Get("Service_Explorer_Elevated"));
+            }
+
+            if (desktopState.IsElevated)
+            {
+                string processName = TryReadProcessBasename(process) ?? "unknown";
+                TokenElevationState? currentState = TryReadCurrentProcessElevationState();
+                AppLogger.Info(
+                    $"Desktop Shell runs without a UAC split token; proceeding via Explorer: hwnd=0x{window.ToInt64():X} pid={processId} process={processName} " +
+                    $"desktopElevated={desktopState.IsElevated} desktopElevationType={desktopState.ElevationType} ({(uint)desktopState.ElevationType}) " +
+                    $"currentElevated={currentState?.IsElevated.ToString() ?? "unknown"} " +
+                    $"currentElevationType={(currentState is { } cs ? $"{cs.ElevationType} ({(uint)cs.ElevationType})" : "unknown")}",
+                    nameof(ExplorerShellLauncher));
+            }
         }
     }
 
     private static bool IsElevated(SafeAccessTokenHandle token)
     {
-        if (!GetTokenInformation(token, TokenElevation, out uint elevated, sizeof(uint), out _))
+        if (!GetTokenInformation(token, TokenElevationInfoClass, out uint elevated, sizeof(uint), out _))
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "Could not check token elevation.");
 
         return elevated != 0;
+    }
+
+    private static TokenElevationState ReadTokenElevationState(SafeAccessTokenHandle token)
+    {
+        bool isElevated = IsElevated(token);
+        if (!GetTokenInformation(token, TokenElevationTypeInfoClass, out uint elevationType, sizeof(uint), out _))
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Could not check token elevation type.");
+
+        return new TokenElevationState(isElevated, (TokenElevationType)elevationType);
+    }
+
+    private static TokenElevationState? TryReadCurrentProcessElevationState()
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
+            return ReadTokenElevationState(identity.AccessToken);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? TryReadProcessBasename(SafeProcessHandle process)
+    {
+        var path = new StringBuilder(1024);
+        int length = path.Capacity;
+        bool found = QueryFullProcessImageNameW(process, 0, path, ref length);
+        if (!found && Marshal.GetLastPInvokeError() == 122)
+        {
+            path.EnsureCapacity(32768);
+            length = path.Capacity;
+            found = QueryFullProcessImageNameW(process, 0, path, ref length);
+        }
+
+        if (!found || length <= 0)
+            return null;
+
+        string fileName = Path.GetFileName(path.ToString(0, length));
+        return string.IsNullOrWhiteSpace(fileName) ? null : fileName;
     }
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -103,6 +185,10 @@ internal static class ExplorerShellLauncher
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint processId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, int flags, StringBuilder path, ref int length);
 
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
