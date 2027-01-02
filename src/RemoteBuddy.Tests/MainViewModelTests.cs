@@ -6093,4 +6093,50 @@ public class MainViewModelTests
             if (File.Exists(phrasesPath)) File.Delete(phrasesPath);
         }
     }
+
+    [Fact]
+    public async Task RunWudfHostRelocationCheckAsync_DetectsRelocatedAndExitedSharedHosts()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"rb-reloc-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var config = new ConfigService(Path.Combine(tempDir, "config.json"));
+            var bt = new TestBluetoothManager();
+            ulong addr = 0x475451786AE0;
+            Guid cid = Guid.Parse("32a636d9-4177-5400-a6b3-b34c7889acd3");
+            var targets = new (ulong Address, Guid? ContainerId)[] { (addr, cid) };
+
+            using var vm = new MainViewModel(config, bt)
+            {
+                WudfRelocationPollDelayMs = 5,
+                WudfRelocationMaxAttempts = 4
+            };
+
+            // Case 1: Shared host relocated immediately to a new PID -> triggers resync.
+            vm.TryFindWudfHostPidForTest = (_, _) => (true, 7890);
+            vm.IsWudfHostProcessAliveForTest = _ => true;
+            Assert.True(await vm.RunWudfHostRelocationCheckAsync(1056, targets, exclusiveTarget: null, "gadget_connect_timeout", isTimeout: true));
+
+            // Case 2: Shared host exited and replacement PID appears on poll #2 -> triggers resync.
+            int lookupCount = 0;
+            vm.TryFindWudfHostPidForTest = (_, _) =>
+            {
+                lookupCount++;
+                return lookupCount >= 3 ? (true, 8888) : (false, 0);
+            };
+            vm.IsWudfHostProcessAliveForTest = _ => false;
+            Assert.True(await vm.RunWudfHostRelocationCheckAsync(1056, targets, exclusiveTarget: null, "client_disconnected", isTimeout: false));
+            Assert.True(lookupCount >= 3);
+
+            // Case 3: Shared host still alive on unchanged PID -> does not trigger resync loop.
+            vm.TryFindWudfHostPidForTest = (_, _) => (true, 1056);
+            vm.IsWudfHostProcessAliveForTest = _ => true;
+            Assert.False(await vm.RunWudfHostRelocationCheckAsync(1056, targets, exclusiveTarget: null, "gadget_connect_timeout", isTimeout: true));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

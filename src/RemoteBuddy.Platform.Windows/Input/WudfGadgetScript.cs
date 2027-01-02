@@ -16,8 +16,8 @@ public static class WudfGadgetScript
     public const int InterceptProtocolVersion = 2;
     public const uint UmdfCopyIoctl = 0x80018483;
     public const int MaxInterceptLeaseMs = 5000;
-    public const int ConfigPollIntervalMs = 2000;
-    public const string ScriptBuildId = "rb-wudf-tap-9";
+    public const int ConfigPollIntervalMs = 1000;
+    public const string ScriptBuildId = "rb-wudf-tap-10";
 
     public static string BuildConfigJson(int port, string sessionToken, long reloadNonce = 0)
     {
@@ -503,59 +503,67 @@ public static class WudfGadgetScript
           }
         }
 
-        function pollRuntimeConfig() {
-          if (disposed || output !== null) return;
+        function readRuntimeConfig() {
           if (typeof File === "undefined" || typeof File.readAllText !== "function") {
             lastConfigPollError = "file_api_unavailable";
-            return;
+            return null;
           }
           const configPath = resolveConfigPath();
           if (configPath === null) {
             if (!lastConfigPollError) lastConfigPollError = "config_path_unresolved";
-            return;
+            return null;
           }
           try {
             const parsed = JSON.parse(File.readAllText(configPath));
             lastConfigPollError = "";
             const params = parsed && parsed.interaction && parsed.interaction.parameters;
-            if (!params || typeof params !== "object") return;
+            if (!params || typeof params !== "object") return null;
             const nextHost = typeof params.host === "string" && params.host.length > 0 ? params.host : "127.0.0.1";
-            if (nextHost !== "127.0.0.1") return;
+            if (nextHost !== "127.0.0.1") return null;
             const nextPort = Number(params.port);
-            if (!Number.isInteger(nextPort) || nextPort < 0 || nextPort > 65535) return;
+            if (!Number.isInteger(nextPort) || nextPort < 0 || nextPort > 65535) return null;
             const nextToken = typeof params.token === "string" ? params.token : "";
             const rawNonce = params.reload_nonce === undefined ? 0 : Number(params.reload_nonce);
             const nextNonce = Number.isInteger(rawNonce) ? rawNonce : 0;
-            if (nextPort === 0) {
-              port = 0;
-              authToken = "";
-              activeReloadNonce = nextNonce;
-              activeConfigSignature = "";
-              if (reconnectTimer !== null) {
-                clearTimeout(reconnectTimer);
-                reconnectTimer = null;
-              }
-              return;
-            }
-            const nextSig = buildConfigSignature(nextHost, nextPort, nextToken, nextNonce);
-            if (nextSig === activeConfigSignature || nextSig === disabledSignature) return;
-            host = nextHost;
-            port = nextPort;
-            authToken = nextToken;
+            return { host: nextHost, port: nextPort, token: nextToken, reloadNonce: nextNonce };
+          } catch (err) {
+            lastConfigPollError = String(err && err.message || err);
+            return null;
+          }
+        }
+
+        function pollRuntimeConfig() {
+          if (disposed || output !== null) return;
+          const next = readRuntimeConfig();
+          if (next === null) return;
+          const { host: nextHost, port: nextPort, token: nextToken, reloadNonce: nextNonce } = next;
+          if (nextPort === 0) {
+            port = 0;
+            authToken = "";
             activeReloadNonce = nextNonce;
-            activeConfigSignature = nextSig;
-            disabledSignature = "";
-            disabledByHost = false;
-            pendingConnectSource = "config_poll";
+            activeConfigSignature = "";
             if (reconnectTimer !== null) {
               clearTimeout(reconnectTimer);
               reconnectTimer = null;
             }
-            if (!connecting) {
-              connectToHub();
-            }
-          } catch (err) {
-            lastConfigPollError = String(err && err.message || err);
+            return;
+          }
+          const nextSig = buildConfigSignature(nextHost, nextPort, nextToken, nextNonce);
+          if (nextSig === activeConfigSignature || nextSig === disabledSignature) return;
+          host = nextHost;
+          port = nextPort;
+          authToken = nextToken;
+          activeReloadNonce = nextNonce;
+          activeConfigSignature = nextSig;
+          disabledSignature = "";
+          disabledByHost = false;
+          pendingConnectSource = "config_poll";
+          if (reconnectTimer !== null) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+          }
+          if (!connecting) {
+            connectToHub();
           }
         }
 
@@ -1318,6 +1326,16 @@ public static class WudfGadgetScript
               port = SCRIPT_PORT;
               authToken = SCRIPT_TOKEN;
               activeReloadNonce = RELOAD_NONCE;
+            } else {
+              // Config-driven script: prefer live .config on reload so stale Gadget parameters
+              // from initial load never override the current listener port/token.
+              const diskConfig = readRuntimeConfig();
+              if (diskConfig !== null) {
+                host = diskConfig.host;
+                port = diskConfig.port;
+                authToken = diskConfig.token;
+                activeReloadNonce = diskConfig.reloadNonce;
+              }
             }
             activeConfigSignature = buildConfigSignature(host, port, authToken, activeReloadNonce);
             pendingConnectSource = "init";
