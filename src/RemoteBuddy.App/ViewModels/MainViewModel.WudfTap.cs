@@ -7,6 +7,7 @@ using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Remotes;
+using RemoteBuddy.Core.Remotes.GoogleTVG10;
 using RemoteBuddy.Platform.Windows.Input;
 
 namespace RemoteBuddy.App.ViewModels;
@@ -619,8 +620,10 @@ public partial class MainViewModel
         if (report.Length == 0) return 0;
         return model switch
         {
-            RemoteModelType.OnnVoiceRemote =>
-                report.Length is 2 or 3 || (report.Length == 4 && report[0] == 1) ? (byte)1 : (byte)0,
+            RemoteModelType.GoogleTVG10 =>
+                GoogleTVG10Definition.IsReport2VolumeQuirk(report, out _) ? (byte)2
+                : report.Length is 2 or 3 || (report.Length == 4 && report[0] == 1) ? (byte)1
+                : (byte)0,
             RemoteModelType.G10SProBT or RemoteModelType.T1Remote =>
                 (report.Length == 9 && report[0] == 1) || report.Length == 8 ? (byte)1
                 : (report.Length is 3 or 5 && report[0] == 2) || (report.Length == 2 && report[0] != 3) ? (byte)2

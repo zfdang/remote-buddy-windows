@@ -184,7 +184,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         (RemoteModelType.GoogleG9N9N, "Onboarding_Step3_ModelShort_G9N9N", "Onboarding_Step3_PairG9N9N", false),
         (RemoteModelType.G10SProBT, "Onboarding_Step3_ModelShort_G10S", "Onboarding_Step3_PairG10S", false),
         (RemoteModelType.XiaomiRC003, "Onboarding_Step3_ModelShort_Xiaomi", "Onboarding_Step3_PairXiaomi", false),
-        (RemoteModelType.OnnVoiceRemote, "Onboarding_Step3_ModelShort_Onn", "Onboarding_Step3_PairOnn", true),
+        (RemoteModelType.GoogleTVG10, "Onboarding_Step3_ModelShort_GoogleTVG10", "Onboarding_Step3_PairGoogleTVG10", false),
         (RemoteModelType.T1Remote, "Onboarding_Step3_ModelShort_T1", "Onboarding_Step3_PairT1", false),
         (RemoteModelType.GoogleGY3LE, "Onboarding_Step3_ModelShort_GY3LE", "Onboarding_Step3_PairGY3LE", false)
     ];
@@ -1111,7 +1111,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         get
         {
             var device = SelectedDevice ?? _config.Current.Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
-            if (device != null && (device.IsOnn || device.IsG10SProBT || device.IsT1))
+            if (device != null && (device.IsG10SProBT || device.IsT1))
             {
                 return AppLocalization.Get("Onboarding_Step7_PressCue_TapToggle");
             }

@@ -34,8 +34,8 @@ public enum RemoteButton
     Settings,
     ChannelUp,
     ChannelDown,
-    DisneyPlus,
-    HboMax
+    PrimeVideo,
+    GooglePlay
 }
 
 public enum ButtonActionType

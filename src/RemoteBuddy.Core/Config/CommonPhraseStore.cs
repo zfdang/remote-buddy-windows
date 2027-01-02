@@ -85,8 +85,8 @@ public sealed class CommonPhraseStore
             ["settings"] = "builtin-7",
             ["channel_up"] = "builtin-8",
             ["channel_down"] = "builtin-9",
-            ["disney_plus"] = "builtin-10",
-            ["hbo_max"] = "builtin-11",
+            ["prime_video"] = "builtin-10",
+            ["google_play"] = "builtin-11",
             ["power"] = "builtin-11"
         };
 

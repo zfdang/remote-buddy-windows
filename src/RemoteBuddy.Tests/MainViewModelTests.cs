@@ -5330,6 +5330,10 @@ public class MainViewModelTests
             Assert.Equal((byte)1, MainViewModel.ResolveHogpReportGroup(RemoteModelType.T1Remote, kbdMenuDown));
             Assert.Equal((byte)2, MainViewModel.ResolveHogpReportGroup(RemoteModelType.T1Remote, consumerVolUp));
             Assert.Equal((byte)3, MainViewModel.ResolveHogpReportGroup(RemoteModelType.T1Remote, systemPower));
+            Assert.Equal((byte)1, MainViewModel.ResolveHogpReportGroup(RemoteModelType.GoogleTVG10, [1, 0x41, 0, 0]));
+            Assert.Equal((byte)2, MainViewModel.ResolveHogpReportGroup(RemoteModelType.GoogleTVG10, [2, 0x80, 0, 0]));
+            Assert.Equal((byte)2, MainViewModel.ResolveHogpReportGroup(RemoteModelType.GoogleTVG10, [2, 0x00, 0, 0]));
+            Assert.Equal((byte)0, MainViewModel.ResolveHogpReportGroup(RemoteModelType.GoogleTVG10, [2, 0x42, 0, 0]));
 
             // Hold Keyboard Menu (group 1), then press & release Consumer VolumeUp (group 2):
             // Consumer release must NOT prematurely release Keyboard Menu, so Menu still completes LongPress.

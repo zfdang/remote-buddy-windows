@@ -37,7 +37,7 @@ internal static class BrowserMappingDefaults
             new() { Button = RemoteButton.Up, SingleClick = new() { Action = ButtonAction.ScrollUp } },
             new() { Button = RemoteButton.Down, SingleClick = new() { Action = ButtonAction.ScrollDown } }
         ];
-        bool hasMediaKeys = model is RemoteModelType.GoogleG9N9N or RemoteModelType.OnnVoiceRemote;
+        bool hasMediaKeys = model is RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleTVG10;
         foreach (var button in new[] { RemoteButton.Left, RemoteButton.Right })
             overrides.Add(new() { Button = button, SingleClick = new() { Action = ButtonAction.DirectPassthrough } });
 
@@ -56,7 +56,7 @@ internal static class BrowserMappingDefaults
                 LongPress = new() { Action = ButtonAction.CloseWindow }
             });
         }
-        if (model == RemoteModelType.OnnVoiceRemote)
+        if (model == RemoteModelType.GoogleTVG10)
             overrides.Add(new() { Button = RemoteButton.Bookmark, SingleClick = Shortcut("Ctrl+D") });
         if (model is RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003)
         {

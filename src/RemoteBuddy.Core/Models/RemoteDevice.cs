@@ -22,7 +22,7 @@ public enum RemoteModelType
     GoogleZTKAIR57,
     T1Remote,
     G10SProBT,
-    OnnVoiceRemote
+    GoogleTVG10
 }
 
 public enum G9N9NVoiceButtonMode
@@ -549,8 +549,8 @@ public partial class RemoteDevice : ObservableObject
     public string FixedVoiceTrigger => SupportsVoiceButtonMode ? string.Empty : AppLocalization.Get(ModelType switch
     {
         RemoteModelType.XiaomiRC001 or RemoteModelType.XiaomiRC003 => "Devices_VoiceMode_HoldToTalk",
-        RemoteModelType.OnnVoiceRemote or RemoteModelType.G10SProBT or RemoteModelType.T1Remote => "Devices_VoiceToggle",
-        RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleGY3LE or RemoteModelType.GoogleZTKAIR57 => "Devices_VoiceUnknown",
+        RemoteModelType.G10SProBT or RemoteModelType.T1Remote => "Devices_VoiceToggle",
+        RemoteModelType.GoogleG9N9N or RemoteModelType.GoogleGY3LE or RemoteModelType.GoogleZTKAIR57 or RemoteModelType.GoogleTVG10 => "Devices_VoiceUnknown",
         RemoteModelType.Unknown => "Devices_VoiceUnknown",
         _ => "Devices_VoiceUnknown"
     });
@@ -570,7 +570,8 @@ public partial class RemoteDevice : ObservableObject
             AppLocalization.Get(IsSmartToggleMode ? "Devices_Topics_Google" : "Devices_Topics_GoogleHold"),
         RemoteModelType.T1Remote => AppLocalization.Get("Devices_Topics_T1"),
         RemoteModelType.G10SProBT => AppLocalization.Get("Devices_Topics_G10S"),
-        RemoteModelType.OnnVoiceRemote => AppLocalization.Get("Devices_Topics_Onn"),
+        RemoteModelType.GoogleTVG10 =>
+            AppLocalization.Get(IsSmartToggleMode ? "Devices_Topics_GoogleTVG10" : "Devices_Topics_GoogleTVG10Hold"),
         _ => string.Empty
     };
 
@@ -591,9 +592,9 @@ public partial class RemoteDevice : ObservableObject
     [JsonIgnore]
     public bool IsG10SProBT => ModelType == RemoteModelType.G10SProBT;
     [JsonIgnore]
-    public bool IsOnn => ModelType == RemoteModelType.OnnVoiceRemote;
+    public bool IsGoogleTVG10 => ModelType == RemoteModelType.GoogleTVG10;
     [JsonIgnore]
-    public bool IsXiaomi => !IsG9N9N && !IsT1 && !IsG10SProBT && !IsOnn;
+    public bool IsXiaomi => !IsG9N9N && !IsT1 && !IsG10SProBT && !IsGoogleTVG10;
 
     public bool MatchesPhysicalDevice(RemoteDevice? other)
     {
@@ -728,7 +729,7 @@ public partial class RemoteDevice : ObservableObject
         OnPropertyChanged(nameof(IsGY3LELayout));
         OnPropertyChanged(nameof(IsT1));
         OnPropertyChanged(nameof(IsG10SProBT));
-        OnPropertyChanged(nameof(IsOnn));
+        OnPropertyChanged(nameof(IsGoogleTVG10));
         OnPropertyChanged(nameof(IsXiaomi));
         OnPropertyChanged(nameof(IllustrationSource));
         OnPropertyChanged(nameof(HasDeviceIllustration));

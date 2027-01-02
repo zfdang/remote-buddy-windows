@@ -40,6 +40,7 @@ public sealed class DeviceCardTests
     [InlineData(RemoteModelType.GoogleG9N9N, null)]
     [InlineData(RemoteModelType.GoogleGY3LE, null)]
     [InlineData(RemoteModelType.GoogleZTKAIR57, null)]
+    [InlineData(RemoteModelType.GoogleTVG10, null)]
     [InlineData(RemoteModelType.G10SProBT, "Devices_VoiceToggle")]
     [InlineData(RemoteModelType.T1Remote, "Devices_VoiceToggle")]
     [InlineData(RemoteModelType.XiaomiRC001, "Devices_VoiceMode_HoldToTalk")]
@@ -58,6 +59,7 @@ public sealed class DeviceCardTests
     [InlineData(RemoteModelType.GoogleG9N9N, "Google")]
     [InlineData(RemoteModelType.GoogleZTKAIR57, "Google")]
     [InlineData(RemoteModelType.GoogleGY3LE, "Streamer")]
+    [InlineData(RemoteModelType.GoogleTVG10, "GoogleTVG10")]
     public void GoogleGuideTracksVoiceMode(RemoteModelType model, string topics)
     {
         var device = new RemoteDevice { ModelType = model };

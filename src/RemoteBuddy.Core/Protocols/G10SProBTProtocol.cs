@@ -3,6 +3,7 @@
 
 using System.Buffers.Binary;
 using RemoteBuddy.Core.Models;
+using RemoteBuddy.Core.Remotes.GoogleTVG10;
 
 namespace RemoteBuddy.Core.Protocols;
 
@@ -27,10 +28,10 @@ public static class G10SProBTProtocol
     public const byte SystemPowerDownUsage = 0x81;
 
     // BLE broadcast names vary across batches (e.g. G10, G10_REMOTE, G10S Pro BT).
-    // Accept any name containing "g10" so compatible hardware is never rejected by name.
+    // Accept any name containing "g10" except Google TV G10 reference remote names.
     public static bool IsCandidate(string? name)
     {
-        if (string.IsNullOrWhiteSpace(name)) return false;
+        if (string.IsNullOrWhiteSpace(name) || GoogleTVG10Definition.IsCandidateName(name)) return false;
         return name.Trim().Contains("g10", StringComparison.OrdinalIgnoreCase);
     }
 

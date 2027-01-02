@@ -1708,8 +1708,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     private static bool IsClickToToggleVoiceDevice(RemoteDevice device) =>
-        device.IsOnn || device.IsT1 || device.IsG10SProBT ||
-        (device.IsG9N9N && device.VoiceButtonMode == G9N9NVoiceButtonMode.SmartToggle);
+        device.IsT1 || device.IsG10SProBT ||
+        (device.SupportsVoiceButtonMode && device.VoiceButtonMode == G9N9NVoiceButtonMode.SmartToggle);
 
     private void StopHoldToTalkVoiceSessionOnForcedRelease(RemoteDevice device)
     {
