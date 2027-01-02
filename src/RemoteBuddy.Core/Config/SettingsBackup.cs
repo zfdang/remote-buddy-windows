@@ -168,6 +168,8 @@ public sealed class BackupErrorException : Exception
 public static class SettingsBackupConstants
 {
     public const int CurrentVersion = 1;
+    public const int PhrasesVersion = CurrentVersion;
+    public const int MappingsVersion = 2;
     public const int ByteLimit = 16 * 1024 * 1024;
     public const int ShareByteLimit = 60_000;
     public const string PlatformWindows = "Windows";
@@ -175,6 +177,9 @@ public static class SettingsBackupConstants
     public const string ExportWebsite = CommonPhraseStore.ExportWebsite;
     public const string ExportGithub = CommonPhraseStore.ExportGithub;
     public const string DiscussionsNewUrl = "https://github.com/zfdang/remote-buddy/discussions/new";
+
+    public static int VersionFor(BackupKind kind) =>
+        kind == BackupKind.Mappings ? MappingsVersion : PhrasesVersion;
 }
 
 public static class BackupKindExtensions
@@ -667,12 +672,7 @@ public static class SettingsBackupCodec
 
             // Check header fields before full deserialization so future schemas or cross-platform
             // payloads report specific errors instead of generic InvalidJson.
-            if (TryReadVersion(doc.RootElement, out int parsedVersion) &&
-                parsedVersion != SettingsBackupConstants.CurrentVersion)
-            {
-                throw new BackupErrorException(BackupErrorCode.UnsupportedVersion, version: parsedVersion);
-            }
-
+            // Kind is checked before version because each backup kind carries its own version.
             if (TryReadStringProperty(doc.RootElement, "kind", out string? rawKind))
             {
                 if (!BackupKindExtensions.TryParseWireValue(rawKind, out var headerKind) ||
@@ -680,6 +680,12 @@ public static class SettingsBackupCodec
                 {
                     throw new BackupErrorException(BackupErrorCode.WrongKind);
                 }
+            }
+
+            if (TryReadVersion(doc.RootElement, out int parsedVersion) &&
+                parsedVersion != SettingsBackupConstants.VersionFor(expectedKind))
+            {
+                throw new BackupErrorException(BackupErrorCode.UnsupportedVersion, version: parsedVersion);
             }
 
             if (TryReadStringProperty(doc.RootElement, "platform", out string? rawPlatform))
@@ -706,7 +712,7 @@ public static class SettingsBackupCodec
             throw new BackupErrorException(BackupErrorCode.InvalidJson, innerException: ex);
         }
 
-        if (envelope.Version != SettingsBackupConstants.CurrentVersion)
+        if (envelope.Version != SettingsBackupConstants.VersionFor(expectedKind))
         {
             throw new BackupErrorException(BackupErrorCode.UnsupportedVersion, version: envelope.Version);
         }

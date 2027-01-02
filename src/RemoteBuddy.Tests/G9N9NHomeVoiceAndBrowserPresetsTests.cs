@@ -27,6 +27,11 @@ public class G9N9NHomeVoiceAndBrowserPresetsTests
     public void G9N9NMuteDefault_ReturnKeyWithCommandReturnLongPress()
     {
         var mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N);
+        var ok = mappings.Single(m => m.Button == RemoteButton.Ok);
+        Assert.Equal(ButtonAction.OpenShortcutWheel, ok.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.ReturnKey, ok.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.Disabled, ok.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+
         var mute = mappings.Single(m => m.Button == RemoteButton.Mute);
         Assert.Equal(ButtonAction.ReturnKey, mute.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.CommandReturn, mute.GetConfiguredAction(ButtonTrigger.LongPress).Action);
@@ -35,6 +40,57 @@ public class G9N9NHomeVoiceAndBrowserPresetsTests
         var gy3le = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleGY3LE);
         Assert.Equal(ButtonAction.VolumeMute,
             gy3le.Single(m => m.Button == RemoteButton.Mute).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+    }
+
+    [Fact]
+    public void UnknownToG9N9NRefinement_ReplacesProvisionalDefaultsAndPreservesCustomizations()
+    {
+        var device = new RemoteDevice
+        {
+            Id = "unknown-g9",
+            ModelType = RemoteModelType.Unknown,
+            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.Unknown)
+        };
+        device.Mappings.Single(m => m.Button == RemoteButton.Ok)
+            .SetConfiguredAction(ButtonTrigger.DoubleClick, new ConfiguredButtonAction { Action = ButtonAction.Copy });
+
+        Assert.True(device.ApplyModelTypeChange(RemoteModelType.GoogleG9N9N));
+
+        var ok = device.Mappings.Single(m => m.Button == RemoteButton.Ok);
+        Assert.Equal(ButtonAction.OpenShortcutWheel, ok.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.ReturnKey, ok.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.Copy, ok.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+
+        var mute = device.Mappings.Single(m => m.Button == RemoteButton.Mute);
+        Assert.Equal(ButtonAction.ReturnKey, mute.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.CommandReturn, mute.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+    }
+
+    [Fact]
+    public void UnknownToG9N9NRefinement_HandlesDuplicateButtonMappingsWithoutThrowing()
+    {
+        var mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.Unknown);
+        mappings.Single(m => m.Button == RemoteButton.Ok)
+            .SetConfiguredAction(ButtonTrigger.DoubleClick, new ConfiguredButtonAction { Action = ButtonAction.Copy });
+        mappings.Add(new ButtonMapping
+        {
+            Button = RemoteButton.Ok,
+            DoubleClick = new ConfiguredButtonAction { Action = ButtonAction.Paste }
+        });
+
+        var device = new RemoteDevice
+        {
+            Id = "unknown-g9-dup",
+            ModelType = RemoteModelType.Unknown,
+            Mappings = mappings
+        };
+
+        Assert.True(device.ApplyModelTypeChange(RemoteModelType.GoogleG9N9N));
+
+        var ok = device.Mappings.Single(m => m.Button == RemoteButton.Ok);
+        Assert.Equal(ButtonAction.OpenShortcutWheel, ok.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.ReturnKey, ok.GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        Assert.Equal(ButtonAction.Copy, ok.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
     }
 
     [Theory]
@@ -53,9 +109,19 @@ public class G9N9NHomeVoiceAndBrowserPresetsTests
 
         Assert.Equal(ButtonAction.ScrollUp, profile.Overrides.Single(o => o.Button == RemoteButton.Up).SingleClick!.Action);
         Assert.Equal(ButtonAction.ScrollDown, profile.Overrides.Single(o => o.Button == RemoteButton.Down).SingleClick!.Action);
-        Assert.Equal(ButtonAction.DirectPassthrough, profile.Overrides.Single(o => o.Button == RemoteButton.Ok).SingleClick!.Action);
+        Assert.DoesNotContain(profile.Overrides, o => o.Button == RemoteButton.Ok);
         Assert.Equal(ButtonAction.DirectPassthrough, profile.Overrides.Single(o => o.Button == RemoteButton.Left).SingleClick!.Action);
         Assert.Equal(ButtonAction.DirectPassthrough, profile.Overrides.Single(o => o.Button == RemoteButton.Right).SingleClick!.Action);
+
+        var device = new RemoteDevice
+        {
+            ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+        };
+        device.SeedDefaultApplicationProfiles();
+        var resolvedOk = device.ResolveButtonMapping(RemoteButton.Ok, executablePath)!;
+        Assert.Equal(ButtonAction.OpenShortcutWheel, resolvedOk.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.ReturnKey, resolvedOk.GetEffectiveAction(ButtonTrigger.LongPress).Action);
 
         var youtube = profile.Overrides.Single(o => o.Button == RemoteButton.YouTube);
         Assert.Equal(ButtonAction.CustomShortcut, youtube.SingleClick!.Action);

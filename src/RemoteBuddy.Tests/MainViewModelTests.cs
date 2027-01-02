@@ -2172,6 +2172,182 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void ShortcutWheelOverlay_ExecutesSlotActionAndDismissesOnBackOrNonSlotButton()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"wheel-overlay-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            const ulong addr = 0x4754514C6FCC;
+            bt.ReadyAddresses.Add(addr);
+            var g9 = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings =
+                [
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.Back,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TextSnippet, Text = "leaked-back" }
+                    },
+                    new ButtonMapping
+                    {
+                        Button = RemoteButton.PlayPause,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TextSnippet, Text = "leaked-playpause" }
+                    }
+                ]
+            };
+            g9.SetWheelAction(RemoteButton.Up, new ConfiguredButtonAction { Action = ButtonAction.Copy });
+            config.Current.Devices.Add(g9);
+            config.Current.SelectedDeviceId = g9.Id;
+
+            var executed = new List<ConfiguredButtonAction>();
+            int overlayOpened = 0;
+            int overlayClosed = 0;
+            using var vm = new MainViewModel(config, bt, a => executed.Add(a))
+            {
+                CommonPhraseInserterForTest = new FakeCommonPhraseInserter()
+            };
+            vm.RequestToggleShortcutWheelOverlay += (_, _) => overlayOpened++;
+            vm.RequestCloseShortcutWheelOverlay += () => overlayClosed++;
+
+            vm.ToggleShortcutWheelOverlay(addr);
+            Assert.Equal(1, overlayOpened);
+            Assert.Equal(0, overlayClosed);
+
+            // A wheel slot runs its wheel action and closes the overlay (including the release).
+            vm.HandleDeviceButton(addr, RemoteButton.Up, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Up, false);
+            Assert.Equal(1, overlayClosed);
+            Assert.Equal(ButtonAction.Copy, Assert.Single(executed).Action);
+
+            // A non-slot button closes the overlay without executing its mapped action.
+            executed.Clear();
+            vm.ToggleShortcutWheelOverlay(addr);
+            Assert.Equal(2, overlayOpened);
+            vm.HandleDeviceButton(addr, RemoteButton.PlayPause, true);
+            vm.HandleDeviceButton(addr, RemoteButton.PlayPause, false);
+            Assert.Equal(2, overlayClosed);
+            Assert.Empty(executed);
+
+            // Back always closes the overlay.
+            vm.ToggleShortcutWheelOverlay(addr);
+            vm.HandleDeviceButton(addr, RemoteButton.Back, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Back, false);
+            Assert.Equal(3, overlayClosed);
+            Assert.Empty(executed);
+
+            // Toggling the overlay action again closes it.
+            vm.ToggleShortcutWheelOverlay(addr);
+            Assert.Equal(4, overlayOpened);
+            vm.ToggleShortcutWheelOverlay(addr);
+            Assert.Equal(4, overlayClosed);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            string phrasesPath = CommonPhraseStore.ResolveDefaultPathForConfigDirectory(path);
+            if (File.Exists(phrasesPath)) File.Delete(phrasesPath);
+        }
+    }
+
+    [Fact]
+    public void ShortcutWheelOverlay_RequiresLiveOwnerDisplayedActionAndActiveTarget()
+    {
+        var directory = Directory.CreateTempSubdirectory("rb-wheel-");
+        try
+        {
+            var config = new ConfigService(Path.Combine(directory.FullName, "settings.json"));
+            const ulong address = 0x4754514C6FCC;
+            var owner = new RemoteDevice { Id = "owner", BluetoothAddress = address, ModelType = RemoteModelType.GoogleG9N9N };
+            var other = new RemoteDevice { Id = "other", BluetoothAddress = address + 1, ModelType = RemoteModelType.T1Remote };
+            config.Current.Devices.Add(owner);
+            config.Current.Devices.Add(other);
+            config.Current.SelectedDeviceId = other.Id;
+            var target = new FakeCommonPhraseInserter();
+            var executed = new List<ConfiguredButtonAction>();
+            using var vm = new MainViewModel(config, new TestBluetoothManager(), executed.Add)
+            {
+                CommonPhraseInserterForTest = target
+            };
+            vm.ToggleShortcutWheelOverlay(address);
+            target.TargetActive = false;
+            vm.ExecuteShortcutWheelButton(RemoteButton.Up);
+            target.TargetActive = true;
+            vm.ExecuteShortcutWheelButton(RemoteButton.Up);
+            Assert.Empty(executed);
+
+            vm.ToggleShortcutWheelOverlay(address);
+            owner.SetWheelAction(RemoteButton.Up, new ConfiguredButtonAction { Action = ButtonAction.Copy });
+            vm.ExecuteShortcutWheelButton(RemoteButton.Up);
+            Assert.Empty(executed);
+
+            vm.ToggleShortcutWheelOverlay(address);
+            vm.ExecuteShortcutWheelButton(other.BluetoothAddress, RemoteButton.Up);
+            vm.ExecuteShortcutWheelButton(RemoteButton.Up);
+            Assert.Equal(ButtonAction.Copy, Assert.Single(executed).Action);
+
+            vm.ToggleShortcutWheelOverlay(address);
+            config.Current.Devices.Remove(owner);
+            vm.ExecuteShortcutWheelButton(RemoteButton.Up);
+            vm.ToggleShortcutWheelOverlay(address);
+            vm.ExecuteShortcutWheelButton(RemoteButton.Up);
+            Assert.Single(executed);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CloseShortcutWheelOverlay_WhenAlreadyClosed_DoesNotClearCommonPhraseTarget()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"wheel-target-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
+            const ulong addr = 0x4754514C6FCC;
+            bt.ReadyAddresses.Add(addr);
+            var g9 = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(g9);
+            config.Current.SelectedDeviceId = g9.Id;
+
+            var inserter = new FakeCommonPhraseInserter();
+            using var vm = new MainViewModel(config, bt)
+            {
+                CommonPhraseInserterForTest = inserter
+            };
+
+            vm.ToggleCommonPhraseOverlay(addr);
+            nint capturedTarget = vm.CommonPhraseTargetWindowHandle;
+            Assert.NotEqual(0, capturedTarget);
+
+            // A stale close callback from the inactive shortcut wheel overlay must not wipe the active phrase target.
+            vm.CloseShortcutWheelOverlay();
+            Assert.Equal(capturedTarget, vm.CommonPhraseTargetWindowHandle);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            string phrasesPath = CommonPhraseStore.ResolveDefaultPathForConfigDirectory(path);
+            if (File.Exists(phrasesPath)) File.Delete(phrasesPath);
+        }
+    }
+
+    [Fact]
     public void CommonPhraseOverlay_MultiLinePhrase_InsertsFullTextWithoutSplittingEnter()
     {
         string path = Path.Combine(Path.GetTempPath(), $"phrase-multiline-{Guid.NewGuid():N}.json");
@@ -5821,5 +5997,100 @@ public class MainViewModelTests
         pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Back, true, MainViewModel.InputSource.WudfTap);
         pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Back, false, MainViewModel.InputSource.WudfTap);
         Assert.Equal([ButtonAction.Escape], pair.Actions);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Apps\notes.exe")]
+    [InlineData(@"C:\Program Files\Google\Chrome\Application\chrome.exe")]
+    [InlineData(@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")]
+    public void G9N9N_OkWheelCenterAndHoldsWorkGloballyAndInBrowsers(string foregroundExe)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-g9-wheel-e2e-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            const ulong addr = 0x4754514C6FCC;
+            var g9 = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            g9.SeedDefaultApplicationProfiles();
+            config.Current.Devices.Add(g9);
+            config.Current.SelectedDeviceId = g9.Id;
+
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = addr };
+            bt.ReadyAddresses.Add(addr);
+            var clock = new ControlledClock();
+            var usb = new FakeUsbKeyboardSender();
+            var openedUrls = new List<string?>();
+            int overlayOpened = 0;
+            int overlayClosed = 0;
+            var fg = new ForegroundApplication(100, foregroundExe, null, 0x2001);
+
+            // Run as non-admin so mapped shortcuts use the synchronous SendInput fake.
+            // With admin + a ready USB/IP keyboard, DispatchUnifiedShortcutClick dispatches
+            // via Task.Run(SendUsbIpShortcutAsync), racing with these synchronous assertions.
+            using var vm = new MainViewModel(config, bt)
+            {
+                IsAdministratorForTest = () => false,
+                SendShortcutClickForTest = usb.SendClick,
+                ScheduleButtonGestureForTest = clock.Schedule,
+                CaptureForegroundApplicationForTest = () => fg,
+                CommonPhraseInserterForTest = new FakeCommonPhraseInserter(),
+                OpenUrlForTest = (url, _) =>
+                {
+                    openedUrls.Add(url);
+                    return true;
+                }
+            };
+            vm.RequestToggleShortcutWheelOverlay += (_, _) => overlayOpened++;
+            vm.RequestCloseShortcutWheelOverlay += () => overlayClosed++;
+
+            // Tap OK twice: first tap opens the wheel, second tap runs center OK URL once and consumes release.
+            vm.HandleDeviceButton(addr, RemoteButton.Ok, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Ok, false);
+            clock.AdvanceTo(500);
+            Assert.Equal(1, overlayOpened);
+            Assert.Equal(0, overlayClosed);
+            Assert.Empty(openedUrls);
+
+            vm.HandleDeviceButton(addr, RemoteButton.Ok, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Ok, false);
+            clock.AdvanceTo(1000);
+            Assert.Equal(1, overlayOpened);
+            Assert.Equal(1, overlayClosed);
+            Assert.Equal([ShortcutWheel.DefaultCenterUrl], openedUrls);
+            Assert.Empty(usb.ClickCalls);
+
+            // Hold OK sends Enter without opening the wheel.
+            vm.HandleDeviceButton(addr, RemoteButton.Ok, true);
+            clock.AdvanceTo(2000);
+            vm.HandleDeviceButton(addr, RemoteButton.Ok, false);
+            clock.AdvanceTo(2500);
+            Assert.Equal(1, overlayOpened);
+            Assert.Equal(["Enter"], usb.ClickCalls);
+
+            // Tap Mute sends Enter; hold Mute sends Ctrl+Enter.
+            usb.ClickCalls.Clear();
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, false);
+            clock.AdvanceTo(3000);
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, true);
+            clock.AdvanceTo(4000);
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, false);
+            clock.AdvanceTo(4500);
+            Assert.Equal(["Enter", "Ctrl+Enter"], usb.ClickCalls);
+            Assert.Equal(1, overlayOpened);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            string phrasesPath = CommonPhraseStore.ResolveDefaultPathForConfigDirectory(path);
+            if (File.Exists(phrasesPath)) File.Delete(phrasesPath);
+        }
     }
 }

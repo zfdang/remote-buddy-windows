@@ -38,8 +38,6 @@ internal static class BrowserMappingDefaults
             new() { Button = RemoteButton.Down, SingleClick = new() { Action = ButtonAction.ScrollDown } }
         ];
         bool hasMediaKeys = model is RemoteModelType.GoogleG9N9N or RemoteModelType.OnnVoiceRemote;
-        if (hasMediaKeys)
-            overrides.Add(new() { Button = RemoteButton.Ok, SingleClick = new() { Action = ButtonAction.DirectPassthrough } });
         foreach (var button in new[] { RemoteButton.Left, RemoteButton.Right })
             overrides.Add(new() { Button = button, SingleClick = new() { Action = ButtonAction.DirectPassthrough } });
 

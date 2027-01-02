@@ -11,7 +11,7 @@ if (-not (Test-Path $SourceDir)) {
     throw "Source asset directory not found: $SourceDir"
 }
 
-foreach ($asset in @("AppIcon.png", "ChromecastG9N9NPhoto.png", "T1RemoteIllustration.png", "BuddyRemoteIllustration.png")) {
+foreach ($asset in @("AppIcon.png", "ChromecastG9N9NPhoto.png", "T1RemoteIllustration.png", "XiaomiRemoteIllustration.png")) {
     $srcPath = Join-Path $SourceDir $asset
     if (-not (Test-Path $srcPath)) {
         throw "Required source asset not found: $srcPath"
@@ -21,7 +21,7 @@ foreach ($asset in @("AppIcon.png", "ChromecastG9N9NPhoto.png", "T1RemoteIllustr
 Copy-Item (Join-Path $SourceDir "AppIcon.png") (Join-Path $destDir "app.png") -Force
 Copy-Item (Join-Path $SourceDir "ChromecastG9N9NPhoto.png") (Join-Path $destDir "ChromecastG9N9NPhoto.png") -Force
 Copy-Item (Join-Path $SourceDir "T1RemoteIllustration.png") (Join-Path $destDir "T1RemoteIllustration.png") -Force
-Copy-Item (Join-Path $SourceDir "BuddyRemoteIllustration.png") (Join-Path $destDir "BuddyRemoteIllustration.png") -Force
+Copy-Item (Join-Path $SourceDir "XiaomiRemoteIllustration.png") (Join-Path $destDir "XiaomiRemoteIllustration.png") -Force
 
 Add-Type -AssemblyName System.Drawing
 

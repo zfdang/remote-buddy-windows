@@ -52,9 +52,10 @@ public class MappingDeviceTests
         Assert.Equal(ButtonAction.PreviousTrack, g9n9n.Single(m => m.Button == RemoteButton.YouTube).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.NextTrack, g9n9n.Single(m => m.Button == RemoteButton.Netflix).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.PlayPause, g9n9n.Single(m => m.Button == RemoteButton.Input).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.OpenShortcutWheel, g9n9n.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.ReturnKey, g9n9n.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.LongPress).Action);
         Assert.Equal(ButtonAction.ReturnKey, g9n9n.Single(m => m.Button == RemoteButton.Mute).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.CommandReturn, g9n9n.Single(m => m.Button == RemoteButton.Mute).GetConfiguredAction(ButtonTrigger.LongPress).Action);
-        Assert.Equal(ButtonAction.CommandReturn, g9n9n.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.LongPress).Action);
         Assert.Equal(ButtonAction.DeleteLine, g9n9n.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
         var gy3le = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleGY3LE);
@@ -85,7 +86,8 @@ public class MappingDeviceTests
             RemoteButton.Power, RemoteButton.VolumeUp, RemoteButton.VolumeDown
         ];
         Assert.Equal(expected.Order().ToArray(), repeatButtons);
-        Assert.Equal(ButtonAction.CommandReturn, mappings.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        var expectedOkLongPress = model == RemoteModelType.GoogleG9N9N ? ButtonAction.ReturnKey : ButtonAction.CommandReturn;
+        Assert.Equal(expectedOkLongPress, mappings.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.LongPress).Action);
         Assert.Equal(ButtonAction.DeleteLine, mappings.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
     }
 
@@ -510,6 +512,208 @@ public class MappingDeviceTests
             vm.SelectCategory(ButtonActionCategory.BasicKeys);
             Assert.False(vm.ShowPhraseActionRow);
             Assert.True(vm.ShowGenericActionGrid);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void MappingViewModel_ShortcutWheelEditor_EditsSlotsAndKeepsBrowserUsable()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-wheel-editor-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                Name = "G9N9N",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+
+            var vm = new MappingViewModel(config);
+            vm.OpenShortcutWheelEditor();
+
+            Assert.True(vm.IsEditorOpen);
+            Assert.True(vm.IsShortcutWheelEditing);
+            Assert.True(vm.ShowShortcutWheelEditor);
+            Assert.False(vm.ShowDetailHeader);
+            Assert.Equal(RemoteButton.Up, vm.EditingWheelButton);
+            Assert.Equal(ShortcutWheel.Buttons(dev.ModelType), vm.WheelButtons);
+            Assert.Equal(ButtonAction.VolumeUp, vm.EditingConfiguredAction.Action);
+            Assert.Contains(AppLocalization.Get("Wheel_VolumeUp"), vm.RestoreSummary);
+            Assert.DoesNotContain("Vol+", vm.RestoreSummary);
+            Assert.True(vm.ShowBrowser);
+            Assert.False(vm.ShowDisabled);
+
+            // Bottom-left wheel slot RestoreSummary matches wheel label ("Common Phrases" / "常用语").
+            vm.OpenShortcutWheelSlot(RemoteButton.YouTube);
+            Assert.Contains(AppLocalization.Get("Mapping_EditPhrases"), vm.RestoreSummary);
+            Assert.DoesNotContain(AppLocalization.Get("Action_OpenCommonPhrases"), vm.RestoreSummary);
+            vm.OpenShortcutWheelSlot(RemoteButton.Up);
+
+            // Selecting an action persists a wheel override on the device.
+            vm.SelectAction(ButtonAction.Copy);
+            Assert.Equal(ButtonAction.Copy, dev.GetWheelAction(RemoteButton.Up).Action);
+            Assert.NotNull(dev.WheelOverrides);
+            Assert.Equal(ButtonAction.Copy, vm.GetConfiguredAction(RemoteButton.Up, ButtonTrigger.SingleClick).Action);
+
+            // The wheel's own action and passthrough cannot be assigned to a slot.
+            vm.SelectAction(ButtonAction.OpenShortcutWheel);
+            Assert.Equal(ButtonAction.Copy, dev.GetWheelAction(RemoteButton.Up).Action);
+
+            // Switching slots selects the matching section but leaves the browser visible.
+            vm.OpenShortcutWheelSlot(RemoteButton.Mute);
+            Assert.Equal(RemoteButton.Mute, vm.EditingWheelButton);
+            Assert.Equal(ButtonAction.AppSwitcher, vm.EditingConfiguredAction.Action);
+
+            // Center OK is editable, shows Shortcut Wheel in FormSummary, stays usable when cleared from Links, and restores to its default URL.
+            vm.OpenShortcutWheelSlot(RemoteButton.Ok);
+            Assert.Equal(RemoteButton.Ok, vm.EditingWheelButton);
+            Assert.Equal(ButtonAction.OpenUrl, vm.EditingConfiguredAction.Action);
+            Assert.Equal(ShortcutWheel.DefaultCenterUrl, vm.EditingConfiguredAction.Url);
+            Assert.Equal(ButtonActionCategory.Links, vm.SelectedCategory);
+            Assert.True(vm.ShowOpenUrlEditor);
+            vm.UrlInput = "https://example.com/";
+            Assert.Contains(AppLocalization.Get("Wheel_Title"), vm.FormSummary);
+            Assert.DoesNotContain(AppLocalization.Get("Trigger_Single"), vm.FormSummary);
+            vm.CancelForm();
+            vm.ClearEditingAction();
+            Assert.Equal(ButtonAction.Disabled, dev.GetWheelAction(RemoteButton.Ok).Action);
+            Assert.Equal(ButtonActionCategory.BasicKeys, vm.SelectedCategory);
+            Assert.True(vm.ShowGenericActionGrid);
+            Assert.True(vm.ShowBrowser);
+            Assert.False(vm.ShowOpenUrlEditor);
+            Assert.True(vm.CanRestoreEditingDefault);
+            vm.RestoreDefaultAction();
+            Assert.Equal(ButtonAction.OpenUrl, dev.GetWheelAction(RemoteButton.Ok).Action);
+            Assert.Equal(ShortcutWheel.DefaultCenterUrl, dev.GetWheelAction(RemoteButton.Ok).Url);
+            vm.SelectAction(ButtonAction.Paste);
+            Assert.Equal(ButtonAction.Paste, dev.GetWheelAction(RemoteButton.Ok).Action);
+            vm.ClearEditingAction();
+            Assert.Equal(ButtonAction.Disabled, dev.GetWheelAction(RemoteButton.Ok).Action);
+            Assert.True(vm.CanRestoreEditingDefault);
+            vm.RestoreDefaultAction();
+            Assert.Equal(ButtonAction.OpenUrl, dev.GetWheelAction(RemoteButton.Ok).Action);
+            Assert.Equal(ShortcutWheel.DefaultCenterUrl, dev.GetWheelAction(RemoteButton.Ok).Url);
+            Assert.Single(dev.WheelOverrides!);
+
+            // Clearing a ring slot to Disabled keeps the action browser available.
+            vm.OpenShortcutWheelSlot(RemoteButton.Mute);
+            vm.ClearEditingAction();
+            Assert.Equal(ButtonAction.Disabled, dev.GetWheelAction(RemoteButton.Mute).Action);
+            Assert.False(vm.ShowDisabled);
+            Assert.True(vm.ShowBrowser);
+
+            // Restoring the default removes the override instead of persisting it.
+            Assert.True(vm.CanRestoreEditingDefault);
+            vm.RestoreDefaultAction();
+            Assert.Equal(ButtonAction.AppSwitcher, dev.GetWheelAction(RemoteButton.Mute).Action);
+            Assert.Single(dev.WheelOverrides!);
+
+            // The wheel's own action is hidden in the Common Phrases row while editing the wheel.
+            vm.SelectCategory(ButtonActionCategory.CommonPhrases);
+            Assert.False(vm.HasPhraseWheelOption);
+
+            vm.CloseEditor();
+            Assert.False(vm.IsShortcutWheelEditing);
+            Assert.False(vm.IsEditorOpen);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void WheelDraftChecksLiveSlotAndPromptsOnceWhenLeaving()
+    {
+        var directory = Directory.CreateTempSubdirectory("rb-wheel-edit-");
+        try
+        {
+            var config = new ConfigService(Path.Combine(directory.FullName, "settings.json"));
+            var dev = new RemoteDevice
+            {
+                Id = "g9", Name = "G9N9N", ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+            var vm = new MappingViewModel(config);
+            vm.OpenShortcutWheelEditor();
+            vm.SelectAction(ButtonAction.OpenUrl);
+            vm.UrlInput = "https://example.org/";
+            Assert.True(vm.CanApplyForm);
+            dev.SetWheelAction(RemoteButton.Up, new ConfiguredButtonAction { Action = ButtonAction.Copy });
+            Assert.False(vm.CanApplyForm);
+            vm.ApplyForm();
+            Assert.Equal(ButtonAction.Copy, dev.GetWheelAction(RemoteButton.Up).Action);
+            Assert.True(vm.HasFieldChanges);
+
+            int prompts = 0;
+            vm.ConfirmDiscard = () => ++prompts == 1;
+            vm.OpenShortcutWheelSlot(RemoteButton.Down);
+            Assert.Equal(1, prompts);
+            Assert.Equal(RemoteButton.Down, vm.EditingWheelButton);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void MappingViewModel_ShortcutWheelEditor_DeleteOtherCustomAppPreservesUnsavedDraft()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-wheel-app-draft-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var appA = new CustomApplicationProfile
+            {
+                Id = "app-a",
+                DisplayName = "App A",
+                ExecutablePath = @"C:\Apps\AppA.exe"
+            };
+            var appB = new CustomApplicationProfile
+            {
+                Id = "app-b",
+                DisplayName = "App B",
+                ExecutablePath = @"C:\Apps\AppB.exe"
+            };
+            config.Current.CustomApplications.Add(appA);
+            config.Current.CustomApplications.Add(appB);
+
+            var dev = new RemoteDevice
+            {
+                Id = "g9",
+                Name = "G9N9N",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            config.Current.Devices.Add(dev);
+            config.Current.SelectedDeviceId = dev.Id;
+
+            var vm = new MappingViewModel(config);
+            vm.SetCustomApplicationInstalledResolverForTest(_ => true);
+            vm.OpenShortcutWheelEditor();
+            vm.SelectAction(ButtonAction.OpenCustomApplication);
+            vm.SelectCustomApplication(appB.Id);
+
+            Assert.True(vm.ShowFormFooter);
+            Assert.Equal(appB.Id, vm.EditingConfiguredAction.ApplicationProfileId);
+
+            vm.DeleteCustomApplication(appA.Id);
+
+            Assert.True(vm.IsShortcutWheelEditing);
+            Assert.True(vm.ShowFormFooter);
+            Assert.Equal(ButtonAction.OpenCustomApplication, vm.EditingConfiguredAction.Action);
+            Assert.Equal(appB.Id, vm.EditingConfiguredAction.ApplicationProfileId);
         }
         finally
         {

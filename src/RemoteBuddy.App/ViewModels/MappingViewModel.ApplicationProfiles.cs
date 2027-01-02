@@ -230,6 +230,20 @@ public partial class MappingViewModel
             : $"{profile.ExecutablePath}\nPackageFamilyName: {profile.PackageFamilyName}";
     partial void OnSelectedApplicationScopeChanged(MappingApplicationScope? value)
     {
+        if (IsShortcutWheelEditing && value?.Profile != null)
+        {
+            // The shortcut wheel is global to the remote; an application scope cannot be selected while editing it.
+            _refreshingApplicationScopes = true;
+            try
+            {
+                SelectedApplicationScope = ApplicationScopes.FirstOrDefault();
+            }
+            finally
+            {
+                _refreshingApplicationScopes = false;
+            }
+            return;
+        }
         if (!_refreshingApplicationScopes)
         {
             _edit = null;

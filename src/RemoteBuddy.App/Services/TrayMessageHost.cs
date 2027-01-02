@@ -165,9 +165,11 @@ internal sealed class TrayMessageHost : IDisposable
     private System.Drawing.Icon? _recordingTrayIcon;
     private bool _trayIconCreated;
     private CommonPhraseOverlayWindow? _commonPhraseOverlayWindow;
+    private ShortcutWheelOverlayWindow? _shortcutWheelOverlayWindow;
     private ActionFeedbackWindow? _actionFeedbackWindow;
     private TrayContextMenuWindow? _trayContextMenuWindow;
     private long _commonPhraseOverlayRequest;
+    private long _shortcutWheelOverlayRequest;
     private int _showMainWindowPending;
     private int _contextMenuPending;
     private volatile bool _disposed;
@@ -178,6 +180,7 @@ internal sealed class TrayMessageHost : IDisposable
     public bool HasTransientWindowsOpen =>
         _actionFeedbackWindow != null ||
         _commonPhraseOverlayWindow != null ||
+        _shortcutWheelOverlayWindow != null ||
         _trayContextMenuWindow != null;
 
     public TrayMessageHost(
@@ -250,6 +253,8 @@ internal sealed class TrayMessageHost : IDisposable
 
         _viewModel.RequestToggleCommonPhraseOverlay += OnRequestToggleCommonPhraseOverlay;
         _viewModel.RequestCloseCommonPhraseOverlay += OnRequestCloseCommonPhraseOverlay;
+        _viewModel.RequestToggleShortcutWheelOverlay += OnRequestToggleShortcutWheelOverlay;
+        _viewModel.RequestCloseShortcutWheelOverlay += OnRequestCloseShortcutWheelOverlay;
         _viewModel.RequestActivateMainWindow += _onShowMainWindow;
         _viewModel.PropertyChanged += OnTrayStateChanged;
         _viewModel.ActionFeedbackCenter.PresentationChanged += OnActionFeedbackPresentationChanged;
@@ -447,6 +452,60 @@ internal sealed class TrayMessageHost : IDisposable
             if (request != Volatile.Read(ref _commonPhraseOverlayRequest)) return;
             var window = _commonPhraseOverlayWindow;
             _commonPhraseOverlayWindow = null;
+            window?.Close();
+        }
+
+        if (_dispatcher.CheckAccess()) CloseOverlay();
+        else if (!_dispatcher.HasShutdownStarted) _dispatcher.BeginInvoke(CloseOverlay);
+    }
+
+    private void OnRequestToggleShortcutWheelOverlay(RemoteModelType? model, IReadOnlyDictionary<RemoteButton, string> labels)
+    {
+        if (_disposed) return;
+        long request = Interlocked.Increment(ref _shortcutWheelOverlayRequest);
+        void ShowOverlay()
+        {
+            if (_disposed || request != Volatile.Read(ref _shortcutWheelOverlayRequest)) return;
+            nint targetHwnd = _viewModel.CommonPhraseTargetWindowHandle;
+            if (targetHwnd == 0) return;
+            if (_shortcutWheelOverlayWindow == null)
+            {
+                _ensureUiThemeApplied();
+                var overlay = new ShortcutWheelOverlayWindow(
+                    model,
+                    labels,
+                    targetHwnd,
+                    button => _viewModel.ExecuteShortcutWheelButton(button),
+                    () => _viewModel.CloseShortcutWheelOverlay());
+                overlay.Closed += (_, _) =>
+                {
+                    if (ReferenceEquals(_shortcutWheelOverlayWindow, overlay))
+                    {
+                        _shortcutWheelOverlayWindow = null;
+                    }
+                    if (!_disposed) _onTransientWindowClosed();
+                };
+                _shortcutWheelOverlayWindow = overlay;
+            }
+            else
+            {
+                _shortcutWheelOverlayWindow.BindContent(model, labels, targetHwnd);
+            }
+            _shortcutWheelOverlayWindow.Show();
+        }
+
+        if (_dispatcher.CheckAccess()) ShowOverlay();
+        else if (!_dispatcher.HasShutdownStarted) _dispatcher.BeginInvoke(ShowOverlay);
+    }
+
+    private void OnRequestCloseShortcutWheelOverlay()
+    {
+        long request = Interlocked.Increment(ref _shortcutWheelOverlayRequest);
+        void CloseOverlay()
+        {
+            if (request != Volatile.Read(ref _shortcutWheelOverlayRequest)) return;
+            var window = _shortcutWheelOverlayWindow;
+            _shortcutWheelOverlayWindow = null;
             window?.Close();
         }
 
@@ -688,6 +747,8 @@ internal sealed class TrayMessageHost : IDisposable
         _viewModel.PropertyChanged -= OnTrayStateChanged;
         _viewModel.RequestToggleCommonPhraseOverlay -= OnRequestToggleCommonPhraseOverlay;
         _viewModel.RequestCloseCommonPhraseOverlay -= OnRequestCloseCommonPhraseOverlay;
+        _viewModel.RequestToggleShortcutWheelOverlay -= OnRequestToggleShortcutWheelOverlay;
+        _viewModel.RequestCloseShortcutWheelOverlay -= OnRequestCloseShortcutWheelOverlay;
         _viewModel.RequestActivateMainWindow -= _onShowMainWindow;
 
         CloseTrayContextMenu();
@@ -697,6 +758,9 @@ internal sealed class TrayMessageHost : IDisposable
 
         try { _commonPhraseOverlayWindow?.Close(); } catch { }
         _commonPhraseOverlayWindow = null;
+
+        try { _shortcutWheelOverlayWindow?.Close(); } catch { }
+        _shortcutWheelOverlayWindow = null;
 
         if (_trayIconCreated)
         {

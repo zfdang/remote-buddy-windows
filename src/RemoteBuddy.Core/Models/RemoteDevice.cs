@@ -743,6 +743,95 @@ public partial class RemoteDevice : ObservableObject
     public List<string> SeededDefaultApplicationProfiles { get; set; } = [];
 
     /// <summary>
+    /// Per-remote shortcut wheel overrides keyed by <see cref="RemoteButton"/> name.
+    /// Only entries that differ from <see cref="ShortcutWheel.Defaults"/> are stored.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, ConfiguredButtonAction>? WheelOverrides { get; set; }
+
+    [JsonIgnore]
+    public IReadOnlyDictionary<RemoteButton, ConfiguredButtonAction> WheelActions
+    {
+        get
+        {
+            var actions = ShortcutWheel.Defaults(ModelType);
+            if (WheelOverrides is { Count: > 0 } overrides)
+            {
+                foreach (var button in actions.Keys.ToArray())
+                {
+                    if (overrides.TryGetValue(button.ToString(), out var value) &&
+                        value != null && ShortcutWheel.Allows(value.Action))
+                    {
+                        actions[button] = value.Clone();
+                    }
+                }
+            }
+            return actions;
+        }
+    }
+
+    public ConfiguredButtonAction GetWheelAction(RemoteButton button)
+    {
+        var defaults = ShortcutWheel.Defaults(ModelType);
+        if (!defaults.TryGetValue(button, out var fallback))
+            return ConfiguredButtonAction.Disabled;
+
+        if (WheelOverrides is { Count: > 0 } overrides &&
+            overrides.TryGetValue(button.ToString(), out var value) &&
+            value != null && ShortcutWheel.Allows(value.Action))
+        {
+            return value.Clone();
+        }
+        return fallback.Clone();
+    }
+
+    public bool SetWheelAction(RemoteButton button, ConfiguredButtonAction value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var defaults = ShortcutWheel.Defaults(ModelType);
+        if (!defaults.TryGetValue(button, out var defaultAction)) return false;
+        if (!ShortcutWheel.Allows(value.Action)) return false;
+
+        var normalized = value.Clone();
+        normalized.Normalize();
+        if (!ShortcutWheel.Allows(normalized.Action)) return false;
+
+        var overrides = WheelOverrides != null
+            ? new Dictionary<string, ConfiguredButtonAction>(WheelOverrides, StringComparer.Ordinal)
+            : new Dictionary<string, ConfiguredButtonAction>(StringComparer.Ordinal);
+        if (normalized.Equals(defaultAction))
+            overrides.Remove(button.ToString());
+        else
+            overrides[button.ToString()] = normalized;
+
+        WheelOverrides = overrides.Count == 0 ? null : overrides;
+        return true;
+    }
+
+    public void NormalizeWheelOverrides()
+    {
+        if (WheelOverrides == null) return;
+        if (WheelOverrides.Count == 0)
+        {
+            WheelOverrides = null;
+            return;
+        }
+
+        var defaults = ShortcutWheel.Defaults(ModelType);
+        var normalized = new Dictionary<string, ConfiguredButtonAction>(StringComparer.Ordinal);
+        foreach (var button in defaults.Keys)
+        {
+            if (!WheelOverrides.TryGetValue(button.ToString(), out var value) ||
+                value == null || !ShortcutWheel.Allows(value.Action)) continue;
+            var copy = value.Clone();
+            copy.Normalize();
+            if (copy.Equals(defaults[button])) continue;
+            normalized[button.ToString()] = copy;
+        }
+        WheelOverrides = normalized.Count == 0 ? null : normalized;
+    }
+
+    /// <summary>
     /// Seeds built-in per-application shortcuts once per device, skipping buttons
     /// the user has customized and never replacing an existing application profile.
     /// </summary>
@@ -768,11 +857,6 @@ public partial class RemoteDevice : ObservableObject
             })
             .Select(mapping => mapping.Button)
             .ToHashSet();
-
-        // Onn can spare OK for Space only while Mute still provides Return and Send.
-        if (IsOnn && (customizedButtons.Contains(RemoteButton.Mute) ||
-                      Mappings?.Any(mapping => mapping.Button == RemoteButton.Mute) != true))
-            customizedButtons.Add(RemoteButton.Ok);
 
         bool changed = false;
         foreach (var defaultProfile in defaults)
@@ -880,6 +964,7 @@ public partial class RemoteDevice : ObservableObject
         targetDefinition.MigrateApplicationProfileOverridesOnRefinement(previousModel, ApplicationButtonProfiles);
 
         ModelType = targetModel;
+        NormalizeWheelOverrides();
         return true;
     }
 
@@ -1017,6 +1102,11 @@ public class AppConfig
                     count += CountMatchingActions(ov, profileId);
                 }
             }
+
+            foreach (var wheelAction in (device.WheelOverrides ?? []).Values)
+            {
+                if (IsActiveCustomAppReference(wheelAction, profileId)) count++;
+            }
         }
         return count;
     }
@@ -1070,6 +1160,30 @@ public class AppConfig
                     }
                 }
                 appProfile.Overrides = remaining;
+            }
+
+            if (device.WheelOverrides is { Count: > 0 } wheelOverrides)
+            {
+                var defaults = ShortcutWheel.Defaults(device.ModelType);
+                foreach (var button in wheelOverrides.Keys.ToArray())
+                {
+                    var action = wheelOverrides[button];
+                    if (action == null) continue;
+                    if (ClearActionReference(action, profileId))
+                    {
+                        cleanedAny = true;
+                    }
+                    if (Enum.TryParse<RemoteButton>(button, out var parsedButton) &&
+                        defaults.TryGetValue(parsedButton, out var defaultAction) &&
+                        action.Equals(defaultAction))
+                    {
+                        wheelOverrides.Remove(button);
+                    }
+                }
+                if (wheelOverrides.Count == 0)
+                {
+                    device.WheelOverrides = null;
+                }
             }
         }
 

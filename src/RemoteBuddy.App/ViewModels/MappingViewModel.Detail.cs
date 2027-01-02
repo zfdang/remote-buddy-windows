@@ -39,11 +39,12 @@ public partial class MappingViewModel
     public bool CanUseRepeat => ShowLongPressHoldRepeatOption && EditingSingleClick is { } single &&
         ButtonActionCatalog.CanRepeatOnHold(single);
     public string RepeatTip => AppLocalization.Get(CanUseRepeat ? "Mapping_HoldRepeatHelp" : "Mapping_RepeatNeedsClick");
-    public bool ShowDisabled => !_browsing && IsEditingDisabled;
-    public bool ShowRepeat => !_browsing && ShowLongPressHoldRepeatOption && IsHoldRepeatSelected;
-    public bool ShowPassthrough => !_browsing && EditingConfiguredAction.Action == ButtonAction.DirectPassthrough &&
+    public bool ShowDisabled => !_browsing && !IsShortcutWheelEditing && IsEditingDisabled;
+    public bool ShowRepeat => !_browsing && !IsShortcutWheelEditing && ShowLongPressHoldRepeatOption && IsHoldRepeatSelected;
+    public bool ShowPassthrough => !_browsing && !IsShortcutWheelEditing && EditingConfiguredAction.Action == ButtonAction.DirectPassthrough &&
         CanUsePassthrough;
-    public bool ShowBrowser => IsEditorOpen && ShowCategoryGrid && !ShowDisabled && !ShowPassthrough && !ShowRepeat;
+    public bool ShowBrowser => IsEditorOpen && ShowCategoryGrid &&
+        (IsShortcutWheelEditing || (!ShowDisabled && !ShowPassthrough && !ShowRepeat));
     public bool ShowParameters => !Searching;
     public bool NoResults => Searching && VisibleActionOptions.Count == 0;
 
@@ -116,16 +117,27 @@ public partial class MappingViewModel
         {
             if (EditingButton is not { } key || EditingTrigger is not { } trigger || SelectedDevice == null) return "";
             var fallback = FallbackAction(SelectedDevice, key, trigger);
-            return RestoreEditingActionLabel + " · " + ButtonActionCatalog.FormatActionSummary(
-                key, trigger, fallback, ConfiguredButtonAction.Disabled, ResolveCustomApplicationName,
-                voiceModes: _config.Current.VoiceInputModes);
+            string summary = IsShortcutWheelEditing
+                ? ShortcutWheel.FormatLabel(key, fallback, ResolveCustomApplicationName,
+                    SelectedDevice.ModelType, _config.Current.VoiceInputModes)
+                : ButtonActionCatalog.FormatActionSummary(
+                    key, trigger, fallback, ConfiguredButtonAction.Disabled, ResolveCustomApplicationName,
+                    voiceModes: _config.Current.VoiceInputModes);
+            return RestoreEditingActionLabel + " · " + summary;
         }
     }
 
-    private ConfiguredButtonAction FallbackAction(RemoteDevice device, RemoteButton key, ButtonTrigger trigger) =>
-        IsApplicationMapping
+    private ConfiguredButtonAction FallbackAction(RemoteDevice device, RemoteButton key, ButtonTrigger trigger)
+    {
+        if (IsShortcutWheelEditing)
+        {
+            var defaults = ShortcutWheel.Defaults(device.ModelType);
+            return defaults.TryGetValue(key, out var wheelDefault) ? wheelDefault : ConfiguredButtonAction.Disabled;
+        }
+        return IsApplicationMapping
             ? device.ResolveButtonMapping(key, null)?.GetConfiguredAction(trigger) ?? ConfiguredButtonAction.Disabled
             : RemoteDevice.GetDefaultAction(device.ModelType, key, trigger);
+    }
 
     public IEnumerable<CategoryFilterItemViewModel> ActionCategories =>
         VisibleCategories.Where(c => c.Category != ButtonActionCategory.DirectPassthrough);
@@ -207,6 +219,8 @@ public partial class MappingViewModel
         OnPropertyChanged(nameof(PhraseSnippetOption));
         OnPropertyChanged(nameof(HasPhraseOpenOption));
         OnPropertyChanged(nameof(HasPhraseSnippetOption));
+        OnPropertyChanged(nameof(PhraseWheelOption));
+        OnPropertyChanged(nameof(HasPhraseWheelOption));
     }
 
     private void ResetBrowser()
@@ -233,5 +247,7 @@ public partial class MappingViewModel
         OnPropertyChanged(nameof(ShowDisabled));
         OnPropertyChanged(nameof(ShowPassthrough));
         OnPropertyChanged(nameof(ShowRepeat));
+        OnPropertyChanged(nameof(ShowShortcutWheelEditor));
+        OnPropertyChanged(nameof(ShowDetailHeader));
     }
 }

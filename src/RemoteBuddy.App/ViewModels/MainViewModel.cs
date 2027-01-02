@@ -86,6 +86,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal Func<string, bool> SendVoiceShortcutUpForTest { get; set; } = NativeInputSender.SendShortcutUp;
     internal Func<string, bool> SendVoiceShortcutClickForTest { get; set; } = NativeInputSender.SendShortcutClick;
     internal Func<MediaCommand, bool> SendMediaForTest { get; set; } = NativeInputSender.SendMedia;
+    internal Func<string?, Action<string>?, bool> OpenUrlForTest { get; set; } = WindowsApplicationLauncher.OpenUrl;
     internal Func<ushort, bool, bool> SendDirectPassthroughKeyForTest { get; set; } = NativeInputSender.SendKey;
     internal Func<bool> RestartAsAdministratorForTest { get; set; } = BluetoothAdapterHelper.RestartAppAsAdministrator;
     internal Func<Guid, bool> ResumeOnboardingAsAdministrator { get; set; } = id => BluetoothAdapterHelper.RestartAppAsAdministrator(id);
@@ -109,6 +110,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly CommonPhraseRouting _commonPhraseRouting = new();
     private bool _isCommonPhraseOverlayOpen;
     private CommonPhraseTarget? _commonPhraseTarget;
+    private sealed record WheelSession(ulong Address, string DeviceId, RemoteModelType Model,
+        IReadOnlyDictionary<RemoteButton, ConfiguredButtonAction> Actions);
+    private WheelSession? _wheelSession;
     internal ICommonPhraseInserter CommonPhraseInserterForTest { get; set; } = new WindowsCommonPhraseInserter();
     internal nint CommonPhraseTargetWindowHandle => _commonPhraseTarget?.WindowHandle ?? 0;
     private readonly HashSet<ulong> _readyAddresses = new();
@@ -194,7 +198,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         string phraseSource = GetPhraseRoutingSource(address);
         if (string.Equals(_commonPhraseRouting.Owner, phraseSource, StringComparison.Ordinal))
         {
-            CloseCommonPhraseOverlay();
+            CloseAllOverlays();
         }
         _commonPhraseRouting.Reset(phraseSource);
     }
@@ -377,6 +381,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public event Action<object?>? RequestOpenNewRemoteProbe;
     public event Action<RemoteModelType?, CommonPhraseStore>? RequestToggleCommonPhraseOverlay;
     public event Action? RequestCloseCommonPhraseOverlay;
+    public event Action<RemoteModelType?, IReadOnlyDictionary<RemoteButton, string>>? RequestToggleShortcutWheelOverlay;
+    public event Action? RequestCloseShortcutWheelOverlay;
     public event Action? RequestActivateMainWindow;
 
     public MainViewModel(ConfigService configService, IBluetoothManager bluetoothManager)
@@ -963,7 +969,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 IsVoiceActive = false;
                 CurrentAudioLevel = 0;
                 ReleaseHeldVoiceShortcut();
-                CloseCommonPhraseOverlay();
+                CloseAllOverlays();
                 ApplyPendingVoiceInputModeChange();
                 IntegrationsVm.RefreshBusyState();
             }
@@ -1070,7 +1076,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (_activeVoiceSession != null)
             {
                 ReleaseHeldVoiceShortcut();
-                CloseCommonPhraseOverlay();
+                CloseAllOverlays();
             }
 
             var currentConfig = GetEffectiveInputToolConfig();
@@ -1507,11 +1513,26 @@ public partial class MainViewModel : ObservableObject, IDisposable
             switch (decision.Action)
             {
                 case CommonPhraseRoutingAction.Insert:
-                    InsertCommonPhrase(decision.Button);
+                    if (_wheelSession != null)
+                    {
+                        ExecuteShortcutWheelButton(address, decision.Button);
+                    }
+                    else
+                    {
+                        InsertCommonPhrase(decision.Button);
+                    }
                     return;
                 case CommonPhraseRoutingAction.Close:
-                    AppLogger.Info($"Common phrase overlay dismissed by button={decision.Button}, addr=0x{address:X12}, source={source}", "MainViewModel");
-                    CloseCommonPhraseOverlay();
+                    if (_wheelSession != null)
+                    {
+                        AppLogger.Info($"Shortcut wheel overlay dismissed by button={decision.Button}, addr=0x{address:X12}, source={source}", "MainViewModel");
+                        CloseShortcutWheelOverlay();
+                    }
+                    else
+                    {
+                        AppLogger.Info($"Common phrase overlay dismissed by button={decision.Button}, addr=0x{address:X12}, source={source}", "MainViewModel");
+                        CloseCommonPhraseOverlay();
+                    }
                     return;
                 case CommonPhraseRoutingAction.Consumed:
                     return;
@@ -1777,7 +1798,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IsVoiceActive = false;
         MappingVm.IsVoiceActive = false;
         CurrentAudioLevel = 0f;
-        CloseCommonPhraseOverlay();
+        CloseAllOverlays();
 
         // Pure reset: never emit a ClickToToggle stop click (which would flip an out-of-phase
         // third-party voice tool back ON). Still release any physically held HoldToTalk shortcut.
@@ -2646,6 +2667,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 LogDispatch("open common phrases", true, reportSuccess: false);
                 break;
 
+            case ButtonAction.OpenShortcutWheel:
+                ToggleShortcutWheelOverlay(address);
+                LogDispatch("open shortcut wheel", true, reportSuccess: false);
+                break;
+
             case ButtonAction.TextSnippet:
                 if (string.IsNullOrEmpty(assignment.Text))
                 {
@@ -2658,7 +2684,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 break;
 
             case ButtonAction.OpenUrl:
-                LogDispatch("open url", WindowsApplicationLauncher.OpenUrl(assignment.Url, ReportLauncherFailure));
+                LogDispatch("open url", OpenUrlForTest(assignment.Url, ReportLauncherFailure));
                 break;
 
             case ButtonAction.OpenCustomApplication:
@@ -3109,6 +3135,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        CloseShortcutWheelOverlay();
+
         var target = CommonPhraseInserterForTest.CaptureTarget();
         if (target == null)
         {
@@ -3134,11 +3162,117 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void CloseCommonPhraseOverlay()
     {
-        _commonPhraseTarget = null;
         if (!_isCommonPhraseOverlayOpen) return;
+        _commonPhraseTarget = null;
         _isCommonPhraseOverlayOpen = false;
         _commonPhraseRouting.Close();
         RequestCloseCommonPhraseOverlay?.Invoke();
+    }
+
+    private void CloseAllOverlays()
+    {
+        CloseCommonPhraseOverlay();
+        CloseShortcutWheelOverlay();
+    }
+
+    internal void ToggleShortcutWheelOverlay(ulong address)
+    {
+        string source = GetPhraseRoutingSource(address);
+        if (_wheelSession?.Address == address)
+        {
+            CloseShortcutWheelOverlay();
+            return;
+        }
+
+        CloseCommonPhraseOverlay();
+
+        var target = CommonPhraseInserterForTest.CaptureTarget();
+        if (target == null)
+        {
+            CloseShortcutWheelOverlay();
+            AppLogger.Info($"Shortcut wheel overlay skipped: no external foreground target (addr=0x{address:X12})", "MainViewModel");
+            return;
+        }
+
+        var dev = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address);
+        if (dev == null)
+        {
+            CloseShortcutWheelOverlay();
+            return;
+        }
+        var buttons = ShortcutWheel.Buttons(dev.ModelType);
+        if (buttons.Count == 0)
+        {
+            CloseShortcutWheelOverlay();
+            return;
+        }
+
+        _commonPhraseTarget = target;
+        var session = new WheelSession(address, dev.Id, dev.ModelType, dev.WheelActions);
+        var labels = BuildShortcutWheelLabels(session);
+        _commonPhraseRouting.Open(source, buttons);
+        _wheelSession = session;
+        RequestToggleShortcutWheelOverlay?.Invoke(dev.ModelType, labels);
+    }
+
+    public void CloseShortcutWheelOverlay()
+    {
+        if (_wheelSession == null) return;
+        _commonPhraseTarget = null;
+        _wheelSession = null;
+        _commonPhraseRouting.Close();
+        RequestCloseShortcutWheelOverlay?.Invoke();
+    }
+
+    private IReadOnlyDictionary<RemoteButton, string> BuildShortcutWheelLabels(WheelSession session)
+    {
+        var labels = new Dictionary<RemoteButton, string>();
+        foreach (var (button, action) in session.Actions)
+        {
+            labels[button] = ShortcutWheel.FormatLabel(
+                button,
+                action,
+                ResolveCustomApplicationDisplayName,
+                session.Model,
+                _configService.Current.VoiceInputModes);
+        }
+        return labels;
+    }
+
+    private string? ResolveCustomApplicationDisplayName(string? profileId)
+    {
+        if (string.IsNullOrWhiteSpace(profileId)) return null;
+        return _configService.Current.CustomApplications
+            .FirstOrDefault(a => string.Equals(a.Id, profileId, StringComparison.Ordinal))
+            ?.DisplayName;
+    }
+
+    internal void ExecuteShortcutWheelButton(RemoteButton button)
+    {
+        if (_wheelSession is { } session) ExecuteShortcutWheelButton(session.Address, button);
+    }
+
+    internal void ExecuteShortcutWheelButton(ulong address, RemoteButton button)
+    {
+        if (_wheelSession is not { } session || session.Address != address) return;
+        var target = _commonPhraseTarget;
+        CloseShortcutWheelOverlay();
+        if (!session.Actions.TryGetValue(button, out var action) ||
+            action.Action == ButtonAction.Disabled || !ShortcutWheel.Allows(action.Action)) return;
+
+        // Foreground notifications are queued. Validate at dispatch time even for mouse clicks.
+        var device = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == address);
+        if (device == null || device.Id != session.DeviceId || device.ModelType != session.Model ||
+            !action.Equals(device.GetWheelAction(button)) ||
+            target == null || !CommonPhraseInserterForTest.IsTargetActive(target))
+        {
+            AppLogger.Info($"Shortcut wheel selection cancelled: device, action or target changed, button={button}, addr=0x{address:X12}", "MainViewModel");
+            return;
+        }
+        if (_executeMappingOverride != null)
+            _executeMappingOverride(action);
+        else
+            ExecuteButtonAction(address, button, action);
     }
 
     public void InsertCommonPhrase(RemoteButton button)
@@ -3282,7 +3416,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         CancelPendingVoiceModeChange();
         ReleaseHeldVoiceShortcut();
-        CloseCommonPhraseOverlay();
+        CloseAllOverlays();
         IntegrationsVm.Dispose();
         _usbKeyboardDriver.Dispose();
         ClearObservedButtonSources();

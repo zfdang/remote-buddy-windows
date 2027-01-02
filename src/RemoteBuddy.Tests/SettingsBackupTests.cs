@@ -595,8 +595,8 @@ public sealed class SettingsBackupTests : IDisposable
         Assert.Equal(BackupErrorCode.WrongPlatform, wrongPlatform.Code);
         Assert.Equal("macOS", wrongPlatform.ActualPlatform);
 
-        // Unsupported version
-        string v99Json = Encoding.UTF8.GetString(rc001Bytes).Replace("\"version\": 1", "\"version\": 99");
+        // Unsupported version (mappings backups are v2 since the shortcut wheel was added)
+        string v99Json = Encoding.UTF8.GetString(rc001Bytes).Replace("\"version\": 2", "\"version\": 99");
         var wrongVersion = Assert.Throws<BackupErrorException>(() =>
             SettingsBackupCodec.Decode(Encoding.UTF8.GetBytes(v99Json), BackupKind.Mappings, RemoteModelType.XiaomiRC001));
         Assert.Equal(BackupErrorCode.UnsupportedVersion, wrongVersion.Code);

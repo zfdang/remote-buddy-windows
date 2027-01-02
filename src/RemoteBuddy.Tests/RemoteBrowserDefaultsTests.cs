@@ -42,7 +42,9 @@ public class RemoteBrowserDefaultsTests
             Assert.Equal(ButtonAction.DirectPassthrough, Resolve(RemoteButton.Right).Action);
             if (model == RemoteModelType.OnnVoiceRemote)
             {
-                Assert.Equal(ButtonAction.DirectPassthrough, Resolve(RemoteButton.Ok).Action);
+                Assert.DoesNotContain(profile.Overrides, m => m.Button == RemoteButton.Ok);
+                Assert.Equal(ButtonAction.ReturnKey, Resolve(RemoteButton.Ok).Action);
+                Assert.Equal(ButtonAction.CommandReturn, Resolve(RemoteButton.Ok, ButtonTrigger.LongPress).Action);
                 Assert.Equal(ButtonAction.ReturnKey, Resolve(RemoteButton.Mute).Action);
                 Assert.Equal(ButtonAction.CommandReturn, Resolve(RemoteButton.Mute, ButtonTrigger.LongPress).Action);
                 Assert.Equal("Ctrl+D", Resolve(RemoteButton.Bookmark).Shortcut);
@@ -85,5 +87,39 @@ public class RemoteBrowserDefaultsTests
         Assert.True(device.SeedDefaultApplicationProfiles());
         Assert.Equal(2, device.ApplicationButtonProfiles.Count);
         Assert.All(device.ApplicationButtonProfiles, p => Assert.DoesNotContain(p.Overrides, m => m.Button == RemoteButton.Ok));
+    }
+
+    [Fact]
+    public void AllKnownModelsLeaveOkUnassignedInBrowserPresetsAndFollowGlobalEdits()
+    {
+        foreach (var model in Enum.GetValues<RemoteModelType>().Where(m => m != RemoteModelType.Unknown))
+        {
+            var device = new RemoteDevice { ModelType = model, Mappings = RemoteDevice.CreateDefaultMappings(model) };
+            device.SeedDefaultApplicationProfiles();
+            foreach (var profile in device.ApplicationButtonProfiles)
+            {
+                Assert.DoesNotContain(profile.Overrides, m => m.Button == RemoteButton.Ok);
+            }
+        }
+
+        var g9 = new RemoteDevice
+        {
+            ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+        };
+        g9.SeedDefaultApplicationProfiles();
+        g9.Mappings.Single(m => m.Button == RemoteButton.Ok).SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Copy };
+        const string chromePath = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
+        const string edgePath = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+        Assert.Equal(ButtonAction.Copy, g9.ResolveButtonMapping(RemoteButton.Ok, chromePath)!.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.Copy, g9.ResolveButtonMapping(RemoteButton.Ok, edgePath)!.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
+
+        g9.ApplicationButtonProfiles.Single(p => p.Preset == PresetApplication.Chrome).Overrides.Add(new ButtonMapping
+        {
+            Button = RemoteButton.Ok,
+            SingleClick = ConfiguredButtonAction.DirectPassthrough
+        });
+        Assert.Equal(ButtonAction.DirectPassthrough, g9.ResolveButtonMapping(RemoteButton.Ok, chromePath)!.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.Copy, g9.ResolveButtonMapping(RemoteButton.Ok, edgePath)!.GetEffectiveAction(ButtonTrigger.SingleClick).Action);
     }
 }

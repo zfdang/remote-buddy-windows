@@ -458,6 +458,7 @@ public class ConfigService
                         dev.ApplicationButtonProfiles = [];
                         dev.SeededDefaultApplicationProfiles = [];
                         dev.PreferredButtonChannels = [];
+                        dev.WheelOverrides = null;
                     }
                     parsed.Version = AppConfig.CurrentVersion;
                     upgraded = true;
@@ -514,6 +515,7 @@ public class ConfigService
                             mapping.MigrateLegacyIfNeeded();
                         }
                     }
+                    dev.NormalizeWheelOverrides();
                     if (dev.SeedDefaultApplicationProfiles())
                     {
                         seeded = true;
@@ -631,6 +633,7 @@ public class ConfigService
                     dev.CustomName = existing.CustomName;
                 }
                 dev.ContainerId ??= existing.ContainerId;
+                dev.WheelOverrides ??= existing.WheelOverrides;
                 result[existingIndex] = dev;
             }
             else
@@ -644,6 +647,7 @@ public class ConfigService
                     existing.CustomName = dev.CustomName;
                 }
                 existing.ContainerId ??= dev.ContainerId;
+                existing.WheelOverrides ??= dev.WheelOverrides;
             }
         }
 
@@ -706,6 +710,13 @@ public class ConfigService
                 existing.Mappings = device.Mappings is { Count: > 0 }
                     ? device.Mappings
                     : RemoteDevice.CreateDefaultMappings(existing.ModelType);
+            }
+            if (existing.WheelOverrides == null && device.WheelOverrides != null)
+            {
+                existing.WheelOverrides = device.WheelOverrides.ToDictionary(
+                    pair => pair.Key,
+                    pair => pair.Value.Clone(),
+                    StringComparer.Ordinal);
             }
 
             config.Devices.RemoveAll(d => !ReferenceEquals(d, existing) && d.MatchesPhysicalDevice(device));
@@ -1110,6 +1121,12 @@ public class ConfigService
         SeededDefaultApplicationProfiles = [.. (d.SeededDefaultApplicationProfiles ?? [])],
         Mappings = (d.Mappings ?? [])
             .Select(m => m.Clone())
-            .ToList()
+            .ToList(),
+        WheelOverrides = d.WheelOverrides == null
+            ? null
+            : d.WheelOverrides.ToDictionary(
+                pair => pair.Key,
+                pair => pair.Value.Clone(),
+                StringComparer.Ordinal)
     };
 }

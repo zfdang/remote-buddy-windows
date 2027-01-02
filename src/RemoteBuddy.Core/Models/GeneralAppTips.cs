@@ -34,6 +34,21 @@ public static class GeneralAppTips
             "General_Tip_PerAppMapping_Summary",
             "per-app-mapping"),
         new GeneralAppTip(
+            "shortcut_wheel",
+            "General_Tip_ShortcutWheel_Title",
+            "General_Tip_ShortcutWheel_Summary",
+            "shortcut-wheel"),
+        new GeneralAppTip(
+            "scroll_target",
+            "General_Tip_ScrollTarget_Title",
+            "General_Tip_ScrollTarget_Summary",
+            "scroll-target"),
+        new GeneralAppTip(
+            "browser_presets",
+            "General_Tip_BrowserPresets_Title",
+            "General_Tip_BrowserPresets_Summary",
+            "per-app-mapping"),
+        new GeneralAppTip(
             "direct_passthrough",
             "General_Tip_DirectPassthrough_Title",
             "General_Tip_DirectPassthrough_Summary",
