@@ -338,6 +338,7 @@ public partial class App : Application
         }
 
         _mainViewModel.ShowVoiceShortcutStartupNotice();
+        _mainViewModel.PrepareStartupVoiceToolIfNeeded();
         _ = _mainViewModel.AboutVm.CheckForUpdateReminderAsync();
         AppLogger.Info("Application startup sequence completed successfully", "App");
     }
