@@ -109,8 +109,8 @@ public sealed class MappingScopeBackup
     public List<MappingBindingBackup> Bindings { get; set; } = [];
 
     /// <summary>
-    /// Shortcut wheel slot actions. Only present on the global ("*") scope in mappings
-    /// backup v2; application scopes must not carry a wheel.
+    /// Shortcut wheel slot actions (eight outer ring slots plus center OK). Only present
+    /// on the global ("*") scope in mappings backup v2; application scopes must not carry a wheel.
     /// </summary>
     [JsonPropertyName("wheel")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

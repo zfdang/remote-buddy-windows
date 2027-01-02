@@ -52,9 +52,10 @@ public class MappingDeviceTests
         Assert.Equal(ButtonAction.PreviousTrack, g9n9n.Single(m => m.Button == RemoteButton.YouTube).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.NextTrack, g9n9n.Single(m => m.Button == RemoteButton.Netflix).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.PlayPause, g9n9n.Single(m => m.Button == RemoteButton.Input).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.OpenShortcutWheel, g9n9n.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.ReturnKey, g9n9n.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.LongPress).Action);
         Assert.Equal(ButtonAction.ReturnKey, g9n9n.Single(m => m.Button == RemoteButton.Mute).GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.CommandReturn, g9n9n.Single(m => m.Button == RemoteButton.Mute).GetConfiguredAction(ButtonTrigger.LongPress).Action);
-        Assert.Equal(ButtonAction.CommandReturn, g9n9n.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.LongPress).Action);
         Assert.Equal(ButtonAction.DeleteLine, g9n9n.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
 
         var gy3le = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleGY3LE);
@@ -85,7 +86,8 @@ public class MappingDeviceTests
             RemoteButton.Power, RemoteButton.VolumeUp, RemoteButton.VolumeDown
         ];
         Assert.Equal(expected.Order().ToArray(), repeatButtons);
-        Assert.Equal(ButtonAction.CommandReturn, mappings.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.LongPress).Action);
+        var expectedOkLongPress = model == RemoteModelType.GoogleG9N9N ? ButtonAction.ReturnKey : ButtonAction.CommandReturn;
+        Assert.Equal(expectedOkLongPress, mappings.Single(m => m.Button == RemoteButton.Ok).GetConfiguredAction(ButtonTrigger.LongPress).Action);
         Assert.Equal(ButtonAction.DeleteLine, mappings.Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.LongPress).Action);
     }
 
@@ -543,7 +545,7 @@ public class MappingDeviceTests
             Assert.False(vm.ShowDetailHeader);
             Assert.Equal(RemoteButton.Up, vm.EditingWheelButton);
             Assert.Equal(ShortcutWheel.Buttons(dev.ModelType), vm.WheelButtons);
-            Assert.Equal(ButtonAction.SystemSearch, vm.EditingConfiguredAction.Action);
+            Assert.Equal(ButtonAction.VolumeUp, vm.EditingConfiguredAction.Action);
             Assert.True(vm.ShowBrowser);
             Assert.False(vm.ShowDisabled);
 
@@ -560,9 +562,25 @@ public class MappingDeviceTests
             // Switching slots selects the matching section but leaves the browser visible.
             vm.OpenShortcutWheelSlot(RemoteButton.Mute);
             Assert.Equal(RemoteButton.Mute, vm.EditingWheelButton);
-            Assert.Equal(ButtonAction.VolumeMute, vm.EditingConfiguredAction.Action);
+            Assert.Equal(ButtonAction.AppSwitcher, vm.EditingConfiguredAction.Action);
 
-            // Clearing a slot to Disabled keeps the action browser available.
+            // Center OK is editable, clearable, and restores to its default URL.
+            vm.OpenShortcutWheelSlot(RemoteButton.Ok);
+            Assert.Equal(RemoteButton.Ok, vm.EditingWheelButton);
+            Assert.Equal(ButtonAction.OpenUrl, vm.EditingConfiguredAction.Action);
+            Assert.Equal(ShortcutWheel.DefaultCenterUrl, vm.EditingConfiguredAction.Url);
+            vm.SelectAction(ButtonAction.Paste);
+            Assert.Equal(ButtonAction.Paste, dev.GetWheelAction(RemoteButton.Ok).Action);
+            vm.ClearEditingAction();
+            Assert.Equal(ButtonAction.Disabled, dev.GetWheelAction(RemoteButton.Ok).Action);
+            Assert.True(vm.CanRestoreEditingDefault);
+            vm.RestoreDefaultAction();
+            Assert.Equal(ButtonAction.OpenUrl, dev.GetWheelAction(RemoteButton.Ok).Action);
+            Assert.Equal(ShortcutWheel.DefaultCenterUrl, dev.GetWheelAction(RemoteButton.Ok).Url);
+            Assert.Single(dev.WheelOverrides!);
+
+            // Clearing a ring slot to Disabled keeps the action browser available.
+            vm.OpenShortcutWheelSlot(RemoteButton.Mute);
             vm.ClearEditingAction();
             Assert.Equal(ButtonAction.Disabled, dev.GetWheelAction(RemoteButton.Mute).Action);
             Assert.False(vm.ShowDisabled);
@@ -571,7 +589,7 @@ public class MappingDeviceTests
             // Restoring the default removes the override instead of persisting it.
             Assert.True(vm.CanRestoreEditingDefault);
             vm.RestoreDefaultAction();
-            Assert.Equal(ButtonAction.VolumeMute, dev.GetWheelAction(RemoteButton.Mute).Action);
+            Assert.Equal(ButtonAction.AppSwitcher, dev.GetWheelAction(RemoteButton.Mute).Action);
             Assert.Single(dev.WheelOverrides!);
 
             // The wheel's own action is hidden in the Common Phrases row while editing the wheel.

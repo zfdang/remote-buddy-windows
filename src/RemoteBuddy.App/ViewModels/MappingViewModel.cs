@@ -492,13 +492,10 @@ public partial class MappingViewModel : ObservableObject
             if (SelectedDevice is not { } device) return labels;
             foreach (var (button, action) in device.WheelActions)
             {
-                labels[button] = ButtonActionCatalog.FormatActionSummary(
+                labels[button] = ShortcutWheel.FormatLabel(
                     button,
-                    ButtonTrigger.SingleClick,
-                    action,
                     action,
                     ResolveCustomApplicationName,
-                    detailed: false,
                     device.ModelType,
                     _config.Current.VoiceInputModes);
             }

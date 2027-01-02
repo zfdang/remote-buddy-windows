@@ -5998,4 +5998,96 @@ public class MainViewModelTests
         pair.Vm.HandleDeviceButton(TwoHogpRemotes.First, RemoteButton.Back, false, MainViewModel.InputSource.WudfTap);
         Assert.Equal([ButtonAction.Escape], pair.Actions);
     }
+
+    [Theory]
+    [InlineData(@"C:\Apps\notes.exe")]
+    [InlineData(@"C:\Program Files\Google\Chrome\Application\chrome.exe")]
+    [InlineData(@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")]
+    public void G9N9N_OkWheelCenterAndHoldsWorkGloballyAndInBrowsers(string foregroundExe)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-g9-wheel-e2e-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            const ulong addr = 0x4754514C6FCC;
+            var g9 = new RemoteDevice
+            {
+                Id = "g9",
+                BluetoothAddress = addr,
+                Name = "Chromecast Remote",
+                ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+            };
+            g9.SeedDefaultApplicationProfiles();
+            config.Current.Devices.Add(g9);
+            config.Current.SelectedDeviceId = g9.Id;
+
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = addr };
+            bt.ReadyAddresses.Add(addr);
+            var clock = new ControlledClock();
+            var usb = new FakeUsbKeyboardSender();
+            var openedUrls = new List<string?>();
+            int overlayOpened = 0;
+            int overlayClosed = 0;
+            var fg = new ForegroundApplication(100, foregroundExe, null, 0x2001);
+
+            using var vm = new MainViewModel(config, bt)
+            {
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = usb,
+                ScheduleButtonGestureForTest = clock.Schedule,
+                CaptureForegroundApplicationForTest = () => fg,
+                CommonPhraseInserterForTest = new FakeCommonPhraseInserter(),
+                OpenUrlForTest = (url, _) =>
+                {
+                    openedUrls.Add(url);
+                    return true;
+                }
+            };
+            vm.RequestToggleShortcutWheelOverlay += (_, _) => overlayOpened++;
+            vm.RequestCloseShortcutWheelOverlay += () => overlayClosed++;
+
+            // Tap OK twice: first tap opens the wheel, second tap runs center OK URL once and consumes release.
+            vm.HandleDeviceButton(addr, RemoteButton.Ok, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Ok, false);
+            clock.AdvanceTo(500);
+            Assert.Equal(1, overlayOpened);
+            Assert.Equal(0, overlayClosed);
+            Assert.Empty(openedUrls);
+
+            vm.HandleDeviceButton(addr, RemoteButton.Ok, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Ok, false);
+            clock.AdvanceTo(1000);
+            Assert.Equal(1, overlayOpened);
+            Assert.Equal(1, overlayClosed);
+            Assert.Equal([ShortcutWheel.DefaultCenterUrl], openedUrls);
+            Assert.Empty(usb.ClickCalls);
+
+            // Hold OK sends Enter without opening the wheel.
+            vm.HandleDeviceButton(addr, RemoteButton.Ok, true);
+            clock.AdvanceTo(2000);
+            vm.HandleDeviceButton(addr, RemoteButton.Ok, false);
+            clock.AdvanceTo(2500);
+            Assert.Equal(1, overlayOpened);
+            Assert.Equal(["Enter"], usb.ClickCalls);
+
+            // Tap Mute sends Enter; hold Mute sends Ctrl+Enter.
+            usb.ClickCalls.Clear();
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, false);
+            clock.AdvanceTo(3000);
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, true);
+            clock.AdvanceTo(4000);
+            vm.HandleDeviceButton(addr, RemoteButton.Mute, false);
+            clock.AdvanceTo(4500);
+            Assert.Equal(["Enter", "Ctrl+Enter"], usb.ClickCalls);
+            Assert.Equal(1, overlayOpened);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            string phrasesPath = CommonPhraseStore.ResolveDefaultPathForConfigDirectory(path);
+            if (File.Exists(phrasesPath)) File.Delete(phrasesPath);
+        }
+    }
 }

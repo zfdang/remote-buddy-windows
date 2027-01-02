@@ -86,6 +86,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal Func<string, bool> SendVoiceShortcutUpForTest { get; set; } = NativeInputSender.SendShortcutUp;
     internal Func<string, bool> SendVoiceShortcutClickForTest { get; set; } = NativeInputSender.SendShortcutClick;
     internal Func<MediaCommand, bool> SendMediaForTest { get; set; } = NativeInputSender.SendMedia;
+    internal Func<string?, Action<string>?, bool> OpenUrlForTest { get; set; } = WindowsApplicationLauncher.OpenUrl;
     internal Func<ushort, bool, bool> SendDirectPassthroughKeyForTest { get; set; } = NativeInputSender.SendKey;
     internal Func<bool> RestartAsAdministratorForTest { get; set; } = BluetoothAdapterHelper.RestartAppAsAdministrator;
     internal Func<Guid, bool> ResumeOnboardingAsAdministrator { get; set; } = id => BluetoothAdapterHelper.RestartAppAsAdministrator(id);
@@ -2683,7 +2684,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 break;
 
             case ButtonAction.OpenUrl:
-                LogDispatch("open url", WindowsApplicationLauncher.OpenUrl(assignment.Url, ReportLauncherFailure));
+                LogDispatch("open url", OpenUrlForTest(assignment.Url, ReportLauncherFailure));
                 break;
 
             case ButtonAction.OpenCustomApplication:
@@ -3228,13 +3229,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var labels = new Dictionary<RemoteButton, string>();
         foreach (var (button, action) in session.Actions)
         {
-            labels[button] = ButtonActionCatalog.FormatActionSummary(
+            labels[button] = ShortcutWheel.FormatLabel(
                 button,
-                ButtonTrigger.SingleClick,
-                action,
                 action,
                 ResolveCustomApplicationDisplayName,
-                detailed: false,
                 session.Model,
                 _configService.Current.VoiceInputModes);
         }

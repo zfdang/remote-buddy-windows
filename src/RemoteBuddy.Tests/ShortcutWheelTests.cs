@@ -25,16 +25,21 @@ public sealed class ShortcutWheelTests : IDisposable
     }
 
     [Fact]
-    public void Buttons_EveryModelHasEightDistinctSlotsWithBackupKeys()
+    public void Buttons_EveryModelHasNineDistinctSlotsWithBackupKeys()
     {
         foreach (RemoteModelType model in Enum.GetValues<RemoteModelType>())
         {
+            var ring = ShortcutWheel.RingButtons(model);
+            Assert.Equal(8, ring.Count);
+            Assert.DoesNotContain(RemoteButton.Ok, ring);
+
             var buttons = ShortcutWheel.Buttons(model);
-            Assert.Equal(8, buttons.Count);
-            Assert.Equal(8, buttons.Distinct().Count());
+            Assert.Equal(9, buttons.Count);
+            Assert.Equal(9, buttons.Distinct().Count());
+            Assert.Equal(RemoteButton.Ok, buttons[^1]);
 
             var defaults = ShortcutWheel.Defaults(model);
-            Assert.Equal(8, defaults.Count);
+            Assert.Equal(9, defaults.Count);
             foreach (var button in buttons)
             {
                 Assert.True(defaults.ContainsKey(button), $"{model}: missing default for {button}");
@@ -48,26 +53,32 @@ public sealed class ShortcutWheelTests : IDisposable
     }
 
     [Fact]
-    public void Defaults_ArePositionedFromTwelveOClock()
+    public void Defaults_AreUnifiedAndPositionedFromTwelveOClockWithCenterOk()
     {
-        var buttons = ShortcutWheel.Buttons(RemoteModelType.XiaomiRC001);
+        var ring = ShortcutWheel.RingButtons(RemoteModelType.XiaomiRC001);
         Assert.Equal(
             new[]
             {
                 RemoteButton.Up, RemoteButton.VolumeUp, RemoteButton.Right, RemoteButton.VolumeDown,
                 RemoteButton.Down, RemoteButton.Menu, RemoteButton.Left, RemoteButton.Home
             },
-            buttons);
+            ring);
 
-        var defaults = ShortcutWheel.Defaults(RemoteModelType.XiaomiRC001);
-        Assert.Equal(ButtonAction.SystemSearch, defaults[RemoteButton.Up].Action);
-        Assert.Equal(ButtonAction.VolumeMute, defaults[RemoteButton.VolumeUp].Action);
-        Assert.Equal(ButtonAction.Paste, defaults[RemoteButton.Right].Action);
-        Assert.Equal(ButtonAction.PlayPause, defaults[RemoteButton.VolumeDown].Action);
-        Assert.Equal(ButtonAction.ShowDesktop, defaults[RemoteButton.Down].Action);
-        Assert.Equal(ButtonAction.Screenshot, defaults[RemoteButton.Menu].Action);
-        Assert.Equal(ButtonAction.Copy, defaults[RemoteButton.Left].Action);
-        Assert.Equal(ButtonAction.TaskView, defaults[RemoteButton.Home].Action);
+        foreach (RemoteModelType model in Enum.GetValues<RemoteModelType>())
+        {
+            var modelRing = ShortcutWheel.RingButtons(model);
+            var defaults = ShortcutWheel.Defaults(model);
+            Assert.Equal(ButtonAction.VolumeUp, defaults[modelRing[0]].Action);
+            Assert.Equal(ButtonAction.AppSwitcher, defaults[modelRing[1]].Action);
+            Assert.Equal(ButtonAction.Paste, defaults[modelRing[2]].Action);
+            Assert.Equal(ButtonAction.QuitApp, defaults[modelRing[3]].Action);
+            Assert.Equal(ButtonAction.VolumeDown, defaults[modelRing[4]].Action);
+            Assert.Equal(ButtonAction.OpenCommonPhrases, defaults[modelRing[5]].Action);
+            Assert.Equal(ButtonAction.Copy, defaults[modelRing[6]].Action);
+            Assert.Equal(ButtonAction.OpenExplorer, defaults[modelRing[7]].Action);
+            Assert.Equal(ButtonAction.OpenUrl, defaults[RemoteButton.Ok].Action);
+            Assert.Equal(ShortcutWheel.DefaultCenterUrl, defaults[RemoteButton.Ok].Url);
+        }
     }
 
     [Theory]
@@ -88,7 +99,9 @@ public sealed class ShortcutWheelTests : IDisposable
     {
         var device = CreateDevice("dev-wheel", RemoteModelType.XiaomiRC001);
         Assert.Null(device.WheelOverrides);
-        Assert.Equal(ButtonAction.SystemSearch, device.GetWheelAction(RemoteButton.Up).Action);
+        Assert.Equal(ButtonAction.VolumeUp, device.GetWheelAction(RemoteButton.Up).Action);
+        Assert.Equal(ButtonAction.OpenUrl, device.GetWheelAction(RemoteButton.Ok).Action);
+        Assert.Equal(ShortcutWheel.DefaultCenterUrl, device.GetWheelAction(RemoteButton.Ok).Url);
 
         Assert.True(device.SetWheelAction(RemoteButton.Up, new ConfiguredButtonAction { Action = ButtonAction.Copy }));
         Assert.NotNull(device.WheelOverrides);
@@ -97,14 +110,21 @@ public sealed class ShortcutWheelTests : IDisposable
         Assert.Equal(ButtonAction.Copy, device.WheelActions[RemoteButton.Up].Action);
 
         // Setting the default value removes the override instead of persisting redundant state.
-        Assert.True(device.SetWheelAction(RemoteButton.Up, new ConfiguredButtonAction { Action = ButtonAction.SystemSearch }));
+        Assert.True(device.SetWheelAction(RemoteButton.Up, new ConfiguredButtonAction { Action = ButtonAction.VolumeUp }));
+        Assert.Null(device.WheelOverrides);
+
+        // Center OK is editable and removes its override when restored to default URL.
+        Assert.True(device.SetWheelAction(RemoteButton.Ok, new ConfiguredButtonAction { Action = ButtonAction.Paste }));
+        Assert.Single(device.WheelOverrides!);
+        Assert.Equal(ButtonAction.Paste, device.GetWheelAction(RemoteButton.Ok).Action);
+        Assert.True(device.SetWheelAction(RemoteButton.Ok, new ConfiguredButtonAction { Action = ButtonAction.OpenUrl, Url = ShortcutWheel.DefaultCenterUrl }));
         Assert.Null(device.WheelOverrides);
 
         // Disallowed actions and buttons outside the wheel are rejected.
         Assert.False(device.SetWheelAction(RemoteButton.Up, new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }));
         Assert.False(device.SetWheelAction(RemoteButton.Up, new ConfiguredButtonAction { Action = ButtonAction.OpenShortcutWheel }));
         Assert.False(device.SetWheelAction(RemoteButton.Up, new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick }));
-        Assert.False(device.SetWheelAction(RemoteButton.Ok, new ConfiguredButtonAction { Action = ButtonAction.Copy }));
+        Assert.False(device.SetWheelAction(RemoteButton.Back, new ConfiguredButtonAction { Action = ButtonAction.Copy }));
         Assert.Null(device.WheelOverrides);
     }
 
@@ -119,7 +139,8 @@ public sealed class ShortcutWheelTests : IDisposable
             ["Left"] = new() { Action = ButtonAction.DirectPassthrough }, // not allowed → dropped
             ["Down"] = new() { Action = (ButtonAction)9999 },
             ["Menu"] = new() { Action = ButtonAction.ToggleVoice },
-            ["Ok"] = new() { Action = ButtonAction.SystemPower }, // not a wheel slot → dropped
+            ["Back"] = new() { Action = ButtonAction.SystemPower }, // not a wheel slot → dropped
+            ["Ok"] = new() { Action = ButtonAction.OpenUrl, Url = ShortcutWheel.DefaultCenterUrl }, // equals default → dropped
             ["Bogus"] = new() { Action = ButtonAction.Copy } // unparsable → dropped
         };
 
@@ -151,7 +172,7 @@ public sealed class ShortcutWheelTests : IDisposable
         Assert.Single(saved.WheelOverrides!);
         Assert.Equal(ButtonAction.CustomShortcut, saved.GetWheelAction(RemoteButton.Down).Action);
         Assert.Equal("CMD+C", saved.GetWheelAction(RemoteButton.Down).Shortcut);
-        Assert.Equal(ButtonAction.TaskView, saved.GetWheelAction(RemoteButton.PageUp).Action); // default untouched
+        Assert.Equal(ButtonAction.OpenExplorer, saved.GetWheelAction(RemoteButton.PageUp).Action); // default untouched
     }
 
     [Fact]
@@ -220,10 +241,14 @@ public sealed class ShortcutWheelTests : IDisposable
             var global = doc.RootElement.GetProperty("scopes").EnumerateArray()
                 .Single(scope => scope.GetProperty("scope").GetString() == "*");
             var wheel = global.GetProperty("wheel");
-            Assert.Equal(8, wheel.GetArrayLength());
+            Assert.Equal(9, wheel.GetArrayLength());
             var up = wheel.EnumerateArray().Single(e => e.GetProperty("button").GetString() == "up");
             Assert.Equal("singleClick", up.GetProperty("trigger").GetString());
             Assert.Equal(nameof(ButtonAction.CustomShortcut), up.GetProperty("action").GetString());
+            var ok = wheel.EnumerateArray().Single(e => e.GetProperty("button").GetString() == "ok");
+            Assert.Equal("singleClick", ok.GetProperty("trigger").GetString());
+            Assert.Equal(nameof(ButtonAction.OpenUrl), ok.GetProperty("action").GetString());
+            Assert.Equal(ShortcutWheel.DefaultCenterUrl, ok.GetProperty("url").GetString());
         }
 
         var envelope = SettingsBackupCodec.Decode(exported.Data, BackupKind.Mappings, RemoteModelType.XiaomiRC001);
@@ -242,7 +267,8 @@ public sealed class ShortcutWheelTests : IDisposable
         var restored = saved.GetWheelAction(RemoteButton.Up);
         Assert.Equal(ButtonAction.CustomShortcut, restored.Action);
         Assert.Equal("Ctrl+Shift+V", restored.Shortcut);
-        Assert.Equal(ButtonAction.VolumeMute, saved.GetWheelAction(RemoteButton.VolumeUp).Action);
+        Assert.Equal(ButtonAction.AppSwitcher, saved.GetWheelAction(RemoteButton.VolumeUp).Action);
+        Assert.Equal(ShortcutWheel.DefaultCenterUrl, saved.GetWheelAction(RemoteButton.Ok).Url);
     }
 
     [Fact]
@@ -298,7 +324,50 @@ public sealed class ShortcutWheelTests : IDisposable
         MappingBackupCodec.ApplyImport(targetConfig, target, plan);
 
         Assert.Null(target.WheelOverrides);
-        Assert.Equal(ButtonAction.SystemSearch, target.GetWheelAction(RemoteButton.Up).Action);
+        Assert.Equal(ButtonAction.VolumeUp, target.GetWheelAction(RemoteButton.Up).Action);
+    }
+
+    [Fact]
+    public void MappingBackupV2_G9N9NKeepsWheelCenterSeparateFromGlobalAndBrowserOk()
+    {
+        var source = CreateDevice("g9-src", RemoteModelType.GoogleG9N9N);
+        var customCenter = new ConfiguredButtonAction { Action = ButtonAction.CustomShortcut, Shortcut = "Ctrl+V" };
+        Assert.True(source.SetWheelAction(RemoteButton.Ok, customCenter));
+        source.SeedDefaultApplicationProfiles();
+        var chromeProfile = source.ApplicationButtonProfiles.Single(p => p.Preset == PresetApplication.Chrome);
+        chromeProfile.Overrides.Add(new ButtonMapping
+        {
+            Button = RemoteButton.Ok,
+            SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Space }
+        });
+
+        var exported = MappingBackupCodec.Export(source, []);
+        var decoded = SettingsBackupCodec.Decode(exported.Data, BackupKind.Mappings, RemoteModelType.GoogleG9N9N);
+        var scopes = MappingBackupCodec.InspectImportScopes(source, decoded);
+        var globalId = MappingScopeBackup.GlobalScopeId;
+        var chromeId = scopes.Single(s => !s.IsGlobal && s.DisplayName.Contains("chrome", StringComparison.OrdinalIgnoreCase)).ScopeId;
+
+        var target = CreateDevice("g9-dst", RemoteModelType.GoogleG9N9N);
+        target.Mappings.Single(m => m.Button == RemoteButton.Ok).SingleClick = ConfiguredButtonAction.Disabled;
+        string path = Path.Combine(_tempDir, "g9-wheel-sep.json");
+        var config = new ConfigService(path);
+        config.Update(cfg => cfg.Devices.Add(target), save: true);
+
+        var appPlan = MappingBackupCodec.PlanImport(target, [], decoded,
+            [new InstalledAppDescriptor("Google Chrome", @"C:\Program Files\Google\Chrome\Application\chrome.exe")],
+            new HashSet<string> { chromeId });
+        MappingBackupCodec.ApplyImport(config, target, appPlan);
+        Assert.Equal(ShortcutWheel.DefaultCenterUrl, target.GetWheelAction(RemoteButton.Ok).Url);
+        Assert.Equal(ButtonAction.Disabled, target.Mappings.Single(m => m.Button == RemoteButton.Ok).SingleClick!.Action);
+
+        var globalPlan = MappingBackupCodec.PlanImport(target, [], decoded, [], new HashSet<string> { globalId });
+        MappingBackupCodec.ApplyImport(config, target, globalPlan);
+
+        var reloaded = new ConfigService(path).Current.Devices.Single();
+        Assert.Equal(ButtonAction.OpenShortcutWheel, reloaded.Mappings.Single(m => m.Button == RemoteButton.Ok).SingleClick!.Action);
+        Assert.Equal(customCenter, reloaded.GetWheelAction(RemoteButton.Ok));
+        var resolvedChromeOk = reloaded.ResolveButtonMapping(RemoteButton.Ok, @"C:\Program Files\Google\Chrome\Application\chrome.exe")!;
+        Assert.Equal(ButtonAction.Space, resolvedChromeOk.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
     }
 
     [Fact]
@@ -328,6 +397,10 @@ public sealed class ShortcutWheelTests : IDisposable
 
         // Missing wheel section on the global scope.
         AssertRejected(Mutate(exportedBytes, env => env.Scopes!.Single().Wheel = null));
+
+        // Missing center OK slot.
+        AssertRejected(Mutate(exportedBytes, env =>
+            env.Scopes!.Single().Wheel!.RemoveAll(e => e.Button == "ok")));
 
         // Wrong number of wheel slots.
         AssertRejected(Mutate(exportedBytes, env => env.Scopes!.Single().Wheel!.RemoveAt(0)));

@@ -15,8 +15,9 @@ using RemoteBuddy.Core.Remotes;
 namespace RemoteBuddy.App.Views.Controls;
 
 /// <summary>
-/// Reusable eight-sector shortcut wheel. Slots run clockwise from twelve o'clock.
-/// Used both by the mapping editor (slot selection) and the runtime overlay.
+/// Reusable nine-slot shortcut wheel (eight outer sectors clockwise from twelve o'clock
+/// plus a configurable center OK circle). Used both by the mapping editor (slot selection)
+/// and the runtime overlay.
 /// </summary>
 public sealed class ShortcutWheelControl : Grid
 {
@@ -123,12 +124,17 @@ public sealed class ShortcutWheelControl : Grid
             IsHitTestVisible = false
         });
 
-        for (int index = 0; index < buttons.Count; index++)
+        var ringButtons = buttons.Where(b => b != RemoteButton.Ok).ToArray();
+        bool hasCenterOk = buttons.Contains(RemoteButton.Ok);
+
+        for (int index = 0; index < ringButtons.Length; index++)
         {
-            var button = buttons[index];
+            var button = ringButtons[index];
             double degrees = index * 45.0 - 90.0;
             bool selected = SelectedButton == button;
             string label = Labels != null && Labels.TryGetValue(button, out var text) ? text : string.Empty;
+            string displayName = RemoteButtonMetadata.GetDisplayName(button);
+            string tooltip = string.IsNullOrEmpty(label) ? displayName : $"{displayName} · {label}";
 
             var sector = new Path
             {
@@ -138,11 +144,10 @@ public sealed class ShortcutWheelControl : Grid
                 StrokeThickness = selected ? 1.5 : 1,
                 Cursor = Cursors.Hand,
                 Tag = button,
-                ToolTip = string.IsNullOrEmpty(label)
-                    ? RemoteButtonMetadata.GetDisplayName(button)
-                    : $"{RemoteButtonMetadata.GetDisplayName(button)} · {label}"
+                ToolTip = tooltip
             };
-            sector.MouseLeftButtonUp += OnSectorMouseUp;
+            AutomationProperties.SetName(sector, tooltip);
+            sector.MouseLeftButtonUp += OnSlotMouseUp;
             canvas.Children.Add(sector);
 
             double radians = degrees * Math.PI / 180.0;
@@ -159,7 +164,7 @@ public sealed class ShortcutWheelControl : Grid
             };
             stack.Children.Add(new TextBlock
             {
-                Text = RemoteButtonMetadata.GetDisplayName(button),
+                Text = displayName,
                 FontSize = Math.Max(10.5, 12.5 * size / 472.0),
                 FontWeight = FontWeights.SemiBold,
                 Foreground = UiTheme.Brush("#FF6FC3FF"),
@@ -184,40 +189,97 @@ public sealed class ShortcutWheelControl : Grid
             canvas.Children.Add(stack);
         }
 
-        var center = new StackPanel
+        if (hasCenterOk)
         {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Width = Math.Max(110, size * 0.36),
-            IsHitTestVisible = false
-        };
-        center.Children.Add(new TextBlock
-        {
-            Text = AppLocalization.Get("Wheel_Title"),
-            FontSize = Math.Max(12, 13.5 * size / 472.0),
-            FontWeight = FontWeights.SemiBold,
-            Foreground = Brushes.White,
-            TextAlignment = TextAlignment.Center,
-            TextWrapping = TextWrapping.Wrap
-        });
-        if (ShowHint)
-        {
-            center.Children.Add(new TextBlock
+            double centerDiameter = innerRadius * 2.0;
+            bool centerSelected = SelectedButton == RemoteButton.Ok;
+            string centerLabel = Labels != null && Labels.TryGetValue(RemoteButton.Ok, out var okText) ? okText : string.Empty;
+            string centerDisplayName = RemoteButtonMetadata.GetDisplayName(RemoteButton.Ok);
+            string centerTooltip = string.IsNullOrEmpty(centerLabel) ? centerDisplayName : $"{centerDisplayName} · {centerLabel}";
+
+            var centerEllipse = new Ellipse
             {
-                Text = AppLocalization.Get("Wheel_Scope"),
-                FontSize = 10.5,
-                Foreground = UiTheme.Brush("#B3FFFFFF"),
+                Width = centerDiameter,
+                Height = centerDiameter,
+                Fill = centerSelected ? UiTheme.Brush("#CC1B3C5E") : Brushes.Transparent,
+                Stroke = centerSelected ? UiTheme.Brush("#FF3399FF") : UiTheme.Brush("#24FFFFFF"),
+                StrokeThickness = centerSelected ? 1.5 : 1,
+                Cursor = Cursors.Hand,
+                Tag = RemoteButton.Ok,
+                ToolTip = centerTooltip
+            };
+            AutomationProperties.SetName(centerEllipse, centerTooltip);
+            centerEllipse.MouseLeftButtonUp += OnSlotMouseUp;
+            Canvas.SetLeft(centerEllipse, cx - innerRadius);
+            Canvas.SetTop(centerEllipse, cy - innerRadius);
+            canvas.Children.Add(centerEllipse);
+
+            var centerContent = new StackPanel
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Width = Math.Max(84, innerRadius * 1.7),
+                IsHitTestVisible = false
+            };
+            centerContent.Children.Add(new TextBlock
+            {
+                Text = centerDisplayName,
+                FontSize = Math.Max(10.5, 12.5 * size / 472.0),
+                FontWeight = FontWeights.SemiBold,
+                Foreground = UiTheme.Brush("#FF6FC3FF"),
+                TextAlignment = TextAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            centerContent.Children.Add(new TextBlock
+            {
+                Text = centerLabel,
+                FontSize = Math.Max(11, 12.5 * size / 472.0),
+                Foreground = UiTheme.Brush("#F2FFFFFF"),
                 TextAlignment = TextAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 4, 0, 0)
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxHeight = 34,
+                Margin = new Thickness(0, 2, 0, 0)
             });
+            Children.Add(centerContent);
         }
-        Children.Add(center);
+        else
+        {
+            var center = new StackPanel
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Width = Math.Max(110, size * 0.36),
+                IsHitTestVisible = false
+            };
+            center.Children.Add(new TextBlock
+            {
+                Text = AppLocalization.Get("Wheel_Title"),
+                FontSize = Math.Max(12, 13.5 * size / 472.0),
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White,
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap
+            });
+            if (ShowHint)
+            {
+                center.Children.Add(new TextBlock
+                {
+                    Text = AppLocalization.Get("Wheel_Scope"),
+                    FontSize = 10.5,
+                    Foreground = UiTheme.Brush("#B3FFFFFF"),
+                    TextAlignment = TextAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 4, 0, 0)
+                });
+            }
+            Children.Add(center);
+        }
     }
 
-    private void OnSectorMouseUp(object sender, MouseButtonEventArgs e)
+    private void OnSlotMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (sender is Path { Tag: RemoteButton button })
+        if (sender is FrameworkElement { Tag: RemoteButton button })
         {
             e.Handled = true;
             ButtonClicked?.Invoke(button);

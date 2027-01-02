@@ -104,7 +104,7 @@ public sealed class GoogleG9N9NRemote : RemoteDefinitionBase
         AddDefaultMapping(list, RemoteButton.Power, ButtonAction.DeleteBackward);
         AddDefaultMapping(list, RemoteButton.Up, ButtonAction.ArrowUp);
         AddDefaultMapping(list, RemoteButton.Left, ButtonAction.ArrowLeft);
-        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.ReturnKey, ButtonAction.CommandReturn);
+        AddDefaultMapping(list, RemoteButton.Ok, ButtonAction.OpenShortcutWheel, ButtonAction.ReturnKey);
         AddDefaultMapping(list, RemoteButton.Right, ButtonAction.ArrowRight);
         AddDefaultMapping(list, RemoteButton.Down, ButtonAction.ArrowDown);
         AddDefaultMapping(list, RemoteButton.Back, ButtonAction.Escape, ButtonAction.DeleteLine);
@@ -145,7 +145,29 @@ public sealed class GoogleG9N9NRemote : RemoteDefinitionBase
 
         if (previousModel == RemoteModelType.Unknown)
         {
-            replacementMappings = CreateDefaultMappings();
+            var defaults = CreateDefaultMappings();
+            if (existingMappings is { Count: > 0 })
+            {
+                var provisional = RemoteDevice.CreateDefaultMappings(RemoteModelType.Unknown)
+                    .ToDictionary(m => m.Button);
+                var existingByButton = existingMappings.ToDictionary(m => m.Button);
+                ButtonTrigger[] triggers = [ButtonTrigger.SingleClick, ButtonTrigger.DoubleClick, ButtonTrigger.LongPress];
+                foreach (var target in defaults)
+                {
+                    if (!existingByButton.TryGetValue(target.Button, out var saved)) continue;
+                    provisional.TryGetValue(target.Button, out var prov);
+                    foreach (var trigger in triggers)
+                    {
+                        var savedAction = saved.GetConfiguredAction(trigger);
+                        var provAction = prov?.GetConfiguredAction(trigger) ?? ConfiguredButtonAction.Disabled;
+                        if (!savedAction.Equals(provAction))
+                        {
+                            target.SetConfiguredAction(trigger, savedAction);
+                        }
+                    }
+                }
+            }
+            replacementMappings = defaults;
             return true;
         }
 
