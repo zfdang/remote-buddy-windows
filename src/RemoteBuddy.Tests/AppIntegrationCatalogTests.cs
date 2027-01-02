@@ -98,6 +98,32 @@ public class AppIntegrationCatalogTests
         Assert.True(AppIntegrationCatalog.ScoreComposer("chatgpt", "", "Work with Codex") > 0);
         Assert.True(AppIntegrationCatalog.ScoreComposer("chatgpt", "", "Work with ChatGPT") > 0);
         Assert.True(AppIntegrationCatalog.ScoreComposer("chatgpt", "", "Do anything") > 0);
+        Assert.Equal(2, AppIntegrationCatalog.ScoreComposer("chatgpt", "prompt-textarea", ""));
+        foreach (string label in new[]
+                 {
+                     "Ask ChatGPT",
+                     "Ask a follow-up",
+                     "询问 ChatGPT",
+                     "与 Codex 协作",
+                     "与 ChatGPT 协作",
+                     "提出后续问题",
+                     "詢問任何問題",
+                     "詢問 ChatGPT",
+                     "輸入訊息",
+                     "傳送訊息",
+                     "與 Codex 協作",
+                     "與 ChatGPT 協作",
+                     "提出後續問題"
+                 })
+        {
+            Assert.Equal(1, AppIntegrationCatalog.ScoreComposer("chatgpt", "", label));
+            Assert.Equal(1, AppIntegrationCatalog.ScoreComposer(
+                AppIntegrationCatalog.TryGetById("chatgpt", out var gpt) ? gpt.Focus : ComposerFocusProfile.Generic,
+                "",
+                "",
+                label));
+        }
+        Assert.Equal(0, AppIntegrationCatalog.ScoreComposer("chatgpt", "", "Search or ask a follow-up"));
         Assert.Equal(2, AppIntegrationCatalog.ScoreComposer("generic", "message-input", ""));
         Assert.True(AppIntegrationCatalog.ScoreComposer("wechat", "", "编辑消息") > 0);
         Assert.True(AppIntegrationCatalog.ScoreComposer("antigravity", "", "Message input") > 0);
