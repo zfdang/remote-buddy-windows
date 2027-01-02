@@ -439,8 +439,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
             var detectedDefinition = RemoteCatalog.Get(RemoteCatalog.DetectModelTypeByName(device.Name));
             var information = new RemoteDeviceInformation(bluetoothAddress);
-            // "TV BLE Remote" is generic. Verify identity before starting ATVV.
-            if (detectedDefinition.ModelType == RemoteModelType.OnnVoiceRemote)
+            // "B21" is short/generic. Verify PnP identity (0957:0006) before starting ATVV.
+            if (detectedDefinition.ModelType == RemoteModelType.GoogleTVG10)
             {
                 var info = await ReadDeviceInformationAsync(device, information,
                     pnpOnly: true, cancellationToken: handshakeToken, cacheMode: BluetoothCacheMode.Uncached).ConfigureAwait(false);
@@ -452,10 +452,10 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
                 handshakeToken.ThrowIfCancellationRequested();
                 var status = device.ConnectionStatus;
-                var error = OnnConnectionError(info, status == BluetoothConnectionStatus.Connected);
+                var error = GoogleTVG10ConnectionError(info, status == BluetoothConnectionStatus.Connected);
                 if (error != null)
                 {
-                    AppLogger.Warn($"Onn connection rejected reason={error} addr=0x{bluetoothAddress:X12} " +
+                    AppLogger.Warn($"GoogleTVG10 connection rejected reason={error} addr=0x{bluetoothAddress:X12} " +
                         $"generation={targetConnGen} name='{device.Name}' pnpId={info.VendorProductId ?? "missing"} status={status}",
                         "BluetoothManager");
                     Disconnect(AppLocalization.Get(error), expectedConnectionGeneration: targetConnGen, reportAttemptFailure: true);
@@ -1179,13 +1179,13 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         return true;
     }
 
-    internal static string? OnnConnectionError(RemoteDeviceInformation info, bool connected)
+    internal static string? GoogleTVG10ConnectionError(RemoteDeviceInformation info, bool connected)
     {
         if (info.PnpId is { } id &&
-            !RemoteCatalog.Get(RemoteModelType.OnnVoiceRemote).MatchesPnpId(id.VendorId, id.ProductId))
-            return "Platform_Ble_OnnIdentity";
-        if (!connected) return "Platform_Ble_OnnDisconnected";
-        return info.PnpId == null ? "Platform_Ble_OnnIdentity" : null;
+            !RemoteCatalog.Get(RemoteModelType.GoogleTVG10).MatchesPnpId(id.VendorId, id.ProductId))
+            return "Platform_Ble_GoogleTVG10Identity";
+        if (!connected) return "Platform_Ble_GoogleTVG10Disconnected";
+        return info.PnpId == null ? "Platform_Ble_GoogleTVG10Identity" : null;
     }
 
     private static async Task<RemoteDeviceInformation> ReadDeviceInformationAsync(
@@ -3085,7 +3085,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 lock (_stateLock)
                 {
                     if (capturedConnGen != _connectionGeneration) return;
-                    // 8 kHz codec 0x01 is valid for Onn and ZTKA-IR57; the pipeline upsamples to 16 kHz.
+                    // 8 kHz codec 0x01 is valid for Google TV G10 and ZTKA-IR57; the pipeline upsamples to 16 kHz.
                     if (caps is not null && ATVVProtocol.AcceptsCapabilities(caps, _cachedConnectedDefinition.ModelType))
                     {
                         _capabilities = caps;

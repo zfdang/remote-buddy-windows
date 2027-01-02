@@ -1874,7 +1874,7 @@ public partial class MappingViewModel : ObservableObject
                     RemoteButton.Power, RemoteButton.Back, RemoteButton.Home, RemoteButton.Menu,
                     RemoteButton.VolumeUp, RemoteButton.VolumeDown, RemoteButton.Mute
                 ],
-            RemoteModelType.OnnVoiceRemote => BackupButtonKeys.GetMappingButtons(modelType).ToArray(),
+            RemoteModelType.GoogleTVG10 => BackupButtonKeys.GetMappingButtons(modelType).ToArray(),
             RemoteModelType.G10SProBT =>
                 [
                     RemoteButton.Power, RemoteButton.PlayPause,

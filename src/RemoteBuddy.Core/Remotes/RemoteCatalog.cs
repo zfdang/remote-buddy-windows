@@ -4,7 +4,7 @@
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Protocols;
 using RemoteBuddy.Core.Remotes.G10SProBT;
-using RemoteBuddy.Core.Remotes.OnnVoiceRemote;
+using RemoteBuddy.Core.Remotes.GoogleTVG10;
 using RemoteBuddy.Core.Remotes.GoogleG9N9N;
 using RemoteBuddy.Core.Remotes.GoogleGY3LE;
 using RemoteBuddy.Core.Remotes.GoogleZTKAIR57;
@@ -25,8 +25,8 @@ public static class RemoteCatalog
     // ZTKA-IR57 shares 18D1:9451 with GY3LE and is BLE/DIS-only, so it follows GY3LE and declares no ProductIds.
     public static IReadOnlyList<IRemoteDefinition> All { get; } =
     [
+        new GoogleTVG10Definition(),
         new G10SProBTDefinition(),
-        new OnnVoiceRemoteDefinition(),
         new T1RemoteDefinition(),
         new XiaomiRC003Remote(),
         new XiaomiRC001Remote(),
@@ -185,8 +185,8 @@ public static class RemoteCatalog
         if (vendorId != 0)
         {
             ushort vid = unchecked((ushort)vendorId);
-            var onn = Get(RemoteModelType.OnnVoiceRemote);
-            if (onn.VendorIds.Contains(vid)) return onn.MatchesPnpId(vid, (ushort)productId);
+            var googleTVG10 = Get(RemoteModelType.GoogleTVG10);
+            if (googleTVG10.VendorIds.Contains(vid)) return googleTVG10.MatchesPnpId(vid, (ushort)productId);
             return All.Any(definition => definition.VendorIds.Contains(vid));
         }
 

@@ -320,32 +320,36 @@ public class OnboardingConnectionTests
     }
 
     [Fact]
-    public void OnnDistinguishesOfflineAndUnverifiedDevices()
+    public void GoogleTVG10DistinguishesOfflineAndUnverifiedDevices()
     {
         var missing = new RemoteDeviceInformation(0x1234);
-        var verified = missing with { PnpId = (0x1D5A, 0xC081) };
-        var mismatch = missing with { PnpId = (0x1D5A, 0xC082) };
-        Assert.Null(WinRtBluetoothManager.OnnConnectionError(verified, true));
-        Assert.Equal("Platform_Ble_OnnDisconnected", WinRtBluetoothManager.OnnConnectionError(verified, false));
-        Assert.Equal("Platform_Ble_OnnDisconnected", WinRtBluetoothManager.OnnConnectionError(missing, false));
-        Assert.Equal("Platform_Ble_OnnIdentity", WinRtBluetoothManager.OnnConnectionError(missing, true));
-        Assert.Equal("Platform_Ble_OnnIdentity", WinRtBluetoothManager.OnnConnectionError(mismatch, true));
+        var verified = missing with { PnpId = (0x0957, 0x0006) };
+        var mismatch = missing with { PnpId = (0x0957, 0x0007) };
+        Assert.Null(WinRtBluetoothManager.GoogleTVG10ConnectionError(verified, true));
+        Assert.Equal("Platform_Ble_GoogleTVG10Disconnected", WinRtBluetoothManager.GoogleTVG10ConnectionError(verified, false));
+        Assert.Equal("Platform_Ble_GoogleTVG10Disconnected", WinRtBluetoothManager.GoogleTVG10ConnectionError(missing, false));
+        Assert.Equal("Platform_Ble_GoogleTVG10Identity", WinRtBluetoothManager.GoogleTVG10ConnectionError(missing, true));
+        Assert.Equal("Platform_Ble_GoogleTVG10Identity", WinRtBluetoothManager.GoogleTVG10ConnectionError(mismatch, true));
     }
 
     [Theory]
     [InlineData(WizardMode.Full, 3, 7)]
     [InlineData(WizardMode.DeviceOnly, 2, 4)]
-    public void OnnKeepsAudioTestAndVoiceSetupSteps(
+    public void GoogleTVG10KeepsAudioTestAndVoiceSetupSteps(
         WizardMode mode, int buttonStep, int standardCount)
     {
         using var bt = new FakeOnboardingBluetoothManager();
         using var vm = new OnboardingViewModel(CreateConfig(), bt, mode);
         vm.CurrentStep = standardCount;
-        vm.SelectedDevice = new RemoteDevice { Name = "TV BLE Remote", ModelType = RemoteModelType.OnnVoiceRemote };
+        var g10 = new RemoteDevice { Name = "B21", ModelType = RemoteModelType.GoogleTVG10, VoiceButtonMode = G9N9NVoiceButtonMode.SmartToggle };
+        vm.SelectedDevice = g10;
         Assert.Equal(mode == WizardMode.Full, vm.HasCompletionVoiceMode);
         Assert.Equal(standardCount, vm.TotalSteps);
         Assert.Equal(standardCount, vm.CurrentStep);
-        Assert.Equal(RemoteBuddy.Core.Localization.AppLocalization.Get("Onboarding_Step7_PressCue_TapToggle"),
+        Assert.Equal(RemoteBuddy.Core.Localization.AppLocalization.Get("Onboarding_Step7_PressCue_SmartToggle"),
+            vm.AudioTestVoicePressHint);
+        g10.VoiceButtonMode = G9N9NVoiceButtonMode.HoldToTalk;
+        Assert.Equal(RemoteBuddy.Core.Localization.AppLocalization.Get("Onboarding_Step7_PressCue_Hold"),
             vm.AudioTestVoicePressHint);
         vm.CurrentStep = buttonStep;
         Assert.Equal(WizardStep.ButtonTest, vm.CurrentWizardStep);
@@ -709,7 +713,7 @@ public class OnboardingConnectionTests
         Assert.Equal("✓", vm.StepItems[0].BadgeText);
         Assert.True(vm.StepItems[1].IsCurrent);
 
-        vm.SelectedDevice = new RemoteDevice { Name = "TV BLE Remote", ModelType = RemoteModelType.OnnVoiceRemote };
+        vm.SelectedDevice = new RemoteDevice { Name = "B21", ModelType = RemoteModelType.GoogleTVG10 };
         Assert.Equal(7, vm.TotalSteps);
         Assert.Equal(7, vm.StepItems.Count);
         Assert.Equal(2.0 / 7.0, vm.StepProgressFraction, precision: 6);
@@ -873,10 +877,10 @@ public class OnboardingConnectionTests
         Assert.Equal(new[]
         {
             RemoteModelType.GoogleG9N9N, RemoteModelType.G10SProBT, RemoteModelType.XiaomiRC003,
-            RemoteModelType.OnnVoiceRemote, RemoteModelType.T1Remote, RemoteModelType.GoogleGY3LE
+            RemoteModelType.GoogleTVG10, RemoteModelType.T1Remote, RemoteModelType.GoogleGY3LE
         }, vm.PairingGuideModels.Select(item => item.ModelType));
-        var onnGuide = Assert.Single(vm.PairingGuideModels, m => m.ModelType == RemoteModelType.OnnVoiceRemote);
-        Assert.True(onnGuide.IsBasicVoice);
+        var g10Guide = Assert.Single(vm.PairingGuideModels, m => m.ModelType == RemoteModelType.GoogleTVG10);
+        Assert.False(g10Guide.IsBasicVoice);
 
         // Unknown model must not show a fallback Xiaomi illustration.
         vm.SelectedDevice = new RemoteDevice { Name = "Mystery Remote", ModelType = RemoteModelType.Unknown };
@@ -950,10 +954,10 @@ public class OnboardingConnectionTests
             Assert.Equal(RemoteModelType.GoogleGY3LE, vm.SelectedPairingGuideModel);
             Assert.True(vm.HasSelectedDeviceIllustration);
 
-            vm.SelectedDevice = new RemoteDevice { Id = "onn1", Name = "TV BLE Remote", ModelType = RemoteModelType.OnnVoiceRemote };
+            vm.SelectedDevice = new RemoteDevice { Id = "g10-1", Name = "B21", ModelType = RemoteModelType.GoogleTVG10 };
             Assert.Equal(7, vm.TotalSteps);
             Assert.Equal(7, vm.StepItems.Count);
-            Assert.Equal(RemoteModelType.OnnVoiceRemote, vm.SelectedPairingGuideModel);
+            Assert.Equal(RemoteModelType.GoogleTVG10, vm.SelectedPairingGuideModel);
             vm.CurrentStep = 4;
             Assert.Equal(WizardStep.AudioTest, vm.CurrentWizardStep);
 

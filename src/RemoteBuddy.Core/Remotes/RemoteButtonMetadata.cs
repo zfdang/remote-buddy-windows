@@ -46,8 +46,8 @@ public static class RemoteButtonMetadata
         new(RemoteButton.Settings, "Button_Settings", "Onboarding_Key_Settings", "⚙", "settings", IsPhraseExtraButton: true),
         new(RemoteButton.ChannelUp, "Button_ChannelUp", "Onboarding_Key_ChannelUp", "CH+", "channel_up", IsPhraseExtraButton: true),
         new(RemoteButton.ChannelDown, "Button_ChannelDown", "Onboarding_Key_ChannelDown", "CH−", "channel_down", IsPhraseExtraButton: true),
-        new(RemoteButton.DisneyPlus, "Button_DisneyPlus", "Onboarding_Key_DisneyPlus", "D+", "disney_plus", IsPhraseExtraButton: true),
-        new(RemoteButton.HboMax, "Button_HboMax", "Onboarding_Key_HboMax", "MAX", "hbo_max", IsPhraseExtraButton: true),
+        new(RemoteButton.PrimeVideo, "Button_PrimeVideo", "Onboarding_Key_PrimeVideo", "Prime", "prime_video", IsPhraseExtraButton: true),
+        new(RemoteButton.GooglePlay, "Button_GooglePlay", "Onboarding_Key_GooglePlay", "Play", "google_play", IsPhraseExtraButton: true),
         new(RemoteButton.Delete, "Button_Delete", "Onboarding_Key_Delete", "DEL", "delete", IsPhraseExtraButton: true)
     ];
 

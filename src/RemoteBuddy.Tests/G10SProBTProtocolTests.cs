@@ -30,6 +30,10 @@ public class G10SProBTProtocolTests
     [InlineData("G10", true)]
     [InlineData("  g10  ", true)]
     [InlineData("My G10 Voice Remote", true)]
+    [InlineData("Google TV G10", false)]
+    [InlineData("Google G10", false)]
+    [InlineData("Google TV G10 Remote", false)]
+    [InlineData("B21", false)]
     [InlineData("T1-Remote", false)]
     [InlineData("T1", false)]
     [InlineData("Chromecast Remote", false)]
@@ -671,11 +675,24 @@ public class G10SProBTProtocolTests
                 if (model == RemoteModelType.Unknown) continue;
                 var buttons = CommonPhraseStore.GetButtons(model);
                 Assert.NotEmpty(buttons);
+
+                // Base buttons always ship with a default phrase; extra buttons without a
+                // declared built-in binding (e.g. Google TV G10 bookmark/settings/channel
+                // buttons) intentionally start unassigned because the 12 built-in phrases
+                // are fewer than the G10 phrase button count.
+                if (CommonPhraseStore.SupportsBaseButtons(model))
+                {
+                    foreach (var baseButton in CommonPhraseStore.BaseButtons)
+                    {
+                        Assert.NotNull(store.GetPhrase(baseButton));
+                    }
+                }
+
                 var defaultPhraseIds = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var button in buttons)
                 {
                     var defaultPhrase = store.GetPhrase(button);
-                    Assert.NotNull(defaultPhrase);
+                    if (defaultPhrase is null) continue;
                     Assert.True(defaultPhraseIds.Add(defaultPhrase.Id),
                         $"{model} has duplicate default phrase '{defaultPhrase.Id}' on button {button}");
                 }

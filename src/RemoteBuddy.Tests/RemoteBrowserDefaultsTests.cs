@@ -13,7 +13,7 @@ public class RemoteBrowserDefaultsTests
     [InlineData(RemoteModelType.XiaomiRC001, RemoteButton.Home)]
     [InlineData(RemoteModelType.XiaomiRC003, RemoteButton.Home)]
     [InlineData(RemoteModelType.T1Remote, RemoteButton.Home)]
-    [InlineData(RemoteModelType.OnnVoiceRemote, RemoteButton.Home)]
+    [InlineData(RemoteModelType.GoogleTVG10, RemoteButton.Home)]
     public void PresetsRespectRemoteLayoutAndInheritVoiceSwitch(RemoteModelType model, RemoteButton cycle)
     {
         var device = new RemoteDevice { ModelType = model, Mappings = RemoteDevice.CreateDefaultMappings(model) };
@@ -40,7 +40,7 @@ public class RemoteBrowserDefaultsTests
             Assert.Equal(ButtonAction.ScrollDown, Resolve(RemoteButton.Down).Action);
             Assert.Equal(ButtonAction.DirectPassthrough, Resolve(RemoteButton.Left).Action);
             Assert.Equal(ButtonAction.DirectPassthrough, Resolve(RemoteButton.Right).Action);
-            if (model == RemoteModelType.OnnVoiceRemote)
+            if (model == RemoteModelType.GoogleTVG10)
             {
                 Assert.DoesNotContain(profile.Overrides, m => m.Button == RemoteButton.Ok);
                 Assert.Equal(ButtonAction.ReturnKey, Resolve(RemoteButton.Ok).Action);
@@ -76,9 +76,9 @@ public class RemoteBrowserDefaultsTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void OnnKeepsReturnOnOkWhenMuteIsMissingOrCustomized(bool missing)
+    public void GoogleTVG10KeepsReturnOnOkWhenMuteIsMissingOrCustomized(bool missing)
     {
-        const RemoteModelType model = RemoteModelType.OnnVoiceRemote;
+        const RemoteModelType model = RemoteModelType.GoogleTVG10;
         var device = new RemoteDevice { ModelType = model, Mappings = RemoteDevice.CreateDefaultMappings(model) };
         if (missing)
             device.Mappings.RemoveAll(m => m.Button == RemoteButton.Mute);

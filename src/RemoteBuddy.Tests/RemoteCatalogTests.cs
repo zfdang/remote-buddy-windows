@@ -94,6 +94,8 @@ public class RemoteCatalogTests
     [InlineData("T1-Remote", RemoteModelType.T1Remote)]
     [InlineData("G10", RemoteModelType.G10SProBT)]
     [InlineData("G10_REMOTE", RemoteModelType.G10SProBT)]
+    [InlineData("B21", RemoteModelType.GoogleTVG10)]
+    [InlineData("Google TV G10", RemoteModelType.GoogleTVG10)]
     [InlineData("Xiaomi Bluetooth Remote 2 Pro", RemoteModelType.XiaomiRC003)]
     [InlineData("小米蓝牙遥控器", RemoteModelType.XiaomiRC001)]
     [InlineData("小米蓝牙遥控器2", RemoteModelType.XiaomiRC001)]
@@ -110,6 +112,7 @@ public class RemoteCatalogTests
     [Theory]
     [InlineData(0x18D1U, 0x9450U, "", RemoteModelType.GoogleG9N9N, true)]
     [InlineData(0x18D1U, 0x9451U, "", RemoteModelType.GoogleGY3LE, true)]
+    [InlineData(0x0957U, 0x0006U, "", RemoteModelType.GoogleTVG10, true)]
     [InlineData(0x620AU, 0x0407U, "", RemoteModelType.T1Remote, true)]
     [InlineData(0x2717U, 0x32B8U, "", RemoteModelType.XiaomiRC003, true)]
     [InlineData(0x046DU, 0xC52BU, "", RemoteModelType.Unknown, false)]
@@ -136,10 +139,12 @@ public class RemoteCatalogTests
 
         Assert.True(RemoteCatalog.Get(RemoteModelType.GoogleG9N9N).Capabilities.SupportsSmartToggleVoiceMode);
         Assert.True(RemoteCatalog.Get(RemoteModelType.GoogleGY3LE).Capabilities.SupportsSmartToggleVoiceMode);
+        Assert.True(RemoteCatalog.Get(RemoteModelType.GoogleTVG10).Capabilities.SupportsSmartToggleVoiceMode);
         Assert.False(RemoteCatalog.Get(RemoteModelType.XiaomiRC003).Capabilities.SupportsSmartToggleVoiceMode);
 
         Assert.True(RemoteCatalog.Get(RemoteModelType.GoogleG9N9N).Capabilities.SupportsAtvvMicExtendKeepalive);
         Assert.True(RemoteCatalog.Get(RemoteModelType.GoogleGY3LE).Capabilities.SupportsAtvvMicExtendKeepalive);
+        Assert.True(RemoteCatalog.Get(RemoteModelType.GoogleTVG10).Capabilities.SupportsAtvvMicExtendKeepalive);
         Assert.True(RemoteCatalog.Get(RemoteModelType.T1Remote).Capabilities.SupportsAtvvMicExtendKeepalive);
         Assert.False(RemoteCatalog.Get(RemoteModelType.XiaomiRC003).Capabilities.SupportsAtvvMicExtendKeepalive);
         Assert.False(RemoteCatalog.Get(RemoteModelType.Unknown).Capabilities.SupportsAtvvMicExtendKeepalive);

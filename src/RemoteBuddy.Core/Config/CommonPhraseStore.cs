@@ -59,6 +59,10 @@ public sealed class CommonPhraseStore
     // existing persisted user archives are unaffected. volume_up uses builtin-12 so
     // models exposing both Mute and VolumeUp (e.g. G10S Pro BT) have distinct defaults,
     // and play_pause uses builtin-6 to avoid colliding with menu (builtin-8).
+    // Keys without a declared binding (e.g. Google TV G10 bookmark/settings/channel
+    // buttons) intentionally start unassigned, matching the macOS default key table;
+    // only 12 built-in phrases exist, fewer than the G10 phrase button count, so
+    // forcing every button onto a shared phrase would create duplicate defaults.
     private static readonly IReadOnlyDictionary<string, string> BuiltInDefaultBindings =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -81,12 +85,6 @@ public sealed class CommonPhraseStore
             ["page_up"] = "builtin-6",
             ["page_down"] = "builtin-10",
             ["delete"] = "builtin-11",
-            ["bookmark"] = "builtin-6",
-            ["settings"] = "builtin-7",
-            ["channel_up"] = "builtin-8",
-            ["channel_down"] = "builtin-9",
-            ["disney_plus"] = "builtin-10",
-            ["hbo_max"] = "builtin-11",
             ["power"] = "builtin-11"
         };
 
