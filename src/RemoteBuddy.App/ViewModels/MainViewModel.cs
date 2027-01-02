@@ -2273,7 +2273,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 Guid? container = _bluetoothManager.GetDeviceContainerId(address) ?? remote.ContainerId;
                 if (RawInputReceiver.EvaluateDeviceMatch(container, hDevice, path, address, requireExactIdentity: true))
+                {
                     EnsureHidReader(remote, path);
+                    SyncWudfTapForReadyRemotes();
+                }
             }
         }
     }
@@ -2371,6 +2374,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                             EnsureHidReader(remote, path);
                         }
                     }
+                    SyncWudfTapForReadyRemotes();
                 });
             }
         }

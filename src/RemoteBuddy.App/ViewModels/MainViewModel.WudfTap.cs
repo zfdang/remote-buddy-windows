@@ -23,6 +23,7 @@ public partial class MainViewModel
     private readonly HashSet<int> _wudfArmedHostPids = [];
     private readonly HashSet<ulong> _wudfUnavailableLogged = [];
     private readonly HashSet<ulong> _wudfAutoRecoveryInFlight = [];
+    private readonly HashSet<int> _wudfRelocationChecksInFlight = [];
     private readonly object _wudfAutoRecoveryLock = new();
     private readonly Dictionary<int, Task> _wudfHostOpChains = [];
     private readonly object _wudfHostOpLock = new();
@@ -32,6 +33,10 @@ public partial class MainViewModel
     private string? _loggedHidOverGattSha256;
 
     internal Func<ulong, WudfHidTapReceiver?>? WudfTapReceiverOverrideForTest { get; set; }
+    internal Func<int, bool>? IsWudfHostProcessAliveForTest { get; set; }
+    internal Func<ulong, Guid?, (bool Found, int HostPid)>? TryFindWudfHostPidForTest { get; set; }
+    internal int WudfRelocationPollDelayMs { get; set; } = 500;
+    internal int WudfRelocationMaxAttempts { get; set; } = 10;
 
     private bool IsWudfTapActive(ulong address)
     {
@@ -559,6 +564,132 @@ public partial class MainViewModel
     private static bool CanLocateWudfHost(ulong address, Guid? containerId) =>
         WudfHostLocator.TryFindHost(address, containerId, out _, out _);
 
+    private void SyncWudfTapForReadyRemotes()
+    {
+        if (_disposed || _isNewRemoteProbeActive)
+            return;
+
+        var ready = KnownRemotes()
+            .DistinctBy(device => device.BluetoothAddress)
+            .Where(device => _bluetoothManager.IsDeviceReady(device.BluetoothAddress))
+            .ToArray();
+        SyncWudfTapReceivers(ready);
+    }
+
+    private (bool Found, int HostPid) TryFindTargetHostPid(ulong address, Guid? containerId)
+    {
+        if (TryFindWudfHostPidForTest is { } overrideLookup)
+            return overrideLookup(address, containerId);
+
+        return WudfHostLocator.TryFindHost(address, containerId, out var target, out _)
+            ? (true, target.HostPid)
+            : (false, 0);
+    }
+
+    private bool IsHostAlive(int pid) =>
+        IsWudfHostProcessAliveForTest?.Invoke(pid) ?? WudfHostInjector.IsHostProcessAlive(pid);
+
+    private void ScheduleWudfHostRelocationCheck(
+        int staleHostPid,
+        (ulong Address, Guid? ContainerId)[] affectedTargets,
+        (ulong Address, Guid? ContainerId)? exclusiveTarget,
+        string reason,
+        bool isTimeout)
+    {
+        if (_disposed || affectedTargets.Length == 0 || !IsAdministratorForTest())
+            return;
+        if (TryFindWudfHostPidForTest == null && FridaGadgetAssets.FindBundledDllPath() == null)
+            return;
+
+        _ = Task.Run(() => RunWudfHostRelocationCheckAsync(staleHostPid, affectedTargets, exclusiveTarget, reason, isTimeout));
+    }
+
+    internal async Task<bool> RunWudfHostRelocationCheckAsync(
+        int staleHostPid,
+        (ulong Address, Guid? ContainerId)[] affectedTargets,
+        (ulong Address, Guid? ContainerId)? exclusiveTarget,
+        string reason,
+        bool isTimeout)
+    {
+        if (_disposed || staleHostPid <= 0 || affectedTargets.Length == 0)
+            return false;
+
+        lock (_wudfAutoRecoveryLock)
+        {
+            if (!_wudfRelocationChecksInFlight.Add(staleHostPid))
+                return false;
+        }
+
+        try
+        {
+            foreach (var (address, containerId) in affectedTargets)
+            {
+                var (found, newPid) = TryFindTargetHostPid(address, containerId);
+                if (found && newPid > 0 && newPid != staleHostPid)
+                {
+                    AppLogger.Info($"WUDFHost host PID relocated after {reason}: oldPid={staleHostPid}, newPid={newPid}; re-syncing WUDFHost tap", "MainViewModel");
+                    if (!_disposed) RunOnUi(SyncWudfTapForReadyRemotes);
+                    return true;
+                }
+            }
+
+            bool oldPidAlive = IsHostAlive(staleHostPid);
+            if (!oldPidAlive)
+            {
+                AppLogger.Info($"WUDFHost PID {staleHostPid} exited after {reason}; waiting for UMDF replacement host", "MainViewModel");
+                for (int attempt = 0; attempt < WudfRelocationMaxAttempts; attempt++)
+                {
+                    await Task.Delay(WudfRelocationPollDelayMs).ConfigureAwait(false);
+                    if (_disposed) return false;
+
+                    foreach (var (address, containerId) in affectedTargets)
+                    {
+                        var (found, newPid) = TryFindTargetHostPid(address, containerId);
+                        if (found && newPid > 0 && newPid != staleHostPid)
+                        {
+                            AppLogger.Info($"WUDFHost replacement host detected after {reason}: oldPid={staleHostPid}, newPid={newPid}; re-syncing WUDFHost tap", "MainViewModel");
+                            if (!_disposed) RunOnUi(SyncWudfTapForReadyRemotes);
+                            return true;
+                        }
+                    }
+                }
+
+                AppLogger.Info($"WUDFHost PID {staleHostPid} exited after {reason} and no replacement host appeared yet; refreshing input sources", "MainViewModel");
+                if (!_disposed) RunOnUi(SyncWudfTapForReadyRemotes);
+                return true;
+            }
+
+            if (isTimeout)
+            {
+                if (exclusiveTarget is { } exclusive)
+                {
+                    RunOnUi(() =>
+                    {
+                        if (!_disposed)
+                            ScheduleExclusiveWudfHostRecovery(exclusive.Address, exclusive.ContainerId, staleHostPid, reason);
+                    });
+                }
+                else
+                {
+                    AppLogger.Info($"WUDFHost auto-recovery skipped for PID {staleHostPid} (reason={reason}): host is shared (exclusive=0), oldPidAlive=True", "MainViewModel");
+                }
+            }
+            else
+            {
+                AppLogger.Info($"WUDFHost client disconnected while PID {staleHostPid} is still alive (unchanged); waiting for Gadget reconnect", "MainViewModel");
+            }
+
+            return false;
+        }
+        finally
+        {
+            lock (_wudfAutoRecoveryLock)
+            {
+                _wudfRelocationChecksInFlight.Remove(staleHostPid);
+            }
+        }
+    }
+
     private void OnWudfTapStatusChanged(WudfHidTapReceiver receiver, int hostPid, WudfTapStatus status, string reason) => RunOnUi(() =>
     {
         AppLogger.Info($"WUDFHost tap status changed: hostPid={hostPid}, status={status}, reason={reason}, sourceEntryStatus={receiver.SourceEntryStatus}", "MainViewModel");
@@ -583,16 +714,24 @@ public partial class MainViewModel
                     sourceEntryStatus: receiver.SourceEntryStatus);
             }
 
-            if (status == WudfTapStatus.Failed && string.Equals(reason, "gadget_connect_timeout", StringComparison.Ordinal))
+            bool isTimeout = status == WudfTapStatus.Failed && string.Equals(reason, "gadget_connect_timeout", StringComparison.Ordinal);
+            bool isDisconnect = status == WudfTapStatus.Disconnected && string.Equals(reason, "client_disconnected", StringComparison.Ordinal);
+            if (isTimeout || isDisconnect)
             {
-                if (_wudfExclusiveHostTargets.TryGetValue(hostPid, out var exclusiveTarget))
-                {
-                    ScheduleExclusiveWudfHostRecovery(exclusiveTarget.Address, exclusiveTarget.ContainerId, hostPid, reason);
-                }
-                else
-                {
-                    AppLogger.Info($"WUDFHost auto-recovery skipped for PID {hostPid} (reason={reason}): host is shared (exclusive=0)", "MainViewModel");
-                }
+                var knownByAddress = KnownRemotes()
+                    .DistinctBy(d => d.BluetoothAddress)
+                    .ToDictionary(d => d.BluetoothAddress);
+                var affectedTargets = _wudfReceiverHostPids
+                    .Where(pair => pair.Value == hostPid && _bluetoothManager.IsDeviceReady(pair.Key))
+                    .Select(pair => (
+                        Address: pair.Key,
+                        ContainerId: _bluetoothManager.GetDeviceContainerId(pair.Key) ??
+                                     knownByAddress.GetValueOrDefault(pair.Key)?.ContainerId))
+                    .ToArray();
+                (ulong Address, Guid? ContainerId)? exclusiveTarget = _wudfExclusiveHostTargets.TryGetValue(hostPid, out var excl)
+                    ? excl
+                    : null;
+                ScheduleWudfHostRelocationCheck(hostPid, affectedTargets, exclusiveTarget, reason, isTimeout);
             }
         }
     });

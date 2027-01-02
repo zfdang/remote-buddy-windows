@@ -449,8 +449,11 @@ public class WudfHidTapTests
         Assert.DoesNotContain("__GADGET_CONFIG_NAME__", script);
         Assert.Contains("const SCRIPT_PORT = 45678;", script);
         Assert.Contains("const SCRIPT_TOKEN = \"abc123\";", script);
+        Assert.Equal(1000, WudfGadgetScript.ConfigPollIntervalMs);
         Assert.Contains($"const CONFIG_POLL_INTERVAL_MS = {WudfGadgetScript.ConfigPollIntervalMs};", script);
+        Assert.Contains("function readRuntimeConfig()", script);
         Assert.Contains("function pollRuntimeConfig()", script);
+        Assert.Contains("const diskConfig = readRuntimeConfig();", script);
         Assert.Contains("const attemptHost = host;", script);
         Assert.Contains("const attemptPort = port;", script);
         Assert.Contains("const attemptToken = authToken;", script);
@@ -1934,7 +1937,7 @@ public class WudfHidTapTests
     [Fact]
     public void WudfGadgetScript_TracksManagedUsagesPerKey_AndSuppressesNonManagedCopyReports()
     {
-        Assert.Equal("rb-wudf-tap-9", WudfGadgetScript.ScriptBuildId);
+        Assert.Equal("rb-wudf-tap-10", WudfGadgetScript.ScriptBuildId);
         string script = WudfGadgetScript.BuildScriptSource(45678, "abc123");
         Assert.Contains("managedKbdHeldUsages: new Set()", script);
         Assert.Contains("const currentManaged = new Set();", script);
@@ -2621,7 +2624,7 @@ public class WudfHidTapTests
             }
 
             Assert.Contains("\"port\": 0", File.ReadAllText(configPath));
-            Assert.Contains("const SCRIPT_PORT = 0;", File.ReadAllText(scriptPath));
+            Assert.Contains("const SCRIPT_PORT = -1;", File.ReadAllText(scriptPath));
         }
         finally
         {
@@ -3270,6 +3273,66 @@ public class WudfHidTapTests
         finally
         {
             AppLocalization.SetLanguage(previousLanguage);
+        }
+    }
+
+    [Fact]
+    public void WudfHostInjector_StageAndDisarm_SkipScriptRewriteWhenCurrentConfigDrivenScriptExists()
+    {
+        int testPid = 910_000 + Random.Shared.Next(1000, 9999);
+        string appDir = Path.Combine(Path.GetTempPath(), $"rb-config-only-{Guid.NewGuid():N}");
+        string sourceDll = Path.Combine(Path.GetTempPath(), $"rb-src-dll-{Guid.NewGuid():N}.dll");
+        try
+        {
+            Directory.CreateDirectory(appDir);
+            File.WriteAllText(sourceDll, "dummy-gadget-dll");
+
+            string runtimeDir = WudfHostInjector.StageRuntime(sourceDll, testPid, 50001, "tokA", 0, baseDirectory: appDir);
+            string configPath = Path.Combine(runtimeDir, FridaGadgetAssets.ConfigFileName);
+            string scriptPath = Path.Combine(runtimeDir, FridaGadgetAssets.ScriptFileName);
+
+            string stagedScript = File.ReadAllText(scriptPath);
+            Assert.Contains($"const SCRIPT_BUILD_ID = \"{WudfGadgetScript.ScriptBuildId}\";", stagedScript);
+            Assert.Contains("const SCRIPT_PORT = -1;", stagedScript);
+            Assert.Contains($"const SCRIPT_CONFIG_PATH = {JsonSerializer.Serialize(configPath)};", stagedScript);
+            Assert.True(WudfHostInjector.IsConfigDrivenCurrentScript(scriptPath, configPath));
+
+            DateTime sentinel = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(scriptPath, sentinel);
+
+            // Routine port/token change must update .config only and leave .js untouched.
+            WudfHostInjector.StageRuntime(sourceDll, testPid, 50002, "tokB", 0, baseDirectory: appDir);
+            string config2 = File.ReadAllText(configPath);
+            Assert.Contains("\"port\": 50002", config2);
+            Assert.Contains("\"token\": \"tokB\"", config2);
+            Assert.Equal(sentinel, File.GetLastWriteTimeUtc(scriptPath));
+
+            // Disarm on Windows must also leave the current config-driven .js untouched.
+            if (OperatingSystem.IsWindows())
+            {
+                WudfHostInjector.TryDisarmRuntimeConfig(testPid, appDir);
+                Assert.Contains("\"port\": 0", File.ReadAllText(configPath));
+                Assert.Equal(sentinel, File.GetLastWriteTimeUtc(scriptPath));
+            }
+
+            // Explicit reloadNonce > 0 must rewrite .js to trigger on_change=reload.
+            WudfHostInjector.StageRuntime(sourceDll, testPid, 50003, "tokC", 1, baseDirectory: appDir);
+            Assert.Contains("const RELOAD_NONCE = 1;", File.ReadAllText(scriptPath));
+            Assert.NotEqual(sentinel, File.GetLastWriteTimeUtc(scriptPath));
+
+            // Legacy script embedding a session port must be upgraded to config-driven script even when reloadNonce == 0.
+            File.WriteAllText(scriptPath, WudfGadgetScript.BuildScriptSource(50001, "tokA", 0), new UTF8Encoding(false));
+            Assert.False(WudfHostInjector.IsConfigDrivenCurrentScript(scriptPath, configPath));
+            WudfHostInjector.StageRuntime(sourceDll, testPid, 50004, "tokD", 0, baseDirectory: appDir);
+            string upgradedScript = File.ReadAllText(scriptPath);
+            Assert.Contains("const SCRIPT_PORT = -1;", upgradedScript);
+            Assert.Contains($"const SCRIPT_CONFIG_PATH = {JsonSerializer.Serialize(configPath)};", upgradedScript);
+            Assert.Contains("\"port\": 50004", File.ReadAllText(configPath));
+        }
+        finally
+        {
+            if (File.Exists(sourceDll)) File.Delete(sourceDll);
+            if (Directory.Exists(appDir)) Directory.Delete(appDir, recursive: true);
         }
     }
 }

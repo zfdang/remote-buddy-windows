@@ -6,6 +6,7 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
+using System.Text.Json;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Platform.Windows.Bluetooth;
 
@@ -237,7 +238,7 @@ public static class WudfHostInjector
             if (loadedDllPath == null && moduleErr != 0)
                 return new(WudfInjectResultKind.Failed, "module_enumeration_failed", moduleErr);
 
-            string runtimeDir = StageRuntime(bundledDll, hostPid, listenPort, sessionToken, reloadNonce);
+            string runtimeDir = StageRuntimeCore(bundledDll, hostPid, listenPort, sessionToken, reloadNonce, baseDirectory: null, out bool scriptUpdated);
             string stagedDll = Path.Combine(runtimeDir, FridaGadgetAssets.DllFileName);
             if (!FridaGadgetAssets.VerifyDllHash(stagedDll, out string stagedHash))
             {
@@ -247,7 +248,10 @@ public static class WudfHostInjector
 
             if (loadedDllPath != null)
             {
-                AppLogger.Info($"WUDFHostInjector: {FridaGadgetAssets.DllFileName} already loaded in WUDFHost PID {hostPid}; config updated for reload", "WudfHostInjector");
+                string updateMessage = scriptUpdated
+                    ? "script and config updated for reload"
+                    : "config updated for live reconnect (script unchanged)";
+                AppLogger.Info($"WUDFHostInjector: {FridaGadgetAssets.DllFileName} already loaded in WUDFHost PID {hostPid}; {updateMessage}", "WudfHostInjector");
                 return new(WudfInjectResultKind.AlreadyLoaded, "already_loaded");
             }
 
@@ -260,10 +264,34 @@ public static class WudfHostInjector
         }
     }
 
+    public static bool IsHostProcessAlive(int pid) =>
+        OperatingSystem.IsWindows() && pid > 0 && IsWudfHostProcess(pid, out _, out _);
+
+    internal static bool IsConfigDrivenCurrentScript(string scriptPath, string configPath)
+    {
+        if (!File.Exists(scriptPath))
+            return false;
+
+        try
+        {
+            string content = File.ReadAllText(scriptPath);
+            string expectedBuild = $"const SCRIPT_BUILD_ID = \"{WudfGadgetScript.ScriptBuildId}\";";
+            string expectedConfigPath = $"const SCRIPT_CONFIG_PATH = {JsonSerializer.Serialize(configPath)};";
+            return content.Contains(expectedBuild, StringComparison.Ordinal) &&
+                   content.Contains("const SCRIPT_PORT = -1;", StringComparison.Ordinal) &&
+                   content.Contains(expectedConfigPath, StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>
-    /// Writes a disarmed config and script (port 0, empty token) for one host PID so an
-    /// already-loaded or late-loading Gadget reloads via on_change and stops attempting
-    /// loopback reconnects without affecting other active WUDFHost.exe processes.
+    /// Writes a disarmed config (port 0, empty token) for one host PID so an already-loaded
+    /// or late-loading Gadget stops attempting loopback reconnects without affecting other
+    /// active WUDFHost.exe processes. Keeps a current config-driven script untouched to avoid
+    /// unnecessary on_change reloads under high-frequency shared-host traffic.
     /// </summary>
     public static void TryDisarmRuntimeConfig(int hostPid) =>
         TryDisarmRuntimeConfig(hostPid, baseDirectory: null);
@@ -287,10 +315,18 @@ public static class WudfHostInjector
             if (File.Exists(configPath)) EnsureLocalServiceFileReadExecute(configPath);
             if (File.Exists(scriptPath)) EnsureLocalServiceFileReadExecute(scriptPath);
             WriteTextFile(configPath, WudfGadgetScript.BuildConfigJson(0, string.Empty));
-            WriteTextFile(scriptPath, WudfGadgetScript.BuildScriptSource(0, string.Empty, 0, configPath));
+            bool scriptUpdated = false;
+            if (!IsConfigDrivenCurrentScript(scriptPath, configPath))
+            {
+                WriteTextFile(scriptPath, WudfGadgetScript.BuildScriptSource(-1, string.Empty, 0, configPath));
+                scriptUpdated = true;
+            }
             EnsureLocalServiceFileReadExecute(configPath);
             EnsureLocalServiceFileReadExecute(scriptPath);
-            AppLogger.Info($"WUDFHostInjector: disarmed runtime config and script for PID {hostPid} in {runtimeDir}", "WudfHostInjector");
+            string statusMessage = scriptUpdated
+                ? "disarmed runtime config and script"
+                : "disarmed runtime config (script unchanged)";
+            AppLogger.Info($"WUDFHostInjector: {statusMessage} for PID {hostPid} in {runtimeDir}", "WudfHostInjector");
         }
         catch (Exception ex)
         {
@@ -319,7 +355,10 @@ public static class WudfHostInjector
         return trimmed.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 
-    internal static string StageRuntime(string bundledDll, int hostPid, int listenPort, string sessionToken, long reloadNonce, string? baseDirectory = null)
+    internal static string StageRuntime(string bundledDll, int hostPid, int listenPort, string sessionToken, long reloadNonce, string? baseDirectory = null) =>
+        StageRuntimeCore(bundledDll, hostPid, listenPort, sessionToken, reloadNonce, baseDirectory, out _);
+
+    private static string StageRuntimeCore(string bundledDll, int hostPid, int listenPort, string sessionToken, long reloadNonce, string? baseDirectory, out bool scriptUpdated)
     {
         string runtimeRoot = Path.GetFullPath(GetRuntimeRootDirectory(baseDirectory));
         Directory.CreateDirectory(runtimeRoot);
@@ -370,9 +409,15 @@ public static class WudfHostInjector
         WriteTextFile(
             configPath,
             WudfGadgetScript.BuildConfigJson(listenPort, sessionToken, reloadNonce));
-        WriteTextFile(
-            scriptPath,
-            WudfGadgetScript.BuildScriptSource(listenPort, sessionToken, reloadNonce, configPath));
+
+        bool shouldWriteScript = reloadNonce > 0 || !IsConfigDrivenCurrentScript(scriptPath, configPath);
+        scriptUpdated = shouldWriteScript;
+        if (shouldWriteScript)
+        {
+            WriteTextFile(
+                scriptPath,
+                WudfGadgetScript.BuildScriptSource(-1, string.Empty, reloadNonce, configPath));
+        }
 
         if (OperatingSystem.IsWindows())
         {
