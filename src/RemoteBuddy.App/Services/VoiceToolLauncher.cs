@@ -82,8 +82,11 @@ internal sealed class VoiceToolLauncher
 
         long startedAt = GetTickCount64();
         Log($"VOICE TOOL launch {context} state=not_running background=true result=requested");
-        LaunchTarget(launchPath, (success, error) =>
+        int completed = 0;
+        void CompleteLaunch(bool success, Exception? error)
         {
+            if (Interlocked.Exchange(ref completed, 1) != 0) return;
+
             long elapsedMs = Math.Max(0, GetTickCount64() - startedAt);
             string detail = error != null
                 ? $" error_type={error.GetType().Name} hresult=0x{error.HResult:X8}"
@@ -97,7 +100,16 @@ internal sealed class VoiceToolLauncher
             }
 
             latestCompletion?.Invoke(success ? VoiceToolLaunchOutcome.Available : VoiceToolLaunchOutcome.Failed);
-        });
+        }
+
+        try
+        {
+            LaunchTarget(launchPath, CompleteLaunch);
+        }
+        catch (Exception ex)
+        {
+            CompleteLaunch(false, ex);
+        }
     }
 
     private static void DefaultLaunchBackground(string targetPath, Action<bool, Exception?> complete)

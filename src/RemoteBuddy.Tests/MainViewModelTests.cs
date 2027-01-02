@@ -6324,4 +6324,35 @@ public class MainViewModelTests
             Directory.Delete(directory, recursive: true);
         }
     }
+
+    [Fact]
+    public void VoiceToolLauncher_SynchronousLaunchException_ReportsFailureAndClearsPendingState()
+    {
+        var logs = new List<string>();
+        var outcomes = new List<VoiceToolLaunchOutcome>();
+        int attempts = 0;
+        var launcher = new VoiceToolLauncher
+        {
+            Log = logs.Add,
+            IsRunning = _ => false,
+            LookupTarget = _ => @"C:\Apps\Typeless.exe",
+            LaunchTarget = (_, complete) =>
+            {
+                if (++attempts == 1)
+                {
+                    throw new InvalidOperationException("thread start failed");
+                }
+
+                complete(true, null);
+            }
+        };
+
+        launcher.Prepare(TargetInputTool.Typeless, "startup", outcomes.Add);
+        launcher.Prepare(TargetInputTool.Typeless, "mode_switch", outcomes.Add);
+
+        Assert.Equal([VoiceToolLaunchOutcome.Failed, VoiceToolLaunchOutcome.Available], outcomes);
+        Assert.Equal(2, attempts);
+        Assert.Contains(logs, line => line.Contains("reason=startup") && line.Contains("result=failed") && line.Contains("error_type=InvalidOperationException"));
+        Assert.Contains(logs, line => line.Contains("reason=mode_switch") && line.Contains("result=success"));
+    }
 }
