@@ -6031,10 +6031,13 @@ public class MainViewModelTests
             int overlayClosed = 0;
             var fg = new ForegroundApplication(100, foregroundExe, null, 0x2001);
 
+            // Run as non-admin so mapped shortcuts use the synchronous SendInput fake.
+            // With admin + a ready USB/IP keyboard, DispatchUnifiedShortcutClick dispatches
+            // via Task.Run(SendUsbIpShortcutAsync), racing with these synchronous assertions.
             using var vm = new MainViewModel(config, bt)
             {
-                IsAdministratorForTest = () => true,
-                UsbKeyboardForTest = usb,
+                IsAdministratorForTest = () => false,
+                SendShortcutClickForTest = usb.SendClick,
                 ScheduleButtonGestureForTest = clock.Schedule,
                 CaptureForegroundApplicationForTest = () => fg,
                 CommonPhraseInserterForTest = new FakeCommonPhraseInserter(),
