@@ -546,8 +546,16 @@ public class MappingDeviceTests
             Assert.Equal(RemoteButton.Up, vm.EditingWheelButton);
             Assert.Equal(ShortcutWheel.Buttons(dev.ModelType), vm.WheelButtons);
             Assert.Equal(ButtonAction.VolumeUp, vm.EditingConfiguredAction.Action);
+            Assert.Contains(AppLocalization.Get("Wheel_VolumeUp"), vm.RestoreSummary);
+            Assert.DoesNotContain("Vol+", vm.RestoreSummary);
             Assert.True(vm.ShowBrowser);
             Assert.False(vm.ShowDisabled);
+
+            // Bottom-left wheel slot RestoreSummary matches wheel label ("Common Phrases" / "常用语").
+            vm.OpenShortcutWheelSlot(RemoteButton.YouTube);
+            Assert.Contains(AppLocalization.Get("Mapping_EditPhrases"), vm.RestoreSummary);
+            Assert.DoesNotContain(AppLocalization.Get("Action_OpenCommonPhrases"), vm.RestoreSummary);
+            vm.OpenShortcutWheelSlot(RemoteButton.Up);
 
             // Selecting an action persists a wheel override on the device.
             vm.SelectAction(ButtonAction.Copy);
@@ -564,11 +572,27 @@ public class MappingDeviceTests
             Assert.Equal(RemoteButton.Mute, vm.EditingWheelButton);
             Assert.Equal(ButtonAction.AppSwitcher, vm.EditingConfiguredAction.Action);
 
-            // Center OK is editable, clearable, and restores to its default URL.
+            // Center OK is editable, shows Shortcut Wheel in FormSummary, stays usable when cleared from Links, and restores to its default URL.
             vm.OpenShortcutWheelSlot(RemoteButton.Ok);
             Assert.Equal(RemoteButton.Ok, vm.EditingWheelButton);
             Assert.Equal(ButtonAction.OpenUrl, vm.EditingConfiguredAction.Action);
             Assert.Equal(ShortcutWheel.DefaultCenterUrl, vm.EditingConfiguredAction.Url);
+            Assert.Equal(ButtonActionCategory.Links, vm.SelectedCategory);
+            Assert.True(vm.ShowOpenUrlEditor);
+            vm.UrlInput = "https://example.com/";
+            Assert.Contains(AppLocalization.Get("Wheel_Title"), vm.FormSummary);
+            Assert.DoesNotContain(AppLocalization.Get("Trigger_Single"), vm.FormSummary);
+            vm.CancelForm();
+            vm.ClearEditingAction();
+            Assert.Equal(ButtonAction.Disabled, dev.GetWheelAction(RemoteButton.Ok).Action);
+            Assert.Equal(ButtonActionCategory.BasicKeys, vm.SelectedCategory);
+            Assert.True(vm.ShowGenericActionGrid);
+            Assert.True(vm.ShowBrowser);
+            Assert.False(vm.ShowOpenUrlEditor);
+            Assert.True(vm.CanRestoreEditingDefault);
+            vm.RestoreDefaultAction();
+            Assert.Equal(ButtonAction.OpenUrl, dev.GetWheelAction(RemoteButton.Ok).Action);
+            Assert.Equal(ShortcutWheel.DefaultCenterUrl, dev.GetWheelAction(RemoteButton.Ok).Url);
             vm.SelectAction(ButtonAction.Paste);
             Assert.Equal(ButtonAction.Paste, dev.GetWheelAction(RemoteButton.Ok).Action);
             vm.ClearEditingAction();

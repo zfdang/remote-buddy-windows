@@ -1287,6 +1287,10 @@ public partial class MappingViewModel : ObservableObject
             GetSavedGesture() is not { } gesture || !MayLeaveForm()) return;
         ResetBrowser();
         if (!gesture.Configured.Equals(ConfiguredButtonAction.Disabled)) gesture.Clear();
+        if (IsShortcutWheelEditing && SelectedCategory == ButtonActionCategory.Links)
+        {
+            SelectedCategory = ButtonActionCategory.BasicKeys;
+        }
         SyncSubEditorInputs(ConfiguredButtonAction.Disabled);
         RefreshEditorCollections();
         NotifyEditorProperties();

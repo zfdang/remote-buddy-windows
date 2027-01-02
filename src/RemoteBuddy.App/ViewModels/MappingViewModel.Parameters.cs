@@ -94,7 +94,11 @@ public partial class MappingViewModel
 
     public string FormSummary => _edit is not { } edit ? "" : !MatchesDestination(edit)
         ? AppLocalization.Get("Mapping_Conflict")
-        : $"{AppLocalization.Get("Mapping_Pending")} · {EditingButtonDisplayName} · {EditingTriggerDisplayName} → " +
+        : $"{AppLocalization.Get("Mapping_Pending")} · " +
+          (IsShortcutWheelEditing
+              ? $"{AppLocalization.Get("Wheel_Title")} · {EditingButtonDisplayName}"
+              : $"{EditingButtonDisplayName} · {EditingTriggerDisplayName}") +
+          " → " +
           (edit.Field.Action == ButtonAction.SelectVoiceMode
               ? ButtonActionCatalog.VoiceModeSummary(edit.Field.Configured.VoiceModeIndex, _config.Current.VoiceInputModes)
               : edit.PendingApplication?.DisplayName ??

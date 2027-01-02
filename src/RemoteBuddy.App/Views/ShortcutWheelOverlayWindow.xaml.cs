@@ -114,7 +114,14 @@ public partial class ShortcutWheelOverlayWindow : Window
     {
         if (hwnd != IntPtr.Zero && _targetWindowHandle != 0 && hwnd != _targetWindowHandle)
         {
-            Dispatcher.BeginInvoke(() => _onCloseRequested());
+            nint expectedTarget = _targetWindowHandle;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_winEventHook != IntPtr.Zero && _targetWindowHandle == expectedTarget)
+                {
+                    _onCloseRequested();
+                }
+            });
         }
     }
 

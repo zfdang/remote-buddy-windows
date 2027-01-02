@@ -117,9 +117,13 @@ public partial class MappingViewModel
         {
             if (EditingButton is not { } key || EditingTrigger is not { } trigger || SelectedDevice == null) return "";
             var fallback = FallbackAction(SelectedDevice, key, trigger);
-            return RestoreEditingActionLabel + " · " + ButtonActionCatalog.FormatActionSummary(
-                key, trigger, fallback, ConfiguredButtonAction.Disabled, ResolveCustomApplicationName,
-                voiceModes: _config.Current.VoiceInputModes);
+            string summary = IsShortcutWheelEditing
+                ? ShortcutWheel.FormatLabel(key, fallback, ResolveCustomApplicationName,
+                    SelectedDevice.ModelType, _config.Current.VoiceInputModes)
+                : ButtonActionCatalog.FormatActionSummary(
+                    key, trigger, fallback, ConfiguredButtonAction.Disabled, ResolveCustomApplicationName,
+                    voiceModes: _config.Current.VoiceInputModes);
+            return RestoreEditingActionLabel + " · " + summary;
         }
     }
 

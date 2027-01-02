@@ -100,6 +100,7 @@ public sealed class ShortcutWheelControl : Grid
 
     private void Rebuild()
     {
+        AutomationProperties.SetName(this, AppLocalization.Get("Wheel_Title"));
         Children.Clear();
         double size = Diameter > 0 ? Diameter : 316.0;
         Width = size;
@@ -148,6 +149,7 @@ public sealed class ShortcutWheelControl : Grid
             };
             AutomationProperties.SetName(sector, tooltip);
             sector.MouseLeftButtonUp += OnSlotMouseUp;
+            Panel.SetZIndex(sector, selected ? 1 : 0);
             canvas.Children.Add(sector);
 
             double radians = degrees * Math.PI / 180.0;
@@ -186,6 +188,7 @@ public sealed class ShortcutWheelControl : Grid
             });
             Canvas.SetLeft(stack, cx + Math.Cos(radians) * labelRadius - labelWidth / 2.0);
             Canvas.SetTop(stack, cy + Math.Sin(radians) * labelRadius - labelHeight / 2.0);
+            Panel.SetZIndex(stack, 2);
             canvas.Children.Add(stack);
         }
 
@@ -212,13 +215,14 @@ public sealed class ShortcutWheelControl : Grid
             centerEllipse.MouseLeftButtonUp += OnSlotMouseUp;
             Canvas.SetLeft(centerEllipse, cx - innerRadius);
             Canvas.SetTop(centerEllipse, cy - innerRadius);
+            Panel.SetZIndex(centerEllipse, centerSelected ? 1 : 0);
             canvas.Children.Add(centerEllipse);
 
             var centerContent = new StackPanel
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
-                Width = Math.Max(84, innerRadius * 1.7),
+                Width = Math.Max(88, innerRadius * 1.78),
                 IsHitTestVisible = false
             };
             centerContent.Children.Add(new TextBlock
@@ -233,7 +237,7 @@ public sealed class ShortcutWheelControl : Grid
             centerContent.Children.Add(new TextBlock
             {
                 Text = centerLabel,
-                FontSize = Math.Max(11, 12.5 * size / 472.0),
+                FontSize = Math.Max(10, 12.5 * size / 472.0),
                 Foreground = UiTheme.Brush("#F2FFFFFF"),
                 TextAlignment = TextAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
